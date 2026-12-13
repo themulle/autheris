@@ -12,7 +12,7 @@ internal static class TableCallers
 {
     /// <summary>A manual writer of the principal's tenant (the route's caller).</summary>
     public static ColumnClassificationCaller Manual(SecurityPrincipalContext principal) =>
-        ColumnClassificationCaller.Manual(principal, ClassificationAdminScope.Tenant);
+        ColumnClassificationCaller.Manual(principal, ClassificationAdminScope.Local);
 
     /// <summary>The dbt ingestion writer.</summary>
     public static ColumnClassificationCaller Dbt() =>

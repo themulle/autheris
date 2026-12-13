@@ -334,7 +334,6 @@ public sealed partial class HitLStepUpApprovalService
         string? justification)
     {
         if (!string.Equals(ticket.ToolName, toolName, StringComparison.OrdinalIgnoreCase) ||
-            !string.Equals(StringComparison.OrdinalIgnoreCase) ||
             !string.Equals(ticket.RequesterSid, requesterSid, StringComparison.Ordinal) ||
             !ticket.TargetTable.Equals(targetTable))
         {

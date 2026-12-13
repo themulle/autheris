@@ -45,13 +45,6 @@ public sealed class TestAuthHandler : AuthenticationHandler<AuthenticationScheme
             }
             else if (_gatewayOptions?.Value.IsAnonymousAccessAllowed == true)
             {
-                // Test host only (DT-SC-09): the header tenant is a test fixture input; without it the principal is claim-less (the resolver decides).
-                var anonTenant = headers.TryGetValue("X-Test-Tenant", out var aTenantVal) && !string.IsNullOrWhiteSpace(aTenantVal)
-                    ? aTenantVal.ToString().Trim()
-                    : (headers.TryGetValue("X-Tenant-ID", out var aTidVal) && !string.IsNullOrWhiteSpace(aTidVal)
-                        ? aTidVal.ToString().Trim()
-                        : null);
-
                 // Insecure Getting-Started: Allow anonymous access with guest identity (no admin privilege escalation)
                 List<Claim> anonClaims =
                 [
@@ -61,13 +54,6 @@ public sealed class TestAuthHandler : AuthenticationHandler<AuthenticationScheme
                     new("objectSid", "S-1-5-21-DEV-ANONYMOUS"),
                     new(ClaimTypes.Role, "AnonymousUser")
                 ];
-                if (anonTenant is not null)
-                {
-                    anonClaims.Add(new Claim("tenant_id", anonTenant));
-                    anonClaims.Add(new Claim("tenant", anonTenant));
-                    anonClaims.Add(new Claim("tid", anonTenant));
-                }
-
                 var anonIdentity = new ClaimsIdentity(anonClaims, SchemeName, ClaimTypes.Name, ClaimTypes.Role);
                 var anonPrincipal = new ClaimsPrincipal(anonIdentity);
                 var anonTicket = new AuthenticationTicket(anonPrincipal, SchemeName);
@@ -142,22 +128,9 @@ public sealed class TestAuthHandler : AuthenticationHandler<AuthenticationScheme
         }
         else if (userSid.Contains("ADMIN", StringComparison.OrdinalIgnoreCase))
         {
-            claims.Add(new Claim(ClaimTypes.Role, "ClusterAdmin"));
+            claims.Add(new Claim(ClaimTypes.Role, "GatewayAdmin"));
             claims.Add(new Claim(ClaimTypes.Role, "GovernanceAdmin"));
             claims.Add(new Claim(ClaimTypes.Role, "Consumer"));
-        }
-
-        var testTenant = headers.TryGetValue("X-Test-Tenant", out var tenantVal) && !string.IsNullOrWhiteSpace(tenantVal)
-            ? tenantVal.ToString().Trim()
-            : (headers.TryGetValue("X-Tenant-ID", out var tidVal) && !string.IsNullOrWhiteSpace(tidVal)
-                ? tidVal.ToString().Trim()
-                : null);
-
-        if (testTenant is not null)
-        {
-            claims.Add(new Claim("tenant_id", testTenant));
-            claims.Add(new Claim("tenant", testTenant));
-            claims.Add(new Claim("tid", testTenant));
         }
 
         var identity = new ClaimsIdentity(claims, SchemeName, ClaimTypes.Name, ClaimTypes.Role);

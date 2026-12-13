@@ -57,24 +57,12 @@ public static class TokenRevocationEndpoints
             return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "until must be in the future.");
         }
 
-        // Review E-8: only a canonical ClusterAdmin revokes globally. Tenant administrators revoke a tenant-scoped
-        // key that matches tokens of their own tenant only and never a canonical ClusterAdmin.
-        // In a single-tenant deployment the scope is the legacy tenant, i.e. all non-ClusterAdmin tokens.
-        bool isClusterAdmin = EndpointSecurity.IsCanonicalClusterAdmin(context.User);
-        if (!isClusterAdmin && resolvedTenant is null)
-        {
-            try
-            {
-            }
-            catch (Exception ex) when (ex is System.Security.SecurityException or Autheris.Domain.Exceptions.GatewaySecurityException)
-            {
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
-            }
-        }
-
-        string revocationKey = isClusterAdmin
+        // Review E-8: only a GatewayAdmin revokes every token of the subject. Other administrators write the non-admin key, which
+        // never matches a GatewayAdmin token.
+        bool isGatewayAdmin = EndpointSecurity.IsGatewayAdmin(context.User);
+        string revocationKey = isGatewayAdmin
             ? request.SubjectOrJti
-            : TokenRevocationKeys.TenantScoped(request.SubjectOrJti);
+            : TokenRevocationKeys.NonAdminScoped(request.SubjectOrJti);
 
         await revocationService.RevokeAsync(revocationKey, until, ct).ConfigureAwait(false);
 
@@ -85,18 +73,16 @@ public static class TokenRevocationEndpoints
             TargetTable = string.Empty,
             Decision = "DENY",
             TraceId = context.TraceIdentifier,
-            DetailsJson = JsonSerializer.Serialize(new { subjectOrJti = request.SubjectOrJti, until, scope = isClusterAdmin ? "global" : "tenant"})
+            DetailsJson = JsonSerializer.Serialize(new { subjectOrJti = request.SubjectOrJti, until, scope = isGatewayAdmin ? "global" : "non-admin"})
         }, CancellationToken.None).ConfigureAwait(false);   // the revocation is already committed: never take the request token
         context.Features.Get<AuditContext>()?.MarkHandled();
 
-        // Review R4-3: name the tenant scope explicitly. A tenant-scoped revocation only affects tokens that carry this tenant;
-        // tokens of the same subject issued under another tenant claim need a ClusterAdmin (global revocation).
         return Results.Ok(new
         {
             revoked = request.SubjectOrJti,
             until,
-            scope = isClusterAdmin ? "global" : "tenant",
-            note = isClusterAdmin ? null : "Applies to tokens of this tenant only. Use a ClusterAdmin to revoke across tenants."
+            scope = isGatewayAdmin ? "global" : "non-admin",
+            note = isGatewayAdmin ? null : "Does not apply to tokens of a GatewayAdmin. Use a GatewayAdmin to revoke those."
         });
     }
 

@@ -32,8 +32,7 @@ public sealed class StaticMappingRoleProvider : IRoleProvider
             {
                 var trimmed = r?.Trim();
                 bool isValid = !string.IsNullOrWhiteSpace(trimmed) &&
-                    (GatewayRoleExtensions.TryParseGlobalRole(trimmed, out _) ||
-                     GatewayRoleExtensions.TryParseTenantScopedRole(trimmed, out _));
+                    GatewayRoleExtensions.TryParseGlobalRole(trimmed, out _);
                 if (!isValid)
                 {
                     throw new ArgumentException($"Invalid or removed gateway role name '{r}'.", nameof(roles));

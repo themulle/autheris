@@ -86,7 +86,7 @@ public static partial class ProductEndpoints
         }
 
         var caller = new ProductCaller(security.UserSid, false, ViaSyncPath: true);
-        var isClusterAdmin = EndpointSecurity.IsCanonicalClusterAdmin(context.User);
+        var isClusterAdmin = EndpointSecurity.IsGatewayAdmin(context.User);
         var httpApiCaller = new HttpApiSyncCaller(security.UserSid, ViaSyncPath: true);
 
         return await MapErrorsAsync(async () =>

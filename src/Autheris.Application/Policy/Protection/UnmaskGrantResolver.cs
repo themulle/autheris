@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Governance.Caching;
 using Autheris.Application.State.Caching;
@@ -51,7 +50,7 @@ public interface IUnmaskGrantResolver
 
 /// <summary>
 /// Reads UNMASK consents through <see cref="IConsentRepository"/> and caches them per
-/// <c>(tenant, table, subject set, governance epoch)</c> with a bounded positive and negative TTL. The cache is invalidated
+/// <c>(table, subject set, governance epoch)</c> with a bounded positive and negative TTL. The cache is invalidated
 /// with the other governance caches (change notifications and epoch advances).
 /// </summary>
 public sealed class UnmaskGrantResolver : IUnmaskGrantResolver, IGovernanceCacheInvalidator, IDisposable
@@ -59,7 +58,7 @@ public sealed class UnmaskGrantResolver : IUnmaskGrantResolver, IGovernanceCache
     private readonly IIndividualGrantLimits _grantLimits;
     private const int DefaultCapacity = 4096;
 
-    private readonly record struct CacheKey(string TenantId, TableIdentifier Table, string SubjectKey, long GovernanceEpoch);
+    private readonly record struct CacheKey(TableIdentifier Table, string SubjectKey, long GovernanceEpoch);
 
     private sealed record CachedCoverage(UnmaskCoverage Coverage, long CachedAtTimestamp, DateTimeOffset? EarliestValidTo);
 
@@ -69,7 +68,6 @@ public sealed class UnmaskGrantResolver : IUnmaskGrantResolver, IGovernanceCache
     private readonly TimeSpan _negativeTtl;
     private readonly TimeProvider _time;
     private readonly BoundedCache<CacheKey, CachedCoverage> _cache;
-    private readonly ConcurrentDictionary<string, long> _tenantGenerations = new(StringComparer.Ordinal);
     private readonly IDisposable? _changeSubscription;
     private readonly IDisposable? _epochSubscription;
     private long _globalGeneration;
@@ -98,18 +96,8 @@ public sealed class UnmaskGrantResolver : IUnmaskGrantResolver, IGovernanceCache
         _time = timeProvider ?? TimeProvider.System;
         _cache = new BoundedCache<CacheKey, CachedCoverage>(DefaultCapacity, _maxTtl, _time);
 
-        _changeSubscription = changeNotifier?.Subscribe(OnChange);
-        _epochSubscription = _epochProvider.OnTenantEpochAdvanced(tenantId =>
-        {
-            if (string.IsNullOrEmpty(tenantId))
-            {
-                InvalidateAll();
-            }
-            else
-            {
-                InvalidateAll();
-            }
-        });
+        _changeSubscription = changeNotifier?.Subscribe(_ => InvalidateAll());
+        _epochSubscription = _epochProvider.OnEpochAdvanced(InvalidateAll);
     }
 
     public async ValueTask<UnmaskCoverage> ResolveAsync(
@@ -129,13 +117,12 @@ public sealed class UnmaskGrantResolver : IUnmaskGrantResolver, IGovernanceCache
             for (var attempt = 0; attempt < 2; attempt++)
             {
                 var startGlobalGen = Volatile.Read(ref _globalGeneration);
-                var startTenantGen = _tenantGenerations.GetValueOrDefault(tenantKey);
                 var epoch = await _epochProvider.GetEpochAsync(ct).ConfigureAwait(false);
                 var key = new CacheKey(table, subjectKey, epoch);
 
                 if (_cache.TryGet(key, out var cached))
                 {
-                    if (!IsExpired(cached) && IsSameGeneration(startGlobalGen, startTenantGen))
+                    if (!IsExpired(cached) && IsSameGeneration(startGlobalGen))
                     {
                         return cached.Coverage;
                     }
@@ -144,7 +131,7 @@ public sealed class UnmaskGrantResolver : IUnmaskGrantResolver, IGovernanceCache
                 }
 
                 var entry = await LoadAsync(subjects, table, ct).ConfigureAwait(false);
-                if (!IsSameGeneration(startGlobalGen, startTenantGen))
+                if (!IsSameGeneration(startGlobalGen))
                 {
                     if (attempt == 0)
                     {
@@ -242,9 +229,8 @@ public sealed class UnmaskGrantResolver : IUnmaskGrantResolver, IGovernanceCache
         return entry.EarliestValidTo is { } validTo && _time.GetUtcNow() >= validTo;
     }
 
-    private bool IsSameGeneration(string tenantKey, long startGlobalGen, long startTenantGen) =>
-        Volatile.Read(ref _globalGeneration) == startGlobalGen
-        && _tenantGenerations.GetValueOrDefault(tenantKey) == startTenantGen;
+    private bool IsSameGeneration(long startGlobalGen) =>
+        Volatile.Read(ref _globalGeneration) == startGlobalGen;
 
     private static string BuildSubjectKey(IReadOnlyCollection<Sid> subjects)
     {
@@ -257,17 +243,5 @@ public sealed class UnmaskGrantResolver : IUnmaskGrantResolver, IGovernanceCache
 
         Array.Sort(values, StringComparer.OrdinalIgnoreCase);
         return string.Join('|', values);
-    }
-
-    private void OnChange(GovernanceChangeEvent change)
-    {
-        if (change.IsFullInvalidation)
-        {
-            InvalidateAll();
-        }
-        else
-        {
-            InvalidateAll();
-        }
     }
 }

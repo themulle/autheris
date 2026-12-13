@@ -63,8 +63,6 @@ public sealed class LineageImpactAnalyzerService : ILineageImpactAnalyzerService
         ArgumentNullException.ThrowIfNull(callerContext);
 
         var consent = await _consentRepo.GetConsentByIdAsync(consentId, ct).ConfigureAwait(false);
-        // BOLA / Cross-tenant protection: reject if consent belongs to a different tenant
-        // M-15: No exception for consents without a tenant (previously visible across tenants).
         if (consent == null)
         {
             throw new KeyNotFoundException($"Consent with ID '{consentId}' not found.");
@@ -77,12 +75,11 @@ public sealed class LineageImpactAnalyzerService : ILineageImpactAnalyzerService
         }
 
         var rootTableId = consent.TableIdentifier.ToString();
-        GatewayDiagnostics.SetSafeTag(activity, "Lineage.Traverse", "tenant.id");
         GatewayDiagnostics.SetSafeTag(activity, "Lineage.Traverse", "root.node_id", rootTableId);
 
         // Zero-trust column authorization for ownerEmail:
-        // Only GovernanceAdmin, ClusterAdmin, or the registered Data Owner of the affected table may see emails
-        bool canViewEmail = callerContext.IsGovernanceAdmin || callerContext.IsClusterAdmin;
+        // Only GovernanceAdmin, GatewayAdmin, or the registered Data Owner of the affected table may see emails
+        bool canViewEmail = callerContext.IsGovernanceAdmin || IsGatewayAdmin(callerContext);
         if (!canViewEmail)
         {
             canViewEmail = await _ownershipRepo.IsAuthorizedApproverForTableAsync(consent.TableIdentifier, callerContext.UserSid, ct).ConfigureAwait(false);
@@ -189,7 +186,7 @@ public sealed class LineageImpactAnalyzerService : ILineageImpactAnalyzerService
         bool canViewEmail = false;
         if (callerContext != null)
         {
-            canViewEmail = callerContext.IsGovernanceAdmin || callerContext.IsClusterAdmin;
+            canViewEmail = callerContext.IsGovernanceAdmin || IsGatewayAdmin(callerContext);
             if (!canViewEmail)
             {
                 canViewEmail = await _ownershipRepo.IsAuthorizedApproverForTableAsync(table, callerContext.UserSid, ct).ConfigureAwait(false);
@@ -439,6 +436,9 @@ public sealed class LineageImpactAnalyzerService : ILineageImpactAnalyzerService
 
         return await _ownershipRepo.IsAuthorizedApproverForTableAsync(table, callerContext.UserSid, ct).ConfigureAwait(false);
     }
+
+    private static bool IsGatewayAdmin(CallerSecurityContext callerContext) =>
+        callerContext.Roles.Any(Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdminRole);
 
     public sealed class LineagePathNode(string nodeId, LineagePathNode? parent)
     {

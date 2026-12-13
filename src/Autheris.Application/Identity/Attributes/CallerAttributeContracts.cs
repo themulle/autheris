@@ -183,13 +183,13 @@ public interface ICallerAttributeResolver
     ValueTask<CallerAttributeSet> ResolveAsync(CallerSubject subject, IReadOnlyCollection<string> names, CancellationToken ct);
 }
 
-/// <summary>Immutable view of the active registry; definitions of other tenants are never returned.</summary>
+/// <summary>Immutable view of the active registry.</summary>
 public sealed class CallerAttributeSnapshot
 {
     public static readonly CallerAttributeSnapshot Empty = new(0, [], []);
 
-    private readonly FrozenDictionary<(string Tenant, string Name), CallerAttributeDefinition> _definitions;
-    private readonly FrozenDictionary<(string Tenant, string Application, string Name), IReadOnlyList<string>> _serviceSets;
+    private readonly FrozenDictionary<string, CallerAttributeDefinition> _definitions;
+    private readonly FrozenDictionary<(string Application, string Name), IReadOnlyList<string>> _serviceSets;
 
     public CallerAttributeSnapshot(long generation, IEnumerable<CallerAttributeDefinition> activeDefinitions, IEnumerable<ServiceAttributeSet> activeServiceSets)
     {

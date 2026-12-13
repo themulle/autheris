@@ -28,11 +28,10 @@ public enum AuditReadOutcome
 }
 
 /// <param name="Caller">The resolved principal; owner membership is evaluated for it only.</param>
-/// <param name="Tenant">Tenant derived server-side (never taken from the request body).</param>
-/// <param name="TenantWide">True for Data Governance, Security Auditor and canonical ClusterAdmin; false for an owner-group member.</param>
+/// <param name="FullScope">True for Data Governance, Security Auditor and GatewayAdmin; false for an owner-group member.</param>
 public sealed record AuditReadRequest(
     SecurityPrincipalContext Caller,
-    bool TenantWide,
+    bool FullScope,
     string? TargetTable,
     string? Actor,
     DateTimeOffset? Since,
@@ -51,7 +50,7 @@ public sealed record AuditReadResult(
 }
 
 /// <summary>
-/// Scoped audit read: tenant-wide callers see their tenant, owner-group members only entries of objects in the containers whose owner group
+/// Scoped audit read: full-scope callers see every entry, owner-group members only entries of objects in the containers whose owner group
 /// they belong to. A view or cursor can only narrow the scope; the page size is bounded by the configured maximum.
 /// </summary>
 public sealed class AuditReadService(
@@ -86,7 +85,7 @@ public sealed class AuditReadService(
         string? singleTable = string.IsNullOrWhiteSpace(request.TargetTable) ? null : request.TargetTable;
         IReadOnlyCollection<string>? scopedTables = null;
         var scopeTruncated = false;
-        if (!request.TenantWide)
+        if (!request.FullScope)
         {
             var scope = await ResolveOwnedObjectsAsync(request.Caller, ct).ConfigureAwait(false);
             var owned = scope.Objects;
@@ -167,13 +166,13 @@ public sealed class AuditReadService(
     }
 
     /// <summary>
-    /// Runs only the authorization step of <see cref="ReadAsync"/>: tenant-wide callers pass, an owner-group member needs at least one owned
+    /// Runs only the authorization step of <see cref="ReadAsync"/>: full-scope callers pass, an owner-group member needs at least one owned
     /// object and, when a single table is requested, ownership of that table. It reads no audit rows and ignores view, cursor and paging input.
     /// </summary>
     public async Task<bool> CanReadAsync(AuditReadRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (request.TenantWide)
+        if (request.FullScope)
         {
             return true;
         }
@@ -298,8 +297,7 @@ public sealed class AuditReadService(
     private static string ScopeTag(AuditReadRequest request, AuditReadView view, IReadOnlyCollection<string>? scopedTables, string? singleTable)
     {
         var sb = new StringBuilder()
-            .Append().Append('|')
-            .Append(request.TenantWide ? "wide" : "owner").Append('|')
+            .Append(request.FullScope ? "wide" : "owner").Append('|')
             .Append(view).Append('|')
             .Append(singleTable?.ToLowerInvariant()).Append('|')
             .Append(request.Actor).Append('|')

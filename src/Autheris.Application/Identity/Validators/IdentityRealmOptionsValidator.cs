@@ -2,8 +2,6 @@ namespace Autheris.Application.Identity.Validators;
 
 using System;
 using System.ComponentModel.DataAnnotations;
-using Autheris.Domain.Common;
-using Autheris.Domain.Identity;
 using Autheris.Domain.Options.Security;
 using Microsoft.Extensions.Options;
 
@@ -26,11 +24,6 @@ public sealed class IdentityRealmOptionsValidator : IValidateOptions<IdentityRea
     public static void Validate(IdentityRealmsOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
-        if (workforceCorporateTenantId.HasValue)
-        {
-        }
-
-        // 1. Validate all tenant IDs across all realms and collect workforce tenants
         foreach (var (realmId, config) in options.Realms)
         {
             if (config.Scim is not null)
@@ -48,66 +41,6 @@ public sealed class IdentityRealmOptionsValidator : IValidateOptions<IdentityRea
                 }
             }
 
-            if (!string.IsNullOrWhiteSpace(config.FixedTenantId))
-            {
-                if (!TenantId.TryParse(config.FixedTenantId, out var fixedId))
-                {
-                    throw new ValidationException($"FixedTenantId '{config.FixedTenantId}' in realm '{realmId}' is not a valid tenant id.");
-                }
-
-                if (config.Kind is IdentityRealmKind.EntraWorkforce or IdentityRealmKind.Adfs or IdentityRealmKind.Kerberos ||
-                    string.Equals(realmId, "workforce-entra", StringComparison.OrdinalIgnoreCase))
-                {
-                }
-            }
-
-            if (config.TenantClaimMapping != null)
-            {
-                foreach (var (_, mappedVal) in config.TenantClaimMapping)
-                {
-                    if (!TenantId.TryParse(mappedVal, out var mappedId))
-                    {
-                        throw new ValidationException($"Mapped tenant id '{mappedVal}' in realm '{realmId}' is not a valid tenant id.");
-                    }
-
-                    if (config.Kind is IdentityRealmKind.EntraWorkforce or IdentityRealmKind.Adfs or IdentityRealmKind.Kerberos ||
-                        string.Equals(realmId, "workforce-entra", StringComparison.OrdinalIgnoreCase))
-                    {
-                    }
-                }
-            }
-        }
-
-        // 2. Enforce customer realms cannot bind to workforce tenants
-        foreach (var (realmId, config) in options.Realms)
-        {
-            if (config.Kind is IdentityRealmKind.EntraExternalId or IdentityRealmKind.AzureAdB2C or IdentityRealmKind.Customer)
-            {
-                if (!string.IsNullOrWhiteSpace(config.FixedTenantId) && TenantId.TryParse(config.FixedTenantId, out var fixedTenant))
-                {
-                    if (workforceTenants.Contains(fixedTenant))
-                    {
-                        throw new ValidationException(
-                            $"Customer Realm '{realmId}' (Kind: {config.Kind}) cannot be configured with TenantBinding targeting the workforce tenant '{fixedTenant.Value}' (SEC-SC-21).");
-                    }
-                }
-
-                if (config.TenantClaimMapping != null)
-                {
-                    foreach (var (_, mappedVal) in config.TenantClaimMapping)
-                    {
-                        if (TenantId.TryParse(mappedVal, out var mappedTenant) && workforceTenants.Contains(mappedTenant))
-                        {
-                            throw new ValidationException(
-                                $"Customer Realm '{realmId}' (Kind: {config.Kind}) cannot be configured with TenantBinding targeting the workforce tenant '{mappedTenant.Value}' (SEC-SC-21).");
-                        }
-                    }
-                }
-            }
-        }
-
-        foreach (var (realmId, config) in options.Realms)
-        {
             foreach (var roleName in config.AllowedGatewayRoles ?? [])
             {
                 if (!SubjectRoleMapper.TryParseRoleName(roleName, out _))
@@ -135,23 +68,6 @@ public sealed class IdentityRealmOptionsValidator : IValidateOptions<IdentityRea
                                 $"Authentication:Realms:Realms:{realmId}:SubjectRoles:{i}:Roles contains an unknown, removed, or numeric gateway role name '{entryRole}'.");
                         }
                     }
-                }
-            }
-        }
-    }
-
-    public static void ValidateRealm(IdentityRealm realm)
-    {
-        ArgumentNullException.ThrowIfNull(realm);
-
-        if (realm.Kind is IdentityRealmKind.EntraExternalId or IdentityRealmKind.AzureAdB2C or IdentityRealmKind.Customer)
-        {
-            if (realm.TenantBinding.FixedTenantId.HasValue)
-            {
-                if (workforceCorporateTenantId.HasValue)
-                {
-                    throw new ValidationException(
-                        $"Customer Realm '{realm.RealmId}' (Kind: {realm.Kind}) cannot be configured with TenantBinding targeting the workforce tenant '' (SEC-SC-21).");
                 }
             }
         }

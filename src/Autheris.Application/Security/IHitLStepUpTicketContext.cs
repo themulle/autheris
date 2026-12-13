@@ -41,7 +41,7 @@ public sealed class HitLStepUpTicketContext : IHitLStepUpTicketContext, IDisposa
     private readonly Func<string?>? _headerTicketResolver;
     private readonly object _sync = new();
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private readonly HashSet<(string TenantId, string RequesterSid, TableIdentifier Table)> _satisfiedInScope = new(ScopeKeyComparer.Instance);
+    private readonly HashSet<(string RequesterSid, TableIdentifier Table)> _satisfiedInScope = new(ScopeKeyComparer.Instance);
     private string? _explicitTicketId;
     private string? _operationSurface;
     private string? _canonicalPayload;
@@ -122,21 +122,19 @@ public sealed class HitLStepUpTicketContext : IHitLStepUpTicketContext, IDisposa
     public void Dispose() => _gate.Dispose();
 
     /// <summary>
-    /// Tenant is compared trimmed and case-insensitively, the subject trimmed and ordinal (matching the approval service binding), so that the MCP guardrail (session strings) and the
+    /// The subject is compared trimmed and ordinal (matching the approval service binding), so that the MCP guardrail (session strings) and the
     /// data services (principal claims) recognize the same request scope.
     /// </summary>
-    private sealed class ScopeKeyComparer : IEqualityComparer<(string TenantId, string RequesterSid, TableIdentifier Table)>
+    private sealed class ScopeKeyComparer : IEqualityComparer<(string RequesterSid, TableIdentifier Table)>
     {
         public static readonly ScopeKeyComparer Instance = new();
 
-        public bool Equals((string TenantId, string RequesterSid, TableIdentifier Table) x, (string TenantId, string RequesterSid, TableIdentifier Table) y) =>
-            string.Equals(x.TenantId?.Trim(), y.TenantId?.Trim(), StringComparison.OrdinalIgnoreCase) &&
+        public bool Equals((string RequesterSid, TableIdentifier Table) x, (string RequesterSid, TableIdentifier Table) y) =>
             string.Equals(x.RequesterSid?.Trim(), y.RequesterSid?.Trim(), StringComparison.Ordinal) &&
             x.Table.Equals(y.Table);
 
-        public int GetHashCode((string TenantId, string RequesterSid, TableIdentifier Table) obj) =>
+        public int GetHashCode((string RequesterSid, TableIdentifier Table) obj) =>
             HashCode.Combine(
-                StringComparer.OrdinalIgnoreCase.GetHashCode(obj.TenantId?.Trim() ?? string.Empty),
                 StringComparer.Ordinal.GetHashCode(obj.RequesterSid?.Trim() ?? string.Empty),
                 obj.Table);
     }

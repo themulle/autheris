@@ -176,7 +176,7 @@ public sealed class GovernanceDomainEndpointsAuthorizationTests
             ?.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
         (await service.SetTableProtectionAsync(
             Autheris.Application.Governance.Classification.ColumnClassificationCaller.Manual(
-                itHttp.GetSecurityContext(), Autheris.Application.Policy.Classification.ClassificationAdminScope.Tenant), tableRef.ToString(), ProtectionClass.Internal, null)).Status.ShouldBe(DomainServiceStatus.Forbidden);
+                itHttp.GetSecurityContext(), Autheris.Application.Policy.Classification.ClassificationAdminScope.Local), tableRef.ToString(), ProtectionClass.Internal, null)).Status.ShouldBe(DomainServiceStatus.Forbidden);
 
         var govHttp = HttpFor(GovSid.Value, "GovernanceAdmin", ifMatch: "\"1\"");
         (await GovernanceDomainEndpoints.DeleteDomainAsync(govHttp, Guid.Empty, service, CancellationToken.None) as IStatusCodeHttpResult)

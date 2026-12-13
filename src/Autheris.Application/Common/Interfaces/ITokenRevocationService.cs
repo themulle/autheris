@@ -106,21 +106,31 @@ public static class TokenRevocationKeys
         {
             AddKey(keys, subject);
         }
-        try
+
+        // Review E-8: a revocation by a non-GatewayAdmin administrator writes the non-admin key: it matches every token of the subject
+        // except a GatewayAdmin token (only a GatewayAdmin can lock out a GatewayAdmin).
+        if (!Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(principal))
         {
-        }
-        catch (Exception ex) when (ex is System.Security.SecurityException or Autheris.Domain.Exceptions.GatewaySecurityException)
-        {
+            foreach (var value in new[] { jti, sid }.Concat(subjects))
+            {
+                if (!string.IsNullOrWhiteSpace(value))
+                {
+                    AddKey(keys, NonAdminScoped(value));
+                }
+            }
         }
 
         return keys;
     }
 
-    /// <summary>Review E-8: revocation key that only applies to tokens of <paramref name="tenant"/>.</summary>
-    public static string TenantScoped(string subjectOrJti)
+    /// <summary>The prefix of a non-admin scoped revocation key.</summary>
+    public const string NonAdminPrefix = "NONADMIN|";
+
+    /// <summary>Review E-8: revocation key that applies to every token of the subject except a GatewayAdmin token.</summary>
+    public static string NonAdminScoped(string subjectOrJti)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(subjectOrJti);
-        return Normalize($"TENANT|{subjectOrJti.Trim()}");
+        return Normalize(NonAdminPrefix + subjectOrJti.Trim());
     }
 
     /// <summary>

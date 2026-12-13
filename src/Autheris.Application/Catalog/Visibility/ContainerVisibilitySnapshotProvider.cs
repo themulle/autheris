@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Security.Claims;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Governance.Caching;
@@ -22,7 +21,7 @@ public interface IContainerVisibilitySnapshotProvider
 }
 
 /// <summary>
-/// Caches snapshots per <c>(tenant, subject set, capacity flags, governance epoch)</c> with a bounded TTL (at most the governance
+/// Caches snapshots per <c>(subject set, capacity flags, governance epoch)</c> with a bounded TTL (at most the governance
 /// maximum, never longer than the earliest grant expiry). Degraded group resolution yields a snapshot without grants and ownership.
 /// Failures are not cached.
 /// </summary>
@@ -31,7 +30,7 @@ public sealed class ContainerVisibilitySnapshotProvider : IContainerVisibilitySn
     private readonly IIndividualGrantLimits _grantLimits;
     private const int DefaultCapacity = 2048;
 
-    private readonly record struct CacheKey(string TenantId, string SubjectKey, bool IsGovernance, bool IsItAdmin, bool GroupsComplete, long GovernanceEpoch);
+    private readonly record struct CacheKey(string SubjectKey, bool IsGovernance, bool IsItAdmin, bool GroupsComplete, long GovernanceEpoch);
 
     private sealed record Cached(ContainerVisibilitySnapshot Snapshot, long CachedAtTimestamp, DateTimeOffset? EarliestValidTo);
 
@@ -47,7 +46,6 @@ public sealed class ContainerVisibilitySnapshotProvider : IContainerVisibilitySn
     private readonly TimeSpan _maxTtl;
     private readonly TimeProvider _time;
     private readonly BoundedCache<CacheKey, Cached> _cache;
-    private readonly ConcurrentDictionary<string, long> _tenantGenerations = new(StringComparer.Ordinal);
     private readonly IDisposable? _changeSubscription;
     private readonly IDisposable? _epochSubscription;
     private long _globalGeneration;
@@ -88,18 +86,8 @@ public sealed class ContainerVisibilitySnapshotProvider : IContainerVisibilitySn
         _time = timeProvider ?? TimeProvider.System;
         _cache = new BoundedCache<CacheKey, Cached>(DefaultCapacity, _maxTtl, _time);
 
-        _changeSubscription = changeNotifier?.Subscribe(OnChange);
-        _epochSubscription = _epochProvider.OnTenantEpochAdvanced(tenantId =>
-        {
-            if (string.IsNullOrEmpty(tenantId))
-            {
-                InvalidateAll();
-            }
-            else
-            {
-                InvalidateAll();
-            }
-        });
+        _changeSubscription = changeNotifier?.Subscribe(_ => InvalidateAll());
+        _epochSubscription = _epochProvider.OnEpochAdvanced(InvalidateAll);
     }
 
     public async ValueTask<ContainerVisibilitySnapshot> GetAsync(ClaimsPrincipal principal, CancellationToken ct = default)
@@ -143,13 +131,12 @@ public sealed class ContainerVisibilitySnapshotProvider : IContainerVisibilitySn
             for (var attempt = 0; attempt < 2; attempt++)
             {
                 var startGlobalGen = Volatile.Read(ref _globalGeneration);
-                var startTenantGen = _tenantGenerations.GetValueOrDefault(tenantKey);
                 var epoch = await _epochProvider.GetEpochAsync(ct).ConfigureAwait(false);
                 var key = new CacheKey(subjectKey, isGovernance, isItAdmin, groupsComplete, epoch);
 
                 if (_cache.TryGet(key, out var cached))
                 {
-                    if (!IsExpired(cached) && IsSameGeneration(startGlobalGen, startTenantGen))
+                    if (!IsExpired(cached) && IsSameGeneration(startGlobalGen))
                     {
                         return cached.Snapshot;
                     }
@@ -158,7 +145,7 @@ public sealed class ContainerVisibilitySnapshotProvider : IContainerVisibilitySn
                 }
 
                 var entry = await LoadAsync(subjects, groupsComplete, isGovernance, isItAdmin, ct).ConfigureAwait(false);
-                if (!IsSameGeneration(startGlobalGen, startTenantGen))
+                if (!IsSameGeneration(startGlobalGen))
                 {
                     if (attempt == 0)
                     {
@@ -320,9 +307,8 @@ public sealed class ContainerVisibilitySnapshotProvider : IContainerVisibilitySn
         _time.GetElapsedTime(entry.CachedAtTimestamp) >= _maxTtl
         || (entry.EarliestValidTo is { } validTo && _time.GetUtcNow() >= validTo);
 
-    private bool IsSameGeneration(string tenantKey, long startGlobalGen, long startTenantGen) =>
-        Volatile.Read(ref _globalGeneration) == startGlobalGen
-        && _tenantGenerations.GetValueOrDefault(tenantKey) == startTenantGen;
+    private bool IsSameGeneration(long startGlobalGen) =>
+        Volatile.Read(ref _globalGeneration) == startGlobalGen;
 
     private static string BuildSubjectKey(List<Sid> subjects)
     {
@@ -334,17 +320,5 @@ public sealed class ContainerVisibilitySnapshotProvider : IContainerVisibilitySn
 
         Array.Sort(values, StringComparer.OrdinalIgnoreCase);
         return string.Join('|', values);
-    }
-
-    private void OnChange(GovernanceChangeEvent change)
-    {
-        if (change.IsFullInvalidation)
-        {
-            InvalidateAll();
-        }
-        else
-        {
-            InvalidateAll();
-        }
     }
 }

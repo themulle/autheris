@@ -91,9 +91,8 @@ public static class DeputyRelationErrorCodes
 
 /// <summary>
 /// Reconciles externally sourced deputy relations (issue #1126). The full state of one source replaces the stored relations of that source
-/// in the caller's tenant (create, update, end missing) in one transaction together with one audit entry per change; other sources and
-/// tenants are never touched. A dry run returns the same diff without writing. Callers: the tenant-bound deputy sync right, or Data
-/// Governance of the tenant; IT administration has no access. Entries whose identities cannot be resolved (or that break a rule) are
+/// (create, update, end missing) in one transaction together with one audit entry per change; other sources are never touched. A dry
+/// run returns the same diff without writing. Callers: the deputy sync right, or Data Governance; IT administration has no access. Entries whose identities cannot be resolved (or that break a rule) are
 /// rejected and reported per entry; a rejected entry counts as absent, so an existing relation with its external id ends (fail closed).
 /// </summary>
 public sealed partial class DeputyRelationService
@@ -148,7 +147,7 @@ public sealed partial class DeputyRelationService
     /// <summary>True when <paramref name="source"/> is a valid source name.</summary>
     public static bool IsValidSource(string? source) => source is not null && SourcePattern().IsMatch(source);
 
-    /// <summary>Full-state reconciliation of <paramref name="source"/> in <paramref name="tenant"/>.</summary>
+    /// <summary>Full-state reconciliation of <paramref name="source"/>.</summary>
     public async Task<DeputyRelationResult> ReconcileAsync(
         SecurityPrincipalContext caller,
         bool holdsSyncRight,
@@ -265,14 +264,14 @@ public sealed partial class DeputyRelationService
     }
 
     /// <summary>
-    /// Reads relations. The deputy sync right and Data Governance read every relation of the tenant; an owner-group member reads the
+    /// Reads relations. The deputy sync right and Data Governance read every relation; an owner-group member reads the
     /// effective deputies of a container it owns (active relations whose principal is an owner-group member of that container).
     /// </summary>
     public async Task<DeputyRelationResult> ListAsync(
         SecurityPrincipalContext caller, bool holdsSyncRight, DeputyRelationQuery query, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(query);
-        if (!IsPersonOrSyncInTenant(caller))
+        if (!IsPersonOrSync(caller))
         {
             return DeputyRelationResult.Failed(DeputyRelationOutcome.Forbidden);
         }
@@ -568,12 +567,12 @@ string? identifier, Dictionary<string, (ResolvedDeputyIdentity?, DeputyIdentityF
     }
 
     /// <summary>
-    /// The capacity a caller reconciles with: the tenant-bound deputy sync right (checked by the caller of this service against the
-    /// authenticated tenant) or Data Governance of the tenant. Null otherwise; IT administration has no capacity here.
+    /// The capacity a caller reconciles with: the deputy sync right (checked by the caller of this service) or Data Governance. Null
+    /// otherwise; IT administration has no capacity here.
     /// </summary>
     private string? SyncCapacity(SecurityPrincipalContext? caller, bool holdsSyncRight)
     {
-        if (!IsPersonOrSyncInTenant(caller))
+        if (!IsPersonOrSync(caller))
         {
             return null;
         }
@@ -586,10 +585,9 @@ string? identifier, Dictionary<string, (ResolvedDeputyIdentity?, DeputyIdentityF
         return !IsDegraded(caller!) && _capabilities.IsGovernance(caller!.Principal) ? "GOVERNANCE" : null;
     }
 
-    private static bool IsPersonOrSyncInTenant(SecurityPrincipalContext? caller) =>
-        caller is not null && caller.IsAuthenticated && !caller.TenantClaimInvalid && caller.Principal is not null &&
-        !string.IsNullOrWhiteSpace(caller.UserSid.Value) &&
-        !string.IsNullOrWhiteSpace() && string.Equals(resolved.Value, StringComparison.OrdinalIgnoreCase);
+    private static bool IsPersonOrSync(SecurityPrincipalContext? caller) =>
+        caller is not null && caller.IsAuthenticated && caller.Principal is not null &&
+        !string.IsNullOrWhiteSpace(caller.UserSid.Value);
 
     private static bool IsDegraded(SecurityPrincipalContext caller) =>
         caller.GroupResolutionStatus != GroupResolutionStatus.Complete ||

@@ -112,7 +112,7 @@ public sealed partial class ProductSyncService(
     public async Task<ProductSyncResult> ApplyAsync(ProductSyncRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        await using var tenantLock = request.Caller is not null
+        await using var syncLock = request.Caller is not null
             ? await GitSyncTenantLock.Shared.AcquireAsync(ct).ConfigureAwait(false)
             : null;
 
@@ -564,10 +564,6 @@ public sealed partial class ProductSyncService(
             if (managesRegistry)
             {
                 _procedures!.TryGet(w.Entry!.Procedure!.Name, out previousRegistered);
-                if (previousRegistered?.Definition.TenantId is null)
-                {
-                    previousRegistered = null;
-                }
             }
         }
 
@@ -800,10 +796,6 @@ public sealed partial class ProductSyncService(
             if (managesRegistry)
             {
                 _procedures!.TryGet(w.Item.Name, out previousRegistered);
-                if (previousRegistered?.Definition.TenantId is null)
-                {
-                    previousRegistered = null;
-                }
             }
         }
 

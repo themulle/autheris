@@ -2,14 +2,13 @@ namespace Autheris.Application.Products;
 
 using System;
 using System.Security.Claims;
-using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 
 /// <summary>
 /// The identity a data product definition runs as in stage 1. Holding one is the only way to skip the consent decision of the base objects
 /// in the federation path, so it can only be created by <see cref="ProductLoadService"/> (internal constructor, enforced by an architecture
 /// test). It never skips admission, reserved names, the AST security visitor, read-only enforcement, timeouts, cost, row and byte limits
-/// or auditing, and it is bound to the tenant of the product.
+/// or auditing.
 /// </summary>
 public sealed class ProductDefiner
 {
@@ -20,7 +19,6 @@ public sealed class ProductDefiner
         Limits = limits;
         var identity = new ClaimsIdentity("ProductDefiner");
         identity.AddClaim(new Claim(ClaimTypes.PrimarySid, "product:" + product.Id.ToString("N")));
-        identity.AddClaim(new Claim("tid"));
         Principal = new ClaimsPrincipal(identity);
     }
 

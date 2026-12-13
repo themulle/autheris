@@ -10,7 +10,7 @@ using Autheris.Application.VirtualFilters;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 
-/// <summary>What the reconciler knows about one table for one tenant: metadata, effective protection and tenant-scoped classifications.</summary>
+/// <summary>What the reconciler knows about one table: metadata, effective protection and local-scope classifications.</summary>
 public sealed record UcTableFacts(TableMetadata? Table, EffectiveProtection? Protection, bool HasColumnClassifications);
 
 /// <summary>
@@ -21,10 +21,10 @@ public interface IUcTableContextSource
 {
     Task<UcTableFacts> GetTableAsync(TableIdentifier table, CancellationToken ct);
 
-    /// <summary>The active pattern consents of the tenant (their denies can cover a provisioned table).</summary>
+    /// <summary>The active pattern consents (their denies can cover a provisioned table).</summary>
     Task<IReadOnlyList<Consent>> GetActivePatternConsentsAsync(DateTimeOffset now, CancellationToken ct);
 
-    /// <summary>Whether a virtual filter profile of the tenant may narrow rows.</summary>
+    /// <summary>Whether a virtual filter profile may narrow rows.</summary>
     Task<bool> HasMandatoryRowFiltersAsync(CancellationToken ct);
 }
 
@@ -49,8 +49,8 @@ public sealed class UcTableContextSource(
         var classified = false;
         if (columnIds.Count > 0)
         {
-            var assigned = await classifications.GetColumnClassificationsBatchAsync(columnIds, ct).ConfigureAwait(false);
-            var overrides = await classifications.GetColumnMaskOverridesBatchAsync(columnIds, ct).ConfigureAwait(false);
+            var assigned = await classifications.GetColumnClassificationsBatchAsync(columnIds, ClassificationScopes.Local, ct).ConfigureAwait(false);
+            var overrides = await classifications.GetColumnMaskOverridesBatchAsync(columnIds, ClassificationScopes.Local, ct).ConfigureAwait(false);
             classified = assigned.Values.Any(rows => rows.Count > 0) || overrides.Values.Any(rows => rows.Count > 0);
         }
 

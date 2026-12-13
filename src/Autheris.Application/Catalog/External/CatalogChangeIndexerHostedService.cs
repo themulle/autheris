@@ -19,7 +19,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
 /// <summary>
-/// Periodically (every 60 s) and on catalog-change signals hashes each tenant's in-scope catalog objects,
+/// Periodically (every 60 s) and on catalog-change signals hashes the in-scope catalog objects,
 /// updating <c>CATALOG_OBJECT_VERSIONS</c> and appending monotonic rows to <c>CATALOG_CHANGES</c>.
 /// </summary>
 public sealed class CatalogChangeIndexerHostedService : BackgroundService
@@ -30,7 +30,6 @@ public sealed class CatalogChangeIndexerHostedService : BackgroundService
     private readonly IConsentRepository _consentRepository;
     private readonly IContainerOwnership _ownershipRepository;
     private readonly ICatalogChangeStore _changeStore;
-    private readonly IOptions<GatewayOptions> _gatewayOptions;
     private readonly IDiscoveryArtifactStore? _artifactStore;
     private readonly ICatalogChangedSignal? _signal;
     private readonly IEventBus? _eventBus;
@@ -66,7 +65,7 @@ public sealed class CatalogChangeIndexerHostedService : BackgroundService
         _consentRepository = consentRepository ?? throw new ArgumentNullException(nameof(consentRepository));
         _ownershipRepository = ownershipRepository ?? throw new ArgumentNullException(nameof(ownershipRepository));
         _changeStore = changeStore ?? throw new ArgumentNullException(nameof(changeStore));
-        _gatewayOptions = gatewayOptions ?? throw new ArgumentNullException(nameof(gatewayOptions));
+        ArgumentNullException.ThrowIfNull(gatewayOptions);
         _artifactStore = artifactStore;
         _signal = signal;
         _eventBus = eventBus;
@@ -154,17 +153,10 @@ public sealed class CatalogChangeIndexerHostedService : BackgroundService
             new CatalogTableQuery(IncludeInactive: false),
             static t => t.Table.IsActive,
             ct: ct).ConfigureAwait(false);
-        int changesWritten = 0;
-
-        foreach (var tenantId in tenants)
-        {
-            changesWritten += await IndexTenantAsync(allTables, ct).ConfigureAwait(false);
-        }
-
-        return changesWritten;
+        return await IndexCatalogAsync(allTables, ct).ConfigureAwait(false);
     }
 
-    public async Task<int> IndexTenantAsync(
+    public async Task<int> IndexCatalogAsync(
         IReadOnlyList<TableMetadata>? preloadedTables = null,
         CancellationToken ct = default)
     {
@@ -173,6 +165,7 @@ public sealed class CatalogChangeIndexerHostedService : BackgroundService
             new CatalogTableQuery(IncludeInactive: false),
             static t => t.Table.IsActive,
             ct: ct).ConfigureAwait(false);
+        var virtualFiltered = DiscoveryScope.DropForeignVirtualTables(allTables);
         var inScope = await _visibilityEvaluator.FilterInScopeAsync(virtualFiltered, _consentRepository, ct).ConfigureAwait(false);
         var activeTables = new List<TableMetadata>(inScope);
         var inScopeIds = new HashSet<TableIdentifier>(inScope.Count);
@@ -213,7 +206,7 @@ public sealed class CatalogChangeIndexerHostedService : BackgroundService
 
             var owners = ownersByTable.TryGetValue(table.Identifier, out var list) ? list : Array.Empty<ContainerOwnerEntry>();
             var artifacts = artifactsByTable is not null && artifactsByTable.TryGetValue(table.Table.Id, out var tableArtifacts)
-                ? DiscoveryTenantScope.SelectPrimaryArtifact(tableArtifacts)
+                ? DiscoveryScope.SelectPrimaryArtifact(tableArtifacts)
                 : null;
             var protection = prefetchedProtections is not null && prefetchedProtections.TryGetValue(table.Identifier, out var preloaded)
                 ? preloaded
@@ -278,9 +271,7 @@ public sealed class CatalogChangeIndexerHostedService : BackgroundService
             var products = await _productRepository.ListProductsAsync(null, IGovernanceDomainRepository.MaxPageSize, ct).ConfigureAwait(false);
             foreach (var product in products)
             {
-                {
-                    ownContainers.Add(new ContainerRef(ContainerKind.DataProduct, product.Id));
-                }
+                ownContainers.Add(new ContainerRef(ContainerKind.DataProduct, product.Id));
             }
         }
 

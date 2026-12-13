@@ -22,7 +22,7 @@ public sealed class UsageGroupNameResolver : IUsageGroupNameResolver
 
     private readonly IOptions<UsageAccountingOptions> _options;
     private readonly IScimGroupStore? _groupStore;
-    private readonly BoundedCache<(string TenantId, string GroupSid), string> _cache;
+    private readonly BoundedCache<string, string> _cache;
 
     public UsageGroupNameResolver(
         IOptions<UsageAccountingOptions> options,
@@ -31,7 +31,7 @@ public sealed class UsageGroupNameResolver : IUsageGroupNameResolver
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _groupStore = groupStore;
-        _cache = new BoundedCache<(string TenantId, string GroupSid), string>(
+        _cache = new BoundedCache<string, string>(
             CacheCapacity,
             CacheTtl,
             timeProvider ?? TimeProvider.System);

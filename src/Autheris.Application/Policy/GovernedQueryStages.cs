@@ -35,7 +35,7 @@ public enum AuditTier
 /// the shared pipeline stages of every governed read adapter (REST datasets, GraphQL flat and tree reads,
 /// OData, MCP, connectors, procedures): the authorization stage and the audit shape.
 /// <para>
-/// Authorization: one place evaluates the unified decision point and applies the non-canonical ClusterAdmin fail-closed check
+/// Authorization: one place evaluates the unified decision point and applies the non-canonical gateway administrator fail-closed check
 /// (<see cref="EnsureCanonicalClusterAdminClaim"/>), so that no adapter can forget it.
 /// </para>
 /// <para>
@@ -48,23 +48,23 @@ public static class GovernedQueryStages
     // ---------------------------------------------------------------- authorization
 
     /// <summary>
-    /// WP-X0n / the unified decision point drops a ClusterAdmin role claim of a non-canonical principal while the
+    /// WP-X0n / the unified decision point drops a GatewayAdmin role claim of a non-canonical principal while the
     /// governed compiler keeps every role claim. That one input difference fails closed here, before any read.
     /// </summary>
-    /// <exception cref="UnauthorizedAccessException">The principal carries a ClusterAdmin role claim without being a canonical cluster admin.</exception>
+    /// <exception cref="UnauthorizedAccessException">The principal carries a GatewayAdmin role claim without being a canonical gateway administrator.</exception>
     public static void EnsureCanonicalClusterAdminClaim(ClaimsPrincipal user, TableIdentifier table)
     {
         ArgumentNullException.ThrowIfNull(user);
-        if (user.GetUserRoles().Any(ClusterAdminPolicy.IsClusterAdminRole) && !GatewayAdminPolicy.IsGatewayAdmin(user))
+        if (user.GetUserRoles().Any(GatewayAdminPolicy.IsGatewayAdminRole) && !GatewayAdminPolicy.IsGatewayAdmin(user))
         {
             throw new UnauthorizedAccessException(
-                $"Access to table '{table.ToQualifiedName()}' is forbidden: the cluster administrator role claim is not canonical.");
+                $"Access to table '{table.ToQualifiedName()}' is forbidden: the gateway administrator role claim is not canonical.");
         }
     }
 
     /// <summary>
     /// Evaluates the access decision point for one table and fails closed: a denied decision and a non-canonical
-    /// ClusterAdmin claim both throw <see cref="UnauthorizedAccessException"/>. Returns the allowed decision.
+    /// GatewayAdmin claim both throw <see cref="UnauthorizedAccessException"/>. Returns the allowed decision.
     /// </summary>
     public static async Task<TableAccessDecision> AuthorizeTableAsync(
         Autheris.Application.Policy.Pdp.IAccessDecisionPoint pdp,

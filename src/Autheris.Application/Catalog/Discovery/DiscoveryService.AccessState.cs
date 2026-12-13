@@ -121,7 +121,7 @@ public sealed partial class DiscoveryService
 
     /// <summary>
     /// The grant sources of the caller, read once per scope: every table is a candidate when consent is bypassed, otherwise the tables an
-    /// active Allow read consent of the caller (user SIDs and group SIDs, caller tenant) targets, directly or by a pattern grant (never a hidden
+    /// active Allow read consent of the caller (user SIDs and group SIDs) targets, directly or by a pattern grant (never a hidden
     /// table by pattern). Zero trust: the consent resolver denies a read without such a consent, and an access profile never creates an allow
     /// (SR-M-07), so no other table can be granted. The decision point still decides every candidate; the set only spares it the tables it
     /// cannot allow.
@@ -250,7 +250,7 @@ public sealed partial class DiscoveryService
     private static DateTimeOffset Min(DateTimeOffset a, DateTimeOffset b) => a < b ? a : b;
 
     /// <summary>
-    /// Issue #1044: the view cache key of the caller (tenant, user, channel and a hash over every claim except per-token bookkeeping the
+    /// Issue #1044: the view cache key of the caller (user, channel and a hash over every claim except per-token bookkeeping the
     /// policy never reads), or null when the view must not be cached: no cache, a stale view found by the page guard, or degraded group
     /// resolution. The cache itself refuses while its invalidation signal is degraded or authorization hooks are active.
     /// </summary>
@@ -414,7 +414,7 @@ public sealed partial class DiscoveryService
             ? ClassificationAccessResolver.BuiltInCatalog().Definitions
             : colPrefetch?.CatalogFor(prefetchNow)?.Definitions
               ?? ClassificationHierarchyValidator.ResolveEffective(
-                  await _classificationRepository.GetClassificationsAsync(includeInactive: true, ct).ConfigureAwait(false));
+                  await _classificationRepository.GetClassificationsAsync(ClassificationScopes.Local, includeInactive: true, ct).ConfigureAwait(false));
         var docLinks = await LoadDocumentLinksAsync(uncachedTables, ct).ConfigureAwait(false);
         var unclassifiedColumns = _classificationRepository is null
             ? []
@@ -422,7 +422,7 @@ public sealed partial class DiscoveryService
                 .SelectMany(static t => t.Columns.Where(c => !c.DiscoveryHidden && !t.ColumnClassifications.ContainsKey(c.ColumnName)))
                 .Select(static c => c.Id.ToString()).Distinct().ToList();
         var classificationsByColumnId = await ResolveUnclassifiedColumnsAsync(unclassifiedColumns, colPrefetch, prefetchNow, ct).ConfigureAwait(false);
-        AccessPolicy? tenantPolicy = _accessPolicySettings is null ? null : await _accessPolicySettings.GetEffectiveAsync(ct).ConfigureAwait(false);
+        AccessPolicy? accessPolicy = _accessPolicySettings is null ? null : await _accessPolicySettings.GetEffectiveAsync(ct).ConfigureAwait(false);
         var batchProtections = await ResolveBatchProtectionsWithPrefetchAsync(uncachedTables, pdp?.LastProtectionPrefetch, prefetchNow, ct).ConfigureAwait(false);
 
         var artifactsByTableId = _artifactStore is null
@@ -448,8 +448,8 @@ public sealed partial class DiscoveryService
                 ?? allArtifacts.FirstOrDefault(a => a.Provenance != ArtifactProvenance.Import);
             var importArtifact = allArtifacts.FirstOrDefault(a => a.Provenance == ArtifactProvenance.Import && !string.IsNullOrWhiteSpace(a.SamplesJson));
             var importSamplesAvailable = importArtifact is not null
-                && (tenantPolicy?.ServeImportSamples ?? true)
-                && !(tenantPolicy?.QuarantineSuspectedPiiSamples == true && CatalogPiiDetector.JsonHasSuspectedPii(importArtifact.SamplesJson));
+                && (accessPolicy?.ServeImportSamples ?? true)
+                && !(accessPolicy?.QuarantineSuspectedPiiSamples == true && CatalogPiiDetector.JsonHasSuspectedPii(importArtifact.SamplesJson));
             if (importSamplesAvailable && !decision.IsAllowed)
             {
                 // Same rule as the samples route: no import preview for a caller without access when some reader's rows are restricted.
@@ -597,7 +597,7 @@ List<string> columnIds, ColumnPolicyRowPrefetch? colPrefetch, DateTimeOffset now
             foreach (var id in columnIds) { var rows = colPrefetch.ClassificationsOf(id); if (rows.Count > 0) dict[id] = rows; }
             return dict;
         }
-        return await _classificationRepository!.GetColumnClassificationsBatchAsync(columnIds, ct).ConfigureAwait(false);
+        return await _classificationRepository!.GetColumnClassificationsBatchAsync(columnIds, ClassificationScopes.Local, ct).ConfigureAwait(false);
     }
 
     private async ValueTask<IReadOnlyDictionary<TableIdentifier, EffectiveProtection>?> ResolveBatchProtectionsWithPrefetchAsync(

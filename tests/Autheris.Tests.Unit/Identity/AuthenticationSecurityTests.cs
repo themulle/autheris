@@ -618,7 +618,7 @@ public class AuthenticationSecurityTests
         identity.AddClaim(new Claim(ClaimTypes.Role, roleName));
         var principal = new ClaimsPrincipal(identity);
 
-        var isGlobalGov = Autheris.Api.Endpoints.EndpointSecurity.IsGlobalGovernanceAdmin(principal);
+        var isGlobalGov = Autheris.Api.Endpoints.EndpointSecurity.IsGatewayAdmin(principal);
         isGlobalGov.ShouldBe(expectedGlobalGov);
     }
 }

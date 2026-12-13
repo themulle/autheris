@@ -26,14 +26,11 @@ public sealed class GovernanceCapabilities(
     private readonly IDataProductRepository? _productRepository = productRepository;
 
     public bool IsGovernance(ClaimsPrincipal? principal) =>
-        HasTenantBoundAdminRole(principal, GatewayRole.GovernanceAdmin);
+        HasAdminRole(principal, GatewayRole.GovernanceAdmin);
 
     public bool IsItAdmin(ClaimsPrincipal? principal)
     {
         if (principal?.Identity?.IsAuthenticated != true)
-        {
-            return false;
-        }
         {
             return false;
         }
@@ -44,7 +41,7 @@ public sealed class GovernanceCapabilities(
             return true;
         }
 
-        return HasTenantBoundAdminRole(principal, GatewayRole.GatewayAdmin);
+        return HasAdminRole(principal, GatewayRole.GatewayAdmin);
     }
 
     public ValueTask<bool> IsOwnerMemberAsync(
@@ -54,13 +51,8 @@ public sealed class GovernanceCapabilities(
     {
         if (principal is null ||
             !principal.IsAuthenticated ||
-            principal.TenantClaimInvalid ||
+            principal.Principal is null ||
             principal.GroupResolutionStatus == GroupResolutionStatus.Degraded)
-        {
-            return ValueTask.FromResult(false);
-        }
-
-        if (!TenantMatchesPrincipalClaim(principal))
         {
             return ValueTask.FromResult(false);
         }
@@ -74,8 +66,7 @@ public sealed class GovernanceCapabilities(
         CancellationToken ct)
     {
         if (principal is null ||
-            !principal.IsAuthenticated ||
-            principal.TenantClaimInvalid)
+            !principal.IsAuthenticated)
         {
             return false;
         }
@@ -85,8 +76,8 @@ public sealed class GovernanceCapabilities(
             return true;
         }
 
-        if (principal.GroupResolutionStatus == GroupResolutionStatus.Degraded ||
-            !TenantMatchesPrincipalClaim(principal))
+        if (principal.Principal is null ||
+            principal.GroupResolutionStatus == GroupResolutionStatus.Degraded)
         {
             return false;
         }
@@ -132,50 +123,10 @@ public sealed class GovernanceCapabilities(
         return product?.OwnerGroupSid;
     }
 
-    private static bool TenantMatchesPrincipalClaim(SecurityPrincipalContext principal)
-    {
-        if (principal.Principal is null)
-        {
-            return false;
-        }
-        {
-            return false;
-        }
-
-        {
-            return true;
-        }
-
-        if (principal.TenantSelectedByHeader)
-        {
-            return false;
-        }
-
-        return true;
-    }
-
-    private bool HasTenantBoundAdminRole(ClaimsPrincipal? principal, GatewayRole targetRole)
-    {
-        if (principal?.Identity?.IsAuthenticated != true)
-        {
-            return false;
-        }
-        {
-            return false;
-        }
-
-        if (!IsRealmRolePermitted(principal, targetRole, requireExplicitWhenForwardAuth: true))
-        {
-            return false;
-        }
-
-        var roleName = targetRole.ToString();
-        {
-            return GatewayRoleEvaluator.HasTenantBoundRole(principal, roleName, _realmRegistry);
-        }
-
-        return HasExplicitTenantScopedRoleClaim(principal, targetRole);
-    }
+    private bool HasAdminRole(ClaimsPrincipal? principal, GatewayRole targetRole) =>
+        principal?.Identity?.IsAuthenticated == true &&
+        IsRealmRolePermitted(principal, targetRole, requireExplicitWhenForwardAuth: true) &&
+        GatewayRoleEvaluator.HasTenantBoundRole(principal, targetRole.ToString(), _realmRegistry);
 
     private bool IsRealmRolePermitted(ClaimsPrincipal principal, GatewayRole targetRole, bool requireExplicitWhenForwardAuth)
     {
@@ -191,14 +142,5 @@ public sealed class GovernanceCapabilities(
         }
 
         return !requireExplicitWhenForwardAuth || !isForwardAuth;
-    }
-
-    private static bool HasExplicitTenantScopedRoleClaim(ClaimsPrincipal principal, GatewayRole targetRole)
-    {
-        foreach (var raw in principal.GetUserRoles())
-        {
-        }
-
-        return false;
     }
 }

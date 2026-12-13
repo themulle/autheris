@@ -75,26 +75,26 @@ public sealed class CatalogVisibilityTierTests
     [Trait("Category", "Security")]
     public void Multi_MalformedSharedEntries_AreSkipped_NeverWiden()
     {
-        var shared = DiscoveryTenantScope.ParseSharedTables(["", "  ", "not-a-table", "*", "a.b", "shared.public.catalog_t"]);
+        var shared = DiscoveryScope.ParseSharedTables(["", "  ", "not-a-table", "*", "a.b", "shared.public.catalog_t"]);
         var empty = new HashSet<TableIdentifier>();
 
         shared.ShouldContain(Shared);
         shared.ShouldNotContain(Other);
         shared.Count.ShouldBe(2); // "a.b" is the valid two-part form (default.a.b); every other malformed entry is dropped.
-        DiscoveryTenantScope.IsInScope(Table(Shared), shared, empty).ShouldBeTrue();
-        DiscoveryTenantScope.IsInScope(Table(Other), shared, empty).ShouldBeFalse();
+        DiscoveryScope.IsInScope(Table(Shared), shared, empty).ShouldBeTrue();
+        DiscoveryScope.IsInScope(Table(Other), shared, empty).ShouldBeFalse();
     }
 
     [Fact]
     [Trait("Category", "Security")]
     public void Multi_LegacyTenantId_IsANormalTenant_SharedTablesStillDecideScope()
     {
-        var shared = DiscoveryTenantScope.ParseSharedTables(SharedList);
+        var shared = DiscoveryScope.ParseSharedTables(SharedList);
         var empty = new HashSet<TableIdentifier>();
 
-        DiscoveryTenantScope.IsInScope(Table(Shared), shared, empty).ShouldBeTrue();
-        DiscoveryTenantScope.IsInScope(Table(Other), shared, empty).ShouldBeFalse();
-        DiscoveryTenantScope.IsInScope(Table(Shared), DiscoveryTenantScope.ParseSharedTables(null), empty).ShouldBeFalse();
+        DiscoveryScope.IsInScope(Table(Shared), shared, empty).ShouldBeTrue();
+        DiscoveryScope.IsInScope(Table(Other), shared, empty).ShouldBeFalse();
+        DiscoveryScope.IsInScope(Table(Shared), DiscoveryScope.ParseSharedTables(null), empty).ShouldBeFalse();
     }
 
     [Fact]

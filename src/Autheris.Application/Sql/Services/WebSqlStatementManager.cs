@@ -256,7 +256,7 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
                 provider.GetService<IIngressTransportContext>()?.Set(ingress);
             }
 
-            // The audit context of this fresh scope carries the fetching caller, so the denial event names the right actor and tenant.
+            // The audit context of this fresh scope carries the fetching caller, so the denial event names the right actor.
             if (provider.GetService<Autheris.Domain.Audit.AuditContext>() is { } auditContext)
             {
                 auditContext.ActorSid = owner;
@@ -592,9 +592,9 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
 
     private static void ValidateSessionOwnership(StatementSession session, Sid owner)
     {
-        if (!session.TenantId.Equals() || !string.Equals(session.UserSid, owner.Value, StringComparison.Ordinal))
+        if (!string.Equals(session.UserSid, owner.Value, StringComparison.Ordinal))
         {
-            throw new SecurityException("Statement does not belong to the calling user or tenant.");
+            throw new SecurityException("Statement does not belong to the calling user.");
         }
     }
 
@@ -612,7 +612,7 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
 
             foreach (var s in _sessions.Values)
             {
-                if (s.UserSid == key.UserSid)
+                if (s.UserSid == key)
                 {
                     totalUserSessions++;
                     if (!s.ExecutionTask.IsCompleted) activeUserCount++;
@@ -623,7 +623,7 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
             if (activeUserCount >= _maxSessionsPerUser)
             {
                 throw new Autheris.Domain.Exceptions.GatewayThrottledException(
-                    $"User '{key.UserSid}' has reached the limit of {_maxSessionsPerUser} concurrent active statements. Wait for existing statements to complete.",
+                    $"User '{key}' has reached the limit of {_maxSessionsPerUser} concurrent active statements. Wait for existing statements to complete.",
                     retryAfterSeconds: 5);
             }
 

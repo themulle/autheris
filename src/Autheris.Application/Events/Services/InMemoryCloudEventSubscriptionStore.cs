@@ -11,12 +11,11 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 
 /// <summary>
-/// F-EVT-01: In-memory thread-safe store for tenant-scoped outbound webhook subscriptions.
+/// F-EVT-01: In-memory thread-safe store for outbound webhook subscriptions.
 /// </summary>
 public sealed class InMemoryCloudEventSubscriptionStore : ICloudEventSubscriptionStore
 {
-    private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, CloudEventWebhookSubscription>> _subscriptions =
-        new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, CloudEventWebhookSubscription> _subscriptions = new(StringComparer.Ordinal);
 
     public ValueTask RegisterSubscriptionAsync(CloudEventWebhookSubscription subscription, CancellationToken ct = default) =>
         RegisterSubscriptionAsync(subscription, ICloudEventSubscriptionStore.DefaultMaxSubscriptionsPerTenant, ct);
@@ -26,17 +25,15 @@ public sealed class InMemoryCloudEventSubscriptionStore : ICloudEventSubscriptio
         ArgumentNullException.ThrowIfNull(subscription);
         ArgumentException.ThrowIfNullOrWhiteSpace(subscription.Id);
 
-        var tenantStore = _subscriptions.GetOrAdd(_ => new ConcurrentDictionary<string, CloudEventWebhookSubscription>(StringComparer.Ordinal));
-
-        lock (tenantStore)
+        lock (_subscriptions)
         {
             // SEC M-5: Unbounded in-memory subscription store DoS defense
-            if (tenantStore.Count >= maxSubscriptionsPerTenant && !tenantStore.ContainsKey(subscription.Id))
+            if (_subscriptions.Count >= maxSubscriptionsPerTenant && !_subscriptions.ContainsKey(subscription.Id))
             {
-                throw new InvalidOperationException($"Maximum webhook subscriptions ({maxSubscriptionsPerTenant}) reached for tenant ''.");
+                throw new InvalidOperationException($"Maximum webhook subscriptions ({maxSubscriptionsPerTenant}) reached.");
             }
 
-            tenantStore[subscription.Id] = subscription;
+            _subscriptions[subscription.Id] = subscription;
         }
 
         return ValueTask.CompletedTask;
@@ -45,14 +42,7 @@ public sealed class InMemoryCloudEventSubscriptionStore : ICloudEventSubscriptio
     public ValueTask<bool> RemoveSubscriptionAsync(string subscriptionId, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(subscriptionId);
-
-        if (_subscriptions.TryGetValue(out var tenantStore))
-        {
-            var removed = tenantStore.TryRemove(subscriptionId, out _);
-            return ValueTask.FromResult(removed);
-        }
-
-        return ValueTask.FromResult(false);
+        return ValueTask.FromResult(_subscriptions.TryRemove(subscriptionId, out _));
     }
 
     public ValueTask<IReadOnlyList<CloudEventWebhookSubscription>> GetSubscriptionsAsync(
@@ -65,13 +55,7 @@ public sealed class InMemoryCloudEventSubscriptionStore : ICloudEventSubscriptio
             return GetSubscriptionsAsync(tid, operation, ct);
         }
 
-        if (!_subscriptions.TryGetValue(out var tenantStore))
-        {
-            return ValueTask.FromResult<IReadOnlyList<CloudEventWebhookSubscription>>(Array.Empty<CloudEventWebhookSubscription>());
-        }
-
-        var matched = tenantStore.Values.Where(s => CloudEventSubscriptionMatcher.Matches(s, tableName, operation)).ToList();
-
+        var matched = _subscriptions.Values.Where(s => CloudEventSubscriptionMatcher.Matches(s, tableName, operation)).ToList();
         return ValueTask.FromResult<IReadOnlyList<CloudEventWebhookSubscription>>(matched);
     }
 
@@ -80,14 +64,7 @@ public sealed class InMemoryCloudEventSubscriptionStore : ICloudEventSubscriptio
         CdcOperation operation,
         CancellationToken ct = default)
     {
-
-        if (!_subscriptions.TryGetValue(out var tenantStore))
-        {
-            return ValueTask.FromResult<IReadOnlyList<CloudEventWebhookSubscription>>(Array.Empty<CloudEventWebhookSubscription>());
-        }
-
-        var matched = tenantStore.Values.Where(s => CloudEventSubscriptionMatcher.Matches(s, table, operation)).ToList();
-
+        var matched = _subscriptions.Values.Where(s => CloudEventSubscriptionMatcher.Matches(s, table, operation)).ToList();
         return ValueTask.FromResult<IReadOnlyList<CloudEventWebhookSubscription>>(matched);
     }
 
@@ -95,21 +72,14 @@ public sealed class InMemoryCloudEventSubscriptionStore : ICloudEventSubscriptio
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(subscriptionId);
 
-        // Tenant isolation: the lookup is always scoped to the owning tenant's dictionary.
-        return _subscriptions.TryGetValue(out var tenantStore) && tenantStore.TryGetValue(subscriptionId, out var subscription)
+        return _subscriptions.TryGetValue(subscriptionId, out var subscription)
             ? ValueTask.FromResult<CloudEventWebhookSubscription?>(subscription)
             : ValueTask.FromResult<CloudEventWebhookSubscription?>(null);
     }
 
     public ValueTask<IReadOnlyList<CloudEventWebhookSubscription>> ListSubscriptionsAsync(CancellationToken ct = default)
     {
-
-        if (!_subscriptions.TryGetValue(out var tenantStore))
-        {
-            return ValueTask.FromResult<IReadOnlyList<CloudEventWebhookSubscription>>(Array.Empty<CloudEventWebhookSubscription>());
-        }
-
-        var list = tenantStore.Values.ToList();
+        var list = _subscriptions.Values.ToList();
         return ValueTask.FromResult<IReadOnlyList<CloudEventWebhookSubscription>>(list);
     }
 }

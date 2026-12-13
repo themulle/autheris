@@ -383,7 +383,7 @@ public sealed partial class HitLStepUpApprovalService : IHitLStepUpApprovalServi
         if (string.IsNullOrWhiteSpace(approver.ApproverSid))
             throw new ArgumentException("Approver SID cannot be null or whitespace.", nameof(approver));
 
-        var entry = await GetEntryForApproverAsync(approvalId, approver, ct).ConfigureAwait(false);
+        var entry = await GetEntryAsync(approvalId, ct).ConfigureAwait(false);
         if (entry == null)
         {
             return NotFoundResult(approvalId);
@@ -548,7 +548,7 @@ public sealed partial class HitLStepUpApprovalService : IHitLStepUpApprovalServi
         if (string.IsNullOrWhiteSpace(approver.ApproverSid))
             throw new ArgumentException("Approver SID cannot be null or whitespace.", nameof(approver));
 
-        var entry = await GetEntryForApproverAsync(approvalId, approver, ct).ConfigureAwait(false);
+        var entry = await GetEntryAsync(approvalId, ct).ConfigureAwait(false);
         if (entry == null)
         {
             return NotFoundResult(approvalId);
@@ -667,10 +667,8 @@ public sealed partial class HitLStepUpApprovalService : IHitLStepUpApprovalServi
         }
     }
 
-    /// <summary>
-    /// SEC C-05: Tickets of foreign tenants are reported as "not found" (no existence oracle) unless the approver is a cross-tenant admin.
-    /// </summary>
-    private async Task<TicketEntry?> GetEntryForApproverAsync(string approvalId, HitLApproverContext approver, CancellationToken ct)
+    /// <summary>The ticket, also from the cluster state when it is not held locally; an unknown or unverified ticket is <c>null</c>.</summary>
+    private async Task<TicketEntry?> GetEntryAsync(string approvalId, CancellationToken ct)
     {
         PurgeStaleTickets(_timeProvider.GetUtcNow());
 
@@ -704,17 +702,6 @@ public sealed partial class HitLStepUpApprovalService : IHitLStepUpApprovalServi
 
         if (entry == null)
         {
-            return null;
-        }
-
-        if (!approver.IsCrossTenantAdmin &&
-            (!string.Equals(StringComparison.OrdinalIgnoreCase)))
-        {
-            var safeApproverSidForLog = (approver.ApproverSid ?? string.Empty).Replace("\r", string.Empty, StringComparison.Ordinal).Replace("\n", string.Empty, StringComparison.Ordinal);
-            var safeTenantForLog = (approver.TenantId ?? "none").Replace("\r", string.Empty, StringComparison.Ordinal).Replace("\n", string.Empty, StringComparison.Ordinal);
-            var safeBlockedApprovalId = approvalId.Replace("\r", string.Empty, StringComparison.Ordinal).Replace("\n", string.Empty, StringComparison.Ordinal);
-            _logger.LogWarning("Cross-tenant HitL decision blocked: approver '{ApproverSid}' (tenant '{ApproverTenant}') attempted to act on ticket '{ApprovalId}' of another tenant.",
-                safeApproverSidForLog, safeTenantForLog, safeBlockedApprovalId);
             return null;
         }
 
@@ -810,8 +797,7 @@ public sealed partial class HitLStepUpApprovalService : IHitLStepUpApprovalServi
                 ticket = entry.Ticket;
             }
 
-            if (ticket.Status == HitLApprovalStatus.Pending &&
-                (string.Equals(StringComparison.OrdinalIgnoreCase)))
+            if (ticket.Status == HitLApprovalStatus.Pending)
             {
                 result.Add(ticket);
             }

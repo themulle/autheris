@@ -77,14 +77,14 @@ public sealed class UsageAccountingOptions
     /// <summary>Maximum age in seconds of cached usage totals before quota-governed requests fail closed with HTTP 503.</summary>
     public int QuotaStalenessSeconds { get; set; } = DefaultQuotaStalenessSeconds;
 
-    /// <summary>Configured usage quotas enforced per user, group, billing group, or tenant.</summary>
+    /// <summary>Configured usage quotas enforced per user, group, billing group, or for the whole domain.</summary>
     public List<UsageQuota> Quotas { get; set; } = [];
 }
 
 /// <summary>Scope at which a usage quota applies.</summary>
 public enum UsageQuotaScope
 {
-    /// <summary>Applies per individual user SID (or <c>*</c> for any user within the tenant scope).</summary>
+    /// <summary>Applies per individual user SID (or <c>*</c> for any user).</summary>
     User,
 
     /// <summary>Applies per Entra/directory group SID (or <c>*</c> for any group).</summary>
@@ -93,8 +93,8 @@ public enum UsageQuotaScope
     /// <summary>Applies per configured billing group name.</summary>
     BillingGroup,
 
-    /// <summary>Applies across an entire tenant.</summary>
-    Tenant
+    /// <summary>Applies across the whole governance domain (all callers together).</summary>
+    Global
 }
 
 /// <summary>Fixed UTC rolling reset period of a usage quota.</summary>
@@ -132,7 +132,7 @@ public sealed class UsageQuota
     /// <summary>Entity scope evaluated by the quota rule.</summary>
     public UsageQuotaScope Scope { get; set; }
 
-    /// <summary>Subject identifier (user SID, group SID, billing group name, tenant id, or <c>*</c>).</summary>
+    /// <summary>Subject identifier (user SID, group SID, billing group name, or <c>*</c>).</summary>
     public string Subject { get; set; } = string.Empty;
 
     /// <summary>UTC reset window over which usage is accumulated.</summary>

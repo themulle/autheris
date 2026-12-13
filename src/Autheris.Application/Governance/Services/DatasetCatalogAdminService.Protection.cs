@@ -26,7 +26,7 @@ public sealed partial class DatasetCatalogAdminService
 
         var context = edit.CallerContext ?? SecurityPrincipalContext.FromPrincipal(caller!);
         var planned = await _protection.PlanTableProtectionAsync(
-            ColumnClassificationCaller.Manual(context, ClassificationAdminScope.Tenant),
+            ColumnClassificationCaller.Manual(context, ClassificationAdminScope.Local),
             DatasetId.Format(table),
             edit.Protection!.Class,
             edit.Protection.MaskCategory,

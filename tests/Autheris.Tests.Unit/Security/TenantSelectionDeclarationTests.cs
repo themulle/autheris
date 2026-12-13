@@ -150,7 +150,7 @@ public sealed class TenantSelectionDeclarationTests
     {
         var ctx = Request(null, "ClusterAdmin");
 
-        var result = ClassificationAdminEndpoints.RequireScopeTenantSelection(ctx, ClassificationAdminScope.Tenant);
+        var result = ClassificationAdminEndpoints.RequireScopeTenantSelection(ctx, ClassificationAdminScope.Local);
 
         result.ShouldNotBeNull();
         (await ExecuteAsync(result, ctx)).ShouldBe((StatusCodes.Status400BadRequest, "INVALID_TENANT_ID"));
@@ -159,8 +159,8 @@ public sealed class TenantSelectionDeclarationTests
     [Fact]
     public void ClassificationTenantForm_ClusterAdminWithHeader_OrTenantAdministrator_Passes()
     {
-        ClassificationAdminEndpoints.RequireScopeTenantSelection(Request(null, "ClusterAdmin", header: "tenant-b"), ClassificationAdminScope.Tenant).ShouldBeNull();
-        ClassificationAdminEndpoints.RequireScopeTenantSelection(Request(null, "GovernanceAdmin"), ClassificationAdminScope.Tenant).ShouldBeNull();
+        ClassificationAdminEndpoints.RequireScopeTenantSelection(Request(null, "ClusterAdmin", header: "tenant-b"), ClassificationAdminScope.Local).ShouldBeNull();
+        ClassificationAdminEndpoints.RequireScopeTenantSelection(Request(null, "GovernanceAdmin"), ClassificationAdminScope.Local).ShouldBeNull();
     }
 
     [Fact]

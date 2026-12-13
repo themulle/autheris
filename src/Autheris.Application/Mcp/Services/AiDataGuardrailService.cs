@@ -151,8 +151,7 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
     };
 
     // Canonical caller class (never role strings): only the global administrator skips the catalog visibility check. The catalog owner
-    // (default-tenant GovernanceAdmin) keeps it, because it drops other tenants' virtual tables and semantic models (DT-SC-08); a
-    // tenant-scoped administrator is confined by it, a GovernanceAdmin without a resolvable tenant is no administrator.
+    // (GovernanceAdmin) keeps it, because it drops virtual tables outside the domain schema (DT-SC-08).
     private bool IsUnrestrictedCatalogCaller(McpSessionContext session) =>
         CallerScopeResolver.Resolve(McpProtocolHandler.BuildPrincipalFromSession(session))
             == CallerScope.Global;
@@ -292,8 +291,7 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
             return new McpToolCallResult(IsSuccess: !docFailed, ContentJson: docContent, ErrorMessage: docFailed ? docContent : null, EstimatedTokens: docTokens, IsMasked: docWasMasked, TruncatedDueToBudget: docTruncated);
         }
 
-        // Short dataset names (products.<schema>.<name>, semantic.<model>, a bare model name) are put into their catalog form of the session
-        // tenant once, so the target gates below and the executor decide on the same object.
+        // Short dataset names (products.<schema>.<name>, semantic.<model>, a bare model name) are put into their catalog form once, so the target gates below and the executor decide on the same object.
         var expandedArguments = McpDatasetNameArguments.Expand(request.ArgumentsJson);
         if (!ReferenceEquals(expandedArguments, request.ArgumentsJson))
         {
@@ -422,13 +420,12 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
                 if (McpDatasetTools.TryGetStringArgument(request.ArgumentsJson, "dataSource", out var requestedSource)
                     && !string.IsNullOrWhiteSpace(requestedSource))
                 {
-                    if (!Autheris.Domain.Common.TenantId.TryParse(out var sourceTenant)
-                        || !new Autheris.Application.Sql.Services.SqlDataSourceResolver(_options, liveEnablement: _liveEnablement).TryResolveAllowedDataSource(requestedSource, out var canonicalSource))
+                    if (!new Autheris.Application.Sql.Services.SqlDataSourceResolver(_options, liveEnablement: _liveEnablement).TryResolveAllowedDataSource(requestedSource, out var canonicalSource))
                     {
                         activity?.SetTag(McpDiagnostics.GenAiGuardrailVerdictKey, "deny");
                         McpDiagnostics.RecordGuardrailVerdict("deny", tool.Name, false, false);
                         await RecordAuditEventAsync(tool.Name, sessionContext, "DENY", Autheris.Application.Sql.Services.SqlDataSourceResolver.DataSourceNotEnabledMessage, false, false, 0, cancellationToken).ConfigureAwait(false);
-                        // The same answer POST /api/v1/sql gives for an unknown, disallowed or tenant-disallowed source; the name is never echoed.
+                        // The same answer POST /api/v1/sql gives for an unknown or disallowed source; the name is never echoed.
                         return McpToolError.FailSql(new Autheris.Application.Sql.WebSqlPolicyException(Autheris.Application.Sql.Services.SqlDataSourceResolver.DataSourceNotEnabledMessage));
                     }
 
@@ -485,13 +482,13 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
             resolvedTables = await ParseTablesFromToolAsync(tool, request.ArgumentsJson, _sqlEngine, _options.Value.WebSql?.DefaultDataSourceName, cancellationToken).ConfigureAwait(false);
         }
 
-        // A short product name in a statement names the product object of the session tenant (as the WebSQL router resolves it).
-        if (resolvedTables is { Count: > 0 } && Autheris.Domain.Common.TenantId.TryParse(out var targetTenant))
+        // A short product name in a statement names the product object (as the WebSQL router resolves it).
+        if (resolvedTables is { Count: > 0 })
         {
             resolvedTables = ExpandShortNames(resolvedTables);
 
-            // A semantic statement (FROM semantic.<model>) is decided on the session tenant's semantic model, as the WebSQL semantic route
-            // resolves it; the tenant schema is never taken from the request.
+            // A semantic statement (FROM semantic.<model>) is decided on the domain's semantic model, as the WebSQL semantic route
+            // resolves it; the schema is never taken from the request.
             if (string.Equals(tool.Name, McpDatasetTools.QuerySql, StringComparison.OrdinalIgnoreCase) &&
                 McpDatasetTools.TryGetStringArgument(request.ArgumentsJson, "sql", out var semanticSql) &&
                 Autheris.Application.Analytics.Semantic.SemanticWebSqlParser.IsSemanticQuery(semanticSql))
@@ -824,8 +821,8 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
         activity?.SetTag(McpDiagnostics.GenAiGuardrailVerdictKey, "deny");
         McpDiagnostics.RecordGuardrailVerdict("deny", tool.Name, false, false);
         var reasonCodes = ReasonCodesOf(policyDecision);
-        _logger.LogWarning("Decision point denied AI Agent '{Principal}' tool call '{ToolName}' (target: '{TargetTable}') in tenant '{TenantId}'. Reasons: {Reasons}",
-            sessionContext.ServicePrincipalId, tool.Name, table, sessionContext.TenantId, reasonCodes);
+        _logger.LogWarning("Decision point denied AI Agent '{Principal}' tool call '{ToolName}' (target: '{TargetTable}'). Reasons: {Reasons}",
+            sessionContext.ServicePrincipalId, tool.Name, table, reasonCodes);
         await RecordAuditEventAsync(tool.Name, sessionContext, "DENY", $"Access denied by access policy: {reasonCodes}", false, false, 0, cancellationToken).ConfigureAwait(false);
 
         if (_eventBus != null)
@@ -884,8 +881,8 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
                 if (!decision.IsAllowed)
                 {
                     activity?.SetTag(McpDiagnostics.GenAiGuardrailVerdictKey, "deny");
-                    _logger.LogWarning("Decision point denied AI Agent '{Principal}' resource read '{Uri}' (target: '{TargetTable}') in tenant '{TenantId}'.",
-                        sessionContext.ServicePrincipalId, resourceUri, table, sessionContext.TenantId);
+                    _logger.LogWarning("Decision point denied AI Agent '{Principal}' resource read '{Uri}' (target: '{TargetTable}').",
+                        sessionContext.ServicePrincipalId, resourceUri, table);
                     await RecordAuditEventAsync(name, sessionContext, "DENY", $"Access denied by access policy: {ReasonCodesOf(decision)}", false, false, 0, cancellationToken).ConfigureAwait(false);
 
                     if (_eventBus != null)

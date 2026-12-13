@@ -22,12 +22,9 @@ public sealed class GoldenQueryService : IGoldenQueryService
     private readonly bool _enabled;
     private readonly IGoldenQueryRepository? _repository;
     private readonly ICatalogVersionProvider? _versionProvider;
-    private readonly ConcurrentDictionary<string, StoreSnapshot> _storeCache = new(StringComparer.Ordinal);
+    private StoreSnapshot? _storeCache;
 
-    /// <summary>Tenant-keyed store snapshots kept at once; the cache is cleared when exceeded.</summary>
-    private const int MaxCachedTenants = 1024;
-
-    /// <summary>Caller independent store entries of one tenant at one catalog version; caller filters run after this read.</summary>
+    /// <summary>Caller independent store entries at one catalog version; caller filters run after this read.</summary>
     private sealed record StoreSnapshot(CatalogVersion Version, IReadOnlyList<GoldenQuery> Entries, IReadOnlySet<string> ConfigCopyIds);
 
     /// <param name="demoData">Without a switch (direct construction) the built-in demo queries are registered, as before.</param>
@@ -238,8 +235,7 @@ public sealed class GoldenQueryService : IGoldenQueryService
     private async ValueTask<StoreSnapshot> LoadStoreSnapshotAsync(CancellationToken ct)
     {
         var empty = new StoreSnapshot(default, [], new HashSet<string>(StringComparer.OrdinalIgnoreCase));
-        // No tenant, no entries: a missing, default or reserved (platform) tenant never reads the store.
-        if (_repository is null || caller is not { } tenant || string.IsNullOrWhiteSpace(tenant.Value))
+        if (_repository is null)
         {
             return empty;
         }
@@ -249,7 +245,7 @@ public sealed class GoldenQueryService : IGoldenQueryService
             CatalogVersion? version = _versionProvider is null
                 ? null
                 : await _versionProvider.GetCatalogVersionAsync(ct).ConfigureAwait(false);
-            if (version is { } current && _storeCache.TryGetValue(tenant.Value, out var hit) && hit.Version == current)
+            if (version is { } current && Volatile.Read(ref _storeCache) is { } hit && hit.Version == current)
             {
                 return hit;
             }
@@ -265,12 +261,7 @@ public sealed class GoldenQueryService : IGoldenQueryService
             var snapshot = new StoreSnapshot(version ?? default, entries, configCopies);
             if (version is not null)
             {
-                if (_storeCache.Count >= MaxCachedTenants)
-                {
-                    _storeCache.Clear();
-                }
-
-                _storeCache[tenant.Value] = snapshot;
+                Volatile.Write(ref _storeCache, snapshot);
             }
 
             return snapshot;

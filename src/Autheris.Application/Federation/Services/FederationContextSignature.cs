@@ -30,7 +30,6 @@ public static class FederationContextSignature
     {
         var sb = new StringBuilder(256);
         Append(sb, CurrentVersion);
-        Append(sb);
         Append(sb, userSid);
         Append(sb, timestamp);
         Append(sb, nonce);

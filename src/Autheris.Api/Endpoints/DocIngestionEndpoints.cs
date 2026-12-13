@@ -257,7 +257,7 @@ public static class DocIngestionEndpoints
             IUniversalDocStore docStore,
             CancellationToken ct) =>
         {
-            if (!EndpointSecurity.IsCanonicalClusterAdmin(httpContext.User))
+            if (!EndpointSecurity.IsGatewayAdmin(httpContext.User))
             {
                 return DocEndpointAccess.Forbidden("Purging tenant documentation requires a canonical ClusterAdmin role.");
             }
@@ -269,7 +269,7 @@ public static class DocIngestionEndpoints
 
             var deletedCount = await docStore.PurgeTenantAsync(ct).ConfigureAwait(false);
             return Results.Ok(new { deletedCount });
-        }).RequireAuthorization(GatewayPolicies.ClusterAdmin).WithAudit(AuditLevel.Full, AuditEventTypes.DocTenantPurged);
+        }).RequireAuthorization(GatewayPolicies.ItAdmin).WithAudit(AuditLevel.Full, AuditEventTypes.DocTenantPurged);
 
         // 5. List all registered applications visible to caller scope
         app.MapGet("/api/v1/docs/apps", async (
@@ -378,14 +378,14 @@ public static class DocIngestionEndpoints
             IUniversalDocStore docStore,
             CancellationToken ct) =>
         {
-            if (!EndpointSecurity.IsCanonicalClusterAdmin(httpContext.User))
+            if (!EndpointSecurity.IsGatewayAdmin(httpContext.User))
             {
                 return DocEndpointAccess.Forbidden("Synchronizing the documentation index requires a canonical ClusterAdmin role.");
             }
 
             var count = await docStore.RefreshIndexAsync(ct).ConfigureAwait(false);
             return Results.Ok(new { indexedSections = count });
-        }).RequireAuthorization(GatewayPolicies.ClusterAdmin).WithAudit(AuditLevel.Full, AuditEventTypes.DocIndexSyncRequested);
+        }).RequireAuthorization(GatewayPolicies.ItAdmin).WithAudit(AuditLevel.Full, AuditEventTypes.DocIndexSyncRequested);
 
         return app;
     }
@@ -445,7 +445,7 @@ public static class DocIngestionEndpoints
 internal static class DocEndpointAccess
 {
     public static DocCaller BuildCaller(HttpContext httpContext, string? authorSid) => new(
-        IsCanonicalClusterAdmin: EndpointSecurity.IsCanonicalClusterAdmin(httpContext.User),
+        IsCanonicalClusterAdmin: EndpointSecurity.IsGatewayAdmin(httpContext.User),
         IsGovernanceAdmin: GatewayPolicies.HasRequestRole(httpContext, GatewayRole.GovernanceAdmin),
         AuthorSid: authorSid,
         HasSession: httpContext.User.Identity?.IsAuthenticated ?? false,
@@ -520,7 +520,7 @@ internal static class DocEndpointAccess
             }
 
             var caller = new DocCaller(
-                IsCanonicalClusterAdmin: EndpointSecurity.IsCanonicalClusterAdmin(httpContext.User),
+                IsCanonicalClusterAdmin: EndpointSecurity.IsGatewayAdmin(httpContext.User),
                 IsGovernanceAdmin: GatewayPolicies.HasRequestRole(httpContext, GatewayRole.GovernanceAdmin),
                 AuthorSid: EndpointSecurity.GetCallerIdentity(httpContext),
                 HasSession: httpContext.User.Identity?.IsAuthenticated ?? false,

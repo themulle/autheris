@@ -288,7 +288,7 @@ public class WalkingSkeletonIntegrationTests : IClassFixture<WalkingSkeletonInte
         var raw = await response.Content.ReadAsStringAsync();
         using var doc = JsonDocument.Parse(raw);
         doc.RootElement.GetProperty("code").GetString().ShouldBe("ACCESS_DENIED");
-        doc.RootElement.GetProperty("requiredPolicy").GetString().ShouldBe(Autheris.Api.Security.GatewayPolicies.ClusterAdmin);
+        doc.RootElement.GetProperty("requiredPolicy").GetString().ShouldBe(Autheris.Api.Security.GatewayPolicies.ItAdmin);
         doc.RootElement.TryGetProperty("roles", out _).ShouldBeFalse();
         doc.RootElement.TryGetProperty("tenant", out _).ShouldBeFalse();
         doc.RootElement.TryGetProperty("user", out _).ShouldBeFalse();

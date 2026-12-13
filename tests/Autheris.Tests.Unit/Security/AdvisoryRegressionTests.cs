@@ -499,7 +499,7 @@ public sealed partial class AdvisoryRegressionTests
             new Claim("tenant_id", "tenant-a"),
             new Claim(ClaimTypes.Role, "ClusterAdmin")
         ], "ForwardAuth"));
-        EndpointSecurity.IsClusterAdmin(forgedFwd).ShouldBeFalse();
+        EndpointSecurity.IsGatewayAdmin(forgedFwd).ShouldBeFalse();
         Autheris.Api.Security.GatewayPolicies.HasRole(forgedFwd, Autheris.Domain.Security.GatewayRole.GatewayAdmin).ShouldBeFalse();
 
         var ctx = new DefaultHttpContext { User = forgedFwd };

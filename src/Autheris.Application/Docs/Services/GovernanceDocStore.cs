@@ -16,7 +16,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 /// <summary>
-/// Persisted, multi-tenant documentation store backed by <see cref="IDocumentRepository"/>
+/// Persisted documentation store backed by <see cref="IDocumentRepository"/>
 /// with synchronous search index updates via <see cref="IDocSearchService"/>.
 /// </summary>
 public sealed class GovernanceDocStore : IUniversalDocStore
@@ -27,7 +27,7 @@ public sealed class GovernanceDocStore : IUniversalDocStore
     private readonly ILogger<GovernanceDocStore> _logger;
     private readonly DocsOptions _options;
     private readonly TimeProvider _timeProvider;
-    private readonly ConcurrentDictionary<ManifestKey, DocAppManifest> _manifests = new(ManifestKeyComparer.Instance);
+    private readonly ConcurrentDictionary<string, DocAppManifest> _manifests = new(StringComparer.OrdinalIgnoreCase);
 
     public GovernanceDocStore(
         IDocumentRepository repository,
@@ -45,7 +45,7 @@ public sealed class GovernanceDocStore : IUniversalDocStore
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
-    private DocQuota Quota => new();
+    private DocQuota Quota => new(_options.Quota.MaxDocuments, _options.Quota.MaxBytes);
 
     public async Task<IReadOnlyList<DocAppSummary>> ListApplicationsAsync(
         DocAccessScope scope,
@@ -64,13 +64,7 @@ public sealed class GovernanceDocStore : IUniversalDocStore
                 StringComparer.OrdinalIgnoreCase);
 
         var candidateApps = new HashSet<string>(appDocs.Keys, StringComparer.OrdinalIgnoreCase);
-        foreach (var manifestKey in _manifests.Keys)
-        {
-            if (IsManifestVisible(scope))
-            {
-                candidateApps.Add(manifestKey.AppId);
-            }
-        }
+        candidateApps.UnionWith(_manifests.Keys);
 
         var summaries = new List<DocAppSummary>();
         foreach (var appId in candidateApps.OrderBy(a => a, StringComparer.OrdinalIgnoreCase))
@@ -113,17 +107,7 @@ public sealed class GovernanceDocStore : IUniversalDocStore
     {
         ValidateIdentifier(appId, nameof(appId), DocumentRules.MaxAppIdLength);
 
-        if (_manifests.TryGetValue(new ManifestKey(appId), out var official))
-        {
-            return Task.FromResult<DocAppManifest?>(official);
-        }
-
-        if (_manifests.TryGetValue(new ManifestKey(appId), out var tenantManifest))
-        {
-            return Task.FromResult<DocAppManifest?>(tenantManifest);
-        }
-
-        return Task.FromResult<DocAppManifest?>(null);
+        return Task.FromResult(_manifests.TryGetValue(appId, out var manifest) ? manifest : null);
     }
 
     public async Task<DocRecord?> ReadDocumentAsync(
@@ -138,16 +122,10 @@ public sealed class GovernanceDocStore : IUniversalDocStore
             return null;
         }
 
-        {
-            var own = await _repository.GetAsync(new DocKey(appId, category, docId), ct).ConfigureAwait(false);
-            if (own is { IsDeleted: false } && (!own.DiscoveryHidden || scope.HiddenTenantVisible))
-            {
-                return own;
-            }
-        }
-
-        var official = await _repository.GetAsync(new DocKey(appId, category, docId), ct).ConfigureAwait(false);
-        return official is { IsDeleted: false } && (!official.DiscoveryHidden || scope.HiddenOfficialVisible) ? official : null;
+        var record = await _repository.GetAsync(new DocKey(appId, category, docId), ct).ConfigureAwait(false);
+        return record is { IsDeleted: false } && (!record.DiscoveryHidden || scope.HiddenOfficialVisible || scope.HiddenTenantVisible)
+            ? record
+            : null;
     }
 
     public async Task<DepositDocResult> CreateAsync(
@@ -242,11 +220,6 @@ public sealed class GovernanceDocStore : IUniversalDocStore
 
         ValidateIdentifier(key.AppId, nameof(key.AppId), DocumentRules.MaxAppIdLength);
         ValidateIdentifier(key.DocId, nameof(key.DocId), DocumentRules.MaxDocIdLength);
-
-        if (!string.Equals(StringComparison.Ordinal))
-        {
-            return false;
-        }
 
         if (!writer.IsOfficial && DocumentRules.IsReservedAppId(key.AppId))
         {
@@ -374,7 +347,7 @@ public sealed class GovernanceDocStore : IUniversalDocStore
 
         if (parsed.Manifest is not null)
         {
-            _manifests[new ManifestKey(appId)] = parsed.Manifest;
+            _manifests[appId] = parsed.Manifest;
         }
 
         var officialChunks = new List<DocChunk>();
@@ -401,15 +374,6 @@ public sealed class GovernanceDocStore : IUniversalDocStore
     {
         var purged = await _repository.PurgeTenantAsync(ct).ConfigureAwait(false);
         await _searchService.RemoveTenantAsync(ct).ConfigureAwait(false);
-
-        foreach (var key in _manifests.Keys)
-        {
-            if (string.Equals(normalized, StringComparison.Ordinal))
-            {
-                _manifests.TryRemove(key, out _);
-            }
-        }
-
         return purged;
     }
 
@@ -538,7 +502,7 @@ public sealed class GovernanceDocStore : IUniversalDocStore
         DocWriteStatus.AlreadyExists => new DepositDocResult(
             false, null, "A document with this key already exists.", "DOC_EXISTS", Sanitized: wasSanitized),
         DocWriteStatus.QuotaExceeded => new DepositDocResult(
-            false, null, "Tenant documentation quota has been exceeded.", "DOC_QUOTA_EXCEEDED", Sanitized: wasSanitized),
+            false, null, "The documentation quota has been exceeded.", "DOC_QUOTA_EXCEEDED", Sanitized: wasSanitized),
         DocWriteStatus.VersionMismatch => new DepositDocResult(
             false, null, "The document version does not match the expected If-Match version.", "PRECONDITION_FAILED", Sanitized: wasSanitized),
         DocWriteStatus.NotFound => new DepositDocResult(
@@ -570,24 +534,5 @@ public sealed class GovernanceDocStore : IUniversalDocStore
         }
     }
 
-    private static bool IsManifestVisible(DocAccessScope scope) =>
-        true;
-
     private sealed record PreparedRecord(DocRecord Record, bool WasSanitized);
-
-    private readonly record struct ManifestKey(string AppId);
-
-    private sealed class ManifestKeyComparer : IEqualityComparer<ManifestKey>
-    {
-        public static readonly ManifestKeyComparer Instance = new();
-
-        public bool Equals(ManifestKey x, ManifestKey y) =>
-            string.Equals(StringComparison.Ordinal) &&
-            string.Equals(x.AppId, y.AppId, StringComparison.OrdinalIgnoreCase);
-
-        public int GetHashCode(ManifestKey obj) =>
-            HashCode.Combine(
-                StringComparer.Ordinal.GetHashCode(),
-                StringComparer.OrdinalIgnoreCase.GetHashCode(obj.AppId));
-    }
 }

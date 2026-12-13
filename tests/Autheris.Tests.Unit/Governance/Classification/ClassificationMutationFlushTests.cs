@@ -137,7 +137,7 @@ public sealed class ClassificationMutationFlushTests
         before.ShouldNotContain("ssn");
 
         var hidden = await service.UpsertMaskOverrideAsync(
-            caller, columnId.ToString(), "PII", new MaskRuleInput(MaskFunction.Nullify, null, null, CatalogTextVisibility.Hidden), ClassificationAdminScope.Tenant);
+            caller, columnId.ToString(), "PII", new MaskRuleInput(MaskFunction.Nullify, null, null, CatalogTextVisibility.Hidden), ClassificationAdminScope.Local);
         hidden.IsOk.ShouldBeTrue();
         repo.VersionFlushes.ShouldBe(2);
 
@@ -147,7 +147,7 @@ public sealed class ClassificationMutationFlushTests
 
         var govAdmin = caller with { IsGovernanceAdmin = true };
         (await service.UpsertMaskRuleAsync(
-            govAdmin, "FINANCIAL", new MaskRuleInput(MaskFunction.Nullify, null, null, CatalogTextVisibility.Hidden), ClassificationAdminScope.Tenant)).IsOk.ShouldBeTrue();
+            govAdmin, "FINANCIAL", new MaskRuleInput(MaskFunction.Nullify, null, null, CatalogTextVisibility.Hidden), ClassificationAdminScope.Local)).IsOk.ShouldBeTrue();
         repo.VersionFlushes.ShouldBe(3);
 
         (await repo.RemoveColumnClassificationAsync("tenant-a", columnId.ToString(), "PII")).ShouldBeTrue();

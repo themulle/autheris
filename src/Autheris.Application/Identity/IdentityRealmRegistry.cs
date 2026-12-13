@@ -4,7 +4,6 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
-using Autheris.Domain.Common;
 using Autheris.Domain.Identity;
 using Autheris.Domain.Options;
 using Autheris.Domain.Options.Security;
@@ -171,12 +170,6 @@ public sealed class IdentityRealmRegistry : IIdentityRealmRegistry
         {
             foreach (var (realmId, config) in realmsOptions.Realms)
             {
-                var binding = config.FixedTenantId != null
-                    ? TenantBindingSpecification.Fixed()
-                    : (config.TenantClaimName != null && config.TenantClaimMapping != null
-                        ? TenantBindingSpecification.ClaimMapped(config.TenantClaimName, config.TenantClaimMapping.ToDictionary(k => k.Key, v => new TenantId(v.Value)))
-                        : TenantBindingSpecification.Unbound());
-
                 var hasSubjectRoles = config.SubjectRoles is { Count: > 0 };
                 var allowedRoles = new HashSet<GatewayRole>();
                 foreach (var r in config.AllowedGatewayRoles)

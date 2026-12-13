@@ -57,7 +57,7 @@ public sealed record GrantRecordExportBundle(
     IReadOnlyList<GrantRecord> Records,
     IReadOnlyList<GrantRecordAuditEntry> CorrelatedAuditEntries);
 
-/// <summary>Verification request. The tenant is never part of the body (it comes from the request tenant); an unknown member such as <c>tenantId</c> is rejected.</summary>
+/// <summary>Verification request. An unknown member is rejected.</summary>
 [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
 public sealed record GrantRecordVerifyRequest(
     Guid? GrantId = null,
@@ -131,7 +131,7 @@ public sealed class GrantRecordExportService(
         {
             return request.GrantId is Guid targetGrantId
                 ? VerifySubsetRecords(submitted, targetGrantId)
-                : VerifyFullTenantBundle(submitted);
+                : VerifyFullBundle(submitted);
         }
 
         if (request.GrantId is Guid storedGrantId)
@@ -290,18 +290,8 @@ public sealed class GrantRecordExportService(
         return new GrantChainVerificationResult(true, verifiedCount, expectedSeq - 1, expectedPrev);
     }
 
-    private GrantChainVerificationResult VerifyFullTenantBundle(IReadOnlyList<GrantRecord> records)
-    {
-        foreach (var r in records)
-        {
-            if (!string.Equals(StringComparison.Ordinal))
-            {
-                return new GrantChainVerificationResult(false, 0, 0, GrantRecordChain.GenesisHash, r.Seq, "Grant record tenant mismatch.");
-            }
-        }
-
-        return GrantRecordChain.VerifyOrderedRecords(records, _signer);
-    }
+    private GrantChainVerificationResult VerifyFullBundle(IReadOnlyList<GrantRecord> records) =>
+        GrantRecordChain.VerifyOrderedRecords(records, _signer);
 
     private GrantChainVerificationResult VerifySubsetRecords(IReadOnlyList<GrantRecord> records, Guid expectedGrantId)
     {
@@ -312,11 +302,7 @@ public sealed class GrantRecordExportService(
         foreach (var r in records)
         {
             string? reason = null;
-            if (!string.Equals(StringComparison.Ordinal))
-            {
-                reason = "Grant record tenant mismatch.";
-            }
-            else if (r.ConsentId != expectedGrantId)
+            if (r.ConsentId != expectedGrantId)
             {
                 reason = "Grant record consentId mismatch.";
             }

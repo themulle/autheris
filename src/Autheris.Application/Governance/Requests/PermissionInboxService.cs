@@ -60,7 +60,7 @@ public sealed partial class PermissionInboxService(
     private readonly IDeputyRelationRepository? _deputyRelations = deputyRelations;
 
     /// <summary>
-    /// Requests of <paramref name="tenant"/> the caller is eligible to decide, newest first (by last update, then id), the
+    /// Requests the caller is eligible to decide, newest first (by last update, then id), the
     /// order of the request page query. <paramref name="cursor"/> resumes strictly after the last request evaluated for
     /// the previous page, so no request is skipped when a repository page is cut.
     /// </summary>
@@ -78,7 +78,7 @@ public sealed partial class PermissionInboxService(
         }
 
         var size = Math.Clamp(limit, 1, MaxPageSize);
-        if (!caller.IsAuthenticated || caller.TenantClaimInvalid)
+        if (!caller.IsAuthenticated)
         {
             return new PermissionInboxPage([], null);
         }
@@ -108,7 +108,7 @@ public sealed partial class PermissionInboxService(
         {
             var page = await _approvals.QueryTenantConsentRequestsAsync(
                 new ConsentRequestPageQuery(
-PendingStatus, Cursor: next, Limit: RepositoryPageSize, AdditionalStatus: SecretFourEyesRule.PendingSecondApproval),
+                    PendingStatus, Cursor: next, Limit: RepositoryPageSize, AdditionalStatus: SecretFourEyesRule.PendingSecondApproval),
                 ct).ConfigureAwait(false);
 
             var index = 0;
@@ -227,7 +227,7 @@ request.RequestKind, TargetOf(request), request.RequesterSid, request.RequestedG
         return !SecretFourEyesRule.RecordedApprovals(withSteps).Any(step => SecretFourEyesRule.IsSameApprover(step, identity));
     }
 
-    /// <summary>Per-call state: one caller, one tenant, memoized container, owner-membership and deputyship lookups.</summary>
+    /// <summary>Per-call state: one caller, memoized container, owner-membership and deputyship lookups.</summary>
     private sealed class InboxEvaluation(
         SecurityPrincipalContext caller, IGovernanceCapabilities capabilities, IDeputyAuthority? deputies)
     {

@@ -39,7 +39,7 @@ using TrinoSqlEngine.Governance;
 /// <summary>
 /// AR-05 / Security invariant 1: Modularized SQL Rewriter executing the 5 strictly ordered pipeline stages.
 /// Stage 1: AnalyseAndStatementPolicy (AST parse, statement type, function security)
-/// Stage 2: IdentityResolution (User, Tenant, Roles, DataSource validation)
+/// Stage 2: IdentityResolution (User, Roles, DataSource validation)
 /// Stage 3: GovernanceResolution (TableAccessPolicy, RLS filters, column masking)
 /// Stage 4: RewriteOptions (typed GovernancePolicy via GovernancePolicyFactory, CompileRequest, dialect, function allowlists)
 /// Stage 5: SecureRewrite (ISqlEngine.Compile: every value bound, value-free template cache inside the engine)
@@ -491,8 +491,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
         // -------------------------------------------------------------
         // Stage 3: Table, Consent, RLS & Masking Resolution
         // -------------------------------------------------------------
-        // X1: stage 3 only decides. The typed decisions (typed row policy, typed masks) go to GovernancePolicyFactory in stage 4; the
-        // tenant predicate is built by the compiler from the catalog's tenant column.
+        // X1: stage 3 only decides. The typed decisions (typed row policy, typed masks) go to GovernancePolicyFactory in stage 4.
         var decisions = new Dictionary<TableIdentity, TableAccessDecision>();
         var decidedTableMetadata = new Dictionary<TableIdentity, TableMetadata>();
         var decidedTargets = new Dictionary<TableIdentity, TableAccessTarget>();
@@ -623,6 +622,9 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
             }
 
             var colList = tableMeta.Columns.Select(c => c.ColumnName).ToList();
+            bool executableSqlTable = DatabaseDialectExtensions.TryParseDialect(tableMeta.Table.SourceType, out var tableDialect) &&
+                                      tableMeta.Table.DataSourceType == DataSourceType.Sql &&
+                                      SqlDialectMapper.IsExecutable(tableDialect);
 
             TableAccessDecision decision = null!;
             if (!isDmlTarget)
@@ -652,28 +654,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
                 }
             }
 
-            // Check order of the DML block: tenant column (every referenced executable SQL table), dependency set, write decision.
-            bool dmlWithoutTenantColumn = isDml && executableSqlTable;
-            if (dmlWithoutTenantColumn && !IsDmlTenantExempt(resolvedId, _options.Value.DataSources?.TenantColumnExemptTables))
-            {
-                _logger?.LogWarning("WebSQL DML on table {Table} without a tenant column is refused.", target.FullName);
-                throw new WebSqlPolicyException("WebSQL DML on a table without a tenant column is not permitted.", GovernedSqlErrorCodes.PolicyViolation)
-                {
-                    AuditDenyCode = DmlDenyCodes.TenantColumnMissing
-                };
-            }
-
-            string? tenantColumn = !executableSqlTable || dmlWithoutTenantColumn
-                ? null
-                : TenantColumnScope.Require(tableMeta, _options.Value.DataSources);
-            if (tenantColumn != null)
-            {
-                if (!SqlIdentifierGuard.IsValidIdentifier(tenantColumn))
-                {
-                    throw new InvalidOperationException($"The tenant column '{tenantColumn}' of {target.FullName} is not a plain identifier; the query is refused (fail-closed).");
-                }
-            }
-
+            // Check order of the DML block: dependency set, write decision.
             if (isDmlTarget)
             {
                 if (executableSqlTable)

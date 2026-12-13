@@ -25,7 +25,7 @@ public static partial class GovernanceEndpoints
         {
             return ApiProblems.Forbidden(httpContext: context);
         }
-        var isClusterAdmin = EndpointSecurity.IsCanonicalClusterAdmin(context.User);
+        var isClusterAdmin = EndpointSecurity.IsGatewayAdmin(context.User);
 
         string? domain = context.Request.Query.TryGetValue("domain", out var dVal) && !string.IsNullOrWhiteSpace(dVal)
             ? dVal.ToString()

@@ -150,7 +150,7 @@ public static class HitLEndpoints
         }
 
         var identifiers = principal.GetUserIdentifiers().ToList();
-        var isClusterAdmin = securityContext?.IsClusterAdmin ?? EndpointSecurity.IsClusterAdmin(principal);
+        var isClusterAdmin = securityContext?.IsClusterAdmin ?? EndpointSecurity.IsGatewayAdmin(principal);
         return new HitLApproverContext(approverSid, identifiers, isClusterAdmin);
     }
 
@@ -164,7 +164,7 @@ public static class HitLEndpoints
         string approvalId,
         HitLApproverContext approver)
     {
-        if (EndpointSecurity.IsGlobalGovernanceAdmin(context.User))
+        if (EndpointSecurity.IsGatewayAdmin(context.User))
         {
             return null;
         }
@@ -197,7 +197,7 @@ public static class HitLEndpoints
         HitLApproverContext approver,
         CancellationToken ct)
     {
-        if (EndpointSecurity.IsGlobalGovernanceAdmin(context.User))
+        if (EndpointSecurity.IsGatewayAdmin(context.User))
         {
             return true;
         }

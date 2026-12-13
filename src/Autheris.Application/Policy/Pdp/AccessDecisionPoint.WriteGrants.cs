@@ -74,7 +74,7 @@ public sealed partial class AccessDecisionPoint
             };
         }
 
-        var roles = new HashSet<string>(subject.Roles.Concat(subject.ClusterRoles), StringComparer.OrdinalIgnoreCase);
+        var roles = new HashSet<string>(subject.Roles, StringComparer.OrdinalIgnoreCase);
         var clientIp = subject.ClientIp ?? _clientIpResolver?.ResolveClientIp() ?? IPAddress.None;
         var principal = subject.Principal ?? BuildWritePrincipal(subject);
         EffectiveProtection? writeProtection = null;
@@ -272,7 +272,8 @@ public sealed partial class AccessDecisionPoint
         }
 
         var authOpt = _options.Value.Plugins?.Auth;
-        if (authOpt?.Enabled == authOpt.AllowAuthorizationHooks
+        if (authOpt?.Enabled == true
+            && authOpt.AllowAuthorizationHooks
             && _authPluginHost != null
             && _authPluginHost.HasAuthorizationHooks)
         {
@@ -701,10 +702,6 @@ public sealed partial class AccessDecisionPoint
         foreach (var groupSid in subject.GroupSids)
         {
             claims.Add(Autheris.Domain.Common.IdentityClaimIssuers.CreateGroupSidClaim(groupSid.Value));
-        }
-
-        {
-            claims.Add(new Claim("tenant_id"));
         }
 
         return new ClaimsPrincipal(new ClaimsIdentity(claims, "AccessDecisionPoint"));

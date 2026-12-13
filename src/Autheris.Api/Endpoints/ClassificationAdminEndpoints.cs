@@ -212,7 +212,7 @@ public static partial class ClassificationAdminEndpoints
         switch (scope)
         {
             case null or "" or "tenant":
-                parsed = ClassificationAdminScope.Tenant;
+                parsed = ClassificationAdminScope.Local;
                 return true;
             case "global":
                 parsed = ClassificationAdminScope.Global;

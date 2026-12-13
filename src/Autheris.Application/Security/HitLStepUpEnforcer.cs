@@ -88,15 +88,6 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer, IHitLStepUpApplica
         }
         else
         {
-            if (string.Equals(StringComparison.Ordinal))
-            {
-            }
-            else if (!TenantId.TryParse())
-            {
-                // Fail closed: the protection class cannot be resolved for an unparsable tenant.
-                return true;
-            }
-
             var effective = await _protectionProvider.GetAsync(table, ct).ConfigureAwait(false);
             if (SecretFourEyesRule.MaxEffectiveClass(effective) == ProtectionClass.Secret)
             {
@@ -380,17 +371,6 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer, IHitLStepUpApplica
         }
 
         return set;
-    }
-
-    private static string ResolveSafeTenantId(System.Security.Claims.ClaimsPrincipal? principal)
-    {
-        if (principal is null)
-        {
-            return TenantId.Platform.Value!;
-        }
-        return !string.IsNullOrWhiteSpace(read.Tenant.Value)
-            ? read.Tenant.Value!
-            : TenantId.Platform.Value!;
     }
 
     private async Task AuditStepUpDenialAsync(

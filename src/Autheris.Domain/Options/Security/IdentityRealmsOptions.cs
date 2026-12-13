@@ -17,6 +17,12 @@ public sealed class IdentityRealmsOptions
 
     /// <summary>Global SCIM 2.0 provisioning rate-limit and IP-allowlist settings (<c>Authentication:Realms:Scim</c>).</summary>
     public ScimOptions Scim { get; set; } = new();
+
+    /// <summary>
+    /// Explicit opt-in to configure a workforce realm and a customer realm (EntraExternalId, AzureAdB2C, Customer) together. Both then share
+    /// the single governance domain; without the opt-in such a configuration fails startup. Default false.
+    /// </summary>
+    public bool AllowMixedAudiences { get; set; }
 }
 
 /// <summary>Configuration of a single identity realm.</summary>
@@ -43,14 +49,11 @@ public sealed class IdentityRealmConfigOptions
     /// <summary>JWT claim name used to extract the user principal name (default <c>upn</c>).</summary>
     public string UpnClaim { get; set; } = "upn";
 
-    /// <summary>Optional fixed tenant ID assigned to all principals authenticating through this realm.</summary>
-    public string? FixedTenantId { get; set; }
-
-    /// <summary>Optional JWT claim name from which the caller's tenant ID is extracted.</summary>
-    public string? TenantClaimName { get; set; }
-
-    /// <summary>Optional mapping from raw tenant claim values to canonical gateway tenant IDs.</summary>
-    public Dictionary<string, string>? TenantClaimMapping { get; set; }
+    /// <summary>
+    /// Optional admission filter: when <see cref="RealmAdmissionOptions.ClaimName"/> is set, only principals carrying exactly one distinct
+    /// value of that claim that is listed in <see cref="RealmAdmissionOptions.AllowedValues"/> are admitted (fail closed).
+    /// </summary>
+    public RealmAdmissionOptions? Admission { get; set; }
 
     /// <summary>Source used to resolve group memberships for callers in this realm.</summary>
     public RealmGroupSource GroupSource { get; set; } = RealmGroupSource.Resolver;
@@ -73,7 +76,7 @@ public sealed class IdentityRealmConfigOptions
     /// <summary>Exact OIDC subjects of workload identities and the gateway roles each one receives (GenericOidc realms only; configuration is the only way to define a mapping).</summary>
     public List<SubjectRoleMapping> SubjectRoles { get; set; } = [];
 
-    /// <summary>Whether a subject mapping may grant ClusterAdmin. Default false; ClusterAdmin must also be listed in AllowedGatewayRoles and the realm needs a FixedTenantId.</summary>
+    /// <summary>Whether a subject mapping may grant GatewayAdmin. Default false; GatewayAdmin must also be listed in AllowedGatewayRoles.</summary>
     public bool AllowPrivilegedSubjectRoles { get; set; }
 
     /// <summary>Static signing keys of the realm read from a local JWKS file (mutually exclusive with MetadataAddress). Null when keys come from MetadataAddress.</summary>
@@ -176,4 +179,14 @@ public sealed class ScimMassChangeProtectionOptions
 
     /// <summary>Sliding window duration in minutes over which destructive SCIM operations are counted.</summary>
     public int WindowMinutes { get; set; } = 60;
+}
+
+/// <summary>Admission filter of a realm (<c>Authentication:Realms:Realms:&lt;id&gt;:Admission</c>).</summary>
+public sealed class RealmAdmissionOptions
+{
+    /// <summary>Claim whose value decides admission; empty disables the filter.</summary>
+    public string? ClaimName { get; set; }
+
+    /// <summary>Admitted claim values (exact, ordinal). An empty list with a claim name admits nobody.</summary>
+    public List<string> AllowedValues { get; set; } = [];
 }

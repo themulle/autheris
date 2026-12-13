@@ -429,10 +429,9 @@ public sealed partial class UcProvisioningReconciler
     }
 
     /// <summary>
-    /// Built once per drift check, before the first removal. A table is never reverted while an active consent of the provisioning
-    /// tenant on it is not provisionable or could not be planned, while an active allow consent of any other tenant names it, or while
-    /// an active allow pattern consent of any tenant with consents matches it: their grantees may hold privileges Autheris cannot
-    /// account for. When any of these reads fails, nothing is reverted in this check.
+    /// Built once per drift check, before the first removal. A table is never reverted while an active consent on it is not
+    /// provisionable or could not be planned, or while an active allow pattern consent matches it: their grantees may hold privileges
+    /// Autheris cannot account for. When any of these reads fails, nothing is reverted in this check.
     /// </summary>
     private async Task<UcRevertGuard> RevertGuardAsync(
         string dataSource, DatabricksDataSourceOptions db, UcDesiredState desired, DateTimeOffset now, CancellationToken ct)
@@ -460,22 +459,8 @@ public sealed partial class UcProvisioningReconciler
         var patterns = new List<Consent>();
         try
         {
-            foreach (var other in tenants)
-            {
-                patterns.AddRange((await context.GetActivePatternConsentsAsync(now, ct).ConfigureAwait(false))
-                    .Where(c => c.Effect == ConsentEffect.Allow && c.IsActive(now, _grantLimits)));
-                {
-                    continue;
-                }
-
-                foreach (var consent in await store.ListTableConsentsAsync(dataSource, now, ct).ConfigureAwait(false))
-                {
-                    if (consent.Effect == ConsentEffect.Allow && consent.IsActive(now, _grantLimits))
-                    {
-                        Block(consent.TableIdentifier);
-                    }
-                }
-            }
+            patterns.AddRange((await context.GetActivePatternConsentsAsync(now, ct).ConfigureAwait(false))
+                .Where(c => c.Effect == ConsentEffect.Allow && c.IsActive(now, _grantLimits)));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -682,8 +667,7 @@ public sealed partial class UcProvisioningReconciler
                     continue;
                 }
 
-                foreach (var id in new[] { db.Auth.ClientId, db.Auth.Obo?.ClientId, db.Provisioning?.Auth?.ClientId }
-                             .Concat())
+                foreach (var id in new[] { db.Auth.ClientId, db.Auth.Obo?.ClientId, db.Provisioning?.Auth?.ClientId })
                 {
                     if (!string.IsNullOrWhiteSpace(id))
                     {

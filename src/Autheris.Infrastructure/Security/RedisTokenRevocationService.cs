@@ -117,6 +117,60 @@ public sealed class RedisTokenRevocationService : ITokenRevocationService
 
     internal string BuildKey(string normalizedKey) => _prefix + normalizedKey;
 
+    /// <summary>The key prefix of the revocations written before the single-domain conversion (<c>TENANT:&lt;id&gt;|&lt;subject&gt;</c>).</summary>
+    internal const string LegacyTenantScopedPrefix = "TENANT:";
+
+    /// <summary>
+    /// One-time conversion at startup: every legacy tenant-scoped revocation becomes the non-admin key of the same subject with the same
+    /// revocation time and the remaining expiry, so a token revoked before the upgrade stays revoked. Idempotent; a later revocation time
+    /// of an existing non-admin key wins. Returns the number of converted keys.
+    /// </summary>
+    public async Task<int> ConvertLegacyTenantScopedKeysAsync(CancellationToken ct = default)
+    {
+        var converted = 0;
+        var db = _multiplexer.GetDatabase();
+        foreach (var endpoint in _multiplexer.GetEndPoints())
+        {
+            var server = _multiplexer.GetServer(endpoint);
+            if (!server.IsConnected || server.IsReplica)
+            {
+                continue;
+            }
+
+            await foreach (var key in server.KeysAsync(pattern: _prefix + LegacyTenantScopedPrefix + "*").WithCancellation(ct).ConfigureAwait(false))
+            {
+                var name = key.ToString();
+                var separator = name.IndexOf('|', _prefix.Length + LegacyTenantScopedPrefix.Length);
+                if (separator < 0 || separator == name.Length - 1)
+                {
+                    continue;
+                }
+
+                var value = await db.StringGetAsync(key).ConfigureAwait(false);
+                var ttl = await db.KeyTimeToLiveAsync(key).ConfigureAwait(false);
+                if (value.IsNullOrEmpty || ttl is not { } remaining || remaining <= TimeSpan.Zero)
+                {
+                    continue;
+                }
+
+                var target = BuildKey(TokenRevocationKeys.NonAdminScoped(name[(separator + 1)..]));
+                var existing = await db.StringGetAsync(target).ConfigureAwait(false);
+                if (existing.IsNullOrEmpty ||
+                    (long.TryParse(existing.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var existingAt) &&
+                     long.TryParse(value.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var legacyAt) && legacyAt > existingAt))
+                {
+                    var targetTtl = await db.KeyTimeToLiveAsync(target).ConfigureAwait(false);
+                    await db.StringSetAsync(target, value, targetTtl is { } t && t > remaining ? t : remaining).ConfigureAwait(false);
+                }
+
+                await db.KeyDeleteAsync(key).ConfigureAwait(false);
+                converted++;
+            }
+        }
+
+        return converted;
+    }
+
     public async ValueTask<bool> IsRevokedAsync(ClaimsPrincipal principal, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(principal);

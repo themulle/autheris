@@ -10,7 +10,7 @@ using Autheris.Domain.Common;
 
 /// <summary>
 /// Binding and key codec of the relations cursor. The signed envelope is the existing external catalog cursor; this type only
-/// ties it to tenant, caller scope, subject object, direction, filter and grouping, and encodes the keyset position.
+/// ties it to caller scope, subject object, direction, filter and grouping, and encodes the keyset position.
 /// </summary>
 internal static class ExternalCatalogRelationCursor
 {
@@ -29,7 +29,6 @@ internal static class ExternalCatalogRelationCursor
         AppendField(sb, direction);
         AppendField(sb, q?.Trim().ToLowerInvariant());
         AppendField(sb, groupBy?.Trim().ToLowerInvariant());
-        AppendField(sb);
         AppendField(sb, ExternalCatalogCursor.ComputeCallerScopeHash(user));
         var digest = SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString()));
         return Base64Url.EncodeToString(digest.AsSpan(0, 16));

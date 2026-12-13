@@ -452,13 +452,12 @@ public sealed class KeysetCursorEncoder : IKeysetCursorEncoder
 
     /// <summary>
     /// Canonical, injective rendering of the context: every field is length-prefixed so a delimiter inside a value
-    /// (for example a tenant id containing <c>|</c>) cannot shift content into a neighbouring field. Identifiers are
-    /// case-insensitive in the catalog and are lower-cased; tenant, caller and request hash are compared exactly.
+    /// (for example a caller id containing <c>|</c>) cannot shift content into a neighbouring field. Identifiers are
+    /// case-insensitive in the catalog and are lower-cased; caller and request hash are compared exactly.
     /// </summary>
     private static string FormatContext(KeysetCursorContext context)
     {
         var sb = new StringBuilder("kc2");
-        AppendField(sb);
         AppendField(sb, context.DataSource?.ToLowerInvariant());
         AppendField(sb, context.Schema?.ToLowerInvariant());
         AppendField(sb, context.TableName?.ToLowerInvariant());

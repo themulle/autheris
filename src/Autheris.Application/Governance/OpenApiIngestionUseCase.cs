@@ -16,6 +16,7 @@ using Autheris.Domain.Security;
 /// <summary>Default <see cref="IOpenApiIngestionUseCase"/>.</summary>
 public sealed class OpenApiIngestionUseCase(IOpenApiIngestionService ingestionService, IAuditWriter auditWriter) : IOpenApiIngestionUseCase
 {
+    private const string DefaultDomain = "external";
     private static readonly GatewayRoleEvaluator Roles = new();
 
     public bool HasPublishRole(ClaimsPrincipal user)
@@ -87,7 +88,7 @@ public sealed class OpenApiIngestionUseCase(IOpenApiIngestionService ingestionSe
         if (!string.IsNullOrWhiteSpace(domain))
         {
             var requestedDomain = domain.Trim();
-            if (!isClusterAdmin && !string.Equals(requestedDomain, StringComparison.OrdinalIgnoreCase))
+            if (!isClusterAdmin && !string.Equals(requestedDomain, DefaultDomain, StringComparison.OrdinalIgnoreCase))
             {
                 return false;
             }
@@ -96,7 +97,7 @@ public sealed class OpenApiIngestionUseCase(IOpenApiIngestionService ingestionSe
             return true;
         }
 
-        resolved = isClusterAdmin ? "external" : callerTenant.Value;
+        resolved = DefaultDomain;
         return true;
     }
 }

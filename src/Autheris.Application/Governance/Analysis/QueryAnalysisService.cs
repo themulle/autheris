@@ -193,11 +193,6 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
             targetPrincipal = null;
         }
 
-        if (targetPrincipal != null)
-        {
-            EnsureTargetInCallerTenant(callerPrincipal, targetPrincipal);
-        }
-
         var effectivePrincipal = targetPrincipal ?? callerPrincipal;
         var effectiveSid = ResolvePrincipalSid(effectivePrincipal) ?? callerSid.Value;
         ClaimsPrincipal compilePrincipal = effectivePrincipal;
@@ -784,8 +779,8 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
     }
 
     /// <summary>
-    /// GovernanceAdmin or the canonical ClusterAdmin (same trust root as the catalog; ForwardAuth identities and tenant-prefixed
-    /// roles never qualify as ClusterAdmin).
+    /// GovernanceAdmin or the GatewayAdmin (same trust root as the catalog; ForwardAuth identities and prefixed
+    /// roles never qualify as GatewayAdmin).
     /// </summary>
     internal static bool IsAdminPrincipal(ClaimsPrincipal principal)
     {
@@ -807,8 +802,8 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
             return true;
         }
 
-        // GOV-10: exact, case-insensitive matches only. A substring or generic "admin" match would honour tenant-prefixed or
-        // unrelated role values ("tenant-a:governance:admin", "admin"), which are not the simulation privilege.
+        // GOV-10: exact, case-insensitive matches only. A substring or generic "admin" match would honour prefixed or
+        // unrelated role values ("team-a:governance:admin", "admin"), which are not the simulation privilege.
         var roles = principal.GetUserRoles();
         if (roles.Any(IsSimulationPrivilegeValue) || principal.IsInRole("governance:simulate") || principal.IsInRole("governance:admin"))
         {
@@ -840,8 +835,8 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
     /// <summary>
     /// Builds the identity of a simulated target from a subject id and client-supplied roles. The caller must hold the simulation
     /// privilege (<see cref="HasSimulatePrivilege"/>). Roles that grant administrator or simulation semantics (GovernanceAdmin,
-    /// ClusterAdmin, governance:admin, governance:simulate, admin, also tenant-prefixed) are dropped, so the identity never passes
-    /// <see cref="IsAdminPrincipal"/>, <see cref="Autheris.Domain.Security.ClusterAdminPolicy.IsCanonicalClusterAdmin"/> or
+    /// GatewayAdmin, governance:admin, governance:simulate, admin, also prefixed) are dropped, so the identity never passes
+    /// <see cref="IsAdminPrincipal"/>, <see cref="Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin"/> or
     /// <see cref="HasSimulatePrivilege"/>; the service additionally never applies administrator semantics to a target.
     /// </summary>
     public static ClaimsPrincipal CreateSimulatedTargetPrincipal(string subjectId, IEnumerable<string>? roles)
@@ -854,7 +849,6 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
             new(ClaimTypes.NameIdentifier, trimmedSubject),
             new(ClaimTypes.Name, trimmedSubject)
         };
-            claims.Add(new Claim("tenant_id"));
 
         foreach (var role in roles ?? Array.Empty<string>())
         {
@@ -871,7 +865,7 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
 
     /// <summary>
     /// True for a role value that <see cref="IsAdminPrincipal"/> or <see cref="HasSimulatePrivilege"/> would honour, checked on the
-    /// whole value and on every part after a ':' (tenant prefixes), case-insensitively.
+    /// whole value and on every part after a ':' (prefixed values), case-insensitively.
     /// </summary>
     internal static bool IsAdminOrSimulationRole(string role)
     {

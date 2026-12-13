@@ -2,7 +2,6 @@ namespace Autheris.Application.Policy.Pdp;
 
 using Autheris.Application.Governance.Ownership;
 using System;
-using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
@@ -173,11 +172,6 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
             return PreconditionDenied(table, "IDENTITY_INCOMPLETE", "Identity", null, "Access denied: caller identity is incomplete.");
         }
 
-        if (subject.TenantClaimInvalid)
-        {
-            return PreconditionDenied(table, "TENANT_UNRESOLVED", "Identity", null, "Access denied: tenant could not be resolved.");
-        }
-
         var now = _timeProvider.GetUtcNow();
         if ((subject.IsAuthenticated && subject.GroupResolutionStatus != GroupResolutionStatus.Complete)
             || (!subject.IsAuthenticated && !consentBypassed && subject.GroupResolutionStatus != GroupResolutionStatus.Complete)
@@ -205,7 +199,7 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
 
         if (isProduct && !Autheris.Application.Products.ProductSource.TryParse(table, out _, out _))
         {
-            // the identity must name a product of the caller's own tenant
+            // the identity must name a well-formed product of the governance domain
             return PreconditionDenied(table, "PRODUCT_UNKNOWN", "Product", null, "Access denied: the data product is not available.");
         }
 
@@ -221,7 +215,7 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
             return await DecideWriteAsync(request, ct).ConfigureAwait(false);
         }
 
-        var roles = MergeRoles(subject.Roles, subject.ClusterRoles);
+        var roles = subject.Roles;
 
         if (_policy != null)
         {
@@ -230,7 +224,7 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
 
             var principal = subject.Principal;
 
-            // A batch-resolved protection snapshot (fresh, same tenant) spares the per-table snapshot load; otherwise the policy loads it.
+            // A batch-resolved protection snapshot (fresh) spares the per-table snapshot load; otherwise the policy loads it.
             EffectiveProtection? batchProtection = request.ProtectionPrefetch is { } protectionPrefetch &&
                 protectionPrefetch.TryGet(metadata.Identifier, _timeProvider.GetUtcNow(), out var prefetchedProtection)
                     ? prefetchedProtection
@@ -253,6 +247,7 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
             {
                 ColumnRowPrefetch = request.ColumnRowPrefetch,
                 ConsentPrefetch = request.ConsentPrefetch,
+                AccessPolicyPrefetch = request.AccessPolicyPrefetch,
                 AllowOnly = request.AllowOnly
             };
 
@@ -433,35 +428,6 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
         return changed ? decision with { ColumnAccess = access } : decision;
     }
 
-    private static readonly IReadOnlySet<string> NoRoles =
-        Array.Empty<string>().ToFrozenSet(StringComparer.OrdinalIgnoreCase);
-
-    /// <summary>
-    /// Case-insensitive union of tenant and cluster roles without LINQ and without growth rehashing. A subject without roles shares one
-    /// immutable empty set (no allocation).
-    /// </summary>
-    internal static IReadOnlySet<string> MergeRoles(IReadOnlySet<string> tenantRoles, IReadOnlySet<string> clusterRoles)
-    {
-        int total = tenantRoles.Count + clusterRoles.Count;
-        if (total == 0)
-        {
-            return NoRoles;
-        }
-
-        var merged = new HashSet<string>(total, StringComparer.OrdinalIgnoreCase);
-        foreach (var role in tenantRoles)
-        {
-            merged.Add(role);
-        }
-
-        foreach (var role in clusterRoles)
-        {
-            merged.Add(role);
-        }
-
-        return merged;
-    }
-
     internal static TableMetadata WithConnectionEnforcementMode(TableMetadata metadata, GatewayOptions options)
     {
         if (metadata.Table.EnforcementMode == EnforcementMode.AutherisEnforced &&
@@ -536,6 +502,7 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
                     {
                         ColumnRowPrefetch = rowPrefetch,
                         ConsentPrefetch = consentPrefetch,
+                        AccessPolicyPrefetch = policyPrefetch,
                         ProtectionPrefetch = protectionPrefetch
                     };
                     results[op].Add(await DecideAsync(req, ct).ConfigureAwait(false));
@@ -552,6 +519,7 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
     private async ValueTask<(
         Autheris.Application.Policy.Classification.ColumnPolicyRowPrefetch?,
         Autheris.Application.Policy.ConsentBatchPrefetch?,
+        Autheris.Application.Policy.AccessPolicyPrefetch?,
         Autheris.Application.Policy.ProtectionBatchPrefetch?)> PrefetchBlockAsync(
         SecurityPrincipalContext subject,
         IReadOnlyList<TableMetadata> block,
@@ -579,7 +547,7 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
             ? await PrefetchConsentsAsync(subject, block, ct).ConfigureAwait(false)
             : null;
         var policyPrefetch = hasReadOperation
-            ? await PrefetchTenantPolicyAsync(ct).ConfigureAwait(false)
+            ? await PrefetchAccessPolicyAsync(ct).ConfigureAwait(false)
             : null;
         var protectionPrefetch = await PrefetchProtectionAsync(block, ct).ConfigureAwait(false);
 
@@ -588,7 +556,7 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
 
     /// <summary>
     /// Issue #1047: allow-only Discover decisions (see <see cref="IAccessDecisionPoint.DecideAllowedManyAsync"/>). The caller's consents,
-    /// tenant access policy, and protection snapshots are read once for the run instead of once per block, and refreshed for the
+    /// access policy, and protection snapshots are read once for the run instead of once per block, and refreshed for the
     /// remaining objects before the prefetch reaches half of <see cref="Autheris.Application.Policy.ConsentBatchPrefetch.MaxAge"/>.
     /// No column rows are prefetched: an allow-only decision skips the classification stage unless that stage can turn the allow into
     /// a deny (then it reads them itself).
@@ -613,6 +581,7 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
 
         var allowed = new List<AllowOnlyDecision>(objects.Count);
         Autheris.Application.Policy.ConsentBatchPrefetch? consents = null;
+        Autheris.Application.Policy.AccessPolicyPrefetch? policyPrefetch = null;
         Autheris.Application.Policy.ProtectionBatchPrefetch? protectionPrefetch = null;
         var consentPrefetchEnabled = _policy != null && objects.Count > 1;
         var gatePrefetchEnabled = _policy != null && objects.Count > 1;
@@ -633,7 +602,7 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
 
             if (gatePrefetchEnabled && (policyPrefetch is null || (sinceLoad >= PrefetchBlockSize && now - policyPrefetch.ReadAt >= maxHalfAge)))
             {
-                policyPrefetch = await PrefetchTenantPolicyAsync(ct).ConfigureAwait(false);
+                policyPrefetch = await PrefetchAccessPolicyAsync(ct).ConfigureAwait(false);
                 if (policyPrefetch is null)
                 {
                     gatePrefetchEnabled = false;
@@ -654,6 +623,7 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
             var request = new AccessRequest(subject, obj, AccessOperation.Discover, AccessTransport.Discovery)
             {
                 ConsentPrefetch = consents,
+                AccessPolicyPrefetch = policyPrefetch,
                 ProtectionPrefetch = protectionPrefetch,
                 AllowOnly = true
             };
@@ -662,6 +632,24 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
         }
 
         return allowed;
+    }
+
+    private async ValueTask<Autheris.Application.Policy.AccessPolicyPrefetch?> PrefetchAccessPolicyAsync(CancellationToken ct)
+    {
+        if (_accessPolicySettings is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            return await Autheris.Application.Policy.AccessPolicyPrefetch.LoadAsync(
+                _accessPolicySettings, _timeProvider.GetUtcNow(), ct).ConfigureAwait(false);
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            return null;
+        }
     }
 
     private async ValueTask<Autheris.Application.Policy.ProtectionBatchPrefetch?> PrefetchProtectionAsync(

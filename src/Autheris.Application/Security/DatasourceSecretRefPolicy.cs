@@ -36,8 +36,8 @@ public static class DatasourceSecretRefPolicy
 
     /// <summary>
     /// Builds the Git-sync secret namespace prefix <c>datasource:{domain}:_gitsync:{sourceName}:</c>. A leading underscore
-    /// is reserved for platform tenant ids (<c>TenantId.IsReserved</c>), so the segment can never collide with the
-    /// tenant-bound server-managed refs <c>datasource:{domain}:{tenant}:{name}:auth_secret</c> or the ingestion refs
+    /// is reserved for this segment, so it can never collide with a server-managed ref
+    /// <c>datasource:{domain}:{name}:auth_secret</c> (which has no further segment after the name) or the ingestion refs
     /// <c>apikey|bearer|oauth2:{guid}</c>. Binding to the source name keeps one Git source from using another source's secret.
     /// </summary>
     public static string GitSyncSourcePrefix(string domain, string sourceName)
@@ -95,7 +95,7 @@ public static class DatasourceSecretRefPolicy
 
     /// <summary>
     /// <see cref="ValidateClientRef"/> for the API registration paths: additionally refuses non-canonical references and anything inside the
-    /// operator-provisioned Git-sync namespace, so a tenant can never bind such a secret to an API-registered descriptor.
+    /// operator-provisioned Git-sync namespace, so an API caller can never bind such a secret to an API-registered descriptor.
     /// </summary>
     public static void ValidateApiClientRef(string? secretRef, string requiredPrefix)
     {
@@ -147,19 +147,10 @@ public static class DatasourceSecretRefPolicy
         }
     }
 
-    /// <summary>GHSA-v5c2: the domain is the caller's own tenant unless the caller is a canonical ClusterAdmin.</summary>
-    public static void RequireOwnDomain(string domain, bool isClusterAdmin)
-    {
-        if (!isClusterAdmin && !string.Equals(domain.Trim(), StringComparison.OrdinalIgnoreCase))
-        {
-            throw new UnauthorizedAccessException("The datasource domain must be the caller's own tenant.");
-        }
-    }
-
-    /// <summary>Builds the tenant-bound server-managed ref <c>datasource:{domain}:{tenant}:{name}:auth_secret</c> and refuses an existing one.</summary>
+    /// <summary>Builds the server-managed ref <c>datasource:{domain}:{name}:auth_secret</c> and refuses an existing one.</summary>
     public static string NewAuthSecretRef(Autheris.Application.Common.Interfaces.IKeyVaultSecretProvider provider, string domain, string name)
     {
-        var secretRef = $"{DomainPrefix(domain.ToLowerInvariant())}{(tenant ?? Autheris.Domain.Common.TenantId.Platform.Value).ToLowerInvariant()}:{name.ToLowerInvariant()}:auth_secret";
+        var secretRef = $"{DomainPrefix(domain.ToLowerInvariant())}{name.ToLowerInvariant()}:auth_secret";
         ThrowIfExists(provider, secretRef);
         return secretRef;
     }

@@ -11,7 +11,7 @@ using Autheris.Domain.Model;
 /// <summary>
 /// Issue #1753: makes the metrics of a semantic model findable through catalog search. The metric texts (name, label, short label,
 /// synonyms, description, group path) are attached in memory to the model's virtual table (<see cref="TableMetadata.SemanticMetrics"/>);
-/// they are never persisted. A table is only enriched from the semantic catalog partition of the tenant that owns it.
+/// they are never persisted. Only the virtual tables of the governance domain are enriched.
 /// </summary>
 public static class SemanticMetricSearch
 {
@@ -19,9 +19,8 @@ public static class SemanticMetricSearch
     public const int MaxMatchedMetrics = 5;
 
     /// <summary>
-    /// Returns <paramref name="tables"/> with the metric texts attached to every semantic virtual table. When
-    /// <paramref name="onlyTenant"/> is set, only that tenant's virtual tables are enriched. The input list is returned as is when there is
-    /// nothing to enrich. A catalog failure leaves the tables unenriched (no broader match, fail closed).
+    /// Returns <paramref name="tables"/> with the metric texts attached to every semantic virtual table of the governance domain. The input
+    /// list is returned as is when there is nothing to enrich. A catalog failure leaves the tables unenriched (no broader match, fail closed).
     /// </summary>
     public static async Task<IReadOnlyList<TableMetadata>> EnrichAsync(
         IReadOnlyList<TableMetadata> tables,
@@ -34,82 +33,72 @@ public static class SemanticMetricSearch
             return tables;
         }
 
-        Dictionary<string, List<int>>? indexesByTenant = null;
+        List<int>? indexes = null;
         for (var i = 0; i < tables.Count; i++)
         {
             var table = tables[i];
+            if (SemanticVirtualTables.IsVirtualTable(table) && SemanticVirtualTables.BelongsToDomain(table))
             {
-                continue;
+                (indexes ??= []).Add(i);
             }
-
-            indexesByTenant ??= new Dictionary<string, List<int>>(StringComparer.Ordinal);
-            if (!indexesByTenant.TryGetValue(tenant.Value, out var list))
-            {
-                indexesByTenant[tenant.Value] = list = [];
-            }
-
-            list.Add(i);
         }
 
-        if (indexesByTenant is null)
+        if (indexes is null)
         {
             return tables;
         }
 
-        TableMetadata[]? enriched = null;
-        foreach (var (tenantValue, indexes) in indexesByTenant)
+        IReadOnlyList<DbtSemanticModel> models;
+        IReadOnlyList<DbtMetric> metrics;
+        try
         {
-            IReadOnlyList<DbtSemanticModel> models;
-            IReadOnlyList<DbtMetric> metrics;
-            try
+            models = await semanticCatalog.ListSemanticModelsAsync(ct).ConfigureAwait(false);
+            metrics = models.Count == 0
+                ? []
+                : await semanticCatalog.ListMetricsAsync(modelOrDataset: null, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return tables;
+        }
+
+        if (models.Count == 0 || metrics.Count == 0)
+        {
+            return tables;
+        }
+
+        Dictionary<string, DbtSemanticModel>? modelByName = null;
+        foreach (var model in models)
+        {
+            if (!string.IsNullOrWhiteSpace(model.Name))
             {
-                models = await semanticCatalog.ListSemanticModelsAsync(ct).ConfigureAwait(false);
-                metrics = models.Count == 0
-                    ? []
-                    : await semanticCatalog.ListMetricsAsync(modelOrDataset: null, ct).ConfigureAwait(false);
+                (modelByName ??= new Dictionary<string, DbtSemanticModel>(StringComparer.OrdinalIgnoreCase)).TryAdd(model.Name, model);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+        }
+
+        TableMetadata[]? enriched = null;
+        foreach (var index in indexes)
+        {
+            var table = tables[index];
+            if (modelByName is null || !modelByName.TryGetValue(table.Identifier.TableName, out var model))
             {
                 continue;
             }
 
-            if (models.Count == 0 || metrics.Count == 0)
+            var modelMetrics = SemanticCubeBuilder.SelectModelMetrics(model, models, metrics);
+            if (modelMetrics.Count == 0)
             {
                 continue;
             }
 
-            Dictionary<string, DbtSemanticModel>? modelByName = null;
-            foreach (var model in models)
+            var texts = new SemanticMetricSearchText[modelMetrics.Count];
+            for (var m = 0; m < modelMetrics.Count; m++)
             {
-                if (!string.IsNullOrWhiteSpace(model.Name))
-                {
-                    (modelByName ??= new Dictionary<string, DbtSemanticModel>(StringComparer.OrdinalIgnoreCase)).TryAdd(model.Name, model);
-                }
+                texts[m] = ToSearchText(modelMetrics[m]);
             }
 
-            foreach (var index in indexes)
-            {
-                var table = tables[index];
-                if (modelByName is null || !modelByName.TryGetValue(table.Identifier.TableName, out var model))
-                {
-                    continue;
-                }
-
-                var modelMetrics = SemanticCubeBuilder.SelectModelMetrics(model, models, metrics);
-                if (modelMetrics.Count == 0)
-                {
-                    continue;
-                }
-
-                var texts = new SemanticMetricSearchText[modelMetrics.Count];
-                for (var m = 0; m < modelMetrics.Count; m++)
-                {
-                    texts[m] = ToSearchText(modelMetrics[m]);
-                }
-
-                enriched ??= CopyOf(tables);
-                enriched[index] = table with { SemanticMetrics = texts };
-            }
+            enriched ??= CopyOf(tables);
+            enriched[index] = table with { SemanticMetrics = texts };
         }
 
         return enriched ?? tables;

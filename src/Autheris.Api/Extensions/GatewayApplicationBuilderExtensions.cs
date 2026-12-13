@@ -80,6 +80,8 @@ public static class GatewayApplicationBuilderExtensions
 
         app.UseMiddleware<AccessAuditMiddleware>();
         app.UseMiddleware<PreAuthIpRateLimitingMiddleware>();
+        // Single governance domain: X-Tenant-ID and the retired tenant query selectors answer 400 before authentication.
+        app.UseMiddleware<TenantHeaderRejectionMiddleware>();
         app.UseAuthentication();
         // SR-M-02: IP-limit Bearer-exempted but unauthenticated requests before authorization can short-circuit with 401/403
         app.UseMiddleware<UnauthenticatedBearerIpRateLimitingMiddleware>();
@@ -122,7 +124,6 @@ public static class GatewayApplicationBuilderExtensions
         app.Use(Autheris.Api.Endpoints.ScimEndpointGuard.MiddlewareAsync);
         app.UseMiddleware<SecurityContextResolutionMiddleware>();
         // One tenant selection rule: retired selectors answer 400, single-tenant routes need the tenant header from a ClusterAdmin.
-        app.UseMiddleware<TenantSelectionMiddleware>();
         app.UseMiddleware<SubjectLockoutMiddleware>();
         app.UseMiddleware<ResourceGroupMiddleware>();
         app.UseMiddleware<UsageMeteringMiddleware>();

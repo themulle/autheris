@@ -32,20 +32,6 @@ public interface IIdentityDeprovisioningService
         Sid initiatorSid,
         CancellationToken ct = default) =>
         DeprovisionAndLockSubjectAsync(realmId, userKey, reason, initiatorSid.Value, ct);
-
-    /// <summary>
-    /// Administrative deprovisioning. The token revocation is bound to <paramref name="tenantId"/> unless
-    /// <paramref name="initiatorIsClusterAdmin"/> is set: only a canonical ClusterAdmin revokes a subject's tokens in every tenant,
-    /// the same rule the token revocation endpoint applies.
-    /// </summary>
-    Task DeprovisionAsync(
-        string realmId,
-        string userKey,
-        string reason,
-        Sid initiatorSid,
-        bool initiatorIsClusterAdmin,
-        CancellationToken ct = default) =>
-        DeprovisionAndLockSubjectAsync(realmId, userKey, reason, initiatorSid.Value, ct);
 }
 
 public sealed class IdentityDeprovisioningService : IIdentityDeprovisioningService
@@ -88,33 +74,20 @@ public sealed class IdentityDeprovisioningService : IIdentityDeprovisioningServi
         _deputyRelations = deputyRelations;
     }
 
-    /// <summary>
-    /// Deprovisions and locks the subject. Its tokens are revoked for <paramref name="tenantId"/> only (tenant-scoped revocation
-    /// keys), so a tenant administrator or a tenant SCIM client never affects tokens of another tenant or of a canonical ClusterAdmin.
-    /// </summary>
+    /// <summary>Deprovisions and locks the subject and revokes its tokens.</summary>
     public Task DeprovisionAndLockSubjectAsync(
         string realmId,
         string userKey,
         string reason,
         string source,
         CancellationToken ct = default) =>
-        DeprovisionCoreAsync(realmId, userKey, reason, source, revokeGlobally: false, ct);
-
-    public Task DeprovisionAsync(
-        string realmId,
-        string userKey,
-        string reason,
-        Sid initiatorSid,
-        bool initiatorIsClusterAdmin,
-        CancellationToken ct = default) =>
-        DeprovisionCoreAsync(realmId, userKey, reason, initiatorSid.Value, revokeGlobally: initiatorIsClusterAdmin, ct);
+        DeprovisionCoreAsync(realmId, userKey, reason, source, ct);
 
     private async Task DeprovisionCoreAsync(
         string realmId,
         string userKey,
         string reason,
         string source,
-        bool revokeGlobally,
         CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(realmId);
@@ -135,7 +108,7 @@ public sealed class IdentityDeprovisioningService : IIdentityDeprovisioningServi
         // 3. Invalidate tokens
         if (_tokenRevocationService != null)
         {
-            foreach (var key in RevocationKeys(realmId, userKey, user, revokeGlobally))
+            foreach (var key in RevocationKeys(realmId, userKey, user))
             {
                 await _tokenRevocationService.RevokeAsync(key, now.AddDays(7), ct).ConfigureAwait(false);
             }
@@ -230,10 +203,9 @@ public sealed class IdentityDeprovisioningService : IIdentityDeprovisioningServi
 
     /// <summary>
     /// Revocation keys for the bare user key, the realm-qualified form the identity pipeline stamps as the user SID, and the
-    /// correlated object identifiers of the loaded SCIM user. Unless a canonical ClusterAdmin initiated the deprovisioning, every
-    /// key is tenant-scoped, so it matches only tokens of <paramref name="tenantId"/> and never a canonical ClusterAdmin.
+    /// correlated object identifiers of the loaded SCIM user.
     /// </summary>
-    private static List<string> RevocationKeys(string realmId, string userKey, ScimUser? user, bool revokeGlobally)
+    private static List<string> RevocationKeys(string realmId, string userKey, ScimUser? user)
     {
         var subjects = new List<string>(4);
         void Add(string? value)
@@ -258,23 +230,12 @@ public sealed class IdentityDeprovisioningService : IIdentityDeprovisioningServi
             Add(user.EntraObjectId);
         }
 
-        if (revokeGlobally)
-        {
-            return subjects;
-        }
-
-        var scoped = new List<string>(subjects.Count);
-        foreach (var subject in subjects)
-        {
-            scoped.Add(TokenRevocationKeys.TenantScoped(subject));
-        }
-
-        return scoped;
+        return subjects;
     }
 
     /// <summary>
-    /// The realm-qualified subject form always belongs to this realm. The bare form is revoked only when no other realm of the
-    /// tenant holds the same user key, so a deprovisioning never revokes the grants of an unrelated user of another realm.
+    /// The realm-qualified subject form always belongs to this realm. The bare form is revoked only when no other realm
+    /// holds the same user key, so a deprovisioning never revokes the grants of an unrelated user of another realm.
     /// Correlated identifiers from the loaded SCIM user are included and deduplicated.
     /// </summary>
     private async Task<Sid[]> SubjectFormsAsync(
@@ -288,8 +249,8 @@ public sealed class IdentityDeprovisioningService : IIdentityDeprovisioningServi
         if (bareAmbiguous)
         {
             _logger?.LogWarning(
-                "Bare subject form of a deprovisioned user key is ambiguous across realms of tenant {Tenant}; only the realm-qualified grants of realm {Realm} are revoked.",
-                LogSanitizer.Sanitize(), LogSanitizer.Sanitize(realmId));
+                "Bare subject form of a deprovisioned user key is ambiguous across realms; only the realm-qualified grants of realm {Realm} are revoked.",
+                LogSanitizer.Sanitize(realmId));
         }
 
         var forms = new List<Sid>();

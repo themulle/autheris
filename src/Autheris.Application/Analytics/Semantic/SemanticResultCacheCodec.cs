@@ -341,7 +341,6 @@ internal static partial class SemanticResultCacheCodec
             using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             var writer = new KeyWriter(hash);
             writer.Str(KeyVersion);
-            writer.Str();
             writer.Str(userSid);
             writer.Str(principalKey);
             writer.Str(participation.Format);
@@ -695,7 +694,6 @@ internal static partial class SemanticResultCacheCodec
             writer.Int(sortedBindings.Count);
             foreach (var binding in sortedBindings)
             {
-                writer.Str();
                 writer.Str(binding.Key.FilterId.ToString("N"));
                 writer.Str(binding.Key.FilterDefinitionHash);
                 writer.Str(binding.Key.BindingHash);

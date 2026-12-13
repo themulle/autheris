@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using Autheris.Domain.Common;
 using Autheris.Domain.Options;
 using Microsoft.Extensions.Options;
@@ -6,12 +5,12 @@ using Microsoft.Extensions.Options;
 namespace Autheris.Application.Governance.Caching;
 
 /// <summary>
-/// Caches per-tenant governance epochs bounded by <see cref="GovernanceCacheSettings.EpochPollSeconds"/>
+/// Caches the governance epoch bounded by <see cref="GovernanceCacheSettings.EpochPollSeconds"/>
 /// and invalidates local protection caches immediately on change notifications or epoch advances.
 /// </summary>
 public sealed class GovernanceEpochProvider : IGovernanceCacheInvalidator, IDisposable
 {
-    private readonly record struct CachedEpoch(long Epoch, long CachedAtTimestamp);
+    private sealed record CachedEpoch(long Epoch, long CachedAtTimestamp);
 
     private readonly IGovernanceEpochStore _epochStore;
     private readonly TimeSpan _pollInterval;
@@ -19,7 +18,7 @@ public sealed class GovernanceEpochProvider : IGovernanceCacheInvalidator, IDisp
     private readonly IDisposable? _subscription;
     private CachedEpoch? _cached;
     private readonly Lock _callbackLock = new();
-    private readonly List<Action<string>> _tenantAdvancedCallbacks = [];
+    private readonly List<Action> _advancedCallbacks = [];
     private long _globalGeneration;
     private int _disposed;
 
@@ -36,15 +35,15 @@ public sealed class GovernanceEpochProvider : IGovernanceCacheInvalidator, IDisp
 
         _pollInterval = TimeSpan.FromSeconds(settings.EpochPollSeconds);
         _time = timeProvider ?? TimeProvider.System;
-        _subscription = changeNotifier?.Subscribe(OnChange);
+        _subscription = changeNotifier?.Subscribe(_ => InvalidateAll());
     }
 
-    public IDisposable OnTenantEpochAdvanced(Action<string> callback)
+    public IDisposable OnEpochAdvanced(Action callback)
     {
         ArgumentNullException.ThrowIfNull(callback);
         lock (_callbackLock)
         {
-            _tenantAdvancedCallbacks.Add(callback);
+            _advancedCallbacks.Add(callback);
         }
 
         return new CallbackToken(this, callback);
@@ -98,29 +97,17 @@ public sealed class GovernanceEpochProvider : IGovernanceCacheInvalidator, IDisp
         NotifyEpochAdvanced();
     }
 
-    private void OnChange(GovernanceChangeEvent change)
-    {
-        if (change.IsFullInvalidation)
-        {
-            InvalidateAll();
-        }
-        else
-        {
-            InvalidateAll();
-        }
-    }
-
     private void NotifyEpochAdvanced()
     {
-        Action<string>[] snapshot;
+        Action[] snapshot;
         lock (_callbackLock)
         {
-            if (_tenantAdvancedCallbacks.Count == 0)
+            if (_advancedCallbacks.Count == 0)
             {
                 return;
             }
 
-            snapshot = _tenantAdvancedCallbacks.ToArray();
+            snapshot = _advancedCallbacks.ToArray();
         }
 
         foreach (var callback in snapshot)
@@ -139,13 +126,13 @@ public sealed class GovernanceEpochProvider : IGovernanceCacheInvalidator, IDisp
         _subscription?.Dispose();
         lock (_callbackLock)
         {
-            _tenantAdvancedCallbacks.Clear();
+            _advancedCallbacks.Clear();
         }
     }
 
-    private sealed class CallbackToken(GovernanceEpochProvider owner, Action<string> callback) : IDisposable
+    private sealed class CallbackToken(GovernanceEpochProvider owner, Action callback) : IDisposable
     {
-        private Action<string>? _callback = callback;
+        private Action? _callback = callback;
 
         public void Dispose()
         {
@@ -157,7 +144,7 @@ public sealed class GovernanceEpochProvider : IGovernanceCacheInvalidator, IDisp
 
             lock (owner._callbackLock)
             {
-                owner._tenantAdvancedCallbacks.Remove(cb);
+                owner._advancedCallbacks.Remove(cb);
             }
         }
     }

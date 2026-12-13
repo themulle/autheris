@@ -218,7 +218,7 @@ public static partial class CatalogApiEndpoints
         [Microsoft.AspNetCore.Mvc.FromServices] Autheris.Application.Common.Interfaces.ITableRelationRepository relationRepo,
         CancellationToken ct)
     {
-        if (!EndpointSecurity.IsCanonicalClusterAdmin(context.User))
+        if (!EndpointSecurity.IsGatewayAdmin(context.User))
         {
             return ApiProblems.Forbidden(httpContext: context);
         }
@@ -508,7 +508,7 @@ public static partial class CatalogApiEndpoints
         var context = CreateRequestContext(httpContext);
 
         // GHSA-v5c2: the domain must be the caller's own tenant unless the caller is a canonical ClusterAdmin.
-        if (!EndpointSecurity.IsCanonicalClusterAdmin(httpContext.User) &&
+        if (!EndpointSecurity.IsGatewayAdmin(httpContext.User) &&
             !string.Equals(request.Domain.Trim(), context.TenantId.Value, StringComparison.OrdinalIgnoreCase))
         {
             return ApiProblems.Forbidden(httpContext: httpContext);

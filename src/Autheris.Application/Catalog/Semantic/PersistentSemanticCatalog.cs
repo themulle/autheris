@@ -1,12 +1,9 @@
 namespace Autheris.Application.Catalog.Semantic;
 
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
-using Autheris.Domain.Common;
-using Autheris.Domain.Exceptions;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Microsoft.Extensions.Logging;
@@ -14,14 +11,13 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
 /// <summary>
-/// Per-tenant read-through cache over <see cref="ISemanticManifestStore"/> (#112 A-9). The first access of a tenant loads its row
-/// (single flight per tenant); after <c>Semantic:ManifestCacheSeconds</c> the stored content hash is re-checked so other nodes pick up an
+/// Read-through cache over <see cref="ISemanticManifestStore"/> (#112 A-9). The first access loads the row (single flight); after <c>Semantic:ManifestCacheSeconds</c> the stored content hash is re-checked so other nodes pick up an
 /// import. A row that cannot be read (bad JSON, unknown format version, hash mismatch) is "no manifest" with one Error log: fail closed,
 /// never a startup failure. The store holds data only; it never grants access.
 /// </summary>
 public sealed partial class PersistentSemanticCatalog : ISemanticCatalogService, IDisposable
 {
-    private sealed class TenantEntry : IDisposable
+    private sealed class CacheEntry : IDisposable
     {
         public readonly SemaphoreSlim Gate = new(1, 1);
         public volatile Snapshot? Current;
@@ -32,11 +28,10 @@ public sealed partial class PersistentSemanticCatalog : ISemanticCatalogService,
     private sealed record Snapshot(SemanticCatalogPartition Partition, string? ContentHash, DateTimeOffset CheckedAt);
 
     private readonly ISemanticManifestStore _store;
-    private readonly SemanticCatalogScope _tenancy;
     private readonly ILogger<PersistentSemanticCatalog> _logger;
     private readonly TimeProvider _time;
     private readonly TimeSpan _ttl;
-    private readonly ConcurrentDictionary<string, TenantEntry> _entries = new(StringComparer.Ordinal);
+    private readonly CacheEntry _entry = new();
 
     public PersistentSemanticCatalog(
         ISemanticManifestStore store,
@@ -47,7 +42,6 @@ public sealed partial class PersistentSemanticCatalog : ISemanticCatalogService,
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
         ArgumentNullException.ThrowIfNull(options);
-        _tenancy = SemanticCatalogScope.Instance;
         _logger = logger ?? NullLogger<PersistentSemanticCatalog>.Instance;
         _time = timeProvider ?? TimeProvider.System;
         _ttl = TimeSpan.FromSeconds(Math.Clamp(options.Value.ManifestCacheSeconds, 0, SemanticOptions.MaxManifestCacheSeconds));
@@ -55,10 +49,7 @@ public sealed partial class PersistentSemanticCatalog : ISemanticCatalogService,
 
     public void Dispose()
     {
-        foreach (var entry in _entries.Values)
-        {
-            entry.Dispose();
-        }
+        _entry.Dispose();
     }
 
     public async Task RegisterManifestAsync(DbtSemanticManifest manifest, string? importedBy = null, CancellationToken cancellationToken = default)
@@ -69,10 +60,10 @@ public sealed partial class PersistentSemanticCatalog : ISemanticCatalogService,
         var hash = SemanticManifestJson.ComputeHash(json);
         var version = string.IsNullOrWhiteSpace(manifest.Version) ? SemanticCatalogPartition.DefaultVersion : manifest.Version;
         var stored = new StoredSemanticManifest(
-version, hash, SemanticManifestJson.FormatVersion, manifest.SemanticModels.Count, manifest.Metrics.Count, json,
+            version, hash, SemanticManifestJson.FormatVersion, manifest.SemanticModels.Count, manifest.Metrics.Count, json,
             string.IsNullOrWhiteSpace(importedBy) ? "system" : importedBy, _time.GetUtcNow());
 
-        var entry = _entries.GetOrAdd(key.Value, static _ => new TenantEntry());
+        var entry = _entry;
         await entry.Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -115,8 +106,7 @@ version, hash, SemanticManifestJson.FormatVersion, manifest.SemanticModels.Count
 
     private async ValueTask<SemanticCatalogPartition> PartitionAsync(CancellationToken ct)
     {
-
-        var entry = _entries.GetOrAdd(key.Value, static _ => new TenantEntry());
+        var entry = _entry;
         var current = entry.Current;
         if (current is not null && !IsStale(current))
         {
@@ -178,6 +168,6 @@ version, hash, SemanticManifestJson.FormatVersion, manifest.SemanticModels.Count
         return new Snapshot(SemanticCatalogPartition.From(manifest), row.ContentHash, now);
     }
 
-    [LoggerMessage(EventId = 1, Level = LogLevel.Error, Message = "The persisted semantic manifest of tenant {TenantId} is unusable ({Reason}); the tenant sees no manifest until it is imported again.")]
+    [LoggerMessage(EventId = 1, Level = LogLevel.Error, Message = "The persisted semantic manifest is unusable ({Reason}); no manifest is served until it is imported again.")]
     private partial void LogUnreadable(string reason);
 }

@@ -12,7 +12,7 @@ using Autheris.Domain.Common;
 /// <summary>Columns of a catalog object with their PII state, read from the stored catalog only (never from the source).</summary>
 public interface IProductCatalogColumns
 {
-    /// <summary>The columns of the object, or null when the object is unknown (or belongs to another tenant).</summary>
+    /// <summary>The columns of the object, or null when the object is unknown.</summary>
     Task<IReadOnlyList<CatalogColumnInfo>?> GetColumnsAsync(TableIdentifier table, CancellationToken ct = default);
 }
 
@@ -23,8 +23,7 @@ public sealed class ProductCatalogColumns(ITableMetadataRepository metadata) : I
     public async Task<IReadOnlyList<CatalogColumnInfo>?> GetColumnsAsync(TableIdentifier table, CancellationToken ct = default)
     {
         var meta = await _metadata.GetTableMetadataAsync(table, ct).ConfigureAwait(false);
-        if (meta is null || !meta.Table.IsActive ||
-            (!string.Equals(StringComparison.Ordinal)))
+        if (meta is null || !meta.Table.IsActive)
         {
             return null;
         }

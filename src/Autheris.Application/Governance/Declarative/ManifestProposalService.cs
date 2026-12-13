@@ -16,7 +16,6 @@ using Autheris.Application.Governance.Services;
 using Autheris.Application.Security;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
-using Autheris.Domain.Exceptions;
 using Autheris.Domain.Identity;
 using Autheris.Domain.Model;
 using Autheris.Domain.Security;
@@ -159,10 +158,11 @@ public sealed class ManifestProposalService(
         return await _planner.ValidateProposalAsync(submitter, manifest, callerContext, pruneMode, ct).ConfigureAwait(false);
     }
 
-    /// <summary>Returns a proposal of the caller's tenant (IT administration or Data Governance).</summary>
+    /// <summary>Returns a proposal (IT administration or Data Governance).</summary>
     public async Task<ManifestProposalView> GetAsync(ClaimsPrincipal caller, Guid id, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(caller);
+        AuthorizeRole(caller, ReadRoles, out _);
         var proposal = await _repository.GetAsync(id, ct).ConfigureAwait(false) ?? throw new ManifestProposalNotFoundException();
 
         // A read has no side effect: a pending proposal past its lifetime is shown as expired; the transition is written by a decision or the sweep.
@@ -186,6 +186,7 @@ public sealed class ManifestProposalService(
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(confirmer);
+        AuthorizeRole(confirmer, DecideRoles, out var confirmerSid);
         var proposal = await LoadPendingAsync(id, ct).ConfigureAwait(false);
 
         // The submitter never confirms their own proposal, in any identifier form, even when they also hold Data Governance.
@@ -246,16 +247,17 @@ public sealed class ManifestProposalService(
     }
 
     /// <summary>
-    /// Runs the role and tenant check shared by <see cref="ConfirmAsync"/> and <see cref="RejectAsync"/> without touching any proposal, so a
+    /// Runs the role check shared by <see cref="ConfirmAsync"/> and <see cref="RejectAsync"/> without touching any proposal, so a
     /// caller can refuse an unauthorized decider before reading the request body.
     /// </summary>
     public void EnsureMayDecide(ClaimsPrincipal decider)
     {
         ArgumentNullException.ThrowIfNull(decider);
+        AuthorizeRole(decider, DecideRoles, out _);
     }
 
     /// <summary>
-    /// Pending proposals the caller may confirm: the decider role in the caller's own tenant, complete group resolution, and not the caller's own
+    /// Pending proposals the caller may confirm: the decider role, complete group resolution, and not the caller's own
     /// submissions (the same predicate as <see cref="ConfirmAsync"/>). An unauthorized caller gets an empty result. At most <paramref name="max"/>
     /// (clamped to 1..500) items are returned. The store is read page by page (newest first) until the page is full of decidable rows or
     /// <see cref="ListDecidableScanCap"/> candidates were examined, so the caller's own submissions never crowd decidable rows out.
@@ -272,6 +274,7 @@ public sealed class ManifestProposalService(
         Sid callerSid;
         try
         {
+            AuthorizeRole(caller, DecideRoles, out callerSid);
         }
         catch (ConsentApplyForbiddenException)
         {
@@ -329,6 +332,7 @@ public sealed class ManifestProposalService(
     public async Task<ManifestProposalView> RejectAsync(ClaimsPrincipal decider, Guid id, string? reason, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(decider);
+        AuthorizeRole(decider, DecideRoles, out var deciderSid);
         string? normalizedReason = null;
         if (!string.IsNullOrWhiteSpace(reason))
         {
@@ -450,6 +454,16 @@ public sealed class ManifestProposalService(
     private Task ReopenAsync(Guid id) =>
         _repository.TryTransitionAsync(id, ManifestProposalStatus.Confirmed, ManifestProposalStatus.Pending, null, null, null, CancellationToken.None);
 
+    private void AuthorizeRole(ClaimsPrincipal caller, GatewayRole[] roles, out Sid actorSid)
+    {
+        if (caller.Identity?.IsAuthenticated != true || !_roles.HasAnyRole(caller, roles))
+        {
+            throw new ConsentApplyForbiddenException();
+        }
+
+        actorSid = caller.GetUserSid() ?? throw new ConsentApplyForbiddenException();
+    }
+
     private static bool IsGroupResolutionDegraded(ClaimsPrincipal caller, SecurityPrincipalContext? callerContext) =>
         GroupResolutionClaims.IsMarkedDegraded(caller)
         || (callerContext is not null
@@ -518,7 +532,8 @@ public sealed class ManifestProposalService(
         ActorSid = actor,
         TargetTable = string.Empty,
         Decision = decision,
-        DetailsJson = JsonSerializer.Serialize(details, JsonOptions)    };
+        DetailsJson = JsonSerializer.Serialize(details, JsonOptions)
+    };
 
     private sealed record ManifestEnvelope(DeclarativePruneMode PruneMode, DeclarativeConsentManifest Manifest);
 }
@@ -546,7 +561,7 @@ public sealed record ManifestProposalView(
 /// <summary>The manifest name (the proposal scope) is not valid untrusted text of at most 128 characters (maps to 400).</summary>
 public sealed class DeclarativeManifestNameException() : ArgumentException("The manifest name is invalid.");
 
-/// <summary>No proposal with this id exists in the caller's tenant (maps to 404).</summary>
+/// <summary>No proposal with this id exists (maps to 404).</summary>
 public sealed class ManifestProposalNotFoundException() : Exception("The manifest proposal was not found.");
 
 /// <summary>The proposal is no longer pending: decided, expired or superseded (maps to 409).</summary>

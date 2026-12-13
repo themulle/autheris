@@ -331,9 +331,8 @@ public sealed class WebSqlPageTokenCodec : IWebSqlPageTokenCodec
         byte[] f1Statement = SHA256.HashData(Encoding.UTF8.GetBytes(sql));
         byte[] f2Params = ComputeParametersHash(parameters);
         byte[] f3Sid = Encoding.UTF8.GetBytes(userSid);
-        byte[] f4Tenant = Encoding.UTF8.GetBytes();
-        byte[] f5DataSource = Encoding.UTF8.GetBytes(resolvedDataSource);
-        byte[] f6Transport = Encoding.UTF8.GetBytes(transport);
+        byte[] f4DataSource = Encoding.UTF8.GetBytes(resolvedDataSource);
+        byte[] f5Transport = Encoding.UTF8.GetBytes(transport);
 
         using var ms = new MemoryStream();
         ms.Write(MacLabel);
@@ -341,9 +340,8 @@ public sealed class WebSqlPageTokenCodec : IWebSqlPageTokenCodec
         WriteLengthPrefixed(ms, f1Statement);
         WriteLengthPrefixed(ms, f2Params);
         WriteLengthPrefixed(ms, f3Sid);
-        WriteLengthPrefixed(ms, f4Tenant);
-        WriteLengthPrefixed(ms, f5DataSource);
-        WriteLengthPrefixed(ms, f6Transport);
+        WriteLengthPrefixed(ms, f4DataSource);
+        WriteLengthPrefixed(ms, f5Transport);
 
         return HMACSHA256.HashData(key, ms.ToArray());
     }

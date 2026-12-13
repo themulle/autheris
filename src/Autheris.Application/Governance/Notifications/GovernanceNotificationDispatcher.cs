@@ -71,7 +71,7 @@ public sealed class GovernanceNotificationDispatcher : IGovernanceNotificationDi
         if (!NotificationWebhookUrlUtility.TryValidateHttpsUrl(targetUrl, out var targetUri, out _))
         {
             _logger?.LogWarning(
-                "Governance notification webhook skipped for event {EventType} in tenant {TenantId}: target URL rejected (HTTPS required).",
+                "Governance notification webhook skipped for event {EventType}: target URL rejected (HTTPS required).",
                 message.EventType);
             await RecordFinalFailureAuditAsync(message, hostHash: null, statusCode: null, "INVALID_SCHEME_OR_URL", attempts: 0, ct).ConfigureAwait(false);
             return false;
@@ -80,7 +80,7 @@ public sealed class GovernanceNotificationDispatcher : IGovernanceNotificationDi
         if (_httpClientFactory is null)
         {
             _logger?.LogWarning(
-                "Governance notification HTTP client is unavailable for event {EventType} in tenant {TenantId}.",
+                "Governance notification HTTP client is unavailable for event {EventType}.",
                 message.EventType);
             return false;
         }
@@ -158,7 +158,7 @@ public sealed class GovernanceNotificationDispatcher : IGovernanceNotificationDi
         }
 
         _logger?.LogWarning(
-            "Governance notification delivery failed for event {EventType} in tenant {TenantId} ({ErrorCode}, HTTP {StatusCode}) after {Attempts} attempt(s).",
+            "Governance notification delivery failed for event {EventType} ({ErrorCode}, HTTP {StatusCode}) after {Attempts} attempt(s).",
             message.EventType,
             errorCode,
             lastStatusCode,
@@ -199,12 +199,13 @@ public sealed class GovernanceNotificationDispatcher : IGovernanceNotificationDi
             TargetTable = "governance_notifications",
             Decision = stateLabel,
             TraceId = Activity.Current?.TraceId.ToString() ?? Guid.NewGuid().ToString("N"),
-            DetailsJson = detailsJson        }, ct).ConfigureAwait(false);
+            DetailsJson = detailsJson
+        }, ct).ConfigureAwait(false);
     }
 
-    private async Task<string?> ResolveTargetUrlAsync(string tenantIdRaw, CancellationToken ct)
+    private async Task<string?> ResolveTargetUrlAsync(CancellationToken ct)
     {
-        if (_policyProvider is not null && _urlProtector is not null && TenantId.TryParse(tenantIdRaw, out var tenantId))
+        if (_policyProvider is not null && _urlProtector is not null)
         {
             try
             {
@@ -217,8 +218,7 @@ public sealed class GovernanceNotificationDispatcher : IGovernanceNotificationDi
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger?.LogWarning(
-                    "Unable to unprotect tenant notification webhook configuration for tenant {TenantId} ({ErrorType}).",
-                    tenantIdRaw,
+                    "Unable to unprotect the notification webhook configuration ({ErrorType}).",
                     ex.GetType().Name);
                 return null;
             }
@@ -239,6 +239,7 @@ public sealed class GovernanceNotificationDispatcher : IGovernanceNotificationDi
         {
             return;
         }
+
         var detailsJson = JsonSerializer.Serialize(new
         {
             channel = "governance_notifications",
@@ -258,6 +259,7 @@ public sealed class GovernanceNotificationDispatcher : IGovernanceNotificationDi
             TargetTable = "governance_notifications",
             Decision = "FAILED",
             TraceId = Activity.Current?.TraceId.ToString() ?? Guid.NewGuid().ToString("N"),
-            DetailsJson = detailsJson        }, ct).ConfigureAwait(false);
+            DetailsJson = detailsJson
+        }, ct).ConfigureAwait(false);
     }
 }

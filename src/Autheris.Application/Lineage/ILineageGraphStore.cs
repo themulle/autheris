@@ -16,8 +16,7 @@ public interface ILineageGraphStore
     int Count { get; }
 
     /// <summary>
-    /// Ids of the nodes whose downstream lists name <paramref name="nodeId"/>, restricted to the node's tenant group (the same tenant, or
-    /// untenanted with untenanted): another tenant's manifest never adds an upstream. Empty for an unknown node.
+    /// Ids of the nodes whose downstream lists name <paramref name="nodeId"/>. Empty for an unknown node.
     /// </summary>
     IReadOnlyCollection<string> GetUpstreamNodeIds(string nodeId)
     {
@@ -27,22 +26,15 @@ public interface ILineageGraphStore
             return [];
         }
         return GetAllNodes()
-            .Where(n => string.Equals(LineageTenantGroup.Of(), StringComparison.Ordinal) &&
-                        n.DownstreamNodeIds.Contains(node.Id, StringComparer.Ordinal))
+            .Where(n => n.DownstreamNodeIds.Contains(node.Id, StringComparer.Ordinal))
             .Select(n => n.Id)
             .ToArray();
     }
 
-    /// <summary>Persists the nodes (per tenant group) before replacing them in memory; a failed persist leaves the graph unchanged.</summary>
+    /// <summary>Persists the nodes before replacing them in memory; a failed persist leaves the graph unchanged.</summary>
     Task UpdateGraphAsync(IReadOnlyCollection<LineageNode> nodes, CancellationToken ct = default)
     {
         UpdateGraph(nodes);
         return Task.CompletedTask;
     }
-}
-
-/// <summary>The tenant group of a lineage node: its tenant id in lower case, or null for an untenanted (legacy) node.</summary>
-public static class LineageTenantGroup
-{
-    public static string? Of() => null;
 }

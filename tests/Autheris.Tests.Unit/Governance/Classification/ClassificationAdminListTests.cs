@@ -49,9 +49,9 @@ public sealed class ClassificationAdminListTests
         var repository = Substitute.For<IClassificationRepository>();
         var service = Service(repository);
 
-        var denied = await service.ListClassificationsAsync(Stranger(), ClassificationAdminScope.Tenant);
+        var denied = await service.ListClassificationsAsync(Stranger(), ClassificationAdminScope.Local);
         var deniedGlobal = await service.ListClassificationsAsync(Stranger(), ClassificationAdminScope.Global);
-        var detail = await service.GetClassificationAsync(Stranger(), "PII", ClassificationAdminScope.Tenant);
+        var detail = await service.GetClassificationAsync(Stranger(), "PII", ClassificationAdminScope.Local);
 
         denied.Status.ShouldBe(ClassificationAdminStatus.Forbidden);
         deniedGlobal.Status.ShouldBe(ClassificationAdminStatus.Forbidden);
@@ -77,7 +77,7 @@ public sealed class ClassificationAdminListTests
             .Returns(Task.FromResult<IReadOnlyList<DataClassification>>([Row("tenant-b", "CUSTOM_B")]));
         var service = Service(repository);
 
-        var result = await service.ListClassificationsAsync(GovernanceAdmin(), ClassificationAdminScope.Tenant);
+        var result = await service.ListClassificationsAsync(GovernanceAdmin(), ClassificationAdminScope.Local);
 
         result.Status.ShouldBe(ClassificationAdminStatus.Ok);
         result.Value!.Select(c => c.Code).ShouldBe(["PII", "CUSTOM_A"]);

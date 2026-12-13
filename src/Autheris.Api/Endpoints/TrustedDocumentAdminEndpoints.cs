@@ -32,7 +32,7 @@ public static class TrustedDocumentAdminEndpoints
         ArgumentNullException.ThrowIfNull(app);
         var group = app.MapGroup("/api/v1/admin/trusted-documents")
             .WithIngressTransport(Autheris.Domain.Options.DataSources.DataSourceTransportFlags.Rest)
-            .RequireAuthorization(GatewayPolicies.ClusterAdmin);
+            .RequireAuthorization(GatewayPolicies.ItAdmin);
 
         group.MapGet("/", (HttpContext context, TrustedDocumentAdministrationService service) => ListAppsAsync(context, service))
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);

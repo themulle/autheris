@@ -112,7 +112,6 @@ internal static class ExternalCatalogCursor
         AppendField(sb, Normalize(query.Mode));
         AppendField(sb, Normalize(query.Sort));
         AppendField(sb, Normalize(query.Language));
-        AppendField(sb);
         AppendField(sb, callerScopeHash);
         return sb.ToString();
     }

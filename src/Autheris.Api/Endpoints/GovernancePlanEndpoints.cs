@@ -67,7 +67,7 @@ public static class GovernancePlanEndpoints
             return ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "The plan was not found or has expired.");
         }
 
-        var isClusterAdmin = EndpointSecurity.IsCanonicalClusterAdmin(context.User);
+        var isClusterAdmin = EndpointSecurity.IsGatewayAdmin(context.User);
         if (!isClusterAdmin)
         {
             var adminSid = ResolveAdminSid(context);

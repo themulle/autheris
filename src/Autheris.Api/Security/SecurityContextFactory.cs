@@ -14,7 +14,6 @@ using Microsoft.AspNetCore.Http;
 /// </summary>
 public static class SecurityContextFactory
 {
-    public const string TenantHeaderName = "X-Tenant-ID";
     public const string CallerAppHeaderName = "X-Caller-Application";
     public const string CallerAppHeaderNameAlt = "X-Application-Name";
     public const string CallerVersionHeaderName = "X-Caller-Version";
@@ -37,117 +36,20 @@ public static class SecurityContextFactory
         var userSid = user.GetUserSid()
             ?? throw new UnauthorizedAccessException("Authenticated principal lacks a valid SID claim (PrimarySid, objectSid or NameIdentifier).");
 
-        // 2. Resolve Groups
-        var groupSids = user.GetGroupSids();
-
-        // 3. Resolve Roles and partition into Cluster vs Tenant
-        // RV-03: cluster scope is decided exclusively by ClusterAdminPolicy (canonical aliases, no ForwardAuth).
-        var rawRoles = user.GetUserRoles();
-        var clusterRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var tenantRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        bool clusterAdminAllowed = GatewayAdminPolicy.IsGatewayAdmin(user);
-        bool hasAllowedRoles = Autheris.Domain.Identity.RoleResolutionClaims.TryReadAllowedGatewayRoles(user, out var allowedGatewayRoles);
-
-        foreach (var r in rawRoles)
-        {
-            if (hasAllowedRoles &&
-                GatewayRoleExtensions.TryParseGatewayRoleValue(r, out var parsedRole) &&
-                !allowedGatewayRoles.Contains(parsedRole))
-            {
-                continue;
-            }
-
-            if (GatewayAdminPolicy.IsGatewayAdminRole(r))
-            {
-                if (clusterAdminAllowed)
-                {
-                    clusterRoles.Add("ClusterAdmin");
-                }
-            }
-            else
-            {
-                tenantRoles.Add(r);
-            }
-        }
-
-        bool isClusterAdmin = clusterRoles.Contains("ClusterAdmin");
-
-        // 4. Resolve the tenant (DT-A-2..4): claims only. The claims transformation stamped the resolved tenant (claim, realm binding or the
-        // configured default tenant), so a claim-less principal is unresolved here, never a legacy sentinel. An invalid claim is flagged
-        // (the middleware gate answers 403 TENANT_CLAIM_INVALID) and the header is not even looked at.
-        var claim = TenantClaimReader.Read(user);
-        if (claim.Kind == ClaimTenantKind.Invalid)
-        {
-            return BuildContext(context, caller, userSid, groupSids, tenantRoles, clusterRoles, true, null, false, false);
-        }
-        var claimSource = user.FindFirst(TenantSourceClaim.ClaimType)?.Value;
-        var multiValue = false;
-        if (context.Request.Headers.TryGetValue(TenantHeaderName, out var hv))
-        {
-            if (hv.Count > 1)
-            {
-                multiValue = true;
-            }
-            else if (!string.IsNullOrWhiteSpace(hv))
-            {
-            }
-        }
-        string? source = claimTenant is null ? null : claimSource;
-        var tenantSelectedByHeader = false;
-        if (multiValue)
-        {
-            throw isClusterAdmin
-                ? new InvalidTenantHeaderException()
-                : new CrossTenantHeaderException(TenantHeaderDenialReason.MultiValue, userSid);
-        }
-
-        if (!string.IsNullOrWhiteSpace(headerTenant) &&
-            (claimTenant is null || !string.Equals(claimTenant.Value.Value, headerTenant, StringComparison.OrdinalIgnoreCase)))
-        {
-            if (!isClusterAdmin)
-            {
-                var reason = claimTenant is null
-                    ? TenantHeaderDenialReason.NoHomeTenant
-                    : TenantId.TryParse(headerTenant, out _) ? TenantHeaderDenialReason.Differs : TenantHeaderDenialReason.Invalid;
-                throw new CrossTenantHeaderException(reason, userSid);
-            }
-
-            if (!TenantId.TryParse(headerTenant, out var selected))
-            {
-                throw new InvalidTenantHeaderException();
-            }
-            tenantSelectedByHeader = true;
-            source = TenantSourceClaim.Header;
-        }
-
-        return BuildContext(context, caller, userSid, groupSids, tenantRoles, clusterRoles, false, source, tenantSelectedByHeader, !string.IsNullOrWhiteSpace(headerTenant));
-    }
-
-    private static SecurityPrincipalContext BuildContext(
-        HttpContext context,
-        CallerContext? caller,
-        Sid userSid,
-        IReadOnlySet<Sid> groupSids,
-        IReadOnlySet<string> tenantRoles,
-        IReadOnlySet<string> clusterRoles,
-        bool claimInvalid,
-        string? source,
-        bool selectedByHeader,
-        bool headerSupplied)
-    {
-        var user = context.User;
-
-        // A principal that did not pass the identity pipeline (or whose resolution is degraded or expired) has no known groups:
-        // Degraded with an empty set, never "member of no group".
+        // 2. Resolve Groups. A principal that did not pass the identity pipeline (or whose resolution is degraded or expired) has no
+        // known groups: Degraded with an empty set, never "member of no group".
         var timeProvider = context.RequestServices?.GetService(typeof(TimeProvider)) as TimeProvider ?? TimeProvider.System;
         var groupStatus = Autheris.Domain.Identity.GroupResolutionClaims.Read(user, timeProvider.GetUtcNow());
         var groupsExpireAt = Autheris.Domain.Identity.GroupResolutionClaims.ReadExpiresAt(user);
-        if (groupStatus != Autheris.Domain.Identity.GroupResolutionStatus.Complete)
-        {
-            groupSids = new HashSet<Sid>();
-        }
+        IReadOnlySet<Sid> groupSids = groupStatus == Autheris.Domain.Identity.GroupResolutionStatus.Complete
+            ? user.GetGroupSids()
+            : new HashSet<Sid>();
 
-        // 6. Extract Client IP
+        // 3. Resolve roles (RV-03: the admin role is decided exclusively by GatewayAdminPolicy, never through ForwardAuth; prefixed role
+        // values grant nothing).
+        var roles = SecurityPrincipalContext.BuildRoles(user);
+
+        // 4. Extract Client IP
         var clientIp = context.RequestServices?.GetService(typeof(Autheris.Application.Common.Interfaces.IClientIpResolver)) is Autheris.Application.Common.Interfaces.IClientIpResolver ipResolver
             ? ipResolver.ResolveClientIp()
             : context.Connection.RemoteIpAddress;
@@ -158,7 +60,7 @@ public static class SecurityContextFactory
             GroupSids = groupSids,
             GroupResolutionStatus = groupStatus,
             GroupsExpireAt = groupsExpireAt,
-            Roles = tenantRoles,
+            Roles = roles,
             AuthenticationScheme = user.Identity?.AuthenticationType ?? "Unknown",
             IsAuthenticated = true,
             RealmKind = SecurityPrincipalContext.ReadPipelineRealmKind(user),

@@ -229,7 +229,7 @@ internal static class MetricViewRoutingPlanner
             }
         }
 
-        // 5. Verify any row-filter / tenant columns on mvDecision are exposed dimensions on mvTable.
+        // 5. Verify any row-filter columns on mvDecision are exposed dimensions on mvTable.
         if (mvDecision is not null && !AreRowFilterColumnsExposedDimensions(mvTable, mvDecision))
         {
             return false;
@@ -518,11 +518,6 @@ internal static class MetricViewRoutingPlanner
             .Where(c => !c.DiscoveryHidden && c.Role == MetricViewColumnRole.Dimension)
             .Select(c => c.ColumnName)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-        if (!exposedDims.Contains())
-        {
-            return false;
-        }
 
         if (!decision.HasRowFilter)
         {

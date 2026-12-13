@@ -497,25 +497,6 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
         }
     }
 
-    private static bool TryReadTenantHeader(IReadOnlyDictionary<string, string[]>? requestHeaders)
-    {
-        // One spelling: HTTP header names are case-insensitive; the dictionary of a non-HTTP caller is matched ordinally ignoring case.
-        if (requestHeaders is null)
-        {
-            return false;
-        }
-
-        foreach (var (name, values) in requestHeaders)
-        {
-            if (string.Equals(name, "X-Tenant-ID", StringComparison.OrdinalIgnoreCase) && values.Length > 0 && TenantId.TryParse(values[0]))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
     /// <summary>
     /// G5: Resolves catalog metadata and the effective access decision (consents, cache and row filters)
     /// for one table, without auditing and without reading data. A denied decision is returned, not thrown.
@@ -552,28 +533,6 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
             throw new GatewayUnauthorizedException("No valid user SID in the authentication token.");
         }
         var userSid = userSidNullable.Value;
-        var isDevAnonymous = string.Equals(principal.Identity?.AuthenticationType, "InsecureAnonymousAuth", StringComparison.Ordinal);
-        if (isDevAnonymous)
-        {
-        }
-        else
-        {
-            {
-            }
-        }
-
-        if (TryReadTenantHeader(requestHeaders) &&
-            !string.Equals(parsedFromHeader.Value, StringComparison.OrdinalIgnoreCase))
-        {
-            if (Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(principal))
-            {
-            }
-            else
-            {
-                throw new GatewaySecurityException("Cross-tenant access forbidden.", "CROSS_TENANT_ACCESS_FORBIDDEN");
-            }
-        }
-
         // Verify table existence in metadata catalog (SG-12: inactive tables treated as not found)
         TableMetadata? metadata;
         try
@@ -795,11 +754,19 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
     internal static bool IsHmacRule(MaskingRule rule) => rule.IsHmac;
 
     /// <summary>
-    /// SEC D-3: returns a tenant-scoped copy of HMAC rules and the rule itself for every other rule type.
-    /// Idempotent: a rule that is already tenant-scoped is never scoped twice.
+    /// SEC D-3: returns a copy of an HMAC rule keyed by its own key id, else <paramref name="defaultKeyId"/>, else <c>default</c>,
+    /// and the rule itself for every other rule type.
     /// </summary>
     internal static MaskingRule ScopeRuleForTenant(MaskingRule rule, string? defaultKeyId) =>
-        IsHmacRule(rule) ? CreateTenantScopedHmacRule(rule, defaultKeyId) : rule;
+        IsHmacRule(rule)
+            ? rule with
+            {
+                RuleType = "HMAC_SHA256",
+                HmacKeyId = !string.IsNullOrWhiteSpace(rule.HmacKeyId)
+                    ? rule.HmacKeyId
+                    : !string.IsNullOrWhiteSpace(defaultKeyId) ? defaultKeyId : "default"
+            }
+            : rule;
 
     public async Task<IReadOnlyList<IReadOnlyDictionary<string, object?>>> ExecuteDeclarativeHttpReadAsync(
         TableMetadata table,

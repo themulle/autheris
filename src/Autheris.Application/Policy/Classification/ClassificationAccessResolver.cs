@@ -31,10 +31,9 @@ public sealed record ColumnClassificationGrantOutcome(
     IReadOnlyList<string>? ClassificationCodes = null);
 
 /// <summary>
-/// Immutable tenant-effective classification and mask-rule catalog snapshot for a policy decision.
+/// Immutable effective (global plus local) classification and mask-rule catalog snapshot for a policy decision.
 /// </summary>
 public sealed record ClassificationPolicyCatalog(
-    string TenantScope,
     IReadOnlyDictionary<string, DataClassification> Definitions,
     IReadOnlyDictionary<string, ClassificationMaskRule> MaskRules);
 
@@ -79,14 +78,14 @@ public sealed partial class ClassificationAccessResolver
             return BuiltInCatalog();
         }
 
-        var defs = await _repository.GetClassificationsAsync(includeInactive: true, ct).ConfigureAwait(false);
-        var rules = await _repository.GetClassificationMaskRulesAsync(ct).ConfigureAwait(false);
+        var defs = await _repository.GetClassificationsAsync(ClassificationScopes.Local, includeInactive: true, ct).ConfigureAwait(false);
+        var rules = await _repository.GetClassificationMaskRulesAsync(ClassificationScopes.Local, ct).ConfigureAwait(false);
         return BuildCatalog(defs, rules);
     }
 
     /// <summary>
-    /// <see cref="LoadCatalogAsync(string, CancellationToken)"/>, or the catalog captured by <paramref name="prefetch"/> when it covers
-    /// <paramref name="tenantId"/> and is fresh at the current time (one catalog read per batch of decisions).
+    /// <see cref="LoadCatalogAsync(CancellationToken)"/>, or the catalog captured by <paramref name="prefetch"/> when it is fresh at the
+    /// current time (one catalog read per batch of decisions).
     /// </summary>
     public ValueTask<ClassificationPolicyCatalog> LoadCatalogAsync(
         ColumnPolicyRowPrefetch? prefetch,
@@ -588,7 +587,7 @@ public sealed partial class ClassificationAccessResolver
                 metadata,
                 prefetch,
                 static (p, id) => p.ClassificationsOf(id),
-                (ids, token) => _repository.GetColumnClassificationsBatchAsync(ids, token),
+                (ids, token) => _repository.GetColumnClassificationsBatchAsync(ids, ClassificationScopes.Local, token),
                 ct).ConfigureAwait(false);
         foreach (var col in metadata.Columns)
         {
@@ -624,7 +623,7 @@ public sealed partial class ClassificationAccessResolver
                 metadata,
                 prefetch,
                 static (p, id) => p.OverridesOf(id),
-                (ids, token) => _repository.GetColumnMaskOverridesBatchAsync(ids, token),
+                (ids, token) => _repository.GetColumnMaskOverridesBatchAsync(ids, ClassificationScopes.Local, token),
                 ct).ConfigureAwait(false);
         foreach (var col in metadata.Columns)
         {
@@ -676,7 +675,7 @@ public sealed partial class ClassificationAccessResolver
 
         foreach (var ov in overrides)
         {
-            if (!string.Equals(ov.Scope, StringComparison.Ordinal))
+            if (!ClassificationScopes.IsLocal(ov.Scope))
             {
                 continue;
             }
@@ -710,7 +709,7 @@ public sealed partial class ClassificationAccessResolver
 
         foreach (var item in items)
         {
-            if (string.Equals(scopeSelector(item), StringComparison.Ordinal))
+            if (ClassificationScopes.IsLocal(scopeSelector(item)))
             {
                 map[keySelector(item)] = item;
             }
@@ -734,13 +733,13 @@ public sealed partial class ClassificationAccessResolver
         => new IndexingHiddenTextResolver(repository).ResolveAsync(metadata, ct);
 
     /// <summary>
-    /// Resolves the columns whose catalog text is HIDDEN for table rows, loading the classification definitions and mask rules once per
-    /// tenant scope; create one per request or rebuild pass and reuse it across tables.
+    /// Resolves the columns whose catalog text is HIDDEN for table rows, loading the classification definitions and mask rules once;
+    /// create one per request or rebuild pass and reuse it across tables.
     /// </summary>
     public sealed class IndexingHiddenTextResolver(IClassificationRepository? repository)
     {
-        private readonly Dictionary<string, ClassificationPolicyCatalog[]> _catalogsByScope = new(StringComparer.Ordinal);
-        private readonly Dictionary<string, PrefetchedRows> _prefetchedByScope = new(StringComparer.Ordinal);
+        private ClassificationPolicyCatalog[]? _catalogs;
+        private PrefetchedRows? _prefetched;
 
         private sealed record PrefetchedRows(
             HashSet<string> Covered,
@@ -749,7 +748,7 @@ public sealed partial class ClassificationAccessResolver
 
         /// <summary>
         /// Issue #1043: reads the mask overrides and classifications of every (not discovery-hidden) column of <paramref name="tables"/> in
-        /// set-based statements per tenant scope, for a rebuild pass over many tables. <see cref="ResolveAsync"/> then answers covered tables
+        /// set-based statements, for a rebuild pass over many tables. <see cref="ResolveAsync"/> then answers covered tables
         /// from memory with the same rows the per-table reads return.
         /// </summary>
         public async Task PrefetchAsync(IReadOnlyList<TableMetadata> tables, CancellationToken ct = default)
@@ -760,84 +759,67 @@ public sealed partial class ClassificationAccessResolver
                 return;
             }
 
-            var idsByScope = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+            var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var table in tables)
             {
-                var scopeKey = string.Empty;
-                if (!idsByScope.TryGetValue(scopeKey, out var ids))
-                {
-                    ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    idsByScope[scopeKey] = ids;
-                }
-
                 foreach (var col in table.Columns)
                 {
                     if (!col.DiscoveryHidden && col.Id != Guid.Empty) ids.Add(col.Id.ToString());
                 }
             }
 
-            foreach (var (scopeKey, ids) in idsByScope)
-            {
-                if (ids.Count == 0) continue;
-                var tenantScope = scopeKey.Length == 0 ? null : scopeKey;
-                var overrides = await repository.GetColumnMaskOverridesBatchAsync(ids, tenantScope, ct).ConfigureAwait(false);
-                var classes = await repository.GetColumnClassificationsBatchAsync(ids, tenantScope, ct).ConfigureAwait(false);
-                _prefetchedByScope[scopeKey] = new PrefetchedRows(ids, overrides, classes);
-            }
+            if (ids.Count == 0) return;
+            var overrides = await repository.GetColumnMaskOverridesBatchAsync(ids, ClassificationScopes.Local, ct).ConfigureAwait(false);
+            var classes = await repository.GetColumnClassificationsBatchAsync(ids, ClassificationScopes.Local, ct).ConfigureAwait(false);
+            _prefetched = new PrefetchedRows(ids, overrides, classes);
         }
 
         public async Task<IReadOnlySet<string>> ResolveAsync(TableMetadata metadata, CancellationToken ct = default)
         {
-            var tenantScope = null;
-            if (!_catalogsByScope.TryGetValue(tenantScope ?? string.Empty, out var catalogs))
-            {
-                catalogs = await LoadCatalogsAsync(tenantScope, ct).ConfigureAwait(false);
-                _catalogsByScope[tenantScope ?? string.Empty] = catalogs;
-            }
-
-            return await ResolveColumnsAsync(metadata, tenantScope, catalogs, ct).ConfigureAwait(false);
+            _catalogs ??= await LoadCatalogsAsync(ct).ConfigureAwait(false);
+            return await ResolveColumnsAsync(metadata, _catalogs, ct).ConfigureAwait(false);
         }
 
-        private async Task<ClassificationPolicyCatalog[]> LoadCatalogsAsync(string? tenantScope, CancellationToken ct)
+        private async Task<ClassificationPolicyCatalog[]> LoadCatalogsAsync(CancellationToken ct)
         {
             IReadOnlyList<DataClassification> defs = Array.Empty<DataClassification>();
             IReadOnlyList<ClassificationMaskRule> rules = Array.Empty<ClassificationMaskRule>();
             if (repository is not null)
             {
-                defs = await repository.GetClassificationsAsync(tenantScope, includeInactive: true, ct).ConfigureAwait(false);
-                rules = await repository.GetClassificationMaskRulesAsync(tenantScope, ct).ConfigureAwait(false);
+                defs = await repository.GetClassificationsAsync(ClassificationScopes.Local, includeInactive: true, ct).ConfigureAwait(false);
+                rules = await repository.GetClassificationMaskRulesAsync(ClassificationScopes.Local, ct).ConfigureAwait(false);
             }
 
         var defMap = new Dictionary<string, DataClassification>(StringComparer.Ordinal);
         if (defs.Count > 0)
         {
-            var tenantDefs = new List<DataClassification>();
+            var localDefs = new List<DataClassification>();
             foreach (var d in defs)
             {
                 if (ClassificationScopes.IsGlobal(d.Scope)) defMap[d.Code] = d;
-                else if (tenantScope is not null && string.Equals(d.Scope, tenantScope, StringComparison.Ordinal)) tenantDefs.Add(d);
+                else if (ClassificationScopes.IsLocal(d.Scope)) localDefs.Add(d);
             }
-            foreach (var d in tenantDefs) defMap[d.Code] = d;
+            foreach (var d in localDefs) defMap[d.Code] = d;
         }
         var builtIn = BuiltInCatalog();
         var catalogDefs = new Dictionary<string, DataClassification>(builtIn.Definitions, StringComparer.Ordinal);
         foreach (var kv in defMap) catalogDefs[kv.Key] = kv.Value;
 
         var globalRules = new Dictionary<string, ClassificationMaskRule>(builtIn.MaskRules, StringComparer.Ordinal);
-        var tenantRules = new Dictionary<string, ClassificationMaskRule>(StringComparer.Ordinal);
+        var localRules = new Dictionary<string, ClassificationMaskRule>(StringComparer.Ordinal);
         foreach (var r in rules)
         {
             if (ClassificationScopes.IsGlobal(r.Scope)) globalRules[r.Code] = r;
-            else if (tenantScope is not null && string.Equals(r.Scope, tenantScope, StringComparison.Ordinal)) tenantRules[r.Code] = r;
+            else if (ClassificationScopes.IsLocal(r.Scope)) localRules[r.Code] = r;
         }
         return new[]
         {
-            new ClassificationPolicyCatalog(ClassificationScopes.Global, catalogDefs, globalRules),
-            new ClassificationPolicyCatalog(tenantScope ?? ClassificationScopes.Global, catalogDefs, tenantRules)
+            new ClassificationPolicyCatalog(catalogDefs, globalRules),
+            new ClassificationPolicyCatalog(catalogDefs, localRules)
         };
         }
 
-        private async Task<IReadOnlySet<string>> ResolveColumnsAsync(TableMetadata metadata, string? tenantScope, ClassificationPolicyCatalog[] catalogs, CancellationToken ct)
+        private async Task<IReadOnlySet<string>> ResolveColumnsAsync(TableMetadata metadata, ClassificationPolicyCatalog[] catalogs, CancellationToken ct)
         {
         HashSet<string>? hidden = null;
 
@@ -854,15 +836,15 @@ public sealed partial class ClassificationAccessResolver
 
             if (ids.Count > 0)
             {
-                if (_prefetchedByScope.TryGetValue(tenantScope ?? string.Empty, out var prefetched) && ids.TrueForAll(prefetched.Covered.Contains))
+                if (_prefetched is { } prefetched && ids.TrueForAll(prefetched.Covered.Contains))
                 {
                     persistedOverrides = prefetched.Overrides;
                     persistedClasses = prefetched.Classifications;
                 }
                 else
                 {
-                    persistedOverrides = await repository.GetColumnMaskOverridesBatchAsync(ids, tenantScope, ct).ConfigureAwait(false);
-                    persistedClasses = await repository.GetColumnClassificationsBatchAsync(ids, tenantScope, ct).ConfigureAwait(false);
+                    persistedOverrides = await repository.GetColumnMaskOverridesBatchAsync(ids, ClassificationScopes.Local, ct).ConfigureAwait(false);
+                    persistedClasses = await repository.GetColumnClassificationsBatchAsync(ids, ClassificationScopes.Local, ct).ConfigureAwait(false);
                 }
             }
         }

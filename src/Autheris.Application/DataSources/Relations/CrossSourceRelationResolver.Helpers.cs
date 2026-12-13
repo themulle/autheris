@@ -214,12 +214,6 @@ public sealed partial class CrossSourceRelationResolver
         TableMetadata childMetadata,
         TableAccessDecision childDecision)
     {
-        // VF-03: a row of a tenanted table without a tenant value, or with another tenant, never passes (ordinal comparison).
-        if (!TenantRowGuard.Matches(row))
-        {
-            return false;
-        }
-
         // 129 (A-8): typed policy first (bound caller attributes), text only for a decision without one.
         return InMemoryRowFilterEvaluator.RowPassesDecision(row, childDecision, childMetadata);
     }

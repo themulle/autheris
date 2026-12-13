@@ -138,7 +138,7 @@ public sealed class ProtectionAuditTests
             service, tables, new Autheris.Tests.Unit.Governance.Classification.TestInMemoryClassificationStore(), store,
             new GovernanceCapabilities(domainRepository: domains), new FakeTimeProvider(T0));
         var written = await columns.ApplyAsync(
-            Autheris.Application.Governance.Classification.ColumnClassificationCaller.Manual(GovCaller(), Autheris.Application.Policy.Classification.ClassificationAdminScope.Tenant),
+            Autheris.Application.Governance.Classification.ColumnClassificationCaller.Manual(GovCaller(), Autheris.Application.Policy.Classification.ClassificationAdminScope.Local),
             Autheris.Application.Governance.Classification.ColumnRef.ByName(tableRef.ToString(), "ssn"),
             new Autheris.Application.Governance.Classification.ColumnClassificationEdit(
                 null, null, null, new Autheris.Application.Governance.Classification.ProtectionEdit(ProtectionClass.Secret, "PII_SSN")),

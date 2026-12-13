@@ -889,7 +889,7 @@ public static partial class GovernanceEndpoints
     private static string ResolveTenantBoundClientId(HttpContext context, string clientId, out bool isForbidden)
     {
         isForbidden = false;
-        var isCanonicalClusterAdmin = EndpointSecurity.IsCanonicalClusterAdmin(context.User);
+        var isCanonicalClusterAdmin = EndpointSecurity.IsGatewayAdmin(context.User);
 
         var colonIdx = clientId.IndexOf(':', StringComparison.Ordinal);
         if (colonIdx > 0)

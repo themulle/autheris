@@ -12,7 +12,7 @@ using Microsoft.Extensions.Options;
 
 /// <summary>
 /// Signed, context-bound list cursor <c>l1.&lt;base64url(kid|iat|position)&gt;.&lt;base64url(mac)&gt;</c>.
-/// The HMAC-SHA256 covers the version, the payload and the length-delimited binding (tenant, caller, route, filter hash).
+/// The HMAC-SHA256 covers the version, the payload and the length-delimited binding (caller, route, filter hash).
 /// The signature is verified in constant time before any payload field is parsed. The payload is readable, so it only
 /// ever carries a position and nothing confidential.
 /// </summary>
@@ -52,7 +52,7 @@ public sealed class ListCursorCodec : IListCursorCodec
         ArgumentNullException.ThrowIfNull(binding);
         if (!IsBound(binding))
         {
-            throw new ArgumentException("A list cursor needs a tenant, a caller and a route.", nameof(binding));
+            throw new ArgumentException("A list cursor needs a caller and a route.", nameof(binding));
         }
 
         var iat = _clock.GetUtcNow().ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
@@ -181,7 +181,6 @@ public sealed class ListCursorCodec : IListCursorCodec
     {
         var sb = new StringBuilder(Version);
         AppendField(sb, payload);
-        AppendField(sb);
         AppendField(sb, binding.CallerId);
         AppendField(sb, binding.RouteId);
         AppendField(sb, binding.FilterHash);

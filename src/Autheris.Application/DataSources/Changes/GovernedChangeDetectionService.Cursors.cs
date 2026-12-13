@@ -86,11 +86,10 @@ public sealed partial class GovernedChangeDetectionService
         }
 
         var callerSubject = ResolveSubjectId(user);
-        if (!string.Equals(StringComparison.OrdinalIgnoreCase) ||
-            !string.Equals(payload.SubjectId, callerSubject, StringComparison.Ordinal))
+        if (!string.Equals(payload.SubjectId, callerSubject, StringComparison.Ordinal))
         {
             throw new GatewaySecurityException(
-                "Cursor was issued to a different principal or tenant and cannot be replayed.",
+                "Cursor was issued to a different principal and cannot be replayed.",
                 ChangeDetectionErrorCodes.CursorCallerMismatch);
         }
 
@@ -119,7 +118,7 @@ public sealed partial class GovernedChangeDetectionService
         return payload;
     }
 
-    /// <summary>VF-11: a table is scoped when rows differ per caller: a tenant column or any row-level filter (row policy or virtual filter).</summary>
+    /// <summary>VF-11: a table is scoped when rows differ per caller: any row-level filter (row policy or virtual filter).</summary>
     private static bool IsScopedTable(TableMetadata metadata, TableAccessDecision decision) =>
         !string.IsNullOrWhiteSpace(decision.CombinedRowFilterSql) ||
         !string.IsNullOrWhiteSpace(decision.MandatoryRowPredicateSql) ||
@@ -311,12 +310,6 @@ public sealed partial class GovernedChangeDetectionService
         TableMetadata metadata,
         TableAccessDecision decision)
     {
-        // VF-03: a row of a tenanted table without a tenant value, or with another tenant, never passes (ordinal comparison).
-        if (!TenantRowGuard.Matches(row))
-        {
-            return false;
-        }
-
         // 129 (A-8): typed policy first (bound caller attributes), text only for a decision without one.
         return InMemoryRowFilterEvaluator.RowPassesDecision(row, decision, metadata);
     }

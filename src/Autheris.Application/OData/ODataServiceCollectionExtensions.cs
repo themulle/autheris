@@ -40,7 +40,6 @@ public static class ODataServiceCollectionExtensions
             RelationRepository = sp.GetService<Autheris.Application.Common.Interfaces.ITableRelationRepository>(),
             SemanticCatalog = sp.GetService<Autheris.Application.Catalog.Semantic.ISemanticCatalogService>(),
             MetricQueryService = sp.GetService<Autheris.Application.Analytics.ISemanticMetricQueryService>(),
-            SemanticCatalogScope = sp.GetService<Autheris.Application.Catalog.Semantic.SemanticCatalogScope>(),
             RowLimits = sp.GetService<Microsoft.Extensions.Options.IOptionsMonitor<GatewayOptions>>()?.CurrentValue.RowLimits?.OData
                 ?? gatewayOptions.RowLimits?.OData
                 ?? new ChannelRowLimitOptions()

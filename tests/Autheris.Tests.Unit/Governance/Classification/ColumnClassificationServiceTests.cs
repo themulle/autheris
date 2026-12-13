@@ -21,7 +21,7 @@ public sealed class ColumnClassificationServiceTests
         SecurityPrincipalContext principal,
         ColumnClassificationEdit edit,
         bool dryRun = false,
-        ClassificationAdminScope scope = ClassificationAdminScope.Tenant,
+        ClassificationAdminScope scope = ClassificationAdminScope.Local,
         Guid? columnId = null) =>
         f.Service.ApplyAsync(ColumnClassificationCaller.Manual(principal, scope), ColumnRef.ById((columnId ?? ColumnId).ToString()), edit, dryRun);
 
@@ -245,7 +245,7 @@ public sealed class ColumnClassificationServiceTests
         var noMetadata = await Apply(f, GovernanceAdmin(), Add("PII"), columnId: UnknownColumnId);
         var foreignColumn = await Apply(foreign, GovernanceAdmin(), Add("PII"));
         var notAGuid = await f.Service.ApplyAsync(
-            ColumnClassificationCaller.Manual(GovernanceAdmin(), ClassificationAdminScope.Tenant), ColumnRef.ById("col-x"), Add("PII"), dryRun: false);
+            ColumnClassificationCaller.Manual(GovernanceAdmin(), ClassificationAdminScope.Local), ColumnRef.ById("col-x"), Add("PII"), dryRun: false);
 
         foreach (var other in new[] { noMetadata, foreignColumn, notAGuid })
         {
@@ -316,7 +316,7 @@ public sealed class ColumnClassificationServiceTests
         var f = Create();
 
         var result = await f.Service.ApplyAsync(
-            ColumnClassificationCaller.Manual(GovernanceAdmin(), ClassificationAdminScope.Tenant),
+            ColumnClassificationCaller.Manual(GovernanceAdmin(), ClassificationAdminScope.Local),
             ColumnRef.ByName(Orders.ToString(), "EMAIL"),
             Add("PII"),
             dryRun: false);

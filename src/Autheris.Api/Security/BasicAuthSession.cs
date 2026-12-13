@@ -175,11 +175,6 @@ public static class BasicAuthSession
             {
                 errors.Add($"Security violation: BasicAuth user '{user.Username}' has an invalid SID (':' and the prefix 'ITSM' are not allowed).");
             }
-
-            if (!string.IsNullOrWhiteSpace(user.TenantId) && !TenantId.TryParse(user.TenantId, out _))
-            {
-                errors.Add($"Security violation: BasicAuth user '{user.Username}' has an invalid TenantId format.");
-            }
         }
 
         return errors;
@@ -249,10 +244,6 @@ public static class BasicAuthPrincipalFactory
             ? user.Sid
             : $"S-1-5-21-BASIC-{user.Username.ToUpperInvariant()}";
 
-    /// <summary>The configured tenant of the user, or <c>null</c>: the principal then carries no tenant claim and the resolver assigns the default tenant (DT-A-5).</summary>
-    public static string? ResolveTenant(BasicAuthUserConfig user) =>
-        !string.IsNullOrWhiteSpace(user.TenantId) ? user.TenantId : null;
-
     public static List<Claim> BuildClaims(BasicAuthUserConfig user)
     {
         var sid = ResolveSid(user);
@@ -264,13 +255,6 @@ public static class BasicAuthPrincipalFactory
             new(ClaimTypes.PrimarySid, sid),
             new("objectSid", sid)
         };
-
-        if (tenant is not null)
-        {
-            claims.Add(new Claim("tenant_id", tenant));
-            claims.Add(new Claim("tenant", tenant));
-            claims.Add(new Claim("tid", tenant));
-        }
 
         foreach (var role in user.Roles)
         {
@@ -286,12 +270,12 @@ public static class BasicAuthPrincipalFactory
     }
 
     /// <summary>
-    /// Stamp over the security-relevant user configuration. A change of password, SID or tenant invalidates
+    /// Stamp over the security-relevant user configuration. A change of password or SID invalidates
     /// existing sessions; role and group changes are applied on the next request (claims are rebuilt).
     /// </summary>
     public static string ComputeStamp(BasicAuthUserConfig user)
     {
-        var material = string.Join('\n', user.Username.ToUpperInvariant(), user.Password, ResolveSid(user), ResolveTenant(user));
+        var material = string.Join('\n', user.Username.ToUpperInvariant(), user.Password, ResolveSid(user));
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(material)))[..32];
     }
 

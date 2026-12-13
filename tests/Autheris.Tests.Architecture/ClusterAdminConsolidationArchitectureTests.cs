@@ -49,7 +49,7 @@ public sealed class ClusterAdminConsolidationArchitectureTests
     {
         var grantRecords = RepositoryScan.ReadText("src/Autheris.Api/Endpoints/ConsentWorkflowAdminEndpoints.GrantRecords.cs");
         grantRecords.ShouldContain("IsCanonicalClusterAdmin(");
-        grantRecords.ShouldNotContain("EndpointSecurity.IsClusterAdmin(");
+        grantRecords.ShouldNotContain("EndpointSecurity.IsGatewayAdmin(");
 
         var offenders = new List<string>();
         foreach (var file in RepositoryScan.ProductionFiles)

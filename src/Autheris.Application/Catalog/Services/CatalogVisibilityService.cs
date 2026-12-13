@@ -82,7 +82,7 @@ public sealed class CatalogVisibilityService : ICatalogVisibilityService
     private readonly record struct MemoKey(string Subject, string Claims, string Contract, string Surface);
 
     private sealed record Context(
-        ClaimsPrincipal Principal, Sid Sid, CallerScope Scope, IReadOnlyCollection<string> SharedTables, MemoKey BaseKey)
+        ClaimsPrincipal Principal, Sid Sid, CallerScope Scope, MemoKey BaseKey)
     {
         public bool IsAdminView => CallerScopeResolver.IsAdminView(Scope);
     }
@@ -147,7 +147,7 @@ public sealed class CatalogVisibilityService : ICatalogVisibilityService
             return null;
         }
 
-        // A short product name resolves in the caller's own tenant only.
+        // A short product name resolves to the product object.
         table = CatalogObjectNames.Expand(table);
 
         if (TryGetMemo(KeyOf(context, null), out var memoised))
@@ -376,13 +376,13 @@ public sealed class CatalogVisibilityService : ICatalogVisibilityService
         {
             return null;
         }
-        var resolution = CallerScopeResolver.ResolutionOf(principal);
-        var scope = CallerScopeResolver.Resolve(principal, resolution);
-        // An invalid tenant claim answers empty for every caller class, the ClusterAdmin included (fail closed, never a wider class).
-        return null;
-        
+        var scope = CallerScopeResolver.Resolve(principal);
+        if (scope == CallerScope.None)
+        {
+            return null;
+        }
 
-        // The memo key reads the tenant claim, which throws on an invalid value: computed once, here, under the fail-closed rule.
+        // The memo key is computed once, here, under the fail-closed rule.
         MemoKey baseKey;
         try
         {
@@ -396,7 +396,7 @@ public sealed class CatalogVisibilityService : ICatalogVisibilityService
 
         // the memo is per scope, but the key still carries the ingress so a listing never crosses transports.
         baseKey = baseKey with { Claims = $"{baseKey.Claims}|i:{(_ingress?.Current ?? DataSourceTransportFlags.None)}" };
-        return new Context(principal, sid.Value, scope, _options.Catalog.SharedTables ?? [], baseKey);
+        return new Context(principal, sid.Value, scope, baseKey);
     }
 
     /// <summary>Engine -> shape. Null = a dependency failed (already logged); cancellation propagates.</summary>
@@ -429,7 +429,7 @@ public sealed class CatalogVisibilityService : ICatalogVisibilityService
                 }
 
                 engineOutput = await CatalogVisibility.VisibleTablesAsync(
-                    rows, context.Principal, _consentRepository, contract, context.SharedTables,
+                    rows, context.Principal, _consentRepository, contract,
                     tableClasses, ct).ConfigureAwait(false);
                 engineOutput = await AddContainerVisibleAsync(context, rows, engineOutput, contract, ct).ConfigureAwait(false);
             }
@@ -462,9 +462,8 @@ public sealed class CatalogVisibilityService : ICatalogVisibilityService
     /// catalog grant on the container, an unmask grant on the table, or is an owner-group member (Data Governance and IT see everything
     /// through their own caller scope). All column definitions are listed; the rows carry no data access. An object that is not
     /// provably visible stays absent, exactly like a missing one. Any failure adds nothing (fail-closed).
-    /// Issue #1066: like the discovery single read, the rule only admits a table explicitly assigned to a container of the caller's own
-    /// tenant. The system <c>Unassigned</c> domain (even when <c>Open</c>), a table owned by another tenant and an unavailable snapshot
-    /// never widen visibility, whatever the caller's capacity or grants.
+    /// Issue #1066: like the discovery single read, the rule only admits a table explicitly assigned to a container. The system
+    /// <c>Unassigned</c> domain (even when <c>Open</c>) and an unavailable snapshot never widen visibility, whatever the caller's capacity or grants.
     /// </summary>
     private async Task<IReadOnlyList<TableMetadata>> AddContainerVisibleAsync(
         Context context,
@@ -570,7 +569,7 @@ public sealed class CatalogVisibilityService : ICatalogVisibilityService
     /// </summary>
     private bool CanAddAnything(ContainerVisibilitySnapshot snapshot)
     {
-        // An unavailable snapshot lists no container of the tenant, so no row can be proven to sit in one (fail-closed).
+        // An unavailable snapshot lists no container, so no row can be proven to sit in one (fail-closed).
         if (!snapshot.IsAvailable)
         {
             return false;
@@ -596,9 +595,6 @@ public sealed class CatalogVisibilityService : ICatalogVisibilityService
 
         return false;
     }
-
-    private static bool IsOwnedByAnotherTenant(TableMetadata table) =>
-        false;
 
     private async ValueTask<bool> HasUnmaskGrantAsync(
         Context context, List<Sid> subjects, ContainerVisibilitySnapshot snapshot, EffectiveProtection protection, TableMetadata row, CancellationToken ct)
@@ -631,7 +627,7 @@ public sealed class CatalogVisibilityService : ICatalogVisibilityService
 
     /// <summary>
     /// subject SID, everything the consent engine reads from the principal (groups, roles, token scopes, caller class),
-    /// the channel-supplied tenant, the contract and the surface. Never the principal reference alone.
+    /// the contract and the surface. Never the principal reference alone.
     /// </summary>
     private static MemoKey BaseKeyOf(ClaimsPrincipal principal, Sid sid, CallerScope scope)
     {

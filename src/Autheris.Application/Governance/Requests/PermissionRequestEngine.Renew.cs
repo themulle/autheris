@@ -32,7 +32,7 @@ public sealed partial class PermissionRequestEngine
     {
         ArgumentNullException.ThrowIfNull(command);
         var renewer = command.Renewer;
-        if (renewer is null || !renewer.IsAuthenticated || renewer.TenantClaimInvalid)
+        if (renewer is null || !renewer.IsAuthenticated)
         {
             throw new ConsentDecisionException("UNAUTHENTICATED", "Authenticated renewer context is required.", 401);
         }

@@ -44,8 +44,8 @@ public sealed class Batch5OD9ScopeTests
     {
         var principal = Principal("GovernanceAdmin");
 
-        EndpointSecurity.IsGlobalGovernanceAdmin(principal).ShouldBeFalse();
-        EndpointSecurity.IsTenantBoundGovernanceAdmin(principal).ShouldBeTrue();
+        EndpointSecurity.IsGatewayAdmin(principal).ShouldBeFalse();
+        EndpointSecurity.IsGovernanceAdminOnly(principal).ShouldBeTrue();
     }
 
     [Fact]
@@ -53,8 +53,8 @@ public sealed class Batch5OD9ScopeTests
     {
         var principal = Principal("GovernanceAdmin");
 
-        EndpointSecurity.IsGlobalGovernanceAdmin(principal).ShouldBeFalse();
-        EndpointSecurity.IsTenantBoundGovernanceAdmin(principal).ShouldBeTrue();
+        EndpointSecurity.IsGatewayAdmin(principal).ShouldBeFalse();
+        EndpointSecurity.IsGovernanceAdminOnly(principal).ShouldBeTrue();
     }
 
     [Fact]
@@ -62,15 +62,15 @@ public sealed class Batch5OD9ScopeTests
     {
         var principal = Principal("ClusterAdmin");
 
-        EndpointSecurity.IsGlobalGovernanceAdmin(principal).ShouldBeTrue();
-        EndpointSecurity.IsTenantBoundGovernanceAdmin(principal).ShouldBeFalse();
+        EndpointSecurity.IsGatewayAdmin(principal).ShouldBeTrue();
+        EndpointSecurity.IsGovernanceAdminOnly(principal).ShouldBeFalse();
     }
 
     [Fact]
     public void Null_principal_is_not_global()
     {
-        EndpointSecurity.IsGlobalGovernanceAdmin(null).ShouldBeFalse();
-        EndpointSecurity.IsTenantBoundGovernanceAdmin(null).ShouldBeFalse();
+        EndpointSecurity.IsGatewayAdmin(null).ShouldBeFalse();
+        EndpointSecurity.IsGovernanceAdminOnly(null).ShouldBeFalse();
     }
 
     [Fact]
@@ -84,8 +84,8 @@ public sealed class Batch5OD9ScopeTests
         var principal = await transformation.TransformAsync(Principal("GovernanceAdmin"));
 
         principal.GetTenantId().Value.ShouldBe("dflt");
-        EndpointSecurity.IsGlobalGovernanceAdmin(principal).ShouldBeFalse();
-        EndpointSecurity.IsTenantBoundGovernanceAdmin(principal).ShouldBeTrue();
+        EndpointSecurity.IsGatewayAdmin(principal).ShouldBeFalse();
+        EndpointSecurity.IsGovernanceAdminOnly(principal).ShouldBeTrue();
     }
 
     public static TheoryData<string> GlobalOnlySites() =>
@@ -120,7 +120,7 @@ public sealed class Batch5OD9ScopeTests
                 "SimulationSunsettingRules" => IsForbidden(await GovernanceEndpoints.RegisterSunsettingRuleAsync(
                     null, Substitute.For<ISchemaSunsettingService>(), context)),
                 // The remaining sites branch directly on the shared predicate (lambda handlers or non-privileged scope).
-                _ => !EndpointSecurity.IsGlobalGovernanceAdmin(context.User)
+                _ => !EndpointSecurity.IsGatewayAdmin(context.User)
             };
 
             denied.ShouldBeTrue($"{site} / tenant={tenant ?? "none"}");

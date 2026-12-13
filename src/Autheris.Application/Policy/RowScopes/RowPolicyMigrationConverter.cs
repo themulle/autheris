@@ -60,7 +60,7 @@ public sealed record MigrationRevokedConsent(
 public sealed record RowPolicyMigrationResult(
     IReadOnlyList<ConvertedConsentRowFilter> ConvertedFilters,
     IReadOnlyList<MigrationRevokedConsent> RevokedConsents,
-    IReadOnlyList<(string TenantId, string ProfileId)> DroppedProfilePredicates);
+    IReadOnlyList<string> DroppedProfilePredicates);
 
 /// <summary>
 /// Converts expressible legacy correlated-subquery consent filters into active generated <see cref="VirtualFilter"/> definitions

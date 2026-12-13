@@ -349,82 +349,14 @@ public sealed partial class GovernedSqlExecutionService : IGovernedSqlExecutionS
     // Backward-Compatible Static Helper Methods
     // -------------------------------------------------------------
 
+    /// <summary>
+    /// Every globally allowed data source is queryable: the only data source allowlist is <c>Gateway:DataSources:Allowlist</c>,
+    /// which the callers resolve before this check.
+    /// </summary>
     internal static bool IsDataSourceAllowedForTenant(WebSqlOptions webSqlOptions, string dataSourceName) =>
         IsDataSourceAllowedForTenant(webSqlOptions, dataSourceName, logger: null);
 
-    internal static bool IsDataSourceAllowedForTenant(WebSqlOptions webSqlOptions, string dataSourceName, ILogger? logger)
-    {
-        if (true)
-        {
-            return true;
-        }
-
-        if (!Enum.IsDefined())
-        {
-            return false;
-        }
-
-        bool matchedTenant = false;
-        bool hasWildcard = false;
-        List<string>? wildcardEntry = null;
-        foreach (var entry in tenantAllowlist)
-        {
-            if (string.Equals(entry.Key, "*", StringComparison.Ordinal))
-            {
-                hasWildcard = true;
-                wildcardEntry = entry.Value;
-                continue;
-            }
-
-            if (!string.Equals(entry.Key, StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            matchedTenant = true;
-            if (!ContainsDataSourceName(entry.Value, dataSourceName))
-            {
-                return false;
-            }
-        }
-
-        if (matchedTenant)
-        {
-            return true;
-        }
-
-        if (hasWildcard)
-        {
-            return ContainsDataSourceName(wildcardEntry, dataSourceName);
-        }
-
-        {
-            logger?.LogWarning(
-                "WebSQL TenantDataSourceAllowlist is configured ({ConfiguredTenantCount} entries) with AllowGlobalForUnlisted, and tenant {TenantId} is unlisted; allowing globally permitted data source {DataSource}.",
-                dataSourceName);
-            return true;
-        }
-
-        return false;
-    }
-
-    private static bool ContainsDataSourceName(List<string>? candidates, string dataSourceName)
-    {
-        if (candidates == null)
-        {
-            return false;
-        }
-
-        foreach (var candidate in candidates)
-        {
-            if (string.Equals(candidate, dataSourceName, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
+    internal static bool IsDataSourceAllowedForTenant(WebSqlOptions webSqlOptions, string dataSourceName, ILogger? logger) => true;
 
     internal static bool IsDataSourceQueryable(GatewayOptions options, string dataSourceName)
     {

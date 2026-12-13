@@ -351,7 +351,7 @@ public static partial class TrinoMetadataQueryHandler
         CancellationToken ct)
     {
         var (_, ambiguousMetadata) = IndexActiveMetadata(activeTables);
-        var visibleTables = await CatalogVisibility.VisibleTablesAsync(activeTables, user, consentRepository, contract: null, gatewayOptions?.Catalog.SharedTables, ct).ConfigureAwait(false);
+        var visibleTables = await CatalogVisibility.VisibleTablesAsync(activeTables, user, consentRepository, ct).ConfigureAwait(false);
 
         var discovered = await LoadVisibleObjectsAsync(visibility, user, ct).ConfigureAwait(false);
         var visible = visibleTables

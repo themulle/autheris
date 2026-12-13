@@ -23,7 +23,7 @@ public interface IGovernanceWriteInvalidator
         Action<string>? metadataInvalidator = null,
         CancellationToken ct = default);
 
-    /// <summary>Invalidates catalog-wide or tenant-wide governance caches after a cross-table governance write.</summary>
+    /// <summary>Invalidates catalog-wide governance caches after a cross-table governance write.</summary>
     Task InvalidateWideAsync(
         CatalogVersion? catalogVersion = null,
         long governanceEpoch = 0,
@@ -108,11 +108,11 @@ public sealed class GovernanceWriteInvalidator(
         List<Exception>? failures = null;
         try
         {
-            if (invalidateAccessProfiles && _eventBus is not null && !evt.IsFullInvalidation)
+            if (invalidateAccessProfiles && _eventBus is not null)
             {
                 try
                 {
-                    await _eventBus.PublishAsync(AccessProfileCache.InvalidationChannel, ct).ConfigureAwait(false);
+                    await _eventBus.PublishAsync(AccessProfileCache.InvalidationChannel, string.Empty, ct).ConfigureAwait(false);
                 }
                 catch (Exception) when (!ct.IsCancellationRequested)
                 {
@@ -189,16 +189,8 @@ public sealed class GovernanceWriteInvalidator(
         }
     }
 
-    private static GovernanceChangeEvent BuildChangeEvent(long epoch, Guid? tableId, DateTimeOffset occurredAtUtc)
-    {
-        var safeEpoch = Math.Max(0, epoch);
-        if (!string.IsNullOrWhiteSpace(t.Value) && TenantId.TryParse(t.Value, out var valid))
-        {
-            return new GovernanceChangeEvent(safeEpoch, tableId, occurredAtUtc);
-        }
-
-        return new GovernanceChangeEvent(safeEpoch, tableId, occurredAtUtc);
-    }
+    private static GovernanceChangeEvent BuildChangeEvent(long epoch, Guid? tableId, DateTimeOffset occurredAtUtc) =>
+        new(Math.Max(0, epoch), tableId, occurredAtUtc);
 
     private async Task BroadcastChangeAsync(GovernanceChangeEvent evt, CancellationToken ct)
     {
@@ -211,11 +203,11 @@ public sealed class GovernanceWriteInvalidator(
         }
         finally
         {
-            InvalidateDirectTargets(evt);
+            InvalidateDirectTargets();
         }
     }
 
-    private void InvalidateDirectTargets(GovernanceChangeEvent evt)
+    private void InvalidateDirectTargets()
     {
         if (_cacheInvalidators is null)
         {
@@ -224,21 +216,7 @@ public sealed class GovernanceWriteInvalidator(
 
         foreach (var target in _cacheInvalidators())
         {
-            try
-            {
-                if (evt.IsFullInvalidation)
-                {
-                    target.InvalidateAll();
-                }
-                else
-                {
-                    target.InvalidateAll();
-                }
-            }
-            catch
-            {
-                target.InvalidateAll();
-            }
+            target.InvalidateAll();
         }
     }
 }

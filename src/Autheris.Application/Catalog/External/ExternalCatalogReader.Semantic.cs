@@ -19,6 +19,7 @@ public sealed partial class ExternalCatalogReader
             IReadOnlyList<TableMetadata> allTables,
             CancellationToken ct)
     {
+        var virtualFiltered = DiscoveryScope.DropForeignVirtualTables(allTables);
         var inScope = await FilterInScopeTablesAsync(virtualFiltered, ct).ConfigureAwait(false);
 
         if (_containerVisibility is null)
@@ -37,7 +38,7 @@ public sealed partial class ExternalCatalogReader
             candidateSet[t.Identifier] = t;
         }
 
-        // Own-container tables (such as Open DataProducts / SemanticModels owned by tenant) participate cleanly in container visibility.
+        // Own-container tables (such as Open DataProducts / SemanticModels) participate cleanly in container visibility.
         foreach (var t in virtualFiltered)
         {
             if (t.Table.IsActive &&
@@ -58,8 +59,7 @@ public sealed partial class ExternalCatalogReader
         TableMetadata table,
         CancellationToken ct)
     {
-        if (SemanticVirtualTables.IsInSemanticDomain(table.Identifier) &&
-            !SemanticVirtualTables.BelongsToDomain(table))
+        if (!DiscoveryScope.IsInScope(table))
         {
             return false;
         }

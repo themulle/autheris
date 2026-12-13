@@ -253,7 +253,7 @@ callerCtx.UserSid, _rateLimiter, _gatewayOptions, _discoveryOptions, ct).Configu
             ct).ConfigureAwait(false);
 
         _logger?.LogInformation(
-            "Created permission request {RequestId} of kind {RequestKind} in tenant {TenantId}.",
+            "Created permission request {RequestId} of kind {RequestKind}.",
             created.Id,
             created.RequestKind);
 
@@ -360,7 +360,6 @@ callerCtx.UserSid, _rateLimiter, _gatewayOptions, _discoveryOptions, ct).Configu
 
         var ctx = overrideContext ?? SecurityPrincipalContext.FromPrincipal(principal);
         if (!ctx.IsAuthenticated ||
-            ctx.TenantClaimInvalid ||
             string.IsNullOrWhiteSpace(ctx.UserSid.Value) ||
             string.Equals(ctx.UserSid.Value.Trim(), "anonymous", StringComparison.OrdinalIgnoreCase))
         {
@@ -888,8 +887,8 @@ SecurityPrincipalContext caller, ContainerRef container, ContainerRef? assignedD
     }
 
     /// <summary>
-    /// The route that directs a new request: the same resolution as the external decision uses (domain, then tenant; removed or unknown
-    /// scope kinds are inert). Requests without a table target fall back to the tenant route.
+    /// The route that directs a new request: the same resolution as the external decision uses (domain, then global; removed or unknown
+    /// scope kinds are inert). Requests without a table target fall back to the global route.
     /// </summary>
     private async Task<(ConsentWorkflowMode Mode, Guid? ExternalSystemId)> ResolveWorkflowRouteAsync(
         TableIdentifier table,
@@ -903,10 +902,10 @@ SecurityPrincipalContext caller, ContainerRef container, ContainerRef? assignedD
                 : (ConsentWorkflowMode.Internal, null);
         }
 
-        return await ResolveTenantOnlyWorkflowRouteAsync(ct).ConfigureAwait(false);
+        return await ResolveGlobalWorkflowRouteAsync(ct).ConfigureAwait(false);
     }
 
-    private async Task<(ConsentWorkflowMode Mode, Guid? ExternalSystemId)> ResolveTenantOnlyWorkflowRouteAsync(
+    private async Task<(ConsentWorkflowMode Mode, Guid? ExternalSystemId)> ResolveGlobalWorkflowRouteAsync(
         CancellationToken ct)
     {
         if (_workflowConfigRepository is null)
@@ -917,14 +916,14 @@ SecurityPrincipalContext caller, ContainerRef container, ContainerRef? assignedD
         if (_workflowConfigRepository is Autheris.Application.ConsentRequests.Routing.IConsentWorkflowAdminRepository adminRepository)
         {
             var routes = await adminRepository.ListWorkflowRoutesAsync(ct).ConfigureAwait(false);
-            // Removed or unknown route scopes are inert: only tenant-scoped routes may direct a new request.
-            var tenantRoute = routes.FirstOrDefault(r => true);
-            if (tenantRoute is null || tenantRoute.Mode != ConsentWorkflowMode.External || !tenantRoute.ExternalSystemId.HasValue)
+            // Removed or unknown route scopes are inert: only the global route may direct a new request.
+            var globalRoute = routes.FirstOrDefault(r => r.ScopeKind == WorkflowRouteScopeKind.Global);
+            if (globalRoute is null || globalRoute.Mode != ConsentWorkflowMode.External || !globalRoute.ExternalSystemId.HasValue)
             {
                 return (ConsentWorkflowMode.Internal, null);
             }
 
-            return (ConsentWorkflowMode.External, tenantRoute.ExternalSystemId);
+            return (ConsentWorkflowMode.External, globalRoute.ExternalSystemId);
         }
 
         var fallbackRoute = await _workflowConfigRepository.ResolveWorkflowRouteAsync(default, ct).ConfigureAwait(false);

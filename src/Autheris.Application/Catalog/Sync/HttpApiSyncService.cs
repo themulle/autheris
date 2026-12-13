@@ -109,13 +109,13 @@ public sealed partial class HttpApiSyncService(
     private async Task<HttpApiSyncApplyOutcome> ApplyInternalAsync(HttpApiSyncRequest request, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
-        IAsyncDisposable? tenantLock = null;
+        IAsyncDisposable? syncLock = null;
         if (request.Caller is not null)
         {
-            tenantLock = await GitSyncTenantLock.Shared.AcquireAsync(ct).ConfigureAwait(false);
+            syncLock = await GitSyncTenantLock.Shared.AcquireAsync(ct).ConfigureAwait(false);
         }
 
-        await using var _ = tenantLock;
+        await using var _ = syncLock;
 
         var outcome = await BuildAsync(request, includeSuggestions: false, ct).ConfigureAwait(false);
         await VerifyPlanHashForApplyAsync(request, outcome, ct).ConfigureAwait(false);
@@ -283,7 +283,7 @@ public sealed partial class HttpApiSyncService(
 
         var normalizedRepo = NormalizeRepository(request.Repository);
         var retireTargets = ParseRetireTargets(request.Retire);
-        var explicitDomain = NormalizeExplicitDomain(request.Domain, caller);
+        var explicitDomain = NormalizeExplicitDomain(request.Domain);
 
         var entries = HttpApiSyncFileParser.Parse(request.Files ?? [], _options?.Value.Egress);
         if (entries.Count == 0 && !request.AllowEmpty && retireTargets.Count == 0)
@@ -304,7 +304,7 @@ public sealed partial class HttpApiSyncService(
         var desiredList = new List<(string SourceName, TableMetadata Metadata)>();
         var declaredIds = new HashSet<TableIdentifier>();
         var declaredEntriesBySource = new Dictionary<string, (ParsedHttpApiEntry Entry, int ExtractedCount)>(StringComparer.OrdinalIgnoreCase);
-        var scannedDomains = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { caller.Tenant.Value };
+        var scannedDomains = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { TableIdentifierNormalizer.DefaultDomain };
         if (explicitDomain is not null)
         {
             scannedDomains.Add(explicitDomain);
@@ -328,15 +328,7 @@ public sealed partial class HttpApiSyncService(
                     $"Duplicate sourceName '{entry.SourceName}' in commit.");
             }
 
-            var domain = string.IsNullOrWhiteSpace(entry.Domain) ? caller.Tenant.Value : entry.Domain;
-            if (!caller.IsClusterAdmin && !string.Equals(domain, StringComparison.OrdinalIgnoreCase))
-            {
-                throw new HttpApiSyncRejectedException(
-                    HttpApiSyncReasons.DomainNotAllowed,
-                    entry.MetadataFileIndex,
-                    "Sync caller may only manage HTTP APIs in its own tenant domain.");
-            }
-
+            var domain = string.IsNullOrWhiteSpace(entry.Domain) ? TableIdentifierNormalizer.DefaultDomain : entry.Domain;
             ValidateEntrySecretRefNamespace(entry, domain);
 
             scannedDomains.Add(domain);

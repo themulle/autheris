@@ -69,12 +69,6 @@ public sealed class ApproverResolver(
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(target);
-        if (cache is not null && !string.Equals(StringComparison.Ordinal))
-        {
-            // A cache belongs to exactly one tenant; never reuse resolutions across tenants.
-            cache = null;
-        }
-
         var (container, ownerGroupSid) = await ResolveContainerCachedAsync(target, cache, ct).ConfigureAwait(false);
         var ownerGroupAssigned = ownerGroupSid is { } og && !string.IsNullOrWhiteSpace(og.Value);
 
@@ -120,7 +114,7 @@ public sealed class ApproverResolver(
         else
         {
             a7Fallback = await IsRequesterOrGranteeOwnerMemberAsync(
-ownerGroupSid.Value, requester, granteeRef ?? string.Empty, ct).ConfigureAwait(false);
+                ownerGroupSid.Value, requester, granteeRef ?? string.Empty, ct).ConfigureAwait(false);
             cache?.OwnerMembership.TryAdd(a7Key, a7Fallback);
         }
 
@@ -348,12 +342,11 @@ ownerGroupSid.Value, requester, granteeRef ?? string.Empty, ct).ConfigureAwait(f
 }
 
 /// <summary>
-/// Memo of container and owner-group membership resolutions for one tenant within one caller operation (for example one
+/// Memo of container and owner-group membership resolutions within one caller operation (for example one
 /// inbox page). It is never shared across callers or requests, so it cannot serve stale ownership beyond that operation.
 /// </summary>
-public sealed class ApproverResolutionCache()
+public sealed class ApproverResolutionCache
 {
-
     internal Dictionary<ContainerRef, (ContainerRef? Container, Sid? OwnerGroupSid)> Containers { get; } = new();
 
     internal Dictionary<TableIdentifier, (ContainerRef? Container, Sid? OwnerGroupSid)> Tables { get; } = new();

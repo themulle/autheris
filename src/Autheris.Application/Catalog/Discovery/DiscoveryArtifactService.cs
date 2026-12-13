@@ -10,7 +10,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Audit;
 using Autheris.Application.Catalog.Interfaces;
-using Autheris.Application.Catalog.Semantic;
 using Autheris.Application.Catalog.Services;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Governance.Services;
@@ -26,7 +25,7 @@ using Microsoft.Extensions.Options;
 
 /// <summary>
 /// Manages pre-computed discovery artifacts (upload, delete, and projection-safe sample serving)
-/// with tenant isolation, owner/uploader RBAC, and fail-closed Tier A audit rollback on mutations.
+/// with owner/uploader RBAC, and fail-closed Tier A audit rollback on mutations.
 /// </summary>
 public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
 {
@@ -121,7 +120,7 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
 
         if (!await _artifacts.UpsertAsync(updated, gate.ActorSid, ct).ConfigureAwait(false))
         {
-            // The stored artifact belongs to another tenant; it is neither overwritten nor relabelled.
+            // The store refused the write; the stored artifact is neither overwritten nor relabelled.
             return new DiscoveryArtifactWriteResult(
                 DiscoveryArtifactOutcome.Forbidden,
                 Message: "Caller is not authorized to modify discovery artifacts for this dataset.");
@@ -229,8 +228,6 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
                 "UNAUTHENTICATED",
                 "Authentication is required.");
         }
-        var resolution = CallerScopeResolver.ResolutionOf(principal);
-
         var channel = surface == DiscoverySurface.GraphQl ? CatalogChannel.GraphQl : CatalogChannel.Rest;
         var caller = new CatalogCaller(principal, channel);
         var settings = _discoveryOptions.Value.Discovery ?? new CatalogDiscoverySettings();
@@ -267,7 +264,7 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
         {
             return new DiscoverySamplesReadResult(DiscoveryArtifactOutcome.Ok, unavailablePayload);
         }
-        if (!IsTableInCallerTenantScope(table, sharedTables))
+        if (!DiscoveryScope.IsInScope(table))
         {
             return new DiscoverySamplesReadResult(DiscoveryArtifactOutcome.Ok, unavailablePayload);
         }
@@ -386,15 +383,14 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
     }
 
     /// <summary>
-    /// The caller-independent row restriction of a table: a tenant column (governed reads return only the caller's tenant rows) or the
-    /// configuration answer of the probe; without a probe the answer is "restricted".
+    /// The caller-independent row restriction of a table: the configuration answer of the probe; without a probe the answer is
+    /// "restricted".
     /// </summary>
     internal static async ValueTask<bool> IsTableRowRestrictedOrUndeterminedAsync(
         ITableRowRestrictionProbe? probe,
         TableMetadata table,
         CancellationToken ct) =>
         probe is null ||
-        DiscoveryAccessMapper.HasTenantColumn(table) ||
         await probe.IsRowRestrictedOrUndeterminedAsync(table.Identifier, ct).ConfigureAwait(false);
 
     private async Task<(bool Ok, EffectiveProtection? Protection)> TryLoadProtectionAsync(
@@ -444,9 +440,8 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
                 new DiscoveryArtifactWriteResult(DiscoveryArtifactOutcome.Unauthenticated, Message: "Authentication is required."),
                 null, default);
         }
-        var resolution = CallerScopeResolver.ResolutionOf(principal);
-        var scope = CallerScopeResolver.Resolve(principal, resolution);
-        if (scope == CallerScope.None || resolution.Tenant is not { } callerTenant)
+        var scope = CallerScopeResolver.Resolve(principal);
+        if (scope == CallerScope.None)
         {
             return new MutationGate(NotFoundResult(), null, actorSid);
         }
@@ -461,21 +456,21 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
             return new MutationGate(NotFoundResult(), null, actorSid);
         }
 
-        if (scope != CallerScope.Global && !BelongsToTenantForMutation(table))
+        if (scope != CallerScope.Global && !DiscoveryScope.IsInScope(table))
         {
             return new MutationGate(NotFoundResult(), null, actorSid);
         }
 
-        var isTenantAdmin = scope is CallerScope.Global or CallerScope.CatalogOwner or CallerScope.Tenant;
-        var isOwner = !isTenantAdmin &&
+        var isAdmin = scope is CallerScope.Global or CallerScope.CatalogOwner;
+        var isOwner = !isAdmin &&
             await _owners.IsAuthorizedApproverForTableAsync(table.Identifier, actorSid, ct).ConfigureAwait(false);
 
-        if (table.Table.DiscoveryHidden && !isTenantAdmin && !isOwner)
+        if (table.Table.DiscoveryHidden && !isAdmin && !isOwner)
         {
             return new MutationGate(NotFoundResult(), null, actorSid);
         }
 
-        var hasUploaderRole = isTenantAdmin || isOwner ||
+        var hasUploaderRole = isAdmin || isOwner ||
             _roleEvaluator.HasRole(principal, GatewayRole.CatalogArtifactUploader);
 
         if (!hasUploaderRole)
@@ -488,28 +483,6 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
         }
 
         return new MutationGate(null, table, actorSid);
-    }
-
-    private static bool BelongsToTenantForMutation(TableMetadata table)
-    {
-        if (SemanticVirtualTables.IsInSemanticDomain(table.Identifier))
-        {
-            return SemanticVirtualTables.BelongsToDomain(table);
-        }
-
-        return CallerScopeResolver.IsOwner();
-    }
-
-    private static bool IsTableInCallerTenantScope(
-        TableMetadata table,
-        IReadOnlySet<TableIdentifier> sharedTables)
-    {
-        if (SemanticVirtualTables.IsInSemanticDomain(table.Identifier))
-        {
-            return SemanticVirtualTables.BelongsToDomain(table);
-        }
-
-        return CallerScopeResolver.IsOwner() || sharedTables.Contains(table.Identifier);
     }
 
     private IReadOnlyList<IReadOnlyDictionary<string, object?>> ProjectCatalogImportSamples(

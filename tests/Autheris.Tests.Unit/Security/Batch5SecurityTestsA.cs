@@ -575,8 +575,8 @@ public sealed class Batch5SecurityTestsA
         };
 
         // Tenant-scoped GovernanceAdmin is NOT a global GovernanceAdmin
-        EndpointSecurity.IsGlobalGovernanceAdmin(context.User).ShouldBeFalse();
-        EndpointSecurity.IsCanonicalClusterAdmin(context.User).ShouldBeFalse();
+        EndpointSecurity.IsGatewayAdmin(context.User).ShouldBeFalse();
+        EndpointSecurity.IsGatewayAdmin(context.User).ShouldBeFalse();
 
         // Act & Assert: All stream admin actions return 403 Forbidden
         var result = await CdcStreamAdminEndpoints.ListAsync(context, null!, default);

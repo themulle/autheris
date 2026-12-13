@@ -20,7 +20,7 @@ internal static class McpCatalogVisibility
     /// <summary>
     /// SEC M-28: anonymous callers (no principal, no SID, the synthetic MCP anonymous SID) see no tables at all;
     /// only explicit governance roles see the whole catalog; everybody else sees only tables with an active
-    /// Allow consent within the caller's own tenant.
+    /// Allow consent.
     /// </summary>
     public static Task<IReadOnlyList<TableMetadata>> VisibleTablesAsync(
         IReadOnlyList<TableMetadata> allTables,
@@ -30,8 +30,7 @@ internal static class McpCatalogVisibility
         => VisibleTablesAsync(allTables, principal, consentRepo, options: null, ct);
 
     /// <summary>
-    /// Same rule with the deployment tenancy setting: <paramref name="options"/> supplies <c>Gateway:Tenancy:DefaultTenantId</c> and
-    /// <c>Gateway:Catalog:SharedTables</c>. Without options there is no catalog owner (confined view).
+    /// Same rule; <paramref name="options"/> does not change the visibility.
     /// </summary>
     public static async Task<IReadOnlyList<TableMetadata>> VisibleTablesAsync(
         IReadOnlyList<TableMetadata> allTables,
@@ -57,8 +56,6 @@ internal static class McpCatalogVisibility
             allTables,
             principal,
             consentRepo,
-            contract: null,
-            options?.Catalog.SharedTables,
             ct).ConfigureAwait(false);
     }
 

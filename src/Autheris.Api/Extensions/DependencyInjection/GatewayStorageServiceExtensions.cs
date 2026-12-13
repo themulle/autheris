@@ -56,6 +56,8 @@ public static class GatewayStorageServiceExtensions
             services.AddSingleton<Autheris.Application.Policy.WriteGrants.IWriteBudgetStore>(sp =>
                 new DistributedCacheWriteBudgetStore(sp.GetRequiredService<IConnectionMultiplexer>(), sp.GetService<TimeProvider>()));
             services.AddSingleton<ITokenRevocationService, RedisTokenRevocationService>(); // SEC M-14 (GAP-B)
+            // Legacy tenant-scoped revocations are converted once at startup, so no revoked token becomes valid again.
+            services.AddHostedService<Autheris.Infrastructure.Security.TokenRevocationKeyConversionHostedService>();
             services.AddClusterState(ClusterStateMode.External);
         }
         else

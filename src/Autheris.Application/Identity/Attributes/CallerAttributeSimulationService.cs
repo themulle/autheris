@@ -17,7 +17,7 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Options;
 using Microsoft.Extensions.Options;
 
-/// <summary>What an administrator asks the simulation: a subject of the administrator's tenant and the attributes to resolve (BC-129-13).</summary>
+/// <summary>What an administrator asks the simulation: a subject and the attributes to resolve (BC-129-13).</summary>
 public sealed record CallerAttributeSimulationRequest(
     SubjectKeyKind? KeyKind,
     string? KeyValue,
@@ -44,9 +44,9 @@ public sealed class CallerAttributeSimulationException : Exception
 
 /// <summary>
 /// The admin simulation of the attribute resolution for a chosen subject (129 A-11, BC-129-13). It resolves through the same resolver
-/// as the data path. Default output: names, outcome, counts and the first 8 hex characters of an HMAC with a per-tenant pepper; clear values need
-/// the <c>CallerAttributeInspector</c> role, a reason and are audited; every simulation is audited and rate limited per administrator; the subject
-/// must belong to the administrator's tenant. Claims attributes cannot be simulated (there is no token): they resolve as missing.
+/// as the data path. Default output: names, outcome, counts and the first 8 hex characters of an HMAC with a pepper; clear values need
+/// the <c>CallerAttributeInspector</c> role, a reason and are audited; every simulation is audited and rate limited per administrator.
+/// Claims attributes cannot be simulated (there is no token): they resolve as missing.
 /// </summary>
 public sealed class CallerAttributeSimulationService
 {
@@ -68,9 +68,8 @@ public sealed class CallerAttributeSimulationService
         _pepper = string.IsNullOrEmpty(_options.SimulationHashPepper) ? ProcessPepper : Encoding.UTF8.GetBytes(_options.SimulationHashPepper);
     }
 
-    /// <param name="adminTenant">The administrator's tenant; <paramref name="request"/>.Tenant must equal it unless <paramref name="crossTenantAllowed"/>.</param>
     public async Task<IReadOnlyList<CallerAttributeSimulationItem>> SimulateAsync(
-        CallerAttributeSimulationRequest request, string adminSubjectKey, bool holdsInspectorRole, bool crossTenantAllowed, CancellationToken ct = default)
+        CallerAttributeSimulationRequest request, string adminSubjectKey, bool holdsInspectorRole, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentException.ThrowIfNullOrWhiteSpace(adminSubjectKey);
@@ -153,9 +152,7 @@ CallerSubjectKind.User, null, [], request.Issuer, null,
 
     private string Hash(string value)
     {
-        using var tenantKey = new HMACSHA256(_pepper);
-        var perTenant = tenantKey.ComputeHash(Encoding.UTF8.GetBytes());
-        using var mac = new HMACSHA256(perTenant);
+        using var mac = new HMACSHA256(_pepper);
         return Convert.ToHexStringLower(mac.ComputeHash(Encoding.UTF8.GetBytes(value)))[..8];
     }
 

@@ -10,7 +10,7 @@ using Autheris.Domain.Identity;
 using Autheris.Domain.Security;
 
 /// <summary>
-/// Canonical RBAC evaluator implementing hierarchy and tenant-scoped role checks.
+/// Canonical RBAC evaluator implementing the role hierarchy and explicit role checks.
 /// </summary>
 public sealed class GatewayRoleEvaluator(IIdentityRealmRegistry? realmRegistry = null) : IGatewayRoleEvaluator
 {
@@ -100,41 +100,14 @@ public sealed class GatewayRoleEvaluator(IIdentityRealmRegistry? realmRegistry =
             return false;
         }
 
-        if (!TryValidateTenantScope(principal, out var isCanonicalClusterAdmin, out var trimmedTenantId, out var hasCrossTenantMismatch))
+        bool isForwardAuth = IsForwardAuthPrincipal(principal);
+        bool hasAllowed = TryGetAllowedGatewayRoles(principal, _realmRegistry, out var allowedRoles);
+        if (!IsTargetRoleAllowed(roleName, isForwardAuth, hasAllowed, allowedRoles))
         {
             return false;
         }
 
-        bool isForwardAuth = IsForwardAuthPrincipal(principal);
-        bool hasAllowed = TryGetAllowedGatewayRoles(principal, _realmRegistry, out var allowedRoles);
-
-        if (GatewayRoleExtensions.TryParseGatewayRoleValue(roleName, out var targetRole))
-        {
-            if (isForwardAuth && targetRole == GatewayRole.GatewayAdmin)
-            {
-                return false;
-            }
-
-            if (hasAllowed && !allowedRoles.Contains(targetRole))
-            {
-                return false;
-            }
-
-            if (hasCrossTenantMismatch && (!isCanonicalClusterAdmin || targetRole != GatewayRole.GatewayAdmin))
-            {
-                return false;
-            }
-        }
-        else
-        {
-            if (hasAllowed || hasCrossTenantMismatch)
-            {
-                return false;
-            }
-        }
-
-        var rawRoles = principal.GetUserRoles();
-        foreach (var raw in rawRoles)
+        foreach (var raw in principal.GetUserRoles())
         {
             if (string.IsNullOrWhiteSpace(raw))
             {
@@ -153,46 +126,14 @@ public sealed class GatewayRoleEvaluator(IIdentityRealmRegistry? realmRegistry =
                 continue;
             }
 
-            var firstColon = raw.IndexOf(':', StringComparison.Ordinal);
-            if (firstColon >= 0)
+            // Prefixed values ("x:Role") grant nothing.
+            if (RoleValueMatches(raw, roleName))
             {
-                var lastColon = raw.LastIndexOf(':', StringComparison.Ordinal);
-                if (firstColon == 0 || firstColon != lastColon || firstColon == raw.Length - 1)
-                {
-                    continue;
-                }
-                var name = raw[(firstColon + 1)..].Trim();
-                continue;
-                
-
-                if (!hasCrossTenantMismatch &&
-                    !string.IsNullOrEmpty(trimmedTenantId) &&
-                    string.Equals(name, roleName, StringComparison.OrdinalIgnoreCase))
-                {
-                    return true;
-                }
-            }
-            else
-            {
-                if (hasCrossTenantMismatch && !GatewayAdminPolicy.IsGatewayAdminRole(raw))
-                {
-                    continue;
-                }
-
-                if (string.Equals(raw.Trim(), roleName, StringComparison.OrdinalIgnoreCase))
-                {
-                    return true;
-                }
+                return true;
             }
         }
 
-        if (hasCrossTenantMismatch && !GatewayRoleExtensions.TryParseGlobalRole(roleName, out var exactGlobal))
-        {
-            return false;
-        }
-
-        return (!hasCrossTenantMismatch || (GatewayRoleExtensions.TryParseGlobalRole(roleName, out var g) && g == GatewayRole.GatewayAdmin))
-            && principal.IsInRole(roleName);
+        return principal.IsInRole(roleName);
     }
 
     public bool HasAnyExactRole(ClaimsPrincipal? principal, IEnumerable<string> roleNames)
@@ -217,75 +158,34 @@ public sealed class GatewayRoleEvaluator(IIdentityRealmRegistry? realmRegistry =
 
     public IReadOnlySet<GatewayRole> GetEffectiveRoles(ClaimsPrincipal? principal)
     {
+        var result = new HashSet<GatewayRole>();
         if (principal?.Identity?.IsAuthenticated != true)
         {
-            return new HashSet<GatewayRole>();
+            return result;
         }
 
-        if (!TryValidateTenantScope(principal, out var isCanonicalClusterAdmin, out var trimmedTenantId, out var hasCrossTenantMismatch))
-        {
-            return new HashSet<GatewayRole>();
-        }
-
-        var result = new HashSet<GatewayRole>();
-        var rawRoles = principal.GetUserRoles();
         bool isForwardAuth = IsForwardAuthPrincipal(principal);
         bool hasAllowed = TryGetAllowedGatewayRoles(principal, _realmRegistry, out var allowedRoles);
 
-        foreach (var raw in rawRoles)
+        foreach (var raw in principal.GetUserRoles())
         {
-            if (string.IsNullOrWhiteSpace(raw))
+            // The strict parser rejects prefixed values ("x:Role", ":GatewayAdmin", "*:Consumer"), so they grant nothing.
+            if (!GatewayRoleExtensions.TryParseGlobalRole(raw, out var globalRole) || globalRole.IsExplicitOnly())
             {
                 continue;
             }
 
-            if (raw.Contains(':', StringComparison.Ordinal))
+            if (isForwardAuth && globalRole == GatewayRole.GatewayAdmin)
             {
-                // Strict tenant-scoped form "tenant1:Consumer": exactly one colon, non-empty parts, exact role name.
-                // Anything else containing ':' (":ClusterAdmin", "a:b:Consumer", "tenant:", "*:Consumer") grants nothing.
-                if (!GatewayRoleExtensions.TryParseTenantScopedRole(raw, out var parsedRole))
-                {
-                    continue;
-                }
-
-                // Security Guard: Tenant-scoped roles only apply when evaluating within that specific non-wildcard tenant.
                 continue;
-                
-
-                // Security Guard: ClusterAdmin and GovernanceAdmin are excluded from GetEffectiveRoles when tenant-prefixed;
-                // callers requiring tenant-bound GovernanceAdmin must evaluate HasTenantBoundRole / HasGovernanceAdminRole.
-                if (parsedRole is GatewayRole.GatewayAdmin or GatewayRole.GovernanceAdmin)
-                {
-                    continue;
-                }
-
-                if (hasAllowed && !allowedRoles.Contains(parsedRole))
-                {
-                    continue;
-                }
-
-                result.Add(parsedRole);
             }
-            else if (GatewayRoleExtensions.TryParseGlobalRole(raw, out var globalRole) && !globalRole.IsExplicitOnly())
+
+            if (hasAllowed && !allowedRoles.Contains(globalRole))
             {
-                if (isForwardAuth && globalRole == GatewayRole.GatewayAdmin)
-                {
-                    continue;
-                }
-
-                if (hasCrossTenantMismatch && (!isCanonicalClusterAdmin || globalRole != GatewayRole.GatewayAdmin))
-                {
-                    continue;
-                }
-
-                if (hasAllowed && !allowedRoles.Contains(globalRole))
-                {
-                    continue;
-                }
-
-                // Global role (applies across all tenants)
-                result.Add(globalRole);
+                continue;
             }
+
+            result.Add(globalRole);
         }
 
         return result;
@@ -294,31 +194,9 @@ public sealed class GatewayRoleEvaluator(IIdentityRealmRegistry? realmRegistry =
     public bool HasGovernanceAdminRole(ClaimsPrincipal? principal) =>
         HasTenantBoundRole(principal, nameof(GatewayRole.GovernanceAdmin), _realmRegistry);
 
-    private static bool TryValidateTenantScope(
-        ClaimsPrincipal principal,
-        out bool isCanonicalClusterAdmin,
-        out string? trimmedTenantId,
-        out bool hasCrossTenantMismatch)
-    {
-        isCanonicalClusterAdmin = GatewayAdminPolicy.IsGatewayAdmin(principal);
-        hasCrossTenantMismatch = false;
-        {
-            return false;
-        }
-
-        if (trimmedTenantId is not null &&
-            !string.Equals(claim.Tenant.Value, trimmedTenantId, StringComparison.OrdinalIgnoreCase))
-        {
-            hasCrossTenantMismatch = true;
-            return isCanonicalClusterAdmin;
-        }
-
-        return true;
-    }
-
     /// <summary>
-    /// Evaluates whether the principal holds <paramref name="roleName"/> unprefixed or scoped to the
-    /// effective tenant (never matching wildcard prefixes, and failing closed on invalid or mismatched tenant claims).
+    /// Evaluates whether the principal explicitly holds <paramref name="roleName"/> as an unprefixed role value (aliases included);
+    /// prefixed values ("x:Role") never match.
     /// </summary>
     public static bool HasTenantBoundRole(ClaimsPrincipal? principal, string roleName) =>
         HasTenantBoundRole(principal, roleName, null);
@@ -335,26 +213,9 @@ public sealed class GatewayRoleEvaluator(IIdentityRealmRegistry? realmRegistry =
 
         bool isForwardAuth = IsForwardAuthPrincipal(principal);
         bool hasAllowed = TryGetAllowedGatewayRoles(principal, realmRegistry, out var allowedRoles);
-        if (GatewayRoleExtensions.TryParseGatewayRoleValue(roleName, out var targetRole))
-        {
-            if (isForwardAuth && targetRole == GatewayRole.GatewayAdmin)
-            {
-                return false;
-            }
-
-            if (hasAllowed && !allowedRoles.Contains(targetRole))
-            {
-                return false;
-            }
-        }
-        else if (hasAllowed)
+        if (!IsTargetRoleAllowed(roleName, isForwardAuth, hasAllowed, allowedRoles))
         {
             return false;
-        }
-        {
-            return false;
-        }
-        {
         }
 
         foreach (var raw in principal.GetUserRoles())
@@ -364,32 +225,50 @@ public sealed class GatewayRoleEvaluator(IIdentityRealmRegistry? realmRegistry =
                 continue;
             }
 
-            var trimmed = raw.Trim();
-            if (isForwardAuth && GatewayAdminPolicy.IsGatewayAdminRole(trimmed))
+            if (isForwardAuth && GatewayAdminPolicy.IsGatewayAdminRole(raw))
             {
                 continue;
             }
 
-            if (!trimmed.Contains(':', StringComparison.Ordinal))
+            if (RoleValueMatches(raw, roleName))
             {
-                if (string.Equals(trimmed, roleName, StringComparison.OrdinalIgnoreCase))
-                {
-                    return true;
-                }
-
-                continue;
+                return true;
             }
-
-            var firstColon = trimmed.IndexOf(':', StringComparison.Ordinal);
-            var lastColon = trimmed.LastIndexOf(':', StringComparison.Ordinal);
-            if (firstColon <= 0 || firstColon != lastColon || firstColon == trimmed.Length - 1)
-            {
-                continue;
-            }
-            var parsedRoleName = trimmed[(firstColon + 1)..];
         }
 
         return false;
+    }
+
+    private static bool IsTargetRoleAllowed(string roleName, bool isForwardAuth, bool hasAllowed, HashSet<GatewayRole> allowedRoles)
+    {
+        if (GatewayRoleExtensions.TryParseGatewayRoleValue(roleName, out var targetRole))
+        {
+            return !(isForwardAuth && targetRole == GatewayRole.GatewayAdmin) &&
+                   (!hasAllowed || allowedRoles.Contains(targetRole));
+        }
+
+        return !hasAllowed;
+    }
+
+    /// <summary>
+    /// True when the unprefixed raw role value names <paramref name="roleName"/>: gateway roles compare by role (so the
+    /// ClusterAdmin and TenantAdmin aliases match GatewayAdmin), other names compare case-insensitively.
+    /// </summary>
+    private static bool RoleValueMatches(string raw, string roleName)
+    {
+        var trimmed = raw.Trim();
+        if (trimmed.Contains(':', StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (GatewayRoleExtensions.TryParseGatewayRoleValue(roleName, out var target) &&
+            GatewayRoleExtensions.TryParseGatewayRoleValue(trimmed, out var held))
+        {
+            return held == target;
+        }
+
+        return string.Equals(trimmed, roleName.Trim(), StringComparison.OrdinalIgnoreCase);
     }
 
     internal static bool IsForwardAuthPrincipal(ClaimsPrincipal principal) =>

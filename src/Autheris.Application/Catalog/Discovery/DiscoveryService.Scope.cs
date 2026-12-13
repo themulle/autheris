@@ -195,17 +195,17 @@ public sealed partial class DiscoveryService
         if (_snapshotProvider is null && !isUnfilteredQuery)
         {
             var extraTables = new List<TableMetadata>();
-            var tenantSchema = Autheris.Application.Catalog.Semantic.SemanticVirtualTables.DomainSchema();
+            var domainSchema = Autheris.Application.Catalog.Semantic.SemanticVirtualTables.DomainSchema();
             if ((_procedureRegistry is not null || _productRepository is not null) &&
                 !Autheris.Application.Products.ProductSource.IsProductSource(domainFilter))
             {
-                var tenantProductTables = await _visibilityEvaluator.LoadActiveTablesAsync(
+                var productTables = await _visibilityEvaluator.LoadActiveTablesAsync(
                     _metadataRepository!,
                     snapshotProvider: null,
                     domainFilter: Autheris.Application.Products.ProductSource.Name,
-                    schemaFilter: tenantSchema,
+                    schemaFilter: domainSchema,
                     ct).ConfigureAwait(false);
-                extraTables.AddRange(tenantProductTables);
+                extraTables.AddRange(productTables);
             }
 
             if ((_semanticCatalog is not null || _productRepository is not null) &&
@@ -215,7 +215,7 @@ public sealed partial class DiscoveryService
                     _metadataRepository!,
                     snapshotProvider: null,
                     domainFilter: Semantic.SemanticVirtualTables.Domain,
-                    schemaFilter: tenantSchema,
+                    schemaFilter: domainSchema,
                     ct).ConfigureAwait(false);
                 extraTables.AddRange(semanticTables);
             }
@@ -246,7 +246,7 @@ public sealed partial class DiscoveryService
 
         // a table of a source that is not enabled is never listed (discovery hides; the transport gate is the enforcement point)
         var virtualFiltered = Autheris.Application.DataSources.TransportDiscoveryFilter.ApplyEnablement(
-            _sourceResolver);
+            _sourceResolver, DiscoveryScope.DropForeignVirtualTables(allTables));
 
         ScopedCatalog result;
         if (_containerVisibility is null)
@@ -317,86 +317,18 @@ public sealed partial class DiscoveryService
 
         if (CallerScopeResolver.IsAdminView(callerScope))
         {
-            return ScopeAdminCandidatesWithContainersAsync(candidates, caller, callerScope, sharedTables, ct);
+            return Task.FromResult(ScopeAdminCandidates(candidates, callerScope));
         }
 
         return ScopeSubjectCandidatesWithContainersAsync(candidates, caller, sid, callerScope, ct);
     }
 
-    private async Task<ScopedCatalog> ScopeAdminCandidatesWithContainersAsync(
-        IReadOnlyList<TableMetadata> candidates,
-        CatalogCaller caller,
-        CallerScope callerScope,
-        IReadOnlySet<TableIdentifier> sharedTables,
-        CancellationToken ct)
+    private static ScopedCatalog ScopeAdminCandidates(IReadOnlyList<TableMetadata> candidates, CallerScope callerScope)
     {
-        var admitted = new HashSet<TableIdentifier>();
-        var remaining = new List<TableMetadata>();
-
+        var visible = new List<TableMetadata>(candidates.Count);
         foreach (var table in candidates)
         {
-            if (DiscoveryTenantScope.CanSeeHiddenObject(table, callerScope, EmptyTableSet) &&
-                DiscoveryTenantScope.IsInScope(table, sharedTables, EmptyTableSet))
-            {
-                admitted.Add(table.Identifier);
-            }
-            else
-            {
-                remaining.Add(table);
-            }
-        }
-
-        if (remaining.Count > 0)
-        {
-            var needsConsentLookup = _consentRepository is not null &&
-                remaining.Any(t =>
-                    DiscoveryTenantScope.CanSeeHiddenObject(t, callerScope, EmptyTableSet) &&
-                    !DiscoveryTenantScope.IsInScope(t, sharedTables, EmptyTableSet));
-            var tenantAllowConsents = needsConsentLookup
-                ? await _visibilityEvaluator.GetTenantConsentTablesAsync(_consentRepository, ct).ConfigureAwait(false)
-                : EmptyTableSet;
-
-            var containerCandidates = new List<TableMetadata>();
-            foreach (var table in remaining)
-            {
-                if (!DiscoveryTenantScope.CanSeeHiddenObject(table, callerScope, EmptyTableSet))
-                {
-                    continue;
-                }
-
-                if (DiscoveryTenantScope.IsInScope(table, sharedTables, tenantAllowConsents))
-                {
-                    admitted.Add(table.Identifier);
-                }
-                else
-                {
-                    containerCandidates.Add(table);
-                }
-            }
-
-            if (containerCandidates.Count > 0 && _protectionProvider is not null)
-            {
-                var snapshot = await TryGetContainerSnapshotAsync(caller, ct).ConfigureAwait(false);
-                if (snapshot.IsAvailable && HasAnyOwnContainer(snapshot))
-                {
-                    var bounded = BoundContainerCandidates(containerCandidates);
-                    var protections = await ResolveProtectionsAsync(bounded, ct).ConfigureAwait(false);
-                    foreach (var table in bounded)
-                    {
-                        if (protections.TryGetValue(table.Identifier, out var prot) &&
-                            snapshot.HasOwnContainer(prot))
-                        {
-                            admitted.Add(table.Identifier);
-                        }
-                    }
-                }
-            }
-        }
-
-        var visible = new List<TableMetadata>(admitted.Count);
-        foreach (var table in candidates)
-        {
-            if (admitted.Contains(table.Identifier))
+            if (DiscoveryScope.CanSeeHiddenObject(table, callerScope, EmptyTableSet) && DiscoveryScope.IsInScope(table))
             {
                 visible.Add(table);
             }
@@ -443,7 +375,7 @@ public sealed partial class DiscoveryService
         for (var i = 0; i < candidates.Count; i++)
         {
             var table = candidates[i];
-            if (!DiscoveryTenantScope.CanSeeHiddenObject(table, callerScope, ownedTables))
+            if (!DiscoveryScope.CanSeeHiddenObject(table, callerScope, ownedTables))
             {
                 continue;
             }

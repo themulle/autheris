@@ -49,7 +49,7 @@ public interface IGovernedTreeQueryService
         CancellationToken ct = default) => ExecuteAsync(principal, root, requestHeaders, operationId, ct);
 
     /// <summary>
-    /// Counts the root rows the caller may read under the tenant column, row policy and <c>root.Where</c>; relations, order and paging are
+    /// Counts the root rows the caller may read under the row policy and <c>root.Where</c>; relations, order and paging are
     /// ignored. Uses the access decision memoized by a preceding <see cref="ExecuteAsync(ClaimsPrincipal?, TreeQueryNode, IReadOnlyDictionary{string, string[]}?, string, CancellationToken)"/>
     /// of the same operation and never resolves a new one: without it the call is refused.
     /// </summary>
@@ -89,8 +89,8 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
 {
     private sealed class OperationMemo : IDisposable
     {
-        public System.Collections.Concurrent.ConcurrentDictionary<(TableIdentifier Table, string Tenant, string UserSid), ResolvedTableAccess> AccessByTable { get; } = new();
-        public System.Collections.Concurrent.ConcurrentDictionary<(TableIdentifier Table, string Tenant, string UserSid, bool Allowed), byte> Audited { get; } = new();
+        public System.Collections.Concurrent.ConcurrentDictionary<(TableIdentifier Table, string UserSid), ResolvedTableAccess> AccessByTable { get; } = new();
+        public System.Collections.Concurrent.ConcurrentDictionary<(TableIdentifier Table, string UserSid, bool Allowed), byte> Audited { get; } = new();
         public System.Collections.Concurrent.ConcurrentDictionary<string, OperationReadSlots> ReadSlots { get; } = new(StringComparer.Ordinal);
         public SemaphoreSlim Lock { get; } = new(1, 1);
         public DateTime CreatedAtUtc { get; } = DateTime.UtcNow;
@@ -130,7 +130,7 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
     private readonly TreeSecuredSourceBuilder? _securedSourceBuilder;
     private readonly IGatewayExecutionService? _executionService;
 
-    // G3, G4, G7, D7 & R-GQL-3: memo and audit are scoped per operationId, tenant, and user to isolate operations and prevent cross-tenant/cross-principal leak.
+    // G3, G4, G7, D7 & R-GQL-3: memo and audit are scoped per operationId and user to isolate operations and prevent cross-principal leak.
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, OperationMemo> _memos = new();
 
     private const int ThrottledRetryAfterSeconds = 2;
@@ -484,6 +484,7 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
         var node = JsonNode.Parse(json) ?? new JsonArray();
         foreach (var hmac in compiled.HmacColumns)
         {
+            var rule = Autheris.Application.Services.GatewayExecutionService.ScopeRuleForTenant(hmac.Rule, _options.DataMasking?.HmacKeyId);
             Pseudonymize(node, hmac.Path, 0, hmac.Column, rule);
         }
 

@@ -335,12 +335,12 @@ public class RestMcpHitlAndWebhookSecurityTests
     [Fact]
     public void M11_GlobalAdminActions_RequireGovernanceOrClusterAdmin()
     {
-        EndpointSecurity.IsGlobalGovernanceAdmin(CreateContext(["DataOwner"]).User).ShouldBeFalse();
-        EndpointSecurity.IsGlobalGovernanceAdmin(CreateContext(["SchemaAdmin"]).User).ShouldBeFalse();
+        EndpointSecurity.IsGatewayAdmin(CreateContext(["DataOwner"]).User).ShouldBeFalse();
+        EndpointSecurity.IsGatewayAdmin(CreateContext(["SchemaAdmin"]).User).ShouldBeFalse();
         // SEC M-11 / SEC-SIMPL-87 (OD-9): GovernanceAdmin is always tenant-bound, with or without a tenant claim
-        EndpointSecurity.IsGlobalGovernanceAdmin(CreateContext(["GovernanceAdmin"]).User).ShouldBeFalse();
-        EndpointSecurity.IsGlobalGovernanceAdmin(new ClaimsPrincipal(new ClaimsIdentity([new(ClaimTypes.Role, "GovernanceAdmin")], "Test"))).ShouldBeFalse();
-        EndpointSecurity.IsGlobalGovernanceAdmin(CreateContext(["ClusterAdmin"]).User).ShouldBeTrue();
+        EndpointSecurity.IsGatewayAdmin(CreateContext(["GovernanceAdmin"]).User).ShouldBeFalse();
+        EndpointSecurity.IsGatewayAdmin(new ClaimsPrincipal(new ClaimsIdentity([new(ClaimTypes.Role, "GovernanceAdmin")], "Test"))).ShouldBeFalse();
+        EndpointSecurity.IsGatewayAdmin(CreateContext(["ClusterAdmin"]).User).ShouldBeTrue();
     }
 
     // =========================================================================

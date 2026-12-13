@@ -11,7 +11,7 @@ public sealed partial class ClassificationAccessResolver
 {
     /// <summary>
     /// Issue #1043: the persisted rows of every column of the table (by column id, as the per-column reads), from the batch prefetch when
-    /// it covers the table for this tenant, otherwise in one repository read.
+    /// it covers the table, otherwise in one repository read.
     /// </summary>
     private async Task<IReadOnlyDictionary<string, IReadOnlyList<T>>> LoadPerTableAsync<T>(
         TableMetadata metadata,
@@ -59,8 +59,8 @@ public sealed partial class ClassificationAccessResolver
     }
 
     /// <summary>
-    /// Issue #1043: reads the persisted column classifications and mask overrides of every column of <paramref name="tables"/> for
-    /// <paramref name="tenantId"/> in set-based statements, for a batch of access decisions. Null without a repository.
+    /// Issue #1043: reads the persisted column classifications and mask overrides of every column of <paramref name="tables"/>
+    /// in set-based statements, for a batch of access decisions. Null without a repository.
     /// </summary>
     public async ValueTask<ColumnPolicyRowPrefetch?> PrefetchColumnRowsAsync(
         IReadOnlyList<TableMetadata> tables,
@@ -88,8 +88,8 @@ public sealed partial class ClassificationAccessResolver
 
         var readAt = _timeProvider.GetUtcNow();
         var catalog = await LoadCatalogAsync(ct).ConfigureAwait(false);
-        var classifications = await _repository.GetColumnClassificationsBatchAsync(ids, ct).ConfigureAwait(false);
-        var overrides = await _repository.GetColumnMaskOverridesBatchAsync(ids, ct).ConfigureAwait(false);
+        var classifications = await _repository.GetColumnClassificationsBatchAsync(ids, ClassificationScopes.Local, ct).ConfigureAwait(false);
+        var overrides = await _repository.GetColumnMaskOverridesBatchAsync(ids, ClassificationScopes.Local, ct).ConfigureAwait(false);
         return new ColumnPolicyRowPrefetch(readAt, ids, classifications, overrides, catalog);
     }
 }

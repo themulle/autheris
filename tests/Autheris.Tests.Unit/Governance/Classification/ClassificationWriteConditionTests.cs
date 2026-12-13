@@ -41,11 +41,11 @@ public sealed class ClassificationWriteConditionTests
     public async Task Classification_stale_if_match_returns_412_without_write()
     {
         var (service, store) = Build();
-        var created = await service.UpsertClassificationAsync(GovernanceAdmin(), "CUSTOM", Definition("v1"), ClassificationAdminScope.Tenant);
+        var created = await service.UpsertClassificationAsync(GovernanceAdmin(), "CUSTOM", Definition("v1"), ClassificationAdminScope.Local);
         created.IsOk.ShouldBeTrue();
 
-        var stale = await service.UpsertClassificationAsync(GovernanceAdmin(), "CUSTOM", Definition("v2"), ClassificationAdminScope.Tenant, ifMatch: ["99"]);
-        var staleRule = await service.UpsertMaskRuleAsync(GovernanceAdmin(), "CUSTOM", Rule(), ClassificationAdminScope.Tenant, ifMatch: ["99"]);
+        var stale = await service.UpsertClassificationAsync(GovernanceAdmin(), "CUSTOM", Definition("v2"), ClassificationAdminScope.Local, ifMatch: ["99"]);
+        var staleRule = await service.UpsertMaskRuleAsync(GovernanceAdmin(), "CUSTOM", Rule(), ClassificationAdminScope.Local, ifMatch: ["99"]);
 
         stale.Status.ShouldBe(ClassificationAdminStatus.PreconditionFailed);
         staleRule.Status.ShouldBe(ClassificationAdminStatus.PreconditionFailed);
@@ -57,10 +57,10 @@ public sealed class ClassificationWriteConditionTests
     public async Task Matching_if_match_writes_the_next_version()
     {
         var (service, store) = Build();
-        var created = (await service.UpsertClassificationAsync(GovernanceAdmin(), "CUSTOM", Definition("v1"), ClassificationAdminScope.Tenant)).Value!;
+        var created = (await service.UpsertClassificationAsync(GovernanceAdmin(), "CUSTOM", Definition("v1"), ClassificationAdminScope.Local)).Value!;
 
         var updated = await service.UpsertClassificationAsync(
-            GovernanceAdmin(), "CUSTOM", Definition("v2"), ClassificationAdminScope.Tenant, ifMatch: [ClassificationAdminService.EntityTag(created.Version)]);
+            GovernanceAdmin(), "CUSTOM", Definition("v2"), ClassificationAdminScope.Local, ifMatch: [ClassificationAdminService.EntityTag(created.Version)]);
 
         updated.IsOk.ShouldBeTrue();
         store.Definitions["CUSTOM"].Version.ShouldBe(created.Version + 1);
@@ -70,12 +70,12 @@ public sealed class ClassificationWriteConditionTests
     public async Task Concurrent_writer_after_read_returns_412_without_write()
     {
         var (service, store) = Build();
-        var created = (await service.UpsertClassificationAsync(GovernanceAdmin(), "CUSTOM", Definition("v1"), ClassificationAdminScope.Tenant)).Value!;
+        var created = (await service.UpsertClassificationAsync(GovernanceAdmin(), "CUSTOM", Definition("v1"), ClassificationAdminScope.Local)).Value!;
         var tag = ClassificationAdminService.EntityTag(created.Version);
 
         // Another writer commits between the service's read (where the tag still matches) and the store's compare-and-set.
         store.BeforeConditionalWrite = () => store.Definitions["CUSTOM"] = store.Definitions["CUSTOM"] with { DisplayName = "other", Version = created.Version + 1 };
-        var result = await service.UpsertClassificationAsync(GovernanceAdmin(), "CUSTOM", Definition("mine"), ClassificationAdminScope.Tenant, ifMatch: [tag]);
+        var result = await service.UpsertClassificationAsync(GovernanceAdmin(), "CUSTOM", Definition("mine"), ClassificationAdminScope.Local, ifMatch: [tag]);
 
         result.Status.ShouldBe(ClassificationAdminStatus.PreconditionFailed);
         store.Definitions["CUSTOM"].DisplayName.ShouldBe("other");
@@ -86,8 +86,8 @@ public sealed class ClassificationWriteConditionTests
     {
         var (service, store) = Build();
 
-        var first = await service.UpsertMaskRuleAsync(GovernanceAdmin(), "CUSTOM", Rule(), ClassificationAdminScope.Tenant, ifMatch: EntityTagMatch.CreateOnly);
-        var second = await service.UpsertMaskRuleAsync(GovernanceAdmin(), "CUSTOM", Rule(), ClassificationAdminScope.Tenant, ifMatch: EntityTagMatch.CreateOnly);
+        var first = await service.UpsertMaskRuleAsync(GovernanceAdmin(), "CUSTOM", Rule(), ClassificationAdminScope.Local, ifMatch: EntityTagMatch.CreateOnly);
+        var second = await service.UpsertMaskRuleAsync(GovernanceAdmin(), "CUSTOM", Rule(), ClassificationAdminScope.Local, ifMatch: EntityTagMatch.CreateOnly);
 
         first.IsOk.ShouldBeTrue();
         second.Status.ShouldBe(ClassificationAdminStatus.PreconditionFailed);
@@ -99,7 +99,7 @@ public sealed class ClassificationWriteConditionTests
     {
         var (service, store) = Build();
 
-        var result = await service.UpsertClassificationAsync(GovernanceAdmin(), "CUSTOM", Definition("v1"), ClassificationAdminScope.Tenant, ifMatch: [EntityTagMatch.Any]);
+        var result = await service.UpsertClassificationAsync(GovernanceAdmin(), "CUSTOM", Definition("v1"), ClassificationAdminScope.Local, ifMatch: [EntityTagMatch.Any]);
 
         result.Status.ShouldBe(ClassificationAdminStatus.PreconditionFailed);
         store.Definitions.ContainsKey("CUSTOM").ShouldBeFalse();
@@ -110,7 +110,7 @@ public sealed class ClassificationWriteConditionTests
     {
         var (service, _) = Build();
 
-        var result = await service.UpsertClassificationAsync(Stranger(), "CUSTOM", Definition("v1"), ClassificationAdminScope.Tenant, ifMatch: ["99"]);
+        var result = await service.UpsertClassificationAsync(Stranger(), "CUSTOM", Definition("v1"), ClassificationAdminScope.Local, ifMatch: ["99"]);
 
         result.Status.ShouldBe(ClassificationAdminStatus.Forbidden);
     }
@@ -120,11 +120,11 @@ public sealed class ClassificationWriteConditionTests
     {
         var (service, store) = Build();
 
-        var preview = await service.UpsertClassificationAsync(GovernanceAdmin(), "CUSTOM", Definition("v1"), ClassificationAdminScope.Tenant, dryRun: true);
-        var rulePreview = await service.UpsertMaskRuleAsync(GovernanceAdmin(), "CUSTOM", Rule(), ClassificationAdminScope.Tenant, dryRun: true);
-        var denied = await service.UpsertClassificationAsync(Stranger(), "CUSTOM", Definition("v1"), ClassificationAdminScope.Tenant, dryRun: true);
+        var preview = await service.UpsertClassificationAsync(GovernanceAdmin(), "CUSTOM", Definition("v1"), ClassificationAdminScope.Local, dryRun: true);
+        var rulePreview = await service.UpsertMaskRuleAsync(GovernanceAdmin(), "CUSTOM", Rule(), ClassificationAdminScope.Local, dryRun: true);
+        var denied = await service.UpsertClassificationAsync(Stranger(), "CUSTOM", Definition("v1"), ClassificationAdminScope.Local, dryRun: true);
         var invalid = await service.UpsertClassificationAsync(
-            GovernanceAdmin(), "CUSTOM", new ClassificationDefinitionInput("v1", null, "NO_SUCH_PARENT", 50), ClassificationAdminScope.Tenant, dryRun: true);
+            GovernanceAdmin(), "CUSTOM", new ClassificationDefinitionInput("v1", null, "NO_SUCH_PARENT", 50), ClassificationAdminScope.Local, dryRun: true);
 
         preview.IsOk.ShouldBeTrue();
         preview.Value!.Version.ShouldBe(0, "a dry run of a row that does not exist yet names no version");
@@ -140,12 +140,12 @@ public sealed class ClassificationWriteConditionTests
     public async Task DryRun_etag_is_the_stored_row_etag_and_still_writes_when_nothing_changed()
     {
         var (service, store) = Build();
-        var created = (await service.UpsertClassificationAsync(GovernanceAdmin(), "CUSTOM", Definition("v1"), ClassificationAdminScope.Tenant)).Value!;
-        var rule = (await service.UpsertMaskRuleAsync(GovernanceAdmin(), "CUSTOM", Rule(), ClassificationAdminScope.Tenant)).Value!;
+        var created = (await service.UpsertClassificationAsync(GovernanceAdmin(), "CUSTOM", Definition("v1"), ClassificationAdminScope.Local)).Value!;
+        var rule = (await service.UpsertMaskRuleAsync(GovernanceAdmin(), "CUSTOM", Rule(), ClassificationAdminScope.Local)).Value!;
 
         // GOV-3: the dry run carries the stored row's version, never the prospective version + 1.
-        var preview = (await service.UpsertClassificationAsync(GovernanceAdmin(), "CUSTOM", Definition("v2"), ClassificationAdminScope.Tenant, dryRun: true)).Value!;
-        var rulePreview = (await service.UpsertMaskRuleAsync(GovernanceAdmin(), "CUSTOM", Rule(), ClassificationAdminScope.Tenant, dryRun: true)).Value!;
+        var preview = (await service.UpsertClassificationAsync(GovernanceAdmin(), "CUSTOM", Definition("v2"), ClassificationAdminScope.Local, dryRun: true)).Value!;
+        var rulePreview = (await service.UpsertMaskRuleAsync(GovernanceAdmin(), "CUSTOM", Rule(), ClassificationAdminScope.Local, dryRun: true)).Value!;
         preview.Version.ShouldBe(store.Definitions["CUSTOM"].Version);
         rulePreview.Version.ShouldBe(store.MaskRules["CUSTOM"].Version);
 
@@ -159,11 +159,11 @@ public sealed class ClassificationWriteConditionTests
 
         // The dry-run tag is a valid precondition while nothing changed, and stale after the write.
         var tag = ClassificationAdminService.EntityTag(preview.Version);
-        (await service.UpsertClassificationAsync(GovernanceAdmin(), "CUSTOM", Definition("v2"), ClassificationAdminScope.Tenant, ifMatch: [tag])).IsOk.ShouldBeTrue();
-        (await service.UpsertClassificationAsync(GovernanceAdmin(), "CUSTOM", Definition("v3"), ClassificationAdminScope.Tenant, ifMatch: [tag]))
+        (await service.UpsertClassificationAsync(GovernanceAdmin(), "CUSTOM", Definition("v2"), ClassificationAdminScope.Local, ifMatch: [tag])).IsOk.ShouldBeTrue();
+        (await service.UpsertClassificationAsync(GovernanceAdmin(), "CUSTOM", Definition("v3"), ClassificationAdminScope.Local, ifMatch: [tag]))
             .Status.ShouldBe(ClassificationAdminStatus.PreconditionFailed);
         store.Definitions["CUSTOM"].DisplayName.ShouldBe("v2");
-        (await service.UpsertMaskRuleAsync(GovernanceAdmin(), "CUSTOM", Rule(), ClassificationAdminScope.Tenant, ifMatch: [ClassificationAdminService.EntityTag(rulePreview.Version)]))
+        (await service.UpsertMaskRuleAsync(GovernanceAdmin(), "CUSTOM", Rule(), ClassificationAdminScope.Local, ifMatch: [ClassificationAdminService.EntityTag(rulePreview.Version)]))
             .IsOk.ShouldBeTrue();
         store.MaskRules["CUSTOM"].Version.ShouldBe(rule.Version + 1);
     }

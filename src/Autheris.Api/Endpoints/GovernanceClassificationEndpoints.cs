@@ -255,7 +255,7 @@ public static class GovernanceClassificationEndpoints
             return new ReviewerIdentity(default, null, ApiProblems.Forbidden(httpContext: httpContext));
         }
 
-        var isGovernance = GatewayPolicies.HasRequestRole(httpContext, Autheris.Domain.Security.GatewayRole.GovernanceAdmin) || EndpointSecurity.IsGlobalGovernanceAdmin(user);
+        var isGovernance = GatewayPolicies.HasRequestRole(httpContext, Autheris.Domain.Security.GatewayRole.GovernanceAdmin) || EndpointSecurity.IsGatewayAdmin(user);
         var isOwnerCapable = isGovernance;
         if (!isOwnerCapable && capabilities is not null)
         {

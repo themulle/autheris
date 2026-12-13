@@ -195,7 +195,7 @@ public static partial class GovernanceEndpoints
             FieldSunsettingRule? rule,
             ISchemaSunsettingService sunsettingService,
             HttpContext context) => RegisterSunsettingRuleAsync(rule, sunsettingService, context))
-            .RequireAuthorization(GatewayPolicies.ClusterAdmin).WithAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
+            .RequireAuthorization(GatewayPolicies.ItAdmin).WithAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
 
         app.MapPost("/api/v1/governance/sunsetting/evaluate", (
             EvaluateFieldSunsettingRequest? request,

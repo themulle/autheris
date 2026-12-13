@@ -31,7 +31,7 @@ public static class GrantRowScopeValidator
     public const string InvalidParameterCode = "ROW_POLICY_PARAMETER_INVALID";
 
     /// <summary>
-    /// Validates every entry in <paramref name="entries"/> against the tenant's active row policies in <paramref name="snapshot"/>.
+    /// Validates every entry in <paramref name="entries"/> against the active row policies in <paramref name="snapshot"/>.
     /// When <paramref name="targetTable"/> is supplied (single-object grant), also verifies cross-source KeySet requirements
     /// and that every mapped key column exists on the target table.
     /// </summary>
@@ -66,7 +66,7 @@ public static class GrantRowScopeValidator
             var policy = FindFilter(snapshot, entry.PolicyName)
                 ?? throw new RowScopeValidationException(
                     PolicyNotFoundCode,
-                    $"Row policy '{entry.PolicyName}' does not exist in the tenant.");
+                    $"Row policy '{entry.PolicyName}' does not exist.");
 
             if (policy.Status != FilterApprovalStatus.Active)
             {
@@ -105,8 +105,7 @@ public static class GrantRowScopeValidator
     {
         foreach (var filter in snapshot.Filters)
         {
-            if (filter.TenantId.Equals() &&
-                string.Equals(filter.Name, name, StringComparison.Ordinal))
+            if (string.Equals(filter.Name, name, StringComparison.Ordinal))
             {
                 return filter;
             }

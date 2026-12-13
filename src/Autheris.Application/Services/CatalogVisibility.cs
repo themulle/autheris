@@ -15,7 +15,7 @@ using Autheris.Domain.Model;
 /// <summary>
 /// F-CONS-04 / MCP-1: which catalog tables and columns a non-admin subject may discover. Shared by the GraphQL
 /// <c>catalog</c> query and the MCP resources so both apply the same rules:
-/// a table is visible with at least one active Allow consent of the subject's tenant and no unconditional Deny;
+/// a table is visible with at least one active Allow consent of the subject and no unconditional Deny;
 /// a column is visible when no Deny consent denies it and an Allow consent grants it (or grants the whole table).
 /// </summary>
 public static class CatalogVisibility
@@ -72,22 +72,22 @@ public static class CatalogVisibility
         ArgumentNullException.ThrowIfNull(allTables);
         ArgumentNullException.ThrowIfNull(activeConsents);
 
-        // #112 A1-13 (defence in depth): a foreign tenant's virtual table is dropped before any consent or tier is looked at.
+        // #112 A1-13 (defence in depth): a virtual table outside the domain schema is dropped before any consent or tier is looked at.
         allTables = DropForeignVirtualTables(allTables);
 
-        var tenantConsents = activeConsents.Where(c => true).ToList();
+        var consents = activeConsents.ToList();
 
-        var allowedTableIds = tenantConsents
+        var allowedTableIds = consents
             .Where(c => c.Effect == ConsentEffect.Allow && (c.WriteRules.Count == 0 || c.ColumnRules.Count > 0))
             .Select(c => c.TableIdentifier)
             .ToHashSet();
 
-        var unconditionallyDeniedTableIds = tenantConsents
+        var unconditionallyDeniedTableIds = consents
             .Where(c => c.Effect == ConsentEffect.Deny && c.RowFilters.Count == 0 && c.ColumnRules.Count == 0)
             .Select(c => c.TableIdentifier)
             .ToHashSet();
 
-        var consentsByTable = tenantConsents
+        var consentsByTable = consents
             .GroupBy(c => c.TableIdentifier)
             .ToDictionary(g => g.Key, g => g.ToList());
 
@@ -136,9 +136,8 @@ public static class CatalogVisibility
 
     /// <summary>
     /// #112 A1-13 (-22, -23): a table of the semantic catalog domain (the virtual tables a manifest import creates) stays only
-    /// when it lives in the <c>t_&lt;hash&gt;</c> schema of <paramref name="tenantId"/>; every other one, including a malformed or empty
-    /// schema, is dropped. The rule applies to every tenant, the default tenant (catalog owner) included (DT-SC-08: virtual tables are
-    /// tenant-scoped objects, only physical metadata is widened). The one place that recognises a virtual table is <see cref="SemanticVirtualTables"/>.
+    /// when it lives in the domain schema; every other one, including a malformed or empty schema, is dropped. The one place that
+    /// recognises a virtual table is <see cref="SemanticVirtualTables"/>.
     /// </summary>
     public static IReadOnlyList<TableMetadata> DropForeignVirtualTables(IEnumerable<TableMetadata> tables)
     {
@@ -146,40 +145,6 @@ public static class CatalogVisibility
         return tables
             .Where(t => !SemanticVirtualTables.IsInSemanticDomain(t.Identifier) || SemanticVirtualTables.BelongsToDomain(t))
             .ToList();
-    }
-
-    /// <summary>
-    /// SR-L-21 / decision G-11: restricts <paramref name="tables"/> to those that belong to <paramref name="tenantId"/>.
-    /// <c>TableMetadata</c> has no owner tenant, so ownership is derived from consents: a table is tenant-visible when the
-    /// tenant holds at least one consent record on it (<paramref name="tenantConsentTables"/>, Allow or Deny) or when it is
-    /// listed in <paramref name="sharedTables"/> (<c>Gateway:Catalog:SharedTables</c>, entries <c>domain.schema.table</c>).
-    /// The catalog owner (<paramref name="catalogOwner"/>, the default tenant) is not restricted (physical metadata only).
-    /// </summary>
-    public static IReadOnlyList<TableMetadata> FilterToTenant(
-        IEnumerable<TableMetadata> tables,
-        IEnumerable<TableIdentifier>? tenantConsentTables,
-        IEnumerable<string>? sharedTables)
-    {
-        ArgumentNullException.ThrowIfNull(tables);
-
-        // #112 A1-13 (defence in depth): consents and SharedTables never re-admit a foreign tenant's virtual table.
-        tables = DropForeignVirtualTables(tables);
-
-        if (CallerScopeResolver.IsOwner())
-        {
-            return tables.ToList();
-        }
-
-        var allowed = new HashSet<TableIdentifier>(tenantConsentTables ?? []);
-        foreach (var shared in sharedTables ?? [])
-        {
-            if (TableIdentifier.TryParse(shared, out var id))
-            {
-                allowed.Add(id);
-            }
-        }
-
-        return tables.Where(t => allowed.Contains(t.Identifier)).ToList();
     }
 
     public static IReadOnlyList<TableMetadata> FilterByContract(
@@ -222,28 +187,17 @@ public static class CatalogVisibility
     }
 
     /// <summary>
-    /// Tables <paramref name="principal"/> may discover within <paramref name="tenantId"/>. The caller class comes from
-    /// <see cref="CallerScopeResolver"/>: the canonical ClusterAdmin sees every table, the GovernanceAdmin of the catalog owner
-    /// (<c>catalogOwner</c>, the default tenant) every physical table of its own tenant view (foreign virtual tables dropped), a
-    /// GovernanceAdmin of another tenant only its tenant (<see cref="FilterToTenant"/>), everybody else only tables passing
-    /// <see cref="FilterForSubject"/>. A principal whose tenant is unresolved sees nothing. Without a SID or without a consent repository
-    /// nothing is visible (fail-closed). Slices results by <paramref name="contract"/> if specified. The overloads that do not pass a
-    /// catalog owner have none (the confined view).
+    /// Tables <paramref name="principal"/> may discover. The caller class comes from <see cref="CallerScopeResolver"/>: the GatewayAdmin
+    /// sees every table, the GovernanceAdmin every physical table (virtual tables outside the domain schema dropped), everybody else only
+    /// tables passing <see cref="FilterForSubject"/>. Without a SID or without a consent repository nothing is visible (fail-closed).
+    /// Slices results by <paramref name="contract"/> if specified.
     /// </summary>
     public static Task<IReadOnlyList<TableMetadata>> VisibleTablesAsync(
         IReadOnlyList<TableMetadata> allTables,
         ClaimsPrincipal principal,
         IConsentRepository? consentRepository,
         CancellationToken ct = default)
-        => VisibleTablesAsync(allTables, principal, consentRepository, contract: null, sharedTables: null, ct);
-
-    public static Task<IReadOnlyList<TableMetadata>> VisibleTablesAsync(
-        IReadOnlyList<TableMetadata> allTables,
-        ClaimsPrincipal principal,
-        IConsentRepository? consentRepository,
-        Autheris.Application.Governance.Contracts.SchemaContractDefinition? contract,
-        CancellationToken ct = default)
-        => VisibleTablesAsync(allTables, principal, consentRepository, contract, sharedTables: null, ct);
+        => VisibleTablesAsync(allTables, principal, consentRepository, contract: null, tableClasses: null, ct);
 
     /// <summary>The data-access visibility: admins and consented tables only (fail closed).</summary>
     public static Task<IReadOnlyList<TableMetadata>> VisibleTablesAsync(
@@ -251,9 +205,8 @@ public static class CatalogVisibility
         ClaimsPrincipal principal,
         IConsentRepository? consentRepository,
         Autheris.Application.Governance.Contracts.SchemaContractDefinition? contract,
-        IEnumerable<string>? sharedTables,
         CancellationToken ct = default)
-        => VisibleTablesAsync(allTables, principal, consentRepository, contract, sharedTables, tableClasses: null, ct);
+        => VisibleTablesAsync(allTables, principal, consentRepository, contract, tableClasses: null, ct);
 
     /// <summary>The data-access visibility: admins and consented tables only (fail closed).</summary>
     public static async Task<IReadOnlyList<TableMetadata>> VisibleTablesAsync(
@@ -261,38 +214,24 @@ public static class CatalogVisibility
         ClaimsPrincipal principal,
         IConsentRepository? consentRepository,
         Autheris.Application.Governance.Contracts.SchemaContractDefinition? contract,
-        IEnumerable<string>? sharedTables,
         IReadOnlyDictionary<TableIdentifier, Autheris.Domain.Security.ProtectionClass>? tableClasses,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(allTables);
         ArgumentNullException.ThrowIfNull(principal);
 
-        var resolution = CallerScopeResolver.ResolutionOf(principal);
-        var scope = CallerScopeResolver.Resolve(principal, resolution);
-        switch (scope)
+        switch (CallerScopeResolver.Resolve(principal))
         {
             case CallerScope.None:
                 return Array.Empty<TableMetadata>();
             case CallerScope.Global:
                 return FilterByContract(allTables, contract, tableClasses);
             case CallerScope.CatalogOwner:
-                // DT-A-7 / DT-SC-08: the whole physical catalog; the tenant's own virtual tables only (foreign ones dropped, also for the owner).
+                // DT-A-7 / DT-SC-08: the whole physical catalog; virtual tables only from the domain schema.
                 return FilterByContract(DropForeignVirtualTables(allTables), contract, tableClasses);
-            case CallerScope.Tenant:
-            {
-                if (consentRepository == null)
-                {
-                    return Array.Empty<TableMetadata>();
-                }
-                var ownVirtual = DropForeignVirtualTables(allTables);
-                var tenantConsentTables = await consentRepository.GetTablesWithConsentsForTenantAsync(ct).ConfigureAwait(false);
-                var confined = FilterToTenant(ownVirtual, tenantConsentTables, sharedTables);
-                return FilterByContract(confined, contract, tableClasses);
-            }
         }
 
-        // Subject: the drop uses the tenant the consent query below uses, before any consent is evaluated.
+        // Subject: virtual tables outside the domain schema are dropped before any consent is evaluated.
         allTables = DropForeignVirtualTables(allTables);
 
         var roles = principal.GetUserRoles();

@@ -27,7 +27,7 @@ public sealed partial class PermissionRequestEngine
     {
         ArgumentNullException.ThrowIfNull(command);
         var actor = command.Actor;
-        if (actor is null || !actor.IsAuthenticated || actor.TenantClaimInvalid || actor.Principal is null)
+        if (actor is null || !actor.IsAuthenticated || actor.Principal is null)
         {
             throw new ConsentDecisionException("UNAUTHENTICATED", "Authenticated actor context is required.", 401);
         }

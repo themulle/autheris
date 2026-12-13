@@ -406,7 +406,7 @@ public sealed class IcebergRestCatalogFederationService : IIcebergRestCatalogFed
             return false;
         }
 
-        var parsed = Autheris.Application.Catalog.Discovery.DiscoveryTenantScope.ParseSharedTables(configured);
+        var parsed = Autheris.Application.Catalog.Discovery.DiscoveryScope.ParseSharedTables(configured);
         if (parsed.Contains(tableIdentifier))
         {
             return true;

@@ -360,9 +360,7 @@ public sealed partial class GovernedTreeQueryService
                 if (access == ColumnAccessLevel.Mask && !_options.IsColumnMaskingDisabled)
                 {
                     var rule = metadata.ColumnMaskingRules.TryGetValue(colName, out var r) ? r : DefaultHttpRedactRule;
-                    var scopedRule = rule.IsHmac
-                        ? MaskingRule.CreateTenantScopedHmacRule(rule, _options.DataMasking?.HmacKeyId)
-                        : rule;
+                    var scopedRule = Autheris.Application.Services.GatewayExecutionService.ScopeRuleForTenant(rule, _options.DataMasking?.HmacKeyId);
                     val = _maskingProvider.MaskValue(colName, val, scopedRule);
                 }
 

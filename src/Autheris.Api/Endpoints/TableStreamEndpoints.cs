@@ -816,7 +816,7 @@ public static class TableStreamEndpoints
             return true;
         }
 
-        if (EndpointSecurity.IsCanonicalClusterAdmin(httpContext.User))
+        if (EndpointSecurity.IsGatewayAdmin(httpContext.User))
         {
             return true;
         }

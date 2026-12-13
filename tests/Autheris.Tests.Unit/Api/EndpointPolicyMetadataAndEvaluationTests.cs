@@ -231,7 +231,7 @@ public sealed class EndpointPolicyMetadataAndEvaluationTests
         AssertProtectedRoutePolicy(endpoints, "GET", "/api/v1/governance/audit", GatewayPolicies.AuthenticatedCaller);
         AssertProtectedRoutePolicy(endpoints, "GET", "/api/v1/grants", GatewayPolicies.ConsentRead);
         AssertProtectedRoutePolicy(endpoints, "GET", "/api/v1/governance/sunsetting/rules", GatewayPolicies.SunsettingRead);
-        AssertProtectedRoutePolicy(endpoints, "POST", "/api/v1/governance/sunsetting/rules", GatewayPolicies.ClusterAdmin);
+        AssertProtectedRoutePolicy(endpoints, "POST", "/api/v1/governance/sunsetting/rules", GatewayPolicies.ItAdmin);
         AssertProtectedRoutePolicy(endpoints, "POST", "/api/v1/governance/sunsetting/evaluate", GatewayPolicies.SunsettingEvaluate);
         AssertProtectedRoutePolicy(endpoints, "GET", "/api/v1/governance/eu-ai-act/article-10-certificate", GatewayPolicies.ComplianceCertificateRead);
         AssertProtectedRoutePolicy(endpoints, "GET", "/api/v1/governance/gdpr/export-pdf", GatewayPolicies.AuthenticatedCaller);

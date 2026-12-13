@@ -227,7 +227,7 @@ public sealed class DevExperienceTests
     [Fact]
     public async Task AuthorizationResultHandler_Forbidden_NamesRequiredAndActualRoles()
     {
-        var context = ForbiddenContext(GatewayPolicies.ClusterAdmin, "Analyst");
+        var context = ForbiddenContext(GatewayPolicies.ItAdmin, "Analyst");
         var handler = new DevAuthorizationResultHandler();
         var nextCalled = false;
 
@@ -247,7 +247,7 @@ public sealed class DevExperienceTests
     [Fact]
     public async Task AuthorizationResultHandler_Success_ContinuesPipeline()
     {
-        var context = ForbiddenContext(GatewayPolicies.ClusterAdmin, "ClusterAdmin");
+        var context = ForbiddenContext(GatewayPolicies.ItAdmin, "ClusterAdmin");
         var nextCalled = false;
 
         await new DevAuthorizationResultHandler().HandleAsync(_ => { nextCalled = true; return Task.CompletedTask; }, context,

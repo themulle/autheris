@@ -24,9 +24,9 @@ public sealed class ModuleRequestContext : IModuleRequestContext
 
     public string? GetCallerIdentity(HttpContext context) => EndpointSecurity.GetCallerIdentity(context);
 
-    public bool IsCanonicalClusterAdmin(ClaimsPrincipal? principal) => EndpointSecurity.IsCanonicalClusterAdmin(principal);
+    public bool IsCanonicalClusterAdmin(ClaimsPrincipal? principal) => EndpointSecurity.IsGatewayAdmin(principal);
 
-    public bool IsGlobalGovernanceAdmin(ClaimsPrincipal? principal) => EndpointSecurity.IsGlobalGovernanceAdmin(principal);
+    public bool IsGlobalGovernanceAdmin(ClaimsPrincipal? principal) => EndpointSecurity.IsGatewayAdmin(principal);
 
     public IResult? TryApplyBodyLimit(HttpRequest request, long maxBytes, string tooLargeMessage) =>
         EndpointSecurity.TryApplyBodyLimit(request, maxBytes, tooLargeMessage);

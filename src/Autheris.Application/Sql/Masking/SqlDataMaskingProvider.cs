@@ -418,7 +418,7 @@ public sealed class SqlDataMaskingProvider
             HashAlgorithmName.SHA256,
             masterKey,
             32,
-            Encoding.UTF8.GetBytes("gql-websql-tenant:" + tenantId.Value),
+            "gql-websql"u8.ToArray(),
             Encoding.UTF8.GetBytes("gql-websql-mask:" + keyId));
         return Convert.ToHexString(derivedKey);
     }

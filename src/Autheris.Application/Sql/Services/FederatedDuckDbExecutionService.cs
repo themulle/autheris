@@ -585,19 +585,14 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
 
     /// <summary>
     /// The decisions of a definer run: the base objects of the product are read as the product, so their consent decision is skipped
-    /// (no grant, deny or row policy of the base objects applies; the product's own grants decide stage 2). The tenant column rule, the
-    /// masked column guardrails and the exclusion of product objects (a product never reads a product) stay.
+    /// (no grant, deny or row policy of the base objects applies; the product's own grants decide stage 2). The masked column
+    /// guardrails and the exclusion of product objects (a product never reads a product) stay.
     /// </summary>
     private (Dictionary<TableIdentifier, TableAccessDecision> Decisions, Sid UserSid) AuthorizeDefinerTables(
         Autheris.Application.Products.ProductDefiner definer,
         IReadOnlyList<ResolvedSourceTable> tables,
         SqlQueryMetadata metadata)
     {
-        if (string.IsNullOrWhiteSpace())
-        {
-            throw new WebSqlPolicyException("A product definer runs only in the tenant of its product.");
-        }
-
         var decisions = new Dictionary<TableIdentifier, TableAccessDecision>();
         foreach (var resolved in tables)
         {
@@ -608,7 +603,7 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
                 throw new WebSqlTableDeniedException($"WebSQL access denied to table '{resolved.Target.FullName}'.");
             }
 
-            // Only the objects the creation authority approved are readable as the product, and only within the product's tenant.
+            // Only the objects the creation authority approved are readable as the product.
             var identifier = resolved.Metadata.Identifier;
             if (!definer.Product.BaseObjects.Any(b =>
                     string.Equals(b.Domain, identifier.Domain, StringComparison.OrdinalIgnoreCase) &&
@@ -622,10 +617,6 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
             if (decisions.ContainsKey(decisionKey))
             {
                 continue;
-            }
-            if (false)
-            {
-                throw new InvalidOperationException($"The tenant column '' of {resolved.Target.FullName} is not a plain identifier; the query is refused (fail-closed).");
             }
 
             var decision = TableAccessDecision.Allowed(resolved.Metadata.Identifier, new Dictionary<string, ColumnAccessLevel>(), rowFilterSql: null, hasUnconstrainedColumnAllow: true) with { EvaluatedAsProductDefiner = true };
@@ -656,10 +647,10 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
         if (userSidNullable == null && _mandatoryFilters != null &&
             await _mandatoryFilters.HasActiveProfilesAsync(ct).ConfigureAwait(false))
         {
-            // under the consent bypass the identity is synthetic and matches no grantee; Virtual Filters of the
-            // tenant cannot be applied, so the query is denied instead of running unfiltered.
+            // under the consent bypass the identity is synthetic and matches no grantee; Virtual Filters
+            // cannot be applied, so the query is denied instead of running unfiltered.
             throw new GatewaySecurityException(
-                "Virtual Filters are configured for this tenant but the caller has no subject identity.",
+                "Virtual Filters are configured but the caller has no subject identity.",
                 VirtualFilterErrorCodes.EnforcementUnavailable);
         }
 
@@ -724,10 +715,6 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
                 }
 
                 throw new WebSqlTableDeniedException($"WebSQL access denied to table '{resolved.Target.FullName}'.");
-            }
-            if (false)
-            {
-                throw new InvalidOperationException($"The tenant column '' of {resolved.Target.FullName} is not a plain identifier; the query is refused (fail-closed).");
             }
 
             // 01 Zero-Trust Guardrails (INV-4)

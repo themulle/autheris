@@ -312,7 +312,7 @@ public sealed class HostingAuthAndMiddlewareSecurityTests
         authz.FallbackPolicy.ShouldNotBeNull();
         authz.FallbackPolicy!.Requirements.ShouldContain(r => r is DenyAnonymousAuthorizationRequirement);
 
-        foreach (var policy in new[] { GatewayPolicies.GovernanceAdmin, GatewayPolicies.ItAdmin, GatewayPolicies.AuditRead, GatewayPolicies.ClusterAdmin, GatewayPolicies.AdminOnly, GatewayPolicies.SchemaPublisher })
+        foreach (var policy in new[] { GatewayPolicies.GovernanceAdmin, GatewayPolicies.ItAdmin, GatewayPolicies.AuditRead, GatewayPolicies.ItAdmin, GatewayPolicies.AdminOnly, GatewayPolicies.SchemaPublisher })
             authz.GetPolicy(policy).ShouldNotBeNull();
         foreach (var removed in new[] { "Approver", "PrivacyAdmin", "SchemaAdmin" })
             authz.GetPolicy(removed).ShouldBeNull();
@@ -332,12 +332,12 @@ public sealed class HostingAuthAndMiddlewareSecurityTests
         var clusterAdmin = User("S-1-5-21-ADMIN", "ClusterAdmin");
         var anonymousWithRoleClaim = new ClaimsPrincipal(new ClaimsIdentity([DefaultTenantCaller.Claim, new Claim(ClaimTypes.Role, "ClusterAdmin")]));
 
-        (await authz.AuthorizeAsync(consumer, GatewayPolicies.ClusterAdmin)).Succeeded.ShouldBeFalse();
+        (await authz.AuthorizeAsync(consumer, GatewayPolicies.ItAdmin)).Succeeded.ShouldBeFalse();
         (await authz.AuthorizeAsync(consumer, GatewayPolicies.GovernanceAdmin)).Succeeded.ShouldBeFalse();
-        (await authz.AuthorizeAsync(anonymousWithRoleClaim, GatewayPolicies.ClusterAdmin)).Succeeded.ShouldBeFalse();
+        (await authz.AuthorizeAsync(anonymousWithRoleClaim, GatewayPolicies.ItAdmin)).Succeeded.ShouldBeFalse();
 
         (await authz.AuthorizeAsync(govAdmin, GatewayPolicies.GovernanceAdmin)).Succeeded.ShouldBeTrue();
-        (await authz.AuthorizeAsync(clusterAdmin, GatewayPolicies.ClusterAdmin)).Succeeded.ShouldBeTrue();
+        (await authz.AuthorizeAsync(clusterAdmin, GatewayPolicies.ItAdmin)).Succeeded.ShouldBeTrue();
         (await authz.AuthorizeAsync(clusterAdmin, GatewayPolicies.ItAdmin)).Succeeded.ShouldBeTrue();
         (await authz.AuthorizeAsync(clusterAdmin, GatewayPolicies.GovernanceAdmin)).Succeeded.ShouldBeFalse();
     }

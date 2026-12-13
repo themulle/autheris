@@ -8,9 +8,9 @@ using Autheris.Domain.Common;
 
 /// <summary>
 /// Puts the dataset names of an MCP tool call into their catalog form before the guardrail and the executor read them, so both decide on
-/// the same object: <c>products.&lt;schema&gt;.&lt;name&gt;</c>, <c>semantic.&lt;model&gt;</c> and a bare model name become the object of the
-/// session tenant (<see cref="CatalogObjectNames"/>); a bare model name only in <c>dataset</c> and <c>sqlName</c>. Only the dataset arguments are touched, every other value stays byte-identical, and an
-/// argument that names no tenant-scoped object is left as it is.
+/// the same object: <c>products.&lt;schema&gt;.&lt;name&gt;</c>, <c>semantic.&lt;model&gt;</c> and a bare model name become their catalog
+/// object (<see cref="CatalogObjectNames"/>); a bare model name only in <c>dataset</c> and <c>sqlName</c>. Only the dataset arguments are touched, every other value stays byte-identical, and an
+/// argument that names no such object is left as it is.
 /// </summary>
 internal static class McpDatasetNameArguments
 {
@@ -20,7 +20,7 @@ internal static class McpDatasetNameArguments
     /// <summary>The arguments with expanded dataset names; the input itself when nothing changes or it is no JSON object.</summary>
     public static string? Expand(string? argumentsJson)
     {
-        if (string.IsNullOrWhiteSpace(argumentsJson) || !TenantId.TryParse(out var tenant) || !MayNameDataset(argumentsJson))
+        if (string.IsNullOrWhiteSpace(argumentsJson) || !MayNameDataset(argumentsJson))
         {
             return argumentsJson;
         }
@@ -79,7 +79,7 @@ internal static class McpDatasetNameArguments
             return false;
         }
 
-        // Only a name that resolved to a tenant-scoped object is rewritten; every other dataset id keeps the client's spelling.
+        // Only a name that resolved to a product or semantic object is rewritten; every other dataset id keeps the client's spelling.
         if (!CatalogObjectNames.TryShortParts(id, out _, out _))
         {
             return false;

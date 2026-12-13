@@ -145,7 +145,7 @@ public sealed class GatewayPoliciesRoleConsolidationTests
         var forwardAuthClusterAdmin = Principal(scheme: "ForwardAuth", roles: "ClusterAdmin");
         var tenantPrefixedClusterAdmin = Principal(scheme: "Bearer", roles: "tenant-a:ClusterAdmin");
 
-        (await authz.AuthorizeAsync(canonicalClusterAdmin, null, GatewayPolicies.ClusterAdmin)).Succeeded.ShouldBeTrue();
+        (await authz.AuthorizeAsync(canonicalClusterAdmin, null, GatewayPolicies.ItAdmin)).Succeeded.ShouldBeTrue();
         (await authz.AuthorizeAsync(canonicalClusterAdmin, null, GatewayPolicies.ItAdmin)).Succeeded.ShouldBeTrue();
         (await authz.AuthorizeAsync(canonicalClusterAdmin, null, GatewayPolicies.AdminOnly)).Succeeded.ShouldBeTrue();
 
@@ -157,9 +157,9 @@ public sealed class GatewayPoliciesRoleConsolidationTests
         (await authz.AuthorizeAsync(canonicalClusterAdmin, null, GatewayPolicies.ProductSync)).Succeeded.ShouldBeFalse();
 
         // Non-canonical ClusterAdmin (ForwardAuth or tenant-prefixed) is denied everywhere ClusterAdmin is gated.
-        (await authz.AuthorizeAsync(forwardAuthClusterAdmin, null, GatewayPolicies.ClusterAdmin)).Succeeded.ShouldBeFalse();
         (await authz.AuthorizeAsync(forwardAuthClusterAdmin, null, GatewayPolicies.ItAdmin)).Succeeded.ShouldBeFalse();
-        (await authz.AuthorizeAsync(tenantPrefixedClusterAdmin, null, GatewayPolicies.ClusterAdmin)).Succeeded.ShouldBeFalse();
+        (await authz.AuthorizeAsync(forwardAuthClusterAdmin, null, GatewayPolicies.ItAdmin)).Succeeded.ShouldBeFalse();
+        (await authz.AuthorizeAsync(tenantPrefixedClusterAdmin, null, GatewayPolicies.ItAdmin)).Succeeded.ShouldBeFalse();
         (await authz.AuthorizeAsync(tenantPrefixedClusterAdmin, null, GatewayPolicies.ItAdmin)).Succeeded.ShouldBeFalse();
     }
 
@@ -180,7 +180,7 @@ public sealed class GatewayPoliciesRoleConsolidationTests
 
         string[] policiesToDeny =
         [
-            GatewayPolicies.ClusterAdmin,
+            GatewayPolicies.ItAdmin,
             GatewayPolicies.ItAdmin,
             GatewayPolicies.GovernanceAdmin,
             GatewayPolicies.AdminOnly,
@@ -330,7 +330,7 @@ public sealed class GatewayPoliciesRoleConsolidationTests
         DocEndpointAccess.BuildCaller(govCtx, "S-1-5-21-TEST-USER").IsGovernanceAdmin.ShouldBeTrue();
         ConsentApiEndpoints.ResolveCaller(govCtx).IsPrivReader.ShouldBeTrue();
         EndpointSecurity.IsRequestApprover(govCtx).ShouldBeTrue();
-        EndpointSecurity.IsRequestTenantBoundGovernanceAdmin(govCtx).ShouldBeTrue();
+        EndpointSecurity.IsRequestGovernanceAdminOnly(govCtx).ShouldBeTrue();
 
         // Cross-tenant check fails closed for tenant-a:GovernanceAdmin in tenant-b.
         var wrongGovCtx = HandlerContext(Principal(scheme: "Bearer", roles: "tenant-a:GovernanceAdmin"), "?prune=invalid");

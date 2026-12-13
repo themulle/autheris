@@ -238,6 +238,7 @@ public sealed class GroupSidResolver : IGroupSidResolver
     private async ValueTask<Outcome> ResolveEntraAsync(ClaimsPrincipal principal, IdentityRealm realm, CancellationToken ct)
     {
         var tokenIssuer = principal.FindFirst("iss")?.Value;
+        var validTid = Autheris.Domain.Identity.EntraDirectoryClaim.TryReadEntraDirectoryId(principal, out var tokenTid);
         var allowCloudSids = validTid && SidFormat.HasTenantBoundEntraIssuers(realm, tokenIssuer, tokenTid);
         var allowAdSids = SidFormat.UsesWorkforceAdSids(realm.Kind);
 
@@ -400,8 +401,8 @@ public sealed class GroupSidResolver : IGroupSidResolver
         CancellationToken ct)
     {
         var realmId = realm.Id;
-        var cacheKey = $"scim:te{epoch}:{scimUserKey}";
-        if (_roleCache is not null && cacheKey.Length > 0)
+        var cacheKey = $"scim:e{epoch}:{scimUserKey}";
+        if (_roleCache is not null)
         {
             var cached = await _roleCache.GetAsync(realmId, cacheKey, ct).ConfigureAwait(false);
             if (cached is not null)
@@ -422,7 +423,7 @@ public sealed class GroupSidResolver : IGroupSidResolver
         }
 
         var effective = await _scimGroupStore!.GetEffectiveGroupSidsForUserAsync(
-realmId, scimUserKey, DefaultMaxGroupNestingDepth, ct).ConfigureAwait(false);
+            realmId, scimUserKey, DefaultMaxGroupNestingDepth, ct).ConfigureAwait(false);
 
         if (effective.MaxDepthExceeded || effective.HasNonCanonicalSid
             || !ScimStoreRoleProvider.TryProjectRealmBoundGroupSids(effective, realm, out var projected))
@@ -436,7 +437,7 @@ realmId, scimUserKey, DefaultMaxGroupNestingDepth, ct).ConfigureAwait(false);
             sids.Add(new Sid(g));
         }
 
-        if (_roleCache is not null && cacheKey.Length > 0)
+        if (_roleCache is not null)
         {
             var resolution = new RoleResolution(
                 projected,
@@ -467,6 +468,7 @@ realmId, scimUserKey, DefaultMaxGroupNestingDepth, ct).ConfigureAwait(false);
         }
 
         var tokenIssuer = principal.FindFirst("iss")?.Value;
+        var validTid = Autheris.Domain.Identity.EntraDirectoryClaim.TryReadEntraDirectoryId(principal, out var tokenTid);
         var resolution = await _roleResolver.ResolveAsync(identity, realm, ct).ConfigureAwait(false);
         var sids = new HashSet<Sid>();
         var degraded = resolution.IsDegraded || !validTid;

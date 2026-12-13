@@ -1,7 +1,6 @@
 namespace Autheris.Application.Usage;
 
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -23,7 +22,7 @@ public sealed class UsageQuotaService : IUsageQuotaService
     private readonly byte[]? _hmacKey;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<UsageQuotaService> _logger;
-    private long _lastHealthyFullRefreshTicks;
+    private CachedSnapshot? _snapshot;
 
     public UsageQuotaService(
         IUsageRepository repository,
@@ -109,71 +108,18 @@ public sealed class UsageQuotaService : IUsageQuotaService
         var now = _timeProvider.GetUtcNow();
         var todayUtc = DateOnly.FromDateTime(now.UtcDateTime);
         var monthStartUtc = new DateOnly(todayUtc.Year, todayUtc.Month, 1);
-        bool hasWildcardTenant = false;
-        foreach (var quota in quotas)
+        try
         {
-            if (quota is null)
-            {
-                continue;
-            }
-
-            if (string.Equals("*", StringComparison.Ordinal))
-            {
-                hasWildcardTenant = true;
-            }
-            else if (TenantId.TryParse(out var explicitTenant))
-            {
-            }
-
-            if (quota.Scope == UsageQuotaScope.Tenant
-                && !string.Equals(quota.Subject, "*", StringComparison.Ordinal)
-                && TenantId.TryParse(quota.Subject, out var subjectTenant))
-            {
-            }
+            var snap = await _repository.GetQuotaSnapshotAsync(monthStartUtc, todayUtc, ct).ConfigureAwait(false);
+            Volatile.Write(ref _snapshot, new CachedSnapshot(snap, _timeProvider.GetUtcNow()));
         }
-
-        bool wildcardDiscoveryOk = true;
-        if (hasWildcardTenant)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            try
-            {
-                foreach (var t in active)
-                {
-                }
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                wildcardDiscoveryOk = false;
-                _logger.LogWarning(ex, "Usage quota active-tenant discovery failed; keeping existing cached snapshots.");
-            }
+            throw;
         }
-
-        bool allTargetsOk = wildcardDiscoveryOk;
-        foreach (var tenant in targetTenants)
+        catch (Exception ex)
         {
-            try
-            {
-                var snap = await _repository.GetQuotaSnapshotAsync(monthStartUtc, todayUtc, ct).ConfigureAwait(false);
-                _snapshots[tenant] = new CachedTenantSnapshot(snap, _timeProvider.GetUtcNow());
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                allTargetsOk = false;
-                _logger.LogWarning(ex, "Usage quota snapshot refresh failed for tenant {Tenant}.", tenant.Value);
-            }
-        }
-
-        if (allTargetsOk)
-        {
-            Volatile.Write(ref _lastHealthyFullRefreshTicks, _timeProvider.GetUtcNow().UtcTicks);
+            _logger.LogWarning(ex, "Usage quota snapshot refresh failed; keeping the existing cached snapshot.");
         }
     }
 
@@ -182,21 +128,10 @@ public sealed class UsageQuotaService : IUsageQuotaService
         TimeSpan staleness,
         out UsageQuotaTenantSnapshot snapshot)
     {
-        if (_snapshots.TryGetValue(out var cached) && now - cached.RefreshedAtUtc <= staleness)
+        if (Volatile.Read(ref _snapshot) is { } cached && now - cached.RefreshedAtUtc <= staleness)
         {
             snapshot = cached.Snapshot;
             return true;
-        }
-
-        long fullRefreshTicks = Volatile.Read(ref _lastHealthyFullRefreshTicks);
-        if (fullRefreshTicks > 0 && cached is null)
-        {
-            var refreshedAt = new DateTimeOffset(fullRefreshTicks, TimeSpan.Zero);
-            if (now - refreshedAt <= staleness)
-            {
-                snapshot = UsageQuotaTenantSnapshot.Empty;
-                return true;
-            }
         }
 
         snapshot = UsageQuotaTenantSnapshot.Empty;
@@ -213,12 +148,6 @@ public sealed class UsageQuotaService : IUsageQuotaService
         foreach (var quota in quotas)
         {
             if (quota is null)
-            {
-                continue;
-            }
-
-            if (!string.Equals("*", StringComparison.Ordinal)
-                && !string.Equals(StringComparison.Ordinal))
             {
                 continue;
             }
@@ -251,9 +180,7 @@ public sealed class UsageQuotaService : IUsageQuotaService
                 && !string.Equals(billingGroup, UsageAttribution.UnassignedBillingGroup, StringComparison.Ordinal)
                 && (string.Equals(quota.Subject, "*", StringComparison.Ordinal)
                     || (!string.IsNullOrEmpty(quota.Subject) && new Sid(billingGroup).Equals(new Sid(quota.Subject)))),
-            UsageQuotaScope.Tenant =>
-                string.Equals(quota.Subject, "*", StringComparison.Ordinal)
-                || string.Equals(quota.Subject, StringComparison.Ordinal),
+            UsageQuotaScope.Global => true,
             _ => false
         };
 
@@ -425,7 +352,7 @@ public sealed class UsageQuotaService : IUsageQuotaService
         Dictionary<string, IReadOnlyList<Sid>> groupSets) =>
         quota.Scope switch
         {
-            UsageQuotaScope.Tenant => true,
+            UsageQuotaScope.Global => true,
             UsageQuotaScope.User => string.Equals(entry.UserKey, targetUserKey, StringComparison.Ordinal),
             UsageQuotaScope.BillingGroup =>
                 !string.IsNullOrEmpty(entry.BillingGroup)
@@ -511,5 +438,5 @@ public sealed class UsageQuotaService : IUsageQuotaService
         return false;
     }
 
-    private sealed record CachedTenantSnapshot(UsageQuotaTenantSnapshot Snapshot, DateTimeOffset RefreshedAtUtc);
+    private sealed record CachedSnapshot(UsageQuotaTenantSnapshot Snapshot, DateTimeOffset RefreshedAtUtc);
 }

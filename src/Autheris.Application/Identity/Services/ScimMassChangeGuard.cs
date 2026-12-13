@@ -24,7 +24,7 @@ public sealed class ScimMassChangeBlockedException(int retryAfterSeconds)
 
 /// <summary>
 /// 06-FU-02 (WAVE3-SCIM-SC-01..06): minimal fail-closed guard against SCIM mass deprovisioning. Counts distinct users locked by
-/// SCIM (sources <see cref="ScimSources"/>) per tenant and realm in the window, using the shared lock table (cluster-wide), and blocks
+/// SCIM (sources <see cref="ScimSources"/>) per realm in the window, using the shared lock table (cluster-wide), and blocks
 /// further SCIM deactivations or deletes above the limit. Admin and manual locks are neither counted nor blocked. A count failure
 /// propagates, so the SCIM operation fails closed. Concurrent nodes may overshoot by at most the in-flight requests (no distributed lock).
 /// </summary>
@@ -40,7 +40,7 @@ public sealed class ScimMassChangeGuard
     private readonly IAuditWriter _auditWriter;
     private readonly TimeProvider _time;
     private readonly ILogger<ScimMassChangeGuard> _logger;
-    private readonly ConcurrentDictionary<(string Tenant, string Realm), DateTimeOffset> _lastReported = new();
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _lastReported = new(StringComparer.Ordinal);
 
     public ScimMassChangeGuard(
         IIdentityStoreRepository repository,
@@ -149,7 +149,7 @@ string realmId, int count, ScimMassChangeProtectionOptions settings, DateTimeOff
             }
             else
             {
-                _lastReported.TryRemove(new KeyValuePair<(string Tenant, string Realm), DateTimeOffset>(key, now));
+                _lastReported.TryRemove(new KeyValuePair<string, DateTimeOffset>(key, now));
             }
 
             throw;

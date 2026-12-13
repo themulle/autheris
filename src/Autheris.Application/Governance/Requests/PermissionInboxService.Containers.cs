@@ -89,7 +89,7 @@ public sealed partial class PermissionInboxService
         return await FindReadableContainerAsync(caller, container, ct).ConfigureAwait(false) is not null;
     }
 
-    /// <summary>True when the domain exists in the tenant. Callers that expose the answer must already have authorized the caller.</summary>
+    /// <summary>True when the domain exists. Callers that expose the answer must already have authorized the caller.</summary>
     public async Task<bool> DomainExistsAsync(Guid domainId, CancellationToken ct = default) =>
         _domains is not null && await _domains.GetAsync(domainId, ct).ConfigureAwait(false) is not null;
 
@@ -98,7 +98,7 @@ public sealed partial class PermissionInboxService
         ContainerRef container,
         CancellationToken ct)
     {
-        if (!caller.IsAuthenticated || caller.TenantClaimInvalid || _domains is null || container.Kind != ContainerKind.Domain)
+        if (!caller.IsAuthenticated || _domains is null || container.Kind != ContainerKind.Domain)
         {
             return null;
         }
@@ -125,7 +125,7 @@ public sealed partial class PermissionInboxService
         return domain;
     }
 
-    /// <summary>Upper bound of active deputy relations of a tenant inspected for the effective deputies of one container.</summary>
+    /// <summary>Upper bound of active deputy relations inspected for the effective deputies of one container.</summary>
     public const int MaxDeputyRelationsScanned = 1000;
 
     /// <summary>True when the caller acts, under an active relation, for an owner group member of the container (issue #1126).</summary>
@@ -147,7 +147,7 @@ public sealed partial class PermissionInboxService
         return false;
     }
 
-    /// <summary>Active relations of the tenant whose principal is an owner group member of the container: its effective deputies.</summary>
+    /// <summary>Active relations whose principal is an owner group member of the container: its effective deputies.</summary>
     private async Task<IReadOnlyList<EffectiveContainerDeputy>> ListEffectiveDeputiesAsync(Sid? ownerGroup, CancellationToken ct)
     {
         if (_deputyRelations is null || _deputies is null || ownerGroup is not { } group || string.IsNullOrWhiteSpace(group.Value))
@@ -185,7 +185,7 @@ public sealed partial class PermissionInboxService
         return effective;
     }
 
-    /// <summary>Pattern grants of the tenant whose pattern matches at least one table of the domain.</summary>
+    /// <summary>Pattern grants whose pattern matches at least one table of the domain.</summary>
     private async Task<(IReadOnlyList<Consent> Items, bool Truncated)> ListPatternGrantsAsync(
 Guid domainId, bool includeInactive, CancellationToken ct)
     {

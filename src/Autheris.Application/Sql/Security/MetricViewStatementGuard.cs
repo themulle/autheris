@@ -141,8 +141,8 @@ public static class MetricViewStatementGuard
             throw Refuse();
         }
 
-        // D-MV-7: row policy and tenant predicate columns must be exposed dimensions.
-        ValidatePredicatesOnDimensions(mv, decision, columnsByName);
+        // D-MV-7: row policy predicate columns must be exposed dimensions.
+        ValidatePredicatesOnDimensions(decision, columnsByName);
 
         // D-MV-8: minimum group size requires a declared exposed non-masked measure column.
         int effectiveK = Math.Max(minGroupSize, mv.EffectiveMinGroupSize ?? 0);
@@ -265,15 +265,9 @@ public static class MetricViewStatementGuard
     }
 
     private static void ValidatePredicatesOnDimensions(
-        TableMetadata mv,
         TableAccessDecision decision,
         IReadOnlyDictionary<string, TableColumn> columnsByName)
     {
-        if (!IsExposedDimension(columnsByName))
-        {
-            throw Refuse();
-        }
-
         if (!decision.HasRowFilter)
         {
             return;

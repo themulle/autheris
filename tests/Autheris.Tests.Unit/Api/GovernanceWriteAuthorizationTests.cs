@@ -51,7 +51,7 @@ public sealed class GovernanceWriteAuthorizationTests
     /// </summary>
     public static IEnumerable<object[]> ExplicitlyItAllowedWriteRoutes()
     {
-        yield return ["POST /api/v1/governance/sunsetting/rules", GatewayPolicies.ClusterAdmin, "ClusterAdmin"];
+        yield return ["POST /api/v1/governance/sunsetting/rules", GatewayPolicies.ItAdmin, "ClusterAdmin"];
         yield return ["POST /api/v1/governance/catalog/ingest-openapi", GatewayPolicies.OpenApiPublish, "TenantAdmin"];
     }
 

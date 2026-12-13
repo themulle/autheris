@@ -430,7 +430,7 @@ public sealed class UsageAggregator : IUsageAggregator
         {
             foreach (var entry in snapshot.GroupSets)
             {
-                gen.RecordGroupSet(entry.Key.GroupSetId, entry.Value);
+                gen.RecordGroupSet(entry.Key, entry.Value);
             }
 
             foreach (var entry in snapshot.GrantRefs)
@@ -742,7 +742,7 @@ public sealed class UsageAggregator : IUsageAggregator
                 }
             }
 
-            foreach (var ((t, groupSetId), sids) in _groupSets)
+            foreach (var (groupSetId, sids) in _groupSets)
             {
                 if (!groupSets.ContainsKey(groupSetId))
                 {

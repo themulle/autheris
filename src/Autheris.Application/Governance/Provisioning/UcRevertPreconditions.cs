@@ -1,7 +1,6 @@
 namespace Autheris.Application.Governance.Provisioning;
 
 using System;
-using System.Linq;
 using Autheris.Domain.Common;
 using Autheris.Domain.Options;
 
@@ -57,6 +56,5 @@ public static class UcRevertPreconditions
     private static bool UsesPersonalAccessToken(DatabricksAuthOptions? auth) =>
         auth is not null &&
         (auth.Mode == DatabricksAuthMode.Pat ||
-         !string.IsNullOrWhiteSpace(auth.PatRef) ||
-         auth.Tenants.Values.Any(t => !string.IsNullOrWhiteSpace(t?.PatRef)));
+         !string.IsNullOrWhiteSpace(auth.PatRef));
 }

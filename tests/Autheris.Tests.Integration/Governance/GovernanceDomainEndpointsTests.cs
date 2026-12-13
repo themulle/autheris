@@ -125,7 +125,7 @@ public sealed class GovernanceDomainEndpointsTests(GovernancePostgresFixture fix
 
         (await domainService.SetTableProtectionAsync(
             ColumnClassificationCaller.Manual(
-                (SecurityPrincipalContext)itHttp.Items[SecurityPrincipalContext.ItemKey]!, ClassificationAdminScope.Tenant), tableRef.ToString(), ProtectionClass.Public, null)).Status.ShouldBe(DomainServiceStatus.Forbidden);
+                (SecurityPrincipalContext)itHttp.Items[SecurityPrincipalContext.ItemKey]!, ClassificationAdminScope.Local), tableRef.ToString(), ProtectionClass.Public, null)).Status.ShouldBe(DomainServiceStatus.Forbidden);
 
         var ownerHttp = BuildHttp(OwnerSid, "Consumer", new HashSet<Sid> { OwnerGroupSid });
         var columnService = new ColumnClassificationService(
@@ -136,7 +136,7 @@ public sealed class GovernanceDomainEndpointsTests(GovernancePostgresFixture fix
             caps);
         var ownerClassify = await columnService.ApplyAsync(
             ColumnClassificationCaller.Manual(
-                (SecurityPrincipalContext)ownerHttp.Items[SecurityPrincipalContext.ItemKey]!, ClassificationAdminScope.Tenant),
+                (SecurityPrincipalContext)ownerHttp.Items[SecurityPrincipalContext.ItemKey]!, ClassificationAdminScope.Local),
             ColumnRef.ById(emailColumnId.ToString()),
             new ColumnClassificationEdit(null, null, null, new ProtectionEdit(ProtectionClass.Secret, "PII_EMAIL")),
             dryRun: false);

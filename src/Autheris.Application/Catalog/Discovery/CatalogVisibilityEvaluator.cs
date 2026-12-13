@@ -59,39 +59,21 @@ public sealed class CatalogVisibilityEvaluator : ICatalogVisibilityEvaluator
 
     public ValueTask<IReadOnlySet<TableIdentifier>> GetTenantConsentTablesAsync(
         IConsentRepository? consentRepository, CancellationToken ct = default) =>
-        consentRepository is null ? ValueTask.FromResult(EmptyTableSet)
-            : _tenantConsentTables.GetTablesWithConsentsForTenantAsync(consentRepository, ct);
+        ValueTask.FromResult(EmptyTableSet);
 
-    public async ValueTask<IReadOnlyList<TableMetadata>> FilterInScopeAsync(
+    public ValueTask<IReadOnlyList<TableMetadata>> FilterInScopeAsync(
         IReadOnlyList<TableMetadata> candidates, IConsentRepository? consentRepository, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(candidates);
-        if (candidates.Count == 0) return Array.Empty<TableMetadata>();
-        var consentSet = consentRepository is not null &&
-            DiscoveryTenantScope.NeedsTenantConsentLookup(virtualFiltered, sharedTables)
-            ? await _tenantConsentTables.GetTablesWithConsentsForTenantAsync(consentRepository, ct).ConfigureAwait(false)
-            : EmptyTableSet;
-
-        var inScope = new List<TableMetadata>(virtualFiltered.Count);
-        foreach (var table in virtualFiltered)
-        {
-            if (table.Table.IsActive && DiscoveryTenantScope.IsInScope(table, sharedTables, consentSet))
-                inScope.Add(table);
-        }
-
-        return inScope;
+        IReadOnlyList<TableMetadata> inScope = candidates.Where(t => t.Table.IsActive && DiscoveryScope.IsInScope(t)).ToList();
+        return ValueTask.FromResult(inScope);
     }
 
-    public async ValueTask<bool> IsInScopeAsync(
+    public ValueTask<bool> IsInScopeAsync(
         TableMetadata table, IConsentRepository? consentRepository, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(table);
-return false;
-        if (DiscoveryTenantScope.IsInScope(table, sharedTables, EmptyTableSet)) return true;
-        if (consentRepository is null) return false;
-
-        var consentSet = await _tenantConsentTables.GetTablesWithConsentsForTenantAsync(consentRepository, ct).ConfigureAwait(false);
-        return DiscoveryTenantScope.IsInScope(table, sharedTables, consentSet);
+        return ValueTask.FromResult(DiscoveryScope.IsInScope(table));
     }
 
     public async ValueTask<UserHiddenVisibility> EvaluateUserHiddenVisibilityAsync(
@@ -101,8 +83,7 @@ return false;
         ArgumentNullException.ThrowIfNull(user);
         ArgumentNullException.ThrowIfNull(candidates);
         var callerScope = CallerScopeResolver.Resolve(user);
-        var allHiddenAllowed = callerScope is CallerScope.Global or CallerScope.Tenant
-            || (callerScope == CallerScope.CatalogOwner && CallerScopeResolver.IsOwner());
+        var allHiddenAllowed = callerScope is CallerScope.Global or CallerScope.CatalogOwner;
         if (allHiddenAllowed || candidates.Count == 0 || ownershipRepository is null || user.GetUserSid() is not { } sid)
             return new UserHiddenVisibility(callerScope, allHiddenAllowed, EmptyTableSet);
 

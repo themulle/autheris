@@ -45,13 +45,13 @@ public sealed class WebSqlMaterializationStore
 {
     public const int DefaultMaxTombstones = 2048;
 
-    private readonly record struct TombstoneEntry((string Tenant, string Sid, string Id) Key, string Reason);
+    private readonly record struct TombstoneEntry((string Sid, string Id) Key, string Reason);
 
     private readonly object _gate = new();
     private readonly Dictionary<string, LinkedListNode<WebSqlMaterializedEntry>> _byId = new(StringComparer.Ordinal);
     private readonly LinkedList<WebSqlMaterializedEntry> _lru = new();
-    private readonly Dictionary<(string Tenant, string Sid), LinkedList<string>> _userOrders = new();
-    private readonly Dictionary<(string Tenant, string Sid, string Id), LinkedListNode<TombstoneEntry>> _tombstones = new();
+    private readonly Dictionary<string, LinkedList<string>> _userOrders = new();
+    private readonly Dictionary<(string Sid, string Id), LinkedListNode<TombstoneEntry>> _tombstones = new();
     private readonly LinkedList<TombstoneEntry> _tombstoneLru = new();
     private readonly int _maxTombstones;
     private readonly TimeProvider _time;
@@ -179,10 +179,9 @@ public sealed class WebSqlMaterializationStore
             if (_byId.TryGetValue(materializationId, out var node))
             {
                 var found = node.Value;
-                if (!string.Equals(StringComparison.Ordinal) ||
-                    !string.Equals(found.UserSid, userSid, StringComparison.Ordinal))
+                if (!string.Equals(found.UserSid, userSid, StringComparison.Ordinal))
                 {
-                    // Foreign identity or tenant: never reveal entry existence or state.
+                    // Foreign identity: never reveal entry existence or state.
                     expiredReason = WebSqlMaterializationExpiredReasons.Unavailable;
                     return false;
                 }
@@ -221,8 +220,7 @@ public sealed class WebSqlMaterializationStore
             if (_byId.TryGetValue(materializationId, out var node))
             {
                 var found = node.Value;
-                if (string.Equals(StringComparison.Ordinal) &&
-                    string.Equals(found.UserSid, userSid, StringComparison.Ordinal))
+                if (string.Equals(found.UserSid, userSid, StringComparison.Ordinal))
                 {
                     RemoveLocked(node, WebSqlMaterializationExpiredReasons.GovernanceChanged);
                 }
@@ -272,7 +270,7 @@ public sealed class WebSqlMaterializationStore
         }
     }
 
-    private void TouchUserOrderLocked((string Tenant, string Sid) userKey, string materializationId)
+    private void TouchUserOrderLocked(string userKey, string materializationId)
     {
         if (_userOrders.TryGetValue(userKey, out var userList))
         {

@@ -20,7 +20,7 @@ public static class AuthzMigrationReportEndpoints
     {
         app.MapGet("/api/v1/admin/authz/migration-report", (HttpContext context, IAccessProfileRepository repository, CancellationToken ct) =>
                 GetAsync(context, repository, ct))
-            .RequireAuthorization(GatewayPolicies.ClusterAdmin)
+            .RequireAuthorization(GatewayPolicies.ItAdmin)
             .WithIngressTransport(DataSourceTransportFlags.Rest)
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
         return app;
@@ -28,7 +28,7 @@ public static class AuthzMigrationReportEndpoints
 
     internal static async Task<IResult> GetAsync(HttpContext context, IAccessProfileRepository repository, CancellationToken ct)
     {
-        if (!EndpointSecurity.IsCanonicalClusterAdmin(context.User))
+        if (!EndpointSecurity.IsGatewayAdmin(context.User))
         {
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }

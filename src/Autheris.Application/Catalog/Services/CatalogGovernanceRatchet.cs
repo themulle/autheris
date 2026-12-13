@@ -151,7 +151,7 @@ public static class CatalogGovernanceRatchet
         // definition is kept and the result stays unflagged, so a round trip can never wipe it.
         var replace = incoming.ReplaceKeyDefinition;
 
-        // metadata-level settings a catalog does not own (owner tenant, profile release, synthetic samples,
+        // metadata-level settings a catalog does not own (profile release, synthetic samples,
         // row filter evaluation, group size overrides, row count hints) are carried over from the persisted state as well.
         return existing with
         {

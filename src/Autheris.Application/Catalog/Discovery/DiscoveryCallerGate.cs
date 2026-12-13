@@ -15,8 +15,8 @@ using Autheris.Domain.Options;
 using Autheris.Domain.Security;
 
 /// <summary>
-/// Enforces caller authentication, non-anonymous SID, resolved tenant, optional role/scope restrictions
-/// (with per-tenant overrides), and per-(tenant, sid) rate limiting before any discovery repository read executes.
+/// Enforces caller authentication, non-anonymous SID, optional role/scope restrictions, and per-sid rate limiting before any
+/// discovery repository read executes.
 /// </summary>
 public static class DiscoveryCallerGate
 {
@@ -105,7 +105,7 @@ public static class DiscoveryCallerGate
     }
 
 
-    /// <summary>Scope key of the access-request rate limit (per tenant and subject).</summary>
+    /// <summary>Scope key of the access-request rate limit (per subject).</summary>
     public const string AccessRequestScope = "discovery-access-request";
 
     /// <summary>
@@ -134,7 +134,7 @@ public static class DiscoveryCallerGate
     }
 
     /// <summary>
-    /// The one access-request limit per (tenant, sid), shared by every channel through the consent request service.
+    /// The one access-request limit per sid, shared by every channel through the consent request service.
     /// Returns the retry-after seconds when the limit is exceeded, otherwise null.
     /// </summary>
     public static ValueTask<int?> CheckAccessRequestRateAsync(
@@ -170,15 +170,6 @@ public static class DiscoveryCallerGate
     private static (IReadOnlyList<string> Roles, IReadOnlyList<string> Scopes) ResolveRequirements(
         CatalogDiscoverySettings settings)
     {
-        if (settings.TenantOverrides != null &&
-            settings.TenantOverrides.TryGetValue(out var tenantOverride) &&
-            tenantOverride != null)
-        {
-            return (
-                tenantOverride.RequiredRoles ?? settings.RequiredRoles ?? [],
-                tenantOverride.RequiredScopes ?? settings.RequiredScopes ?? []);
-        }
-
         return (settings.RequiredRoles ?? [], settings.RequiredScopes ?? []);
     }
 

@@ -147,7 +147,7 @@ public sealed partial class ExternalCatalogReader
             {
                 var owners = ownersByTable.TryGetValue(table.Identifier, out var list) ? list : Array.Empty<ContainerOwnerEntry>();
                 var artifacts = artifactsByTable is not null && artifactsByTable.TryGetValue(table.Table.Id, out var tableArtifacts)
-                    ? DiscoveryTenantScope.SelectPrimaryArtifact(tableArtifacts)
+                    ? DiscoveryScope.SelectPrimaryArtifact(tableArtifacts)
                     : null;
                 versions.TryGetValue(table.Identifier.ToString(), out var ver);
                 productOrigins.TryGetValue(table.Identifier, out var resolvedOrigin);

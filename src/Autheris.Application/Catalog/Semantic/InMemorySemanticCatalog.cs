@@ -1,36 +1,31 @@
 namespace Autheris.Application.Catalog.Semantic;
 
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
-using Autheris.Domain.Common;
-using Autheris.Domain.Exceptions;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Microsoft.Extensions.Options;
 
 /// <summary>
-/// Non-persistent <see cref="ISemanticCatalogService"/> for tests and <c>Semantic:PersistManifest = false</c>. Same tenancy rules as the
-/// persistent catalog: a tenant sees only its own partition, an import replaces the whole partition.
+/// Non-persistent <see cref="ISemanticCatalogService"/> for tests and <c>Semantic:PersistManifest = false</c>. Same rules as the
+/// persistent catalog: one partition, an import replaces the whole partition.
 /// </summary>
 public sealed class InMemorySemanticCatalog : ISemanticCatalogService
 {
-    private readonly ConcurrentDictionary<string, SemanticCatalogPartition> _partitions = new(StringComparer.Ordinal);
-    private readonly SemanticCatalogScope _tenancy;
+    private volatile SemanticCatalogPartition _partition = SemanticCatalogPartition.Empty;
 
-    /// <param name="gatewayOptions">Source of <c>Gateway:Tenancy:DefaultTenantId</c>unset means no default tenant.</param>
+    /// <param name="gatewayOptions">Not read; accepted so the in-memory and persistent catalogs share one construction shape.</param>
     public InMemorySemanticCatalog(IOptions<GatewayOptions>? gatewayOptions = null)
     {
-        _tenancy = SemanticCatalogScope.Instance;
     }
 
     public Task RegisterManifestAsync(DbtSemanticManifest manifest, string? importedBy = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(manifest);
 
-        _partitions[key.Value] = SemanticCatalogPartition.From(manifest);
+        _partition = SemanticCatalogPartition.From(manifest);
         return Task.CompletedTask;
     }
 
@@ -61,8 +56,5 @@ public sealed class InMemorySemanticCatalog : ISemanticCatalogService
     public Task<IReadOnlyList<SemanticImportDiagnostic>> ListImportDiagnosticsAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult(Partition().ListImportDiagnostics());
 
-    private SemanticCatalogPartition Partition() =>
-        _partitions.TryGetValue(key.Value, out var partition)
-            ? partition
-            : SemanticCatalogPartition.Empty;
+    private SemanticCatalogPartition Partition() => _partition;
 }

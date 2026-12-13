@@ -56,19 +56,20 @@ public static class ClassificationAdminErrorCodes
 }
 
 /// <summary>Authenticated caller of a classification administration use case.</summary>
-/// <param name="Tenant">Tenant resolved for the request.</param>
 /// <param name="ActorSid">Authenticated actor identifier (never client supplied).</param>
-/// <param name="IsClusterAdmin">Canonical cluster administrator (the only principal that may write <c>*</c> scope).</param>
-/// <param name="IsGovernanceAdmin">Governance administrator of <paramref name="Tenant"/>.</param>
+/// <param name="IsGovernanceAdmin">Governance administrator.</param>
+/// <param name="IsContainerOwnerAuthorized">Owner or delegate of the container, authorized by the caller.</param>
+/// <param name="IsGatewayAdmin">Canonical gateway administrator (the only principal that may write <c>*</c> scope).</param>
 public sealed record ClassificationAdminCaller(
     string ActorSid,
     bool IsGovernanceAdmin,
-    bool IsContainerOwnerAuthorized = false);
+    bool IsContainerOwnerAuthorized = false,
+    bool IsGatewayAdmin = false);
 
-/// <summary>Whether an administrative write targets the caller's tenant scope or the global <c>*</c> scope.</summary>
+/// <summary>Whether an administrative write targets the local scope or the global <c>*</c> scope.</summary>
 public enum ClassificationAdminScope
 {
-    Tenant,
+    Local,
     Global
 }
 
@@ -91,7 +92,7 @@ public interface IClassificationAdminService
     Task<ClassificationAdminResult<DataClassification>> GetClassificationAsync(
         ClassificationAdminCaller caller, string code, ClassificationAdminScope scope, CancellationToken ct = default);
 
-    /// <summary>Lists the classifications the caller may read singly: the caller's tenant scope (with global rows) or the global scope.</summary>
+    /// <summary>Lists the classifications the caller may read singly: the local scope (with global rows) or the global scope.</summary>
     Task<ClassificationAdminResult<IReadOnlyList<DataClassification>>> ListClassificationsAsync(
         ClassificationAdminCaller caller, ClassificationAdminScope scope, CancellationToken ct = default);
 
@@ -118,8 +119,7 @@ public interface IClassificationAdminService
 
 /// <summary>
 /// Default <see cref="IClassificationAdminService"/>. Scope isolation: the global <c>*</c> scope is writable by a
-/// cluster administrator only, a tenant scope by that tenant's governance administrator, another tenant is invisible
-/// (not found). Column assignment, removal and overrides additionally allow the owner or delegate of the column's table.
+/// gateway administrator only, the local scope by a governance administrator. Column assignment, removal and overrides additionally allow the owner or delegate of the column's table.
 /// All writes go through <see cref="IClassificationRepository"/>, which flushes the catalog version immediately.
 /// </summary>
 public sealed class ClassificationAdminService(
@@ -187,13 +187,13 @@ public sealed class ClassificationAdminService(
             return Invalid<DataClassification>("The classification code is not valid.");
         }
 
-        // A tenant may adjust the texts and the active flag of a built-in code, never its rank or parent.
+        // The local scope may adjust the texts and the active flag of a built-in code, never its rank or parent.
         if (resolved.Scope != ClassificationScopes.Global &&
             ClassificationAccessResolver.BuiltInCatalog().Definitions.TryGetValue(code, out var builtIn) &&
             (builtIn.RestrictionRank != input.RestrictionRank ||
              !string.Equals(builtIn.ParentCode, input.ParentCode, StringComparison.Ordinal)))
         {
-            return Invalid<DataClassification>("A tenant may not change the rank or parent of a built-in classification.");
+            return Invalid<DataClassification>("The local scope may not change the rank or parent of a built-in classification.");
         }
 
         var existing = await _repository.GetClassificationAsync(resolved.Scope!, code, ct).ConfigureAwait(false);
@@ -419,8 +419,7 @@ public sealed class ClassificationAdminService(
         }
 
         return protectionRepository is not null &&
-               await protectionRepository.IsMaskCategoryReferencedAsync(
-code, ct).ConfigureAwait(false);
+               await protectionRepository.IsMaskCategoryReferencedAsync(code, ct).ConfigureAwait(false);
     }
 
     private async ValueTask<bool> IsKnownActiveCodeAsync(string code, CancellationToken ct)
@@ -430,82 +429,71 @@ code, ct).ConfigureAwait(false);
             return false;
         }
 
-        var defs = await _repository.GetClassificationsAsync(includeInactive: true, ct).ConfigureAwait(false);
+        var defs = await _repository.GetClassificationsAsync(ClassificationScopes.Local, includeInactive: true, ct).ConfigureAwait(false);
         var catalog = defs.Count == 0
             ? ClassificationAccessResolver.BuiltInCatalog()
             : ClassificationAccessResolver.BuildCatalog(defs, []);
         return catalog.Definitions.TryGetValue(code, out var def) && def.IsActive;
     }
 
-    private static (string? Scope, string? EffectiveTenant, ClassificationAdminResult<T>? Failure) ResolveVocabularyScope<T>(
+    private static (string? Scope, ClassificationAdminResult<T>? Failure) ResolveVocabularyScope<T>(
         ClassificationAdminCaller caller, ClassificationAdminScope scope, bool write)
     {
-        if (!caller.IsClusterAdmin && !caller.IsGovernanceAdmin)
+        if (!caller.IsGatewayAdmin && !caller.IsGovernanceAdmin)
         {
-            return (null, null, Forbidden<T>(ClassificationAdminErrorCodes.AuthorityRequired, "Governance administrator authority is required."));
+            return (null, Forbidden<T>(ClassificationAdminErrorCodes.AuthorityRequired, "Governance administrator authority is required."));
         }
 
         if (scope == ClassificationAdminScope.Global)
         {
-            return write && !caller.IsClusterAdmin
-                ? (null, null, Forbidden<T>(ClassificationAdminErrorCodes.ScopeForbidden, "Only a cluster administrator may write the global scope."))
+            return write && !caller.IsGatewayAdmin
+                ? (null, Forbidden<T>(ClassificationAdminErrorCodes.ScopeForbidden, "Only a gateway administrator may write the global scope."))
                 : (ClassificationScopes.Global, null);
         }
-        return ClassificationScopes.IsValidTenantScope(own)
-            ? (own, own, null)
-            : (null, null, Invalid<T>("The tenant is not valid."));
+
+        return (ClassificationScopes.Local, null);
     }
 
-    private async ValueTask<(string? Scope, string? EffectiveTenant, ClassificationAdminResult<T>? Failure)> AuthorizeColumnAsync<T>(
+    private async ValueTask<(string? Scope, ClassificationAdminResult<T>? Failure)> AuthorizeColumnAsync<T>(
         ClassificationAdminCaller caller, string columnId, ClassificationAdminScope scope, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(columnId))
         {
-            return (null, null, Invalid<T>("The column id is required."));
+            return (null, Invalid<T>("The column id is required."));
         }
 
-        if (scope == ClassificationAdminScope.Global && !caller.IsClusterAdmin)
+        if (scope == ClassificationAdminScope.Global && !caller.IsGatewayAdmin)
         {
-            return (null, null, Forbidden<T>(ClassificationAdminErrorCodes.ScopeForbidden, "Only a cluster administrator may write the global scope."));
+            return (null, Forbidden<T>(ClassificationAdminErrorCodes.ScopeForbidden, "Only a gateway administrator may write the global scope."));
         }
 
         var table = await _repository.GetTableIdentifierByColumnIdAsync(columnId, ct).ConfigureAwait(false);
         if (table is null)
         {
-            return (null, null, ColumnNotFound<T>());
+            return (null, ColumnNotFound<T>());
         }
 
-        if (!caller.IsClusterAdmin)
+        if (!caller.IsGatewayAdmin)
         {
             var meta = await _tables.GetTableMetadataAsync(table.Value, ct).ConfigureAwait(false);
             if (meta is null)
             {
-                return (null, null, ColumnNotFound<T>());
-            }
-            if (!string.IsNullOrWhiteSpace(owner)
-                && !ClassificationScopes.IsGlobal(owner)
-                && !string.Equals(owner, StringComparison.Ordinal))
-            {
-                return (null, null, ColumnNotFound<T>());
+                return (null, ColumnNotFound<T>());
             }
         }
 
-        if (!caller.IsClusterAdmin && !caller.IsGovernanceAdmin && !caller.IsContainerOwnerAuthorized)
+        if (!caller.IsGatewayAdmin && !caller.IsGovernanceAdmin && !caller.IsContainerOwnerAuthorized)
         {
             var authorized = ownershipRepository is not null
                 && !string.IsNullOrWhiteSpace(caller.ActorSid)
                 && await ownershipRepository.IsAuthorizedApproverForTableAsync(table.Value, new Sid(caller.ActorSid), ct).ConfigureAwait(false);
             if (!authorized)
             {
-                return (null, null, Forbidden<T>(ClassificationAdminErrorCodes.AuthorityRequired, "Data owner, delegate or governance administrator authority is required."));
+                return (null, Forbidden<T>(ClassificationAdminErrorCodes.AuthorityRequired, "Data owner, delegate or governance administrator authority is required."));
             }
         }
-        if (scope == ClassificationAdminScope.Tenant && !ClassificationScopes.IsValidTenantScope())
-        {
-            return (null, null, Invalid<T>("The tenant is not valid."));
-        }
 
-        return (scope == ClassificationAdminScope.Global ? ClassificationScopes.Global : tenant, null);
+        return (scope == ClassificationAdminScope.Global ? ClassificationScopes.Global : ClassificationScopes.Local, null);
     }
 
     private static ClassificationAdminResult<T> Forbidden<T>(string code, string message) =>

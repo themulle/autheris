@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using Autheris.Application.Catalog;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Governance.Caching;
@@ -13,14 +12,13 @@ namespace Autheris.Application.Governance.Protection;
 
 /// <summary>
 /// Resolves and caches <see cref="EffectiveProtection"/> snapshots keyed by
-/// <c>(tenant, table, catalogVersion, governanceEpoch)</c> with bounded positive/negative TTLs and fail-closed error propagation.
+/// <c>(table, catalogVersion, governanceEpoch)</c> with bounded positive/negative TTLs and fail-closed error propagation.
 /// </summary>
 public sealed class ProtectionSnapshotProvider : IProtectionSnapshotProvider, IGovernanceCacheInvalidator, IDisposable
 {
     private const int DefaultCapacity = 4096;
 
     private readonly record struct CacheKey(
-        string TenantId,
         TableIdentifier Table,
         CatalogVersion CatalogVersion,
         long GovernanceEpoch);
@@ -36,7 +34,6 @@ public sealed class ProtectionSnapshotProvider : IProtectionSnapshotProvider, IG
     private readonly TimeSpan _negativeTtl;
     private readonly TimeProvider _time;
     private readonly BoundedCache<CacheKey, CachedSnapshot> _cache;
-    private readonly ConcurrentDictionary<string, long> _tenantGenerations = new(StringComparer.Ordinal);
     private readonly IDisposable? _changeSubscription;
     private readonly IDisposable? _epochSubscription;
     private long _globalGeneration;
@@ -69,18 +66,8 @@ public sealed class ProtectionSnapshotProvider : IProtectionSnapshotProvider, IG
         _time = timeProvider ?? TimeProvider.System;
         _cache = new BoundedCache<CacheKey, CachedSnapshot>(DefaultCapacity, _maxTtl, _time);
 
-        _changeSubscription = changeNotifier?.Subscribe(OnChange);
-        _epochSubscription = _epochProvider.OnTenantEpochAdvanced(tenantId =>
-        {
-            if (string.IsNullOrEmpty(tenantId))
-            {
-                InvalidateAll();
-            }
-            else
-            {
-                InvalidateAll();
-            }
-        });
+        _changeSubscription = changeNotifier?.Subscribe(_ => InvalidateAll());
+        _epochSubscription = _epochProvider.OnEpochAdvanced(InvalidateAll);
     }
 
     public async ValueTask<EffectiveProtection> GetAsync(TableIdentifier table, CancellationToken ct = default)
@@ -90,7 +77,6 @@ public sealed class ProtectionSnapshotProvider : IProtectionSnapshotProvider, IG
         for (var attempt = 0; attempt < 2; attempt++)
         {
             var startGlobalGen = Volatile.Read(ref _globalGeneration);
-            var startTenantGen = _tenantGenerations.GetValueOrDefault(tenantKey);
 
             var catalogVersion = await _catalogVersionProvider.GetCatalogVersionAsync(ct).ConfigureAwait(false);
             var governanceEpoch = await _epochProvider.GetEpochAsync(ct).ConfigureAwait(false);
@@ -98,7 +84,7 @@ public sealed class ProtectionSnapshotProvider : IProtectionSnapshotProvider, IG
 
             if (_cache.TryGet(key, out var cached))
             {
-                if (!IsExpired(cached) && IsSameGeneration(startGlobalGen, startTenantGen))
+                if (!IsExpired(cached) && IsSameGeneration(startGlobalGen))
                 {
                     return cached.Protection;
                 }
@@ -108,7 +94,7 @@ public sealed class ProtectionSnapshotProvider : IProtectionSnapshotProvider, IG
 
             var entry = await GetOrAddSnapshotAsync(key, table, ct).ConfigureAwait(false);
 
-            if (!IsSameGeneration(startGlobalGen, startTenantGen) || IsExpired(entry))
+            if (!IsSameGeneration(startGlobalGen) || IsExpired(entry))
             {
                 _cache.TryRemove(key);
                 if (attempt == 0)
@@ -132,7 +118,7 @@ public sealed class ProtectionSnapshotProvider : IProtectionSnapshotProvider, IG
     /// per table. Errors propagate (the caller then resolves per table, where a failure is fail-closed).
     /// </summary>
     public async ValueTask<IReadOnlyDictionary<TableIdentifier, EffectiveProtection>> ResolveManyAsync(
-IReadOnlyList<TableMetadata> tables, CancellationToken ct = default)
+        IReadOnlyList<TableMetadata> tables, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(tables);
         var result = new Dictionary<TableIdentifier, EffectiveProtection>(tables.Count);
@@ -237,6 +223,7 @@ IReadOnlyList<TableMetadata> tables, CancellationToken ct = default)
         {
             container = await _domainRepository.GetContainerForTableAsync(tableId, ct).ConfigureAwait(false);
         }
+
         var (tableProtection, columnProtections) = await _domainRepository.GetProtectionAsync(tableId, ct).ConfigureAwait(false);
         var columnNames = tableMetadata.Columns.Select(static c => c.ColumnName).ToList();
 
@@ -253,21 +240,8 @@ IReadOnlyList<TableMetadata> tables, CancellationToken ct = default)
     private bool IsExpired(CachedSnapshot entry) =>
         _time.GetElapsedTime(entry.CachedAtTimestamp) >= (entry.IsNegative ? _negativeTtl : _maxTtl);
 
-    private bool IsSameGeneration(string tenantKey, long startGlobalGen, long startTenantGen) =>
-        Volatile.Read(ref _globalGeneration) == startGlobalGen
-        && _tenantGenerations.GetValueOrDefault(tenantKey) == startTenantGen;
-
-    private void OnChange(GovernanceChangeEvent change)
-    {
-        if (change.IsFullInvalidation)
-        {
-            InvalidateAll();
-        }
-        else
-        {
-            InvalidateAll();
-        }
-    }
+    private bool IsSameGeneration(long startGlobalGen) =>
+        Volatile.Read(ref _globalGeneration) == startGlobalGen;
 
     private static void RequireValidTable(TableIdentifier table)
     {

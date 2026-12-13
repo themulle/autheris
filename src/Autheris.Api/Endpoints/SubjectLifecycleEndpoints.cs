@@ -72,7 +72,7 @@ public static class SubjectLifecycleEndpoints
             request.UserKey,
             request.Reason ?? "Administrative deprovisioning",
             initiatorSid,
-            EndpointSecurity.IsCanonicalClusterAdmin(httpContext.User),
+            EndpointSecurity.IsGatewayAdmin(httpContext.User),
             ct).ConfigureAwait(false);
 
         return Results.NoContent();

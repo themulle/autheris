@@ -25,6 +25,7 @@ public sealed class UsageReportService : IUsageReportService
     private const decimal MicrosPerUnit = 1_000_000m;
     private const int MaxPageLimit = 500;
     private const string MultiCountedMessage = "multi-counted: a user in N groups is counted in each group";
+    private const string TotalRowKey = "total";
 
     private readonly IUsageRepository _usageRepository;
     private readonly IUsageGroupNameResolver _groupNameResolver;
@@ -128,10 +129,10 @@ public sealed class UsageReportService : IUsageReportService
             dtoRows.Add(await RollUpRowsAsync(key, filter.GroupBy, bucketRows, tariffs, ct).ConfigureAwait(false));
         }
 
-        UsageReportRowDto? tenantTotal = null;
+        UsageReportRowDto? total = null;
         if (filter.IncludeTenantTotal)
         {
-            tenantTotal = await ComputeTenantTotalAsync(filter, tariffs, ct).ConfigureAwait(false);
+            total = await ComputeTotalAsync(filter, tariffs, ct).ConfigureAwait(false);
         }
 
         if (auditContext is not null)
@@ -153,7 +154,7 @@ public sealed class UsageReportService : IUsageReportService
             GroupBy: filter.GroupBy,
             MultiCounted: multiCounted,
             MultiCountedNote: multiCounted ? MultiCountedMessage : null,
-            TenantTotal: tenantTotal,
+            TenantTotal: total,
             Items: dtoRows,
             NextCursor: page.NextCursor);
     }
@@ -309,7 +310,7 @@ public sealed class UsageReportService : IUsageReportService
             TariffMissing: costSummary.TariffMissing);
     }
 
-    private async Task<UsageReportRowDto> ComputeTenantTotalAsync(
+    private async Task<UsageReportRowDto> ComputeTotalAsync(
         UsageReportFilter filter,
         IReadOnlyList<UsageTariffVersion> tariffs,
         CancellationToken ct)
@@ -340,7 +341,7 @@ public sealed class UsageReportService : IUsageReportService
         }
         while (cursor is not null);
 
-        return await RollUpRowsAsync(null, allRows, tariffs, ct).ConfigureAwait(false);
+        return await RollUpRowsAsync(TotalRowKey, null, allRows, tariffs, ct).ConfigureAwait(false);
     }
 
     private async Task RecordRequiredAuditAsync(

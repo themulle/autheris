@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
@@ -16,12 +15,12 @@ using Microsoft.Extensions.Options;
 
 namespace Autheris.Application.Governance.Policy;
 
-/// <summary>Resolves effective tenant access policy clamped by deployment ceilings and records audited updates.</summary>
+/// <summary>Resolves the effective access policy clamped by deployment ceilings and records audited updates.</summary>
 public sealed class AccessPolicySettingsProvider : IAccessPolicySettingsProvider, IGovernanceCacheInvalidator, IDisposable
 {
     private const int CacheCapacity = 256;
 
-    private readonly record struct CacheKey(string TenantId, long GovernanceEpoch);
+    private readonly record struct CacheKey(long GovernanceEpoch);
 
     private readonly IAccessPolicySettingsRepository _repository;
     private readonly AccessPolicyOptions _deployment;
@@ -30,7 +29,6 @@ public sealed class AccessPolicySettingsProvider : IAccessPolicySettingsProvider
     private readonly INotificationWebhookUrlProtector? _urlProtector;
     private readonly GovernanceEpochProvider? _epochProvider;
     private readonly BoundedCache<CacheKey, AccessPolicy>? _cache;
-    private readonly ConcurrentDictionary<string, long> _tenantGenerations = new(StringComparer.Ordinal);
     private readonly IDisposable? _changeSubscription;
     private readonly IDisposable? _epochSubscription;
     private long _globalGeneration;
@@ -64,18 +62,8 @@ public sealed class AccessPolicySettingsProvider : IAccessPolicySettingsProvider
                 CacheCapacity,
                 TimeSpan.FromSeconds(settings.MaxTtlSeconds),
                 _time);
-            _changeSubscription = changeNotifier?.Subscribe(OnChange);
-            _epochSubscription = _epochProvider.OnTenantEpochAdvanced(tenantId =>
-            {
-                if (string.IsNullOrEmpty(tenantId))
-                {
-                    InvalidateAll();
-                }
-                else
-                {
-                    InvalidateAll();
-                }
-            });
+            _changeSubscription = changeNotifier?.Subscribe(_ => InvalidateAll());
+            _epochSubscription = _epochProvider.OnEpochAdvanced(InvalidateAll);
         }
     }
 
@@ -86,14 +74,14 @@ public sealed class AccessPolicySettingsProvider : IAccessPolicySettingsProvider
             var stored = await _repository.GetAsync(ct).ConfigureAwait(false);
             return ClampToDeployment(stored?.Settings, stored?.Version ?? 0, stored?.UpdatedBy, stored?.UpdatedAt);
         }
+
         for (var attempt = 0; attempt < 2; attempt++)
         {
             var startGlobalGen = Volatile.Read(ref _globalGeneration);
-            var startTenantGen = _tenantGenerations.GetValueOrDefault(tenantKey);
             var governanceEpoch = await _epochProvider.GetEpochAsync(ct).ConfigureAwait(false);
             var key = new CacheKey(governanceEpoch);
 
-            if (_cache.TryGet(key, out var cached) && IsSameGeneration(startGlobalGen, startTenantGen))
+            if (_cache.TryGet(key, out var cached) && IsSameGeneration(startGlobalGen))
             {
                 return cached;
             }
@@ -102,7 +90,7 @@ public sealed class AccessPolicySettingsProvider : IAccessPolicySettingsProvider
             var effective = ClampToDeployment(stored?.Settings, stored?.Version ?? 0, stored?.UpdatedBy, stored?.UpdatedAt);
 
             _cache.Set(key, effective);
-            if (IsSameGeneration(startGlobalGen, startTenantGen))
+            if (IsSameGeneration(startGlobalGen))
             {
                 return effective;
             }
@@ -123,21 +111,8 @@ public sealed class AccessPolicySettingsProvider : IAccessPolicySettingsProvider
         _cache?.Clear();
     }
 
-    private bool IsSameGeneration(string tenantKey, long startGlobalGen, long startTenantGen) =>
-        Volatile.Read(ref _globalGeneration) == startGlobalGen
-        && _tenantGenerations.GetValueOrDefault(tenantKey) == startTenantGen;
-
-    private void OnChange(GovernanceChangeEvent change)
-    {
-        if (change.IsFullInvalidation)
-        {
-            InvalidateAll();
-        }
-        else
-        {
-            InvalidateAll();
-        }
-    }
+    private bool IsSameGeneration(long startGlobalGen) =>
+        Volatile.Read(ref _globalGeneration) == startGlobalGen;
 
     public void Dispose()
     {
@@ -180,7 +155,7 @@ public sealed class AccessPolicySettingsProvider : IAccessPolicySettingsProvider
                 return new AccessPolicyUpdateResult(
                     AccessPolicyUpdateStatus.Conflict,
                     ErrorCode: "PRECONDITION_FAILED",
-                    ErrorMessage: "Tenant access policy version does not match If-Match.");
+                    ErrorMessage: "Access policy version does not match If-Match.");
             }
 
             var preview = ClampToDeployment(normalizedUpdate, currentVersion + 1, actor.Value, _time.GetUtcNow());
@@ -193,7 +168,7 @@ public sealed class AccessPolicySettingsProvider : IAccessPolicySettingsProvider
             return new AccessPolicyUpdateResult(
                 AccessPolicyUpdateStatus.Conflict,
                 ErrorCode: "PRECONDITION_FAILED",
-                ErrorMessage: "Tenant access policy version does not match If-Match.");
+                ErrorMessage: "Access policy version does not match If-Match.");
         }
 
         InvalidateAll();
@@ -593,7 +568,7 @@ public sealed class AccessPolicySettingsProvider : IAccessPolicySettingsProvider
             channel = "governance_notifications",
             configured = after.NotificationWebhookConfigured,
             hostHash = NotificationWebhookUrlUtility.ComputeHostHash(after.NotificationWebhookHost),
-            source = "tenant_policy"
+            source = "access_policy"
         });
 
         return _auditWriter.RecordRequiredAsync(new AuditLogEntry

@@ -4,7 +4,6 @@ using System;
 using System.Collections.Concurrent;
 using System.Threading;
 using System.Threading.Tasks;
-using Autheris.Domain.Common;
 using Autheris.Domain.Identity;
 using Autheris.Domain.Interfaces;
 
@@ -23,7 +22,7 @@ public sealed class ScimSyncStateTracker(
 
     private readonly IScimProvisioningStore _store = store ?? throw new ArgumentNullException(nameof(store));
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
-    private readonly ConcurrentDictionary<(string TenantId, string RealmId), DateTimeOffset> _lastContactRecorded = new();
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _lastContactRecorded = new(StringComparer.Ordinal);
 
     public async Task RecordAuthenticatedContactAsync(
         string realmId,

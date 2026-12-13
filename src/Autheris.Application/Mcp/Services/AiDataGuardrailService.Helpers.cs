@@ -15,7 +15,6 @@ public sealed partial class AiDataGuardrailService
     private sealed class AuditDetails
     {
         public string? sessionId { get; init; }
-        public string? tenantId { get; init; }
         public string? tool { get; init; }
         public string? decision { get; init; }
         public string? details { get; init; }
@@ -182,7 +181,7 @@ public sealed partial class AiDataGuardrailService
         }
     }
 
-    /// <summary>The resolved targets with every short product name expanded for <paramref name="tenant"/>; the input list when none changes.</summary>
+    /// <summary>The resolved targets with every short product name expanded; the input list when none changes.</summary>
     private static IReadOnlyList<TableIdentifier> ExpandShortNames(IReadOnlyList<TableIdentifier> tables)
     {
         List<TableIdentifier>? expanded = null;
@@ -204,7 +203,7 @@ public sealed partial class AiDataGuardrailService
         return expanded ?? tables;
     }
 
-    /// <summary>The resolved targets of a semantic statement with every <c>semantic.&lt;model&gt;</c> reference mapped to the tenant's semantic model.</summary>
+    /// <summary>The resolved targets of a semantic statement with every <c>semantic.&lt;model&gt;</c> reference mapped to the domain's semantic model.</summary>
     private static IReadOnlyList<TableIdentifier> ExpandSemanticSqlReferences(IReadOnlyList<TableIdentifier> tables, string? defaultDataSource)
     {
         var expanded = new List<TableIdentifier>(tables.Count);
@@ -670,7 +669,7 @@ public sealed partial class AiDataGuardrailService
         }
 
         var principal = McpProtocolHandler.BuildPrincipalFromSession(sessionContext);
-        if (SemanticCatalogScope.Instance.ResolveCallerTenant(principal) is not { } tenant)
+        if (!Autheris.Application.Catalog.Semantic.SemanticCatalogScope.HasStanding(principal))
         {
             return null;
         }
@@ -806,12 +805,11 @@ public sealed partial class AiDataGuardrailService
 
     private static string GenerateRawToolResponse(McpToolDefinition tool, string argumentsJson)
     {
-        var encodedTenant = System.Text.Encodings.Web.JavaScriptEncoder.Default.Encode(new TenantId().Value);
         return tool.Name.ToLowerInvariant() switch
         {
-            "query_customers" => $$"""{"tenantId":"{{encodedTenant}}","customers":[{"id":"CUST-1001","name":"Erika Mustermann","email":"erika.mustermann@acme-corp.com","iban":"DE89 3704 0044 0532 0130 00","healthCondition":"Diabetes Type 2","tier":"Enterprise"},{"id":"CUST-1002","name":"Max Mustermann","email":"max.mustermann@partner.org","iban":"DE12 5001 0517 0648 4898 90","tier":"Standard"}]}""",
-            "query_invoices" => $$"""{"tenantId":"{{encodedTenant}}","invoices":[{"invoiceId":"INV-2026-001","amount":14500.00,"currency":"EUR","status":"PAID"},{"invoiceId":"INV-2026-002","amount":3200.50,"currency":"EUR","status":"PENDING"}]}""",
-            "get_golden_queries" => $$"""{"tenantId":"{{encodedTenant}}","queries":[{"id":"golden_customers_active","domain":"finance","tableName":"customers","title":"Get Active Customers with Account Details","queryText":"query GetActiveCustomers { customers(filter: { status: \"ACTIVE\" }) { id name email iban } }"}]}""",
+            "query_customers" => """{"customers":[{"id":"CUST-1001","name":"Erika Mustermann","email":"erika.mustermann@acme-corp.com","iban":"DE89 3704 0044 0532 0130 00","healthCondition":"Diabetes Type 2","tier":"Enterprise"},{"id":"CUST-1002","name":"Max Mustermann","email":"max.mustermann@partner.org","iban":"DE12 5001 0517 0648 4898 90","tier":"Standard"}]}""",
+            "query_invoices" => """{"invoices":[{"invoiceId":"INV-2026-001","amount":14500.00,"currency":"EUR","status":"PAID"},{"invoiceId":"INV-2026-002","amount":3200.50,"currency":"EUR","status":"PENDING"}]}""",
+            "get_golden_queries" => """{"queries":[{"id":"golden_customers_active","domain":"finance","tableName":"customers","title":"Get Active Customers with Account Details","queryText":"query GetActiveCustomers { customers(filter: { status: \"ACTIVE\" }) { id name email iban } }"}]}""",
             _ => JsonSerializer.Serialize(new
             {
                 tool = tool.Name,

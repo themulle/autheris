@@ -20,12 +20,12 @@ using Autheris.Domain.Security;
 /// </summary>
 public interface IDeputyAuthority
 {
-    /// <summary>The relations under which the caller is an active deputy in <paramref name="tenant"/> at this instant; empty on any doubt.</summary>
+    /// <summary>The relations under which the caller is an active deputy at this instant; empty on any doubt.</summary>
     ValueTask<IReadOnlyList<DeputyRelation>> GetActiveRelationsAsync(SecurityPrincipalContext? caller, CancellationToken ct = default);
 
     /// <summary>
-    /// True when the principal (B) of <paramref name="relation"/> is an effective member of <paramref name="ownerGroupSid"/> in
-    /// <paramref name="tenant"/> (resolved through the group store, degraded resolution never confirms) and is not locked.
+    /// True when the principal (B) of <paramref name="relation"/> is an effective member of <paramref name="ownerGroupSid"/>
+    /// (resolved through the group store, degraded resolution never confirms) and is not locked.
     /// </summary>
     ValueTask<bool> IsPrincipalOwnerMemberAsync(DeputyRelation relation, Sid ownerGroupSid, CancellationToken ct = default);
 
@@ -72,7 +72,7 @@ public sealed class DeputyAuthority(
             var active = new List<DeputyRelation>();
             foreach (var row in rows ?? [])
             {
-                // Re-check what the store filtered: tenant, window and the identity match itself. A relation of a person with itself is inert.
+                // Re-check what the store filtered: window and the identity match itself. A relation of a person with itself is inert.
                 if (row.IsActiveAt(now) &&
                     (keys.Contains(row.DeputyKey) || (row.DeputyAltKey is { } alt && keys.Contains(alt))) &&
                     !keys.Contains(row.PrincipalKey) && !(row.PrincipalAltKey is { } palt && keys.Contains(palt)) &&
@@ -194,21 +194,16 @@ public sealed class DeputyAuthority(
 
     private static bool IsEligibleCaller(SecurityPrincipalContext? caller)
     {
-        if (caller is null || !caller.IsAuthenticated || caller.TenantClaimInvalid || caller.Principal is null ||
+        if (caller is null || !caller.IsAuthenticated || caller.Principal is null ||
             string.IsNullOrWhiteSpace(caller.UserSid.Value) ||
             AppOnlyPrincipal.Is(caller.Principal))
         {
             return false;
         }
 
-        if (caller.GroupResolutionStatus != GroupResolutionStatus.Complete ||
-            GroupResolutionClaims.HasAnyDegradedClaim(caller.Claims) ||
-            SeparationOfDutiesService.IsDegradedGroupOrRoleResolution(caller.Principal))
-        {
-            return false;
-        }
-
-        return true;
+        return caller.GroupResolutionStatus == GroupResolutionStatus.Complete &&
+               !GroupResolutionClaims.HasAnyDegradedClaim(caller.Claims) &&
+               !SeparationOfDutiesService.IsDegradedGroupOrRoleResolution(caller.Principal);
     }
 }
 
@@ -218,19 +213,13 @@ public sealed class DeputyAuthority(
 /// </summary>
 public sealed class MemoizedDeputyAuthority(IDeputyAuthority inner) : IDeputyAuthority
 {
-    private readonly Dictionary<string, IReadOnlyList<DeputyRelation>> _relations = new(StringComparer.Ordinal);
+    private IReadOnlyList<DeputyRelation>? _relations;
     private readonly Dictionary<(Guid, string), bool> _membership = [];
     private readonly Dictionary<(Guid, string), bool> _subjects = [];
 
     public async ValueTask<IReadOnlyList<DeputyRelation>> GetActiveRelationsAsync(SecurityPrincipalContext? caller, CancellationToken ct = default)
     {
-        if (!_relations.TryGetValue(key, out var relations))
-        {
-            relations = await inner.GetActiveRelationsAsync(caller, ct).ConfigureAwait(false);
-            _relations[key] = relations;
-        }
-
-        return relations;
+        return _relations ??= await inner.GetActiveRelationsAsync(caller, ct).ConfigureAwait(false);
     }
 
     public async ValueTask<bool> IsPrincipalOwnerMemberAsync(DeputyRelation relation, Sid ownerGroupSid, CancellationToken ct = default)

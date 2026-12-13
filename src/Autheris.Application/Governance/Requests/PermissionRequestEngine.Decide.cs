@@ -33,7 +33,7 @@ public sealed partial class PermissionRequestEngine
             throw new ConsentDecisionException("VALIDATION_ERROR", "ExpectedVersion must be a positive integer.", 422);
         }
 
-        if (command.Decider is null || !command.Decider.IsAuthenticated || command.Decider.TenantClaimInvalid)
+        if (command.Decider is null || !command.Decider.IsAuthenticated)
         {
             throw new ConsentDecisionException("UNAUTHENTICATED", "Authenticated decider context is required.", 401);
         }
