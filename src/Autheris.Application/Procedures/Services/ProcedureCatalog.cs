@@ -170,8 +170,7 @@ public sealed class ProcedureCatalog(IProcedureRegistry registry, IProcedureExec
             return false;
         }
 
-        if (registered.Definition.TenantId is { } procTenant &&
-            !string.Equals(procTenant, tenantId.Value, StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(procTenant, tenantId.Value, StringComparison.OrdinalIgnoreCase))
         {
             return false;
         }
@@ -212,7 +211,7 @@ public sealed class ProcedureCatalog(IProcedureRegistry registry, IProcedureExec
         var def = registered.Definition;
         if (!string.IsNullOrWhiteSpace(def.ProductSchema))
         {
-            if (string.IsNullOrWhiteSpace(tenantId.Value))
+            if (string.IsNullOrWhiteSpace())
             {
                 return !restrictToKnownTables;
             }

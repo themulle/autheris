@@ -74,7 +74,7 @@ public sealed class ExternalCatalogSurfaceParityIntegrationTests : IClassFixture
 
     /// <summary>Semantic virtual table owned by tenant B, even with a (stray) tenant-A data grant of the caller: invisible.</summary>
     private static readonly TableIdentifier ForeignVirtualTable =
-        new(SemanticVirtualTables.Domain, SemanticVirtualTables.TenantSchema(), "juliet_foreign_virtual_orders");
+        new(SemanticVirtualTables.Domain, SemanticVirtualTables.DomainSchema(), "juliet_foreign_virtual_orders");
 
     private static readonly TableIdentifier[] AllTables =
     [

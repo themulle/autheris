@@ -22,8 +22,8 @@ public static class CatalogObjectNames
     public static TableIdentifier Expand(TableIdentifier id)
     {
         if (!ProductSource.IsProductSource(id.Domain) ||
-            SemanticVirtualTables.IsTenantSchemaName(id.Schema) ||
-            string.IsNullOrWhiteSpace(tenant.Value) ||
+            SemanticVirtualTables.IsDomainSchemaName(id.Schema) ||
+            string.IsNullOrWhiteSpace() ||
             id.Schema.Contains(ProductSource.Separator, StringComparison.Ordinal))
         {
             return id;
@@ -41,7 +41,7 @@ public static class CatalogObjectNames
     public static TableIdentifier ExpandSemanticSqlReference(TableIdentifier id, string? defaultDataSource)
     {
         var qualifier = string.IsNullOrWhiteSpace(defaultDataSource) ? "default" : defaultDataSource;
-        if (string.IsNullOrWhiteSpace(tenant.Value) ||
+        if (string.IsNullOrWhiteSpace() ||
             !string.Equals(id.Schema, SemanticVirtualTables.Domain, StringComparison.OrdinalIgnoreCase) ||
             !string.Equals(id.Domain, qualifier, StringComparison.OrdinalIgnoreCase) ||
             string.Equals(id.TableName, Autheris.Application.Analytics.Semantic.SemanticWebSqlParser.UnifiedMetricsTable, StringComparison.OrdinalIgnoreCase))
@@ -149,7 +149,7 @@ public static class CatalogObjectNames
     {
         schema = null;
         name = string.Empty;
-        if (id.Domain is null || !SemanticVirtualTables.IsTenantSchemaName(id.Schema))
+        if (id.Domain is null || !SemanticVirtualTables.IsDomainSchemaName(id.Schema))
         {
             return false;
         }
@@ -181,9 +181,9 @@ public static class CatalogObjectNames
     {
         id = default;
         model = model.Trim();
-        return !string.IsNullOrWhiteSpace(tenant.Value) &&
+        return !string.IsNullOrWhiteSpace() &&
                IsModelName(model) &&
-               TableIdentifier.TryCreate(SemanticVirtualTables.Domain, SemanticVirtualTables.TenantSchema(), model.ToString(), out id);
+               TableIdentifier.TryCreate(SemanticVirtualTables.Domain, SemanticVirtualTables.DomainSchema(), model.ToString(), out id);
     }
 
     /// <summary>A semantic model name is a plain identifier (letters, digits, underscore); anything else, a procedure id included, is no model name.</summary>

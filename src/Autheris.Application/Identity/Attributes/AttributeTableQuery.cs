@@ -62,7 +62,7 @@ public sealed record AttributeTableSpec(
             }
         }
 
-        spec = new AttributeTableSpec(dataSource, schema, table, key, kind, value, tenant, issuer);
+        spec = new AttributeTableSpec(dataSource, schema, table, key, kind, value, issuer);
         return true;
     }
 
@@ -122,7 +122,7 @@ public static class AttributeTableQuery
             tenantOrdinal = select.Count;
             select.Add(TextColumn(spec.TenantColumn));
             where.Add($"{TextColumn(spec.TenantColumn)}{Ordinal()} = {Marker(TenantParameter)}");
-            parameters.Add(new(dialect.FormatParameterName(TenantParameter), tenant));
+            parameters.Add(new(dialect.FormatParameterName(TenantParameter)));
         }
 
         if (spec.IssuerColumn is not null)

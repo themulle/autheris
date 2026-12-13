@@ -59,7 +59,6 @@ public static class CloudEventOutboxMessageFactory
             Id: Guid.CreateVersion7().ToString("N"),
             Source: WebhookSubscriptionSource.CloudEvent,
             SubscriptionId: subscription.Id,
-            EventTenantId: envelope.TenantId,
             EventId: envelope.Id,
             EventType: envelope.Type,
             EventSource: envelope.Source,

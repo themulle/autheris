@@ -119,7 +119,7 @@ public sealed partial class ProductSyncService
         {
             w.WriteStartObject();
             w.WriteString("kind", "products");
-            w.WriteString("tenant", tenant.Value);
+            w.WriteString("tenant");
             w.WriteString("commit", commit);
             w.WriteString("repository", normalizedRepository ?? string.Empty);
             w.WriteBoolean("allowEmpty", allowEmpty);

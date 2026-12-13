@@ -238,7 +238,6 @@ public sealed class GroupSidResolver : IGroupSidResolver
     private async ValueTask<Outcome> ResolveEntraAsync(ClaimsPrincipal principal, IdentityRealm realm, CancellationToken ct)
     {
         var tokenIssuer = principal.FindFirst("iss")?.Value;
-        var validTid = Autheris.Domain.Tenancy.TenantClaimReader.TryReadEntraDirectoryId(principal, out var tokenTid);
         var allowCloudSids = validTid && SidFormat.HasTenantBoundEntraIssuers(realm, tokenIssuer, tokenTid);
         var allowAdSids = SidFormat.UsesWorkforceAdSids(realm.Kind);
 
@@ -401,8 +400,8 @@ public sealed class GroupSidResolver : IGroupSidResolver
         CancellationToken ct)
     {
         var realmId = realm.Id;
-        var cacheKey = !string.IsNullOrWhiteSpace(tenant.Value)
-            ? $"scim:t{tenant.Value}:e{epoch}:{scimUserKey}"
+        var cacheKey = !string.IsNullOrWhiteSpace()
+            ? $"scim:te{epoch}:{scimUserKey}"
             : string.Empty;
         if (_roleCache is not null && cacheKey.Length > 0)
         {
@@ -470,7 +469,6 @@ realmId, scimUserKey, DefaultMaxGroupNestingDepth, ct).ConfigureAwait(false);
         }
 
         var tokenIssuer = principal.FindFirst("iss")?.Value;
-        var validTid = Autheris.Domain.Tenancy.TenantClaimReader.TryReadEntraDirectoryId(principal, out var tokenTid);
         var resolution = await _roleResolver.ResolveAsync(identity, realm, ct).ConfigureAwait(false);
         var sids = new HashSet<Sid>();
         var degraded = resolution.IsDegraded || !validTid;

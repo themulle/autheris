@@ -84,7 +84,7 @@ public static partial class DocumentRules
         IsValidIdentifier(docId, MaxDocIdLength);
 
     public static bool IsValidTenantId() =>
-        IsValidIdentifier(tenantId, MaxTenantIdLength);
+        IsValidIdentifier(MaxTenantIdLength);
 
     public static bool IsValidErrorCode(string? errorCode)
     {

@@ -79,11 +79,11 @@ public sealed partial class DiscoveryService : IDiscoveryService
     private readonly Dictionary<ObjectMemoKey, DiscoveryObject> _objectMemo = [];
     private readonly Dictionary<ObjectMemoKey, DiscoverySearchView> _searchViewMemo = [];
     private readonly Dictionary<ScopeMemoKey, CallerAccessMemo> _accessMemo = [];
-    private readonly Dictionary<(TenantId, TableIdentifier), EffectiveProtection> _protectionMemo = [];
+    private readonly Dictionary<TableIdentifier, EffectiveProtection> _protectionMemo = [];
 
     private EffectiveProtection? TryGetMemoizedProtection(TableIdentifier table)
     {
-        lock (_memoLock) return _protectionMemo.GetValueOrDefault((tenant, table));
+        lock (_memoLock) return _protectionMemo.GetValueOrDefault(table);
     }
 
     private readonly record struct ScopeMemoKey(string Subject, string ClaimsHash, CatalogChannel Channel);

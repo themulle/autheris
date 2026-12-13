@@ -212,7 +212,7 @@ public sealed class SemanticMcpDispatchAndTrinoMetadataTests
         await ingestion.ParseAndIngestAsync(manifestJson);
 
         capturedMeta.Should().NotBeNull();
-        capturedMeta!.Identifier.Should().Be(new TableIdentifier("semantic", Autheris.Application.Catalog.Semantic.SemanticVirtualTables.TenantSchema(), "orders"));
+        capturedMeta!.Identifier.Should().Be(new TableIdentifier("semantic", Autheris.Application.Catalog.Semantic.SemanticVirtualTables.DomainSchema(), "orders"));
         capturedMeta.Table.Description.Should().Be("Orders semantic model");
         // Issue #111: the upsert ignores Table.Tags; the synthetic tags are imported as dbt dataset tags (see DbtDatasetTagTests).
         capturedMeta.Table.Tags.Should().BeEmpty();

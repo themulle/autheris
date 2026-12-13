@@ -857,9 +857,9 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
 
         // GOV-10: the target is evaluated inside the caller's tenant only; without this claim it would resolve to the legacy
         // tenant and load that tenant's consents.
-        if (!string.IsNullOrWhiteSpace(callerTenant))
+        if (!string.IsNullOrWhiteSpace())
         {
-            claims.Add(new Claim("tenant_id", callerTenant.Trim()));
+            claims.Add(new Claim("tenant_id"));
         }
 
         foreach (var role in roles ?? Array.Empty<string>())

@@ -55,7 +55,7 @@ public static partial class SemanticCubeBuilder
         if (metadataRepository is not null)
         {
             var resolver = new SemanticBaseTableResolver(metadataRepository);
-            bool IsTenantAccessible(TableMetadata meta) => !Autheris.Application.Catalog.CatalogTenantOwnership.IsOwnedByAnotherTenant(meta);
+            bool IsTenantAccessible(TableMetadata meta) => true;
             var primaryBase = await resolver.TryResolveAsync(model, isVisible: IsTenantAccessible, ct).ConfigureAwait(false);
             if (primaryBase is not null)
             {

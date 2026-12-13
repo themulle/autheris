@@ -354,7 +354,7 @@ public sealed class ExternalCatalogProductOriginSecurityTests
         DataProduct product;
         if (semantic)
         {
-            var semTenantSchema = Autheris.Application.Catalog.Semantic.SemanticVirtualTables.TenantSchema();
+            var semTenantSchema = Autheris.Application.Catalog.Semantic.SemanticVirtualTables.DomainSchema();
             product = MakeProduct(
 Autheris.Application.Catalog.Semantic.SemanticVirtualTables.Domain, "ledger_model", DataProductKind.SemanticModel,
                 "{}", baseId, CatalogVisibilityMode.Open);

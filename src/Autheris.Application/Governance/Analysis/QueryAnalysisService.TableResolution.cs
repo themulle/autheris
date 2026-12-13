@@ -100,7 +100,7 @@ public sealed partial class QueryAnalysisService
 
             foreach (var meta in resolvedBatch)
             {
-                if (CatalogTenantOwnership.IsEligibleTargetInTenant(meta, allowDiscoveryHidden: true) &&
+                if (CatalogTargetEligibility.IsEligibleTarget(meta, allowDiscoveryHidden: true) &&
                     await isListed(meta!).ConfigureAwait(false))
                 {
                     resolvedById[meta!.Identifier] = meta;
@@ -239,7 +239,7 @@ public sealed partial class QueryAnalysisService
             foreach (var item in page.Items)
             {
                 if (string.Equals(item.Identifier.TableName, tableName, StringComparison.OrdinalIgnoreCase) &&
-                    CatalogTenantOwnership.IsEligibleTargetInTenant(item, allowDiscoveryHidden: true) &&
+                    CatalogTargetEligibility.IsEligibleTarget(item, allowDiscoveryHidden: true) &&
                     await isListed(item).ConfigureAwait(false))
                 {
                     matches.Add(item);

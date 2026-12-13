@@ -325,7 +325,7 @@ public sealed partial class DeclarativeConsentApplyService
             throw new ConsentApplyForbiddenException();
         }
 
-        if (!TenantId.TryParse(tenantId.Value, out _) || !_roleEvaluator.HasAnyRole(caller, ProposalSubmitRoles))
+        if (!TenantId.TryParse(out _) || !_roleEvaluator.HasAnyRole(caller, ProposalSubmitRoles))
         {
             throw new ConsentApplyForbiddenException();
         }
@@ -338,7 +338,7 @@ public sealed partial class DeclarativeConsentApplyService
 
     private static void RejectForeignManifestTenant(DeclarativeConsentManifest manifest)
     {
-        if (!MatchesCallerTenant(manifest.TenantId))
+        if (!MatchesCallerTenant())
         {
             throw new ConsentApplyForbiddenException();
         }
@@ -347,7 +347,7 @@ public sealed partial class DeclarativeConsentApplyService
         {
             foreach (var policy in manifest.Policies)
             {
-                if (!MatchesCallerTenant(policy.TenantId))
+                if (!MatchesCallerTenant())
                 {
                     throw new ConsentApplyForbiddenException();
                 }
@@ -358,7 +358,7 @@ public sealed partial class DeclarativeConsentApplyService
         {
             foreach (var dataset in manifest.Datasets)
             {
-                if (!MatchesCallerTenant(dataset.TenantId))
+                if (!MatchesCallerTenant())
                 {
                     throw new ConsentApplyForbiddenException();
                 }
@@ -374,6 +374,6 @@ public sealed partial class DeclarativeConsentApplyService
         }
 
         return TenantId.TryParse(declaredTenant.Trim(), out var parsedTenant)
-            && string.Equals(parsedTenant.Value, callerTenant.Value, StringComparison.OrdinalIgnoreCase);
+            && string.Equals(parsedTenant.Value, StringComparison.OrdinalIgnoreCase);
     }
 }

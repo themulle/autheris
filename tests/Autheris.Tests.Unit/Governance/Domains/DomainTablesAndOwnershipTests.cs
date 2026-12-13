@@ -203,16 +203,16 @@ public sealed class DomainTablesAndOwnershipTests
 
         // With caller tenant T through the IContainerOwnership extension, domain owner and contact are resolved!
         IContainerOwnership asInterface = ownership;
-        var single = await asInterface.GetDataOwnersForTableInTenantAsync(tableRef);
+        var single = await asInterface.GetDataOwnersForTableAsync(tableRef);
         single.Count.ShouldBe(1);
         single[0].AdSid.ShouldBe(OwnerGroupSid);
         single[0].DisplayName.ShouldBe("Paul Neumann");
 
-        var batchById = await asInterface.GetDataOwnersForTablesInTenantAsync([tableRef]);
+        var batchById = await asInterface.GetDataOwnersForTablesAsync([tableRef]);
         batchById[tableRef].Count.ShouldBe(1);
         batchById[tableRef][0].DisplayName.ShouldBe("Paul Neumann");
 
-        var batchByMeta = await asInterface.GetDataOwnersForTableMetadataInTenantAsync([meta]);
+        var batchByMeta = await asInterface.GetDataOwnersForTableMetadataAsync([meta]);
         batchByMeta[tableRef].Count.ShouldBe(1);
         batchByMeta[tableRef][0].DisplayName.ShouldBe("Paul Neumann");
     }

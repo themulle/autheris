@@ -115,7 +115,7 @@ public sealed class TreeSecuredSourceBuilder(
         var policyId = new SecurityPredicateId(identity.ToString(), 1);
         var tenantId = new SecurityPredicateId(identity.ToString(), 0);
         if (!compiled.AppliedPredicates.Contains(policyId)
-            || (!string.IsNullOrWhiteSpace(access.Metadata.TenantColumnName) && !compiled.AppliedPredicates.Contains(tenantId)))
+            || (!string.IsNullOrWhiteSpace() && !compiled.AppliedPredicates.Contains(tenantId)))
         {
             throw TreeSecuredSourceMarkers.Denied();
         }
@@ -136,7 +136,7 @@ public sealed class TreeSecuredSourceBuilder(
             {
                 case ParameterOrigin.Tenant:
                     // C3: every tenant value is the tenant of this table's access (the outer tree tenant conjunct stays as well).
-                    if (parameter.Value is not string tenant || !string.Equals(tenant, access.Tenant.Value, StringComparison.Ordinal))
+                    if (parameter.Value is not string tenant || !string.Equals(tenant, StringComparison.Ordinal))
                     {
                         throw TreeSecuredSourceMarkers.Denied();
                     }

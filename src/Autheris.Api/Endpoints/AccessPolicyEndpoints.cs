@@ -173,7 +173,7 @@ public static class AccessPolicyEndpoints
         return false;
     }
 
-    private static IResult OkWithETag(HttpContext http, TenantAccessPolicy policy)
+    private static IResult OkWithETag(HttpContext http, AccessPolicy policy)
     {
         http.Response.Headers.ETag = FormatETag(policy.Version);
         return Results.Ok(ToResponse(policy));
@@ -181,7 +181,7 @@ public static class AccessPolicyEndpoints
 
     private static string FormatETag(int version) => string.Create(CultureInfo.InvariantCulture, $"\"{Math.Max(0, version)}\"");
 
-    private static bool TryMapUpdate(TenantAccessPolicyUpdateRequest req, out TenantAccessPolicyUpdate update, out string? error)
+    private static bool TryMapUpdate(TenantAccessPolicyUpdateRequest req, out AccessPolicyUpdate update, out string? error)
     {
         ProtectionClass? selfGrantCeiling = null;
         if (!string.IsNullOrWhiteSpace(req.SelfGrantCeiling))
@@ -209,7 +209,7 @@ public static class AccessPolicyEndpoints
             visibility = parsedVisibility;
         }
 
-        update = new TenantAccessPolicyUpdate(
+        update = new AccessPolicyUpdate(
             MaxDataOwnerDays: req.MaxDataOwnerDays,
             MaxGovernanceDays: req.MaxGovernanceDays,
             MaxItAdminDays: req.MaxItAdminDays,
@@ -255,7 +255,7 @@ public static class AccessPolicyEndpoints
         return false;
     }
 
-    private static object ToResponse(TenantAccessPolicy p) => new
+    private static object ToResponse(AccessPolicy p) => new
     {
         maxDataOwnerDays = p.MaxDataOwnerDays,
         maxGovernanceDays = p.MaxGovernanceDays,

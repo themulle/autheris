@@ -383,7 +383,6 @@ h.TableId, new ObjectProtection(ProtectionClass.Confidential, failure == "valida
 
     private sealed class NoopInvalidator : IGovernanceCacheInvalidator
     {
-        public void InvalidateTenant() { }
         public void InvalidateAll() { }
     }
 

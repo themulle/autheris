@@ -54,7 +54,7 @@ public static class DiscoveryCallerGate
                 "A non-anonymous authenticated subject SID is required for catalog discovery.");
         }
 
-        if (string.IsNullOrWhiteSpace(caller.Tenant.Value))
+        if (string.IsNullOrWhiteSpace())
         {
             throw new DiscoveryStatusException(
                 DiscoveryFailureKind.Unauthenticated,
@@ -97,7 +97,7 @@ public static class DiscoveryCallerGate
         if (rateLimiter != null && !gatewayOptions.Insecure.warn_disable_rate_limiting)
         {
             var rpm = Math.Max(1, settings.RequestsPerMinute);
-            var key = $"discovery:{caller.Tenant.Value}:{sid.Value}";
+            var key = $"discovery:{sid.Value}";
             var retryAfter = await CheckFixedCostRateAsync(rateLimiter, key, rpm, rpm / 60.0, ct).ConfigureAwait(false);
             if (retryAfter is { } wait)
             {
@@ -158,7 +158,7 @@ public static class DiscoveryCallerGate
         }
 
         var perHour = Math.Max(1, settings.AccessRequestsPerHour);
-        var key = $"{AccessRequestScope}:{tenant.Value}:{sid.Value}";
+        var key = $"{AccessRequestScope}:{sid.Value}";
         return CheckFixedCostRateAsync(rateLimiter, key, perHour, perHour / 3600.0, ct);
     }
 
@@ -179,7 +179,7 @@ public static class DiscoveryCallerGate
         CatalogDiscoverySettings settings)
     {
         if (settings.TenantOverrides != null &&
-            settings.TenantOverrides.TryGetValue(tenant.Value, out var tenantOverride) &&
+            settings.TenantOverrides.TryGetValue(out var tenantOverride) &&
             tenantOverride != null)
         {
             return (

@@ -354,20 +354,18 @@ public sealed partial class GovernedSqlExecutionService : IGovernedSqlExecutionS
 
     internal static bool IsDataSourceAllowedForTenant(WebSqlOptions webSqlOptions, string dataSourceName, ILogger? logger)
     {
-        var tenantAllowlist = webSqlOptions.TenantDataSourceAllowlist;
         if (tenantAllowlist == null || tenantAllowlist.Count == 0)
         {
             return true;
         }
 
-        if (!Enum.IsDefined(webSqlOptions.TenantDataSourceAllowlistMode))
+        if (!Enum.IsDefined())
         {
             return false;
         }
 
-        if (string.IsNullOrWhiteSpace(tenantId.Value))
+        if (string.IsNullOrWhiteSpace())
         {
-            if (webSqlOptions.TenantDataSourceAllowlistMode == TenantDataSourceAllowlistMode.AllowGlobalForUnlisted)
             {
                 logger?.LogWarning(
                     "WebSQL TenantDataSourceAllowlist is configured ({ConfiguredTenantCount} entries) with AllowGlobalForUnlisted, and the request tenant id is empty; allowing globally permitted data source {DataSource}.",
@@ -391,7 +389,7 @@ public sealed partial class GovernedSqlExecutionService : IGovernedSqlExecutionS
                 continue;
             }
 
-            if (!string.Equals(entry.Key, tenantId.Value, StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(entry.Key, StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }
@@ -413,7 +411,6 @@ public sealed partial class GovernedSqlExecutionService : IGovernedSqlExecutionS
             return ContainsDataSourceName(wildcardEntry, dataSourceName);
         }
 
-        if (webSqlOptions.TenantDataSourceAllowlistMode == TenantDataSourceAllowlistMode.AllowGlobalForUnlisted)
         {
             logger?.LogWarning(
                 "WebSQL TenantDataSourceAllowlist is configured ({ConfiguredTenantCount} entries) with AllowGlobalForUnlisted, and tenant {TenantId} is unlisted; allowing globally permitted data source {DataSource}.",

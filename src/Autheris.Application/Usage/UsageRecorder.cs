@@ -18,7 +18,6 @@ public sealed class UsageRecorder : IUsageRecorder
         {
             var currentScope = UsageRequestScope.Current;
             if (currentScope != null &&
-                currentScope.Identity.Tenant == tenant &&
                 currentScope.Identity.UserSid == actor)
             {
                 currentScope.AddFact(fact);

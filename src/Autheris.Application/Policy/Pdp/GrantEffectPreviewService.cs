@@ -98,33 +98,26 @@ public sealed class GrantEffectPreviewService(
 
         VirtualFilterSnapshot? snapshot = await LoadSnapshotAsync(ct).ConfigureAwait(false);
         var now = _time.GetUtcNow();
-        var consentsByTenant = new Dictionary<TenantId, IReadOnlyList<Consent>>();
-        var tablesByTenant = new Dictionary<TenantId, List<TableMetadata>>();
-
-        foreach (var group in entries.Where(e => e.Subject.ResolvedTenant is { Value: not null }).GroupBy(e => e.Subject.ResolvedTenant!.Value))
+        var allSids = new HashSet<Sid>();
+        foreach (var entry in entries)
         {
-            var allSids = new HashSet<Sid>();
-            foreach (var entry in group)
-            {
-                allSids.Add(entry.Subject.UserSid);
-                foreach (var g in entry.Subject.GroupSids) allSids.Add(g);
-            }
-
-            consentsByTenant[tenant] = await LoadConsentsForSubjectsAsync(allSids, now, ct).ConfigureAwait(false);
-            tablesByTenant[tenant] = FilterTenantTables(allTables);
+            allSids.Add(entry.Subject.UserSid);
+            foreach (var g in entry.Subject.GroupSids) allSids.Add(g);
         }
+
+        var consents = await LoadConsentsForSubjectsAsync(allSids, now, ct).ConfigureAwait(false);
+        var domainTables = FilterTenantTables(allTables);
 
         foreach (var entry in entries)
         {
-            if (entry.RequestedItems.Count == 0 || entry.Subject.ResolvedTenant is not { Value: not null } tenant ||
-                !tablesByTenant.TryGetValue(tenant, out var tenantTables) || tenantTables.Count == 0)
+            if (domainTables.Count == 0)
             {
                 bool includesFuture = entry.RequestedItems.Any(static i => !string.IsNullOrWhiteSpace(i.Target) && i.Target.Contains('*', StringComparison.Ordinal));
                 results[entry.RequestId] = new GrantEffectPreviewResult(0, includesFuture, Array.Empty<RedundantGrantFlag>(), false, Array.Empty<string>());
                 continue;
             }
 
-            results[entry.RequestId] = EvaluateForSubject(tenantTables, snapshot, consentsByTenant[tenant], entry.Subject, entry.RequestedItems, now);
+            results[entry.RequestId] = EvaluateForSubject(domainTables, snapshot, consents, entry.Subject, entry.RequestedItems, now);
         }
 
         await RecordBatchPreviewAuditAsync(actor, entries.Count, ct).ConfigureAwait(false);
@@ -140,7 +133,7 @@ public sealed class GrantEffectPreviewService(
             !string.IsNullOrWhiteSpace(item.Target) &&
             item.Target.Contains('*', StringComparison.Ordinal));
 
-        if (requestedItems.Count == 0 || subject.ResolvedTenant is not { Value: not null } tenant)
+        if (requestedItems.Count == 0)
         {
             return new GrantEffectPreviewResult(0, includesFutureObjects, Array.Empty<RedundantGrantFlag>(), false, Array.Empty<string>());
         }
@@ -169,7 +162,7 @@ public sealed class GrantEffectPreviewService(
     private static List<TableMetadata> FilterTenantTables(IReadOnlyList<TableMetadata> allTables) =>
         allTables
             .Where(t => !t.Table.DiscoveryHidden &&
-                        (t.OwnerTenantId is null || string.Equals(t.OwnerTenantId, tenant.Value, StringComparison.Ordinal)))
+                        (true))
             .OrderBy(t => t.Identifier.ToString(), StringComparer.Ordinal)
             .ToList();
 
@@ -243,7 +236,6 @@ public sealed class GrantEffectPreviewService(
         source
             .Where(c =>
                 c.Effect == ConsentEffect.Allow &&
-                c.TenantId == tenant &&
                 c.IsActive(now, _grantLimits) &&
                 ConsentResolutionService.IsTableTargetMatch(c, table) &&
                 GranteeMatcher.MatchesGrant(c.GranteeType, c.GranteeSid, userSid, subjectSids, subjectSids))

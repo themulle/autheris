@@ -117,7 +117,7 @@ public sealed class ExternalDecisionGuard(
         // Only the registered, enabled workflow system of this tenant can be authenticated at all (its secret is needed to verify);
         // an observer never decides (issue #1161).
         if (system is null || !system.IsActiveWorkflow || system.Id != envelope.ExternalSystemId ||
-            !string.Equals(system.TenantId, request.TenantId.Value, StringComparison.OrdinalIgnoreCase))
+            !string.Equals(StringComparison.OrdinalIgnoreCase))
         {
             throw NotAuthorized("The external workflow system is missing, disabled or belongs to another tenant.");
         }

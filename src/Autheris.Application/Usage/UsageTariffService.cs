@@ -71,9 +71,9 @@ public sealed class UsageTariffService : IUsageTariffService
             throw new UsageTariffValidationException("DataSource is required.");
         }
 
-        if (!string.Equals(tenantId, "*", StringComparison.Ordinal) && !TenantId.TryParse(tenantId, out _))
+        if (!string.Equals("*", StringComparison.Ordinal) && !TenantId.TryParse(out _))
         {
-            throw new UsageTariffValidationException($"TenantId '{tenantId}' is invalid.");
+            throw new UsageTariffValidationException($"TenantId '' is invalid.");
         }
 
         string trimmedSource = dataSource.Trim();
@@ -81,8 +81,8 @@ public sealed class UsageTariffService : IUsageTariffService
         var rows = await _repository.GetTariffsAsync(DateOnly.MinValue, DateOnly.MaxValue, ct).ConfigureAwait(false);
         return rows
             .Where(r => string.Equals(r.DataSource, trimmedSource, StringComparison.OrdinalIgnoreCase)
-                        && (!string.Equals(tenantId, "*", StringComparison.Ordinal)
-                            || string.Equals(r.TenantId, "*", StringComparison.Ordinal)))
+                        && (!string.Equals("*", StringComparison.Ordinal)
+                            || string.Equals("*", StringComparison.Ordinal)))
             .ToList();
     }
 
@@ -106,7 +106,7 @@ public sealed class UsageTariffService : IUsageTariffService
 
         var existing = await _repository.GetTariffsAsync(DateOnly.MinValue, DateOnly.MaxValue, ct).ConfigureAwait(false);
         var previous = existing
-            .Where(v => string.Equals(v.TenantId, tenantId, StringComparison.OrdinalIgnoreCase)
+            .Where(v => string.Equals(StringComparison.OrdinalIgnoreCase)
                         && string.Equals(v.DataSource, dataSource, StringComparison.OrdinalIgnoreCase))
             .OrderByDescending(v => v.Version)
             .FirstOrDefault();
@@ -232,7 +232,7 @@ public sealed class UsageTariffService : IUsageTariffService
 
             var existing = await _repository.GetTariffsAsync(DateOnly.MinValue, DateOnly.MaxValue, ct).ConfigureAwait(false);
             bool alreadyExists = existing.Any(v =>
-                string.Equals(v.TenantId, tenantId, StringComparison.OrdinalIgnoreCase)
+                string.Equals(StringComparison.OrdinalIgnoreCase)
                 && string.Equals(v.DataSource, dataSource, StringComparison.OrdinalIgnoreCase));
 
             if (alreadyExists)

@@ -22,7 +22,6 @@ public sealed partial class PermissionRequestEngine
 
         var req = await _approvalRepository.GetConsentRequestAsync(requestId, ct).ConfigureAwait(false);
         var isOwner = req is not null
-            && req.TenantId == callerCtx.TenantId
             && (req.RequesterSid == callerCtx.UserSid
                 || (req.RequesterIdentifiers?.Any(id => string.Equals(id, callerCtx.UserSid.Value, StringComparison.OrdinalIgnoreCase)) ?? false));
 

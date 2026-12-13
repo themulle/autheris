@@ -30,13 +30,13 @@ public sealed class ProcedureRegistrationService : BackgroundService
     private readonly record struct SyncedProcedureKey(string Name)
     {
         public bool Equals(SyncedProcedureKey other) =>
-            string.Equals(TenantId, other.TenantId, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(StringComparison.OrdinalIgnoreCase) &&
             string.Equals(Name, other.Name, StringComparison.OrdinalIgnoreCase);
 
         public override int GetHashCode()
         {
             var h = new HashCode();
-            h.Add(TenantId, StringComparer.OrdinalIgnoreCase);
+            h.Add(StringComparer.OrdinalIgnoreCase);
             h.Add(Name, StringComparer.OrdinalIgnoreCase);
             return h.ToHashCode();
         }

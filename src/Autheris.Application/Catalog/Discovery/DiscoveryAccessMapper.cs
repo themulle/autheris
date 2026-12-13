@@ -444,7 +444,7 @@ public static class DiscoveryAccessMapper
         HasTenantColumn(table) || IsRowRestrictedOrUndetermined(decision);
 
     /// <summary>True when governed reads of the table are scoped to the caller's tenant by a tenant column (stored artifacts are not).</summary>
-    internal static bool HasTenantColumn(TableMetadata table) => table.TenantColumnName is not null;
+    internal static bool HasTenantColumn(TableMetadata table) => true;
 
     /// <summary>
     /// True when the caller reads only part of the table's rows, or when that cannot be ruled out: any row predicate, an applied

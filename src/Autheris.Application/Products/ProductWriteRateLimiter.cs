@@ -34,7 +34,7 @@ public static class ProductWriteRateLimiter
         var window = now.ToUnixTimeSeconds() / WindowSeconds;
         try
         {
-            var count = await state.IncrementAsync($"{KeyPrefix}{tenant.Value}:{productId:N}:{window}", 1, TimeSpan.FromSeconds(WindowSeconds * 2), ct).ConfigureAwait(false);
+            var count = await state.IncrementAsync($"{KeyPrefix}{productId:N}:{window}", 1, TimeSpan.FromSeconds(WindowSeconds * 2), ct).ConfigureAwait(false);
             return count is null ? null : count <= MaxCallsPerWindow;
         }
         catch (ClusterStateUnavailableException)

@@ -22,11 +22,6 @@ public interface IOlapRequestLimiter
 public sealed class OlapRequestLimiter : IOlapRequestLimiter, IDisposable
 {
     private readonly SemaphoreSlim _global;
-    private readonly object _gate = new();
-
-    // Active leases per tenant; an entry is removed when its count returns to zero, so the map is bounded by the concurrent requests.
-    private readonly Dictionary<string, int> _tenants = new(StringComparer.OrdinalIgnoreCase);
-    private readonly int _perTenant;
     private readonly TimeSpan _globalWait;
 
     public OlapRequestLimiter(IOptions<GatewayOptions> options)
@@ -34,69 +29,14 @@ public sealed class OlapRequestLimiter : IOlapRequestLimiter, IDisposable
         ArgumentNullException.ThrowIfNull(options);
         var olap = options.Value.DuckDbOlap ?? new DuckDbOlapOptions();
         int global = Math.Clamp(olap.MaxConcurrentQueries, 1, 64);
-        _perTenant = Math.Clamp(olap.MaxConcurrentQueriesPerTenant, 1, global);
         _globalWait = TimeSpan.FromSeconds(Math.Min(10, Math.Max(1, olap.QueryTimeoutSeconds)));
         _global = new SemaphoreSlim(global, global);
     }
 
-    /// <summary>Number of tenants that currently hold at least one lease (for tests).</summary>
-    internal int TrackedTenants
-    {
-        get
-        {
-            lock (_gate)
-            {
-                return _tenants.Count;
-            }
-        }
-    }
-
     public async Task<IDisposable?> TryAcquireAsync(CancellationToken ct)
     {
-
-        lock (_gate)
-        {
-            _tenants.TryGetValue(tenantId, out int active);
-            if (active >= _perTenant)
-            {
-                return null;
-            }
-
-            _tenants[tenantId] = active + 1;
-        }
-
-        bool globalTaken = false;
-        try
-        {
-            globalTaken = await _global.WaitAsync(_globalWait, ct).ConfigureAwait(false);
-        }
-        finally
-        {
-            if (!globalTaken)
-            {
-                ReleaseTenant();
-            }
-        }
-
-        return globalTaken ? new Lease(this) : null;
-    }
-
-    private void ReleaseTenant()
-    {
-        lock (_gate)
-        {
-            if (_tenants.TryGetValue(tenantId, out int active))
-            {
-                if (active <= 1)
-                {
-                    _tenants.Remove(tenantId);
-                }
-                else
-                {
-                    _tenants[tenantId] = active - 1;
-                }
-            }
-        }
+        var taken = await _global.WaitAsync(_globalWait, ct).ConfigureAwait(false);
+        return taken ? new Lease(this) : null;
     }
 
     public void Dispose() => _global.Dispose();
@@ -109,7 +49,6 @@ public sealed class OlapRequestLimiter : IOlapRequestLimiter, IDisposable
         {
             if (Interlocked.Exchange(ref _released, 1) == 0)
             {
-                owner.ReleaseTenant();
                 owner._global.Release();
             }
         }

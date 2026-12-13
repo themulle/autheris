@@ -50,11 +50,11 @@ public sealed class GraphRoleProvider : IRoleProvider
     public int ConsecutiveFailures =>
         _breakers.Values.Select(b => b.ConsecutiveFailures).DefaultIfEmpty(0).Max();
 
-    public bool IsCircuitBreakerOpenForTenant(TenantId tenantId) =>
-        _breakers.TryGetValue(TenantKey(tenantId), out var breaker) && breaker.IsOpen(_time.GetUtcNow());
+    public bool IsCircuitBreakerOpenForTenant() =>
+        _breakers.TryGetValue(TenantKey(), out var breaker) && breaker.IsOpen(_time.GetUtcNow());
 
-    public int GetConsecutiveFailures(TenantId tenantId) =>
-        _breakers.TryGetValue(TenantKey(tenantId), out var breaker) ? breaker.ConsecutiveFailures : 0;
+    public int GetConsecutiveFailures() =>
+        _breakers.TryGetValue(TenantKey(), out var breaker) ? breaker.ConsecutiveFailures : 0;
 
     public async Task<ProviderRoleResult> GetRolesAsync(
         ResolvedIdentity identity,
@@ -64,7 +64,7 @@ public sealed class GraphRoleProvider : IRoleProvider
         ArgumentNullException.ThrowIfNull(identity);
         cancellationToken.ThrowIfCancellationRequested();
 
-        var breaker = _breakers.GetOrAdd(TenantKey(identity.TenantId), static _ => new TenantCircuitBreaker());
+        var breaker = _breakers.GetOrAdd(TenantKey(), static _ => new TenantCircuitBreaker());
         if (breaker.IsOpen(_time.GetUtcNow()))
         {
             // Circuit is open for this tenant - fail closed
@@ -135,8 +135,8 @@ public sealed class GraphRoleProvider : IRoleProvider
 
     public void ResetCircuitBreaker() => _breakers.Clear();
 
-    private static string TenantKey(TenantId tenantId) =>
-        string.IsNullOrWhiteSpace(tenantId.Value) ? "__default__" : tenantId.Value;
+    private static string TenantKey() =>
+        string.IsNullOrWhiteSpace() ? "__default__" : tenantId.Value;
 
     private static string? FirstClaimValue(IReadOnlyList<System.Security.Claims.Claim> claims, string type) =>
         claims.FirstOrDefault(c => string.Equals(c.Type, type, StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(c.Value))?.Value;

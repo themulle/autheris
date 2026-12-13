@@ -193,7 +193,6 @@ public sealed class GovernancePolicyFactory(
             Masks = new DecisionColumnMaskProvider(masks),
             PerCellColumns = new DecisionPerCellColumnProvider(perCellPolicies),
             Catalog = new AdmittedTableCatalog(catalog, admitted, dependents),
-            Tenant = new TenantBinding(RowPolicyFactory.TenantParameterName, input.Tenant.Value, SqlParameterType.String),
             TablesWithConsentRowFilter = consentFiltered.ToFrozenSet(StringComparer.OrdinalIgnoreCase),
             TablesWithMaskedColumns = masked.ToFrozenSet(StringComparer.OrdinalIgnoreCase),
             SubqueryStrategy = input.SubqueryStrategy,
@@ -296,7 +295,6 @@ public sealed class GovernancePolicyFactory(
 
                     try
                     {
-                        TableMetadata.RequireTenantColumnOrThrow(metadata, dataSources?.RequireTenantColumn == true, dataSources?.TenantColumnExemptTables);
                     }
                     catch (SecurityException)
                     {

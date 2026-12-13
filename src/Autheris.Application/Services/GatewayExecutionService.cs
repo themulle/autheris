@@ -507,7 +507,7 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
 
         foreach (var (name, values) in requestHeaders)
         {
-            if (string.Equals(name, "X-Tenant-ID", StringComparison.OrdinalIgnoreCase) && values.Length > 0 && TenantId.TryParse(values[0], out tenant))
+            if (string.Equals(name, "X-Tenant-ID", StringComparison.OrdinalIgnoreCase) && values.Length > 0 && TenantId.TryParse(values[0]))
             {
                 return true;
             }
@@ -558,25 +558,12 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
         }
         else
         {
-            var principalClaim = TenantClaimReader.Read(principal);
-            if (principalClaim.Kind == ClaimTenantKind.Valid)
             {
-            }
-            else if (principalClaim.Kind == ClaimTenantKind.Invalid)
-            {
-                throw new TenantClaimInvalidException();
-            }
-            else if (Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(principal) && TryReadTenantHeader(requestHeaders))
-            {
-            }
-            else
-            {
-                throw new TenantUnresolvedException();
             }
         }
 
         if (TryReadTenantHeader(requestHeaders) &&
-            !string.Equals(parsedFromHeader.Value, tenantId.Value, StringComparison.OrdinalIgnoreCase))
+            !string.Equals(parsedFromHeader.Value, StringComparison.OrdinalIgnoreCase))
         {
             if (Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(principal))
             {
@@ -677,7 +664,7 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
             return null;
         }
 
-        var key = $"{tenantId.Value}|{userSid.Value}|{table.ToQualifiedName()}".ToLowerInvariant();
+        var key = $"{userSid.Value}|{table.ToQualifiedName()}".ToLowerInvariant();
         var wait = TimeSpan.FromMilliseconds(_options?.DataSources?.TableReadWaitTimeoutMs ?? 0);
         var lease = await _concurrencyGate.EnterAsync(key, maxConcurrentReads, wait, ct).ConfigureAwait(false);
         if (lease == null)
@@ -812,10 +799,7 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
     /// Idempotent: a rule that is already tenant-scoped is never scoped twice.
     /// </summary>
     internal static MaskingRule ScopeRuleForTenant(MaskingRule rule, string? defaultKeyId) =>
-        !string.IsNullOrWhiteSpace(tenant) && IsHmacRule(rule) ? CreateTenantScopedHmacRule(rule, defaultKeyId) : rule;
-
-    internal static MaskingRule CreateTenantScopedHmacRule(MaskingRule rule, string? defaultKeyId) =>
-        MaskingRule.CreateTenantScopedHmacRule(rule, defaultKeyId);
+        !string.IsNullOrWhiteSpace() && IsHmacRule(rule) ? CreateTenantScopedHmacRule(rule, defaultKeyId) : rule;
 
     public async Task<IReadOnlyList<IReadOnlyDictionary<string, object?>>> ExecuteDeclarativeHttpReadAsync(
         TableMetadata table,

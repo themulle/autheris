@@ -78,7 +78,7 @@ public sealed class AccessProfileCache : IAccessProfileCache, IGovernanceCacheIn
             }
             else
             {
-                InvalidateTenant();
+                InvalidateAll();
             }
         });
     }
@@ -91,9 +91,9 @@ public sealed class AccessProfileCache : IAccessProfileCache, IGovernanceCacheIn
 
     private Task OnPeerInvalidationAsync()
     {
-        if (!string.IsNullOrWhiteSpace(tenantId))
+        if (!string.IsNullOrWhiteSpace())
         {
-            _epochCache.TryRemove(tenantId.Trim(), out _);
+            _epochCache.Clear();
         }
         return Task.CompletedTask;
     }
@@ -175,7 +175,7 @@ public sealed class AccessProfileCache : IAccessProfileCache, IGovernanceCacheIn
             {
                 epoch = await GetEpochAsync(ct).ConfigureAwait(false);
                 storeAvailable = epoch.HasValue;
-                generation = _epochWatermark.TryGetValue(tenantId.Value, out var mark) ? mark.Generation : 0;
+                generation = _epochWatermark.TryGetValue(out var mark) ? mark.Generation : 0;
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -189,8 +189,8 @@ public sealed class AccessProfileCache : IAccessProfileCache, IGovernanceCacheIn
             // Epoch is readable: use epoch-keyed L1 cache entry
             var globalGen = Volatile.Read(ref _globalGeneration);
             var cacheKey = generation == 0 && globalGen == 0
-                ? $"auth:profile:{tenantId.Value}:{epoch.Value}:{keySuffix}"
-                : $"auth:profile:{tenantId.Value}:g{globalGen}:{generation}:{epoch.Value}:{keySuffix}";
+                ? $"auth:profile:{epoch.Value}:{keySuffix}"
+                : $"auth:profile:g{globalGen}:{generation}:{epoch.Value}:{keySuffix}";
             if (_memoryCache.TryGetValue(cacheKey, out var cachedObj) && cachedObj is IReadOnlyList<AccessProfile> cachedProfiles)
             {
                 return cachedProfiles;
@@ -205,7 +205,7 @@ public sealed class AccessProfileCache : IAccessProfileCache, IGovernanceCacheIn
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.LogError(ex, "Failed to read access profiles from database for tenant {Tenant}, subject {Subject}.", tenantId.Value, description);
-                throw new AccessProfileSourceUnavailableException($"Access profile repository failed for tenant '{tenantId.Value}' and subject '{description}'.", ex);
+                throw new AccessProfileSourceUnavailableException($"Access profile repository failed for tenant '' and subject '{description}'.", ex);
             }
 
             using var entry = _memoryCache.CreateEntry(cacheKey);
@@ -227,7 +227,7 @@ public sealed class AccessProfileCache : IAccessProfileCache, IGovernanceCacheIn
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogError(ex, "Failed to read access profiles from database (epoch store was unavailable) for tenant {Tenant}, subject {Subject}.", tenantId.Value, description);
-            throw new AccessProfileSourceUnavailableException($"Neither epoch store nor database is available to resolve access profiles for tenant '{tenantId.Value}'.", ex);
+            throw new AccessProfileSourceUnavailableException($"Neither epoch store nor database is available to resolve access profiles for tenant ''.", ex);
         }
     }
 
@@ -235,7 +235,7 @@ public sealed class AccessProfileCache : IAccessProfileCache, IGovernanceCacheIn
     {
         if (_clusterState == null)
         {
-            _epochCache.TryRemove(tenantId.Value, out _);
+            _epochCache.Clear();
             return;
         }
 
@@ -244,33 +244,33 @@ public sealed class AccessProfileCache : IAccessProfileCache, IGovernanceCacheIn
         {
             // Monotonic cluster counter without expiration (prevents epoch reset to 1)
             newEpoch = await _clusterState.IncrementAsync(
-                $"{EpochKeyPrefix}{tenantId.Value}",
+                $"{EpochKeyPrefix}",
                 1,
                 TimeSpan.Zero,
                 ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _epochCache.TryRemove(tenantId.Value, out _);
+            _epochCache.Clear();
             _logger.LogError(ex, "Failed to bump cluster access profile epoch for tenant {Tenant}.", tenantId.Value);
-            throw new InvalidOperationException($"Cluster state store failed to increment access profile epoch for tenant '{tenantId.Value}'.", ex);
+            throw new InvalidOperationException($"Cluster state store failed to increment access profile epoch for tenant ''.", ex);
         }
 
         if (!newEpoch.HasValue)
         {
-            _epochCache.TryRemove(tenantId.Value, out _);
+            _epochCache.Clear();
             _logger.LogError("Cluster state store returned null when incrementing access profile epoch for tenant {Tenant}.", tenantId.Value);
-            throw new InvalidOperationException($"Cluster state store returned null when incrementing access profile epoch for tenant '{tenantId.Value}'.");
+            throw new InvalidOperationException($"Cluster state store returned null when incrementing access profile epoch for tenant ''.");
         }
 
         ObserveEpoch(newEpoch.Value);
-        _epochCache[tenantId.Value] = (newEpoch.Value, _timeProvider.GetUtcNow().AddMilliseconds(GetEpochCacheTtlMs()));
+        _epochCache[EpochKeyPrefix] = (newEpoch.Value, _timeProvider.GetUtcNow().AddMilliseconds(GetEpochCacheTtlMs()));
 
         if (_eventBus != null)
         {
             try
             {
-                await _eventBus.PublishAsync(InvalidationChannel, tenantId.Value, ct).ConfigureAwait(false);
+                await _eventBus.PublishAsync(InvalidationChannel, ct).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -293,12 +293,12 @@ public sealed class AccessProfileCache : IAccessProfileCache, IGovernanceCacheIn
             }
         }
 
-        if (_epochCache.TryGetValue(tenantId.Value, out var cached) && cached.ExpiresAt > now)
+        if (_epochCache.TryGetValue(EpochKeyPrefix, out var cached) && cached.ExpiresAt > now)
         {
             return cached.Epoch;
         }
 
-        var storeKey = $"{EpochKeyPrefix}{tenantId.Value}";
+        var storeKey = $"{EpochKeyPrefix}";
         var epoch = await _clusterState!.GetAsync<long>(storeKey, ct).ConfigureAwait(false);
         if (epoch == 0)
         {
@@ -308,14 +308,13 @@ public sealed class AccessProfileCache : IAccessProfileCache, IGovernanceCacheIn
         }
 
         ObserveEpoch(epoch);
-        _epochCache[tenantId.Value] = (epoch, now.AddMilliseconds(GetEpochCacheTtlMs()));
+        _epochCache[EpochKeyPrefix] = (epoch, now.AddMilliseconds(GetEpochCacheTtlMs()));
         return epoch;
     }
 
     private void ObserveEpoch(long epoch)
     {
         _epochWatermark.AddOrUpdate(
-            tenant,
             _ => (epoch, 0),
             (_, mark) =>
             {
@@ -333,19 +332,6 @@ public sealed class AccessProfileCache : IAccessProfileCache, IGovernanceCacheIn
     {
         var configured = _options?.Value?.Caching?.L1MemoryCache?.AccessProfileEpochCacheMilliseconds ?? 1000;
         return Math.Clamp(configured, 0, 5000);
-    }
-
-    public void InvalidateTenant()
-    {
-        if (string.IsNullOrWhiteSpace(tenantId))
-        {
-            InvalidateAll();
-            return;
-        }
-
-        var normalized = tenantId.Trim();
-        _epochCache.TryRemove(normalized, out _);
-        _epochWatermark.AddOrUpdate(normalized, _ => (0, 1), (_, mark) => (mark.Last, mark.Generation + 1));
     }
 
     public void InvalidateAll()

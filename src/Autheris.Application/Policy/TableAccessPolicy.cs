@@ -45,8 +45,8 @@ public sealed record TableAccessQuery(
     /// <summary>Issue #1043: batch-prefetched consents (see <see cref="AccessRequest.ConsentPrefetch"/>).</summary>
     public ConsentBatchPrefetch? ConsentPrefetch { get; init; }
 
-    /// <summary>Batch-prefetched effective tenant access policy (see <see cref="AccessRequest.TenantPolicyPrefetch"/>).</summary>
-    public TenantPolicyPrefetch? TenantPolicyPrefetch { get; init; }
+    /// <summary>Batch-prefetched effective tenant access policy (see <see cref="AccessRequest.AccessPolicyPrefetch"/>).</summary>
+    public AccessPolicyPrefetch? AccessPolicyPrefetch { get; init; }
 
     /// <summary>Issue #1047: only <see cref="TableAccessDecision.IsAllowed"/> is used (see <see cref="AccessRequest.AllowOnly"/>).</summary>
     public bool AllowOnly { get; init; }
@@ -204,7 +204,7 @@ public sealed partial class TableAccessPolicy
         IReadOnlyList<TableMetadata> tables,
         CancellationToken ct)
     {
-        if (_classificationResolver is not { HasRepository: true } || string.IsNullOrWhiteSpace(tenant.Value) || _options.IsConsentBypassed)
+        if (_classificationResolver is not { HasRepository: true } || string.IsNullOrWhiteSpace() || _options.IsConsentBypassed)
         {
             return null;
         }

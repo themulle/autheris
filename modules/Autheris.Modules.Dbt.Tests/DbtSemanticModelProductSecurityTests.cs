@@ -203,7 +203,7 @@ public sealed class DbtSemanticModelProductSecurityTests
         private readonly InMemoryOutbox _outbox = new();
         public RecordingOwnership Ownership { get; }
         public InMemorySemanticCatalog Catalog { get; }
-        public SemanticTenancy Tenancy { get; }
+        public SemanticCatalogScope Tenancy { get; }
         public DbtSemanticManifestIngestionService Service { get; }
         public ITableMetadataRepository Tables => _tables;
         public IDataProductRepository Products => _products;
@@ -215,7 +215,7 @@ public sealed class DbtSemanticModelProductSecurityTests
             var opts = new GatewayOptions { Tenancy = TenancyShape.Multi.Options() };
             var wrappedOpts = Microsoft.Extensions.Options.Options.Create(opts);
             Catalog = new InMemorySemanticCatalog(wrappedOpts);
-            Tenancy = new SemanticTenancy();
+            Tenancy = SemanticCatalogScope.Instance;
             Ownership = new RecordingOwnership(ownedByActor ?? []);
             var capabilities = new GovernanceCapabilities(productRepository: _products);
             var authority = new ProductAuthorityService(

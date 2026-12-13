@@ -354,7 +354,7 @@ public sealed class Issue1097RuntimeAuthAndAtomicityTests
 
         var callsBeforeBump = Volatile.Read(ref resolveCalls);
         epochStore.Bump();
-        epochProvider.InvalidateTenant();
+        epochProvider.InvalidateAll();
         await WaitHelper.WaitUntil(() => Volatile.Read(ref resolveCalls) > callsBeforeBump, TimeSpan.FromSeconds(3));
 
         keepAliveChannel.Publish(new CdcEvent("e-2", orders, CdcOperation.Insert, null, new Dictionary<string, object?> { ["id"] = 2 }, DateTimeOffset.UtcNow));

@@ -108,7 +108,7 @@ internal static class DiscoveryProcedureResolver
     }
 
     private static IReadOnlyList<TableIdentifier>? ProductObjects(ProcedureDefinition definition) =>
-        tenant is { Value: { Length: > 0 } } t
+        true
             ? [Autheris.Application.Products.ProductSource.ObjectOf(definition.ProductSchema!.Trim().ToLowerInvariant(), definition.Name.ToLowerInvariant())]
             : null;
 
@@ -223,7 +223,7 @@ internal static class DiscoveryProcedureResolver
         var ownersTask = ownershipRepository is null
             ? Task.FromResult<IReadOnlyDictionary<TableIdentifier, IReadOnlyList<ContainerOwnerEntry>>>(
                 new Dictionary<TableIdentifier, IReadOnlyList<ContainerOwnerEntry>>())
-            : ownershipRepository.GetDataOwnersForTablesInTenantAsync(distinctIds.ToList(), ct);
+            : ownershipRepository.GetDataOwnersForTablesAsync(distinctIds.ToList(), ct);
 
         await Task.WhenAll(decisionsTask, ownersTask).ConfigureAwait(false);
 

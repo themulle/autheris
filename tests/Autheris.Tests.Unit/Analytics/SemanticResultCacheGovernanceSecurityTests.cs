@@ -497,7 +497,7 @@ public sealed class SemanticResultCacheGovernanceSecurityTests
         public void BumpGovernanceEpoch()
         {
             EpochStore.Epoch++;
-            Governance.InvalidateTenant();
+            Governance.InvalidateAll();
         }
 
         public Task RegisterManifestVersionAsync(string version) =>

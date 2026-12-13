@@ -101,7 +101,7 @@ public sealed class GrantRecordExportService(
             .ConfigureAwait(false);
 
         var correlated = auditEntries
-            .Where(e => e.TenantId == tenantId && ContainsGrantReference(e.EffectiveDetailsJson, grantId))
+            .Where(e => ContainsGrantReference(e.EffectiveDetailsJson, grantId))
             .Select(e => new GrantRecordAuditEntry(
                 e.Id,
                 e.OccurredAt,
@@ -294,7 +294,7 @@ public sealed class GrantRecordExportService(
     {
         foreach (var r in records)
         {
-            if (!string.Equals(r.TenantId, expectedTenantId, StringComparison.Ordinal))
+            if (!string.Equals(StringComparison.Ordinal))
             {
                 return new GrantChainVerificationResult(false, 0, 0, GrantRecordChain.GenesisHash, r.Seq, "Grant record tenant mismatch.");
             }
@@ -312,7 +312,7 @@ public sealed class GrantRecordExportService(
         foreach (var r in records)
         {
             string? reason = null;
-            if (!string.Equals(r.TenantId, expectedTenantId, StringComparison.Ordinal))
+            if (!string.Equals(StringComparison.Ordinal))
             {
                 reason = "Grant record tenant mismatch.";
             }

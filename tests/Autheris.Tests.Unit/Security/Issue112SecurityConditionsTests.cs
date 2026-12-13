@@ -244,8 +244,8 @@ public sealed class Issue112SecurityConditionsTests
     {
         tenantA.ShouldNotBe(tenantB);
 
-        var schemaA = SemanticVirtualTables.TenantSchema();
-        var schemaB = SemanticVirtualTables.TenantSchema();
+        var schemaA = SemanticVirtualTables.DomainSchema();
+        var schemaB = SemanticVirtualTables.DomainSchema();
         schemaA.ShouldNotBe(schemaB);
     }
 
@@ -268,10 +268,10 @@ public sealed class Issue112SecurityConditionsTests
         var validTable = new TableMetadata
         {
             Identifier = SemanticVirtualTables.IdentifierFor("model1"),
-            Table = new Table { DocumentationSource = "dbt", SchemaName = SemanticVirtualTables.TenantSchema() }
+            Table = new Table { DocumentationSource = "dbt", SchemaName = SemanticVirtualTables.DomainSchema() }
         };
-        SemanticVirtualTables.BelongsToTenant(validTable).ShouldBeTrue();
-        SemanticVirtualTables.BelongsToTenant(validTable).ShouldBeFalse();
+        SemanticVirtualTables.BelongsToDomain(validTable).ShouldBeTrue();
+        SemanticVirtualTables.BelongsToDomain(validTable).ShouldBeFalse();
     }
 
     [Fact]

@@ -186,7 +186,7 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
             userSid = "anonymous";
         }
 
-        if (!_memos.TryGetValue($"{operationId}|{tenant}|{userSid}", out var memo))
+        if (!_memos.TryGetValue($"{operationId}|{userSid}", out var memo))
         {
             return [];
         }
@@ -197,7 +197,7 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
         var treeAccess = new Dictionary<TableIdentifier, TreeTableAccess>();
         foreach (var table in columnsByTable.Keys)
         {
-            if (!memo.AccessByTable.TryGetValue((table, tenant, userSid), out var access) || !access.Decision.IsAllowed)
+            if (!memo.AccessByTable.TryGetValue((table, userSid), out var access) || !access.Decision.IsAllowed)
             {
                 return [];
             }
@@ -281,7 +281,7 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
             userSid = "anonymous";
         }
 
-        var memoKey = $"{operationId}|{tenant}|{userSid}";
+        var memoKey = $"{operationId}|{userSid}";
         var memo = _memos.GetOrAdd(memoKey, _ => new OperationMemo());
 
         var maxRows = _options.GraphQL?.MaxResponseRows > 0 ? _options.GraphQL.MaxResponseRows : 1000;
@@ -431,7 +431,6 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
         foreach (var tableId in sameSourceTables)
         {
             var access = resolved[tableId];
-            var tenantColumn = TenantColumnScope.Require(access.Metadata, _options.DataSources);
             treeAccess[tableId] = new TreeTableAccess(access.Metadata, access.Decision, tenantColumn);
         }
 
@@ -446,11 +445,6 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
                 && access.Decision.RowPolicy is Autheris.Application.Policy.PolicyPredicateRowPolicy
                 && _securedSourceBuilder is not null)
             {
-                // SQLA-06 follow-up: built per request from this table's own decision and tenant (C2, C9). F6: the tenant is the root's tenant.
-                if (access.Tenant != rootAccess.Tenant)
-                {
-                    throw new GatewaySecurityException("The row policy of this table is not supported in tree queries.", "TREE_ROW_POLICY_UNSUPPORTED");
-                }
 
                 var securedSource = await _securedSourceBuilder.BuildAsync(access, sourceName, dialect, ct).ConfigureAwait(false);
                 treeAccess[tableId] = treeAccess[tableId] with { SecuredSource = securedSource };
@@ -490,7 +484,6 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
         var node = JsonNode.Parse(json) ?? new JsonArray();
         foreach (var hmac in compiled.HmacColumns)
         {
-            var rule = MaskingRule.CreateTenantScopedHmacRule(hmac.Rule, _options.DataMasking?.HmacKeyId);
             Pseudonymize(node, hmac.Path, 0, hmac.Column, rule);
         }
 
@@ -537,7 +530,7 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
         {
             userSid = "anonymous";
         }
-        var key = (table, tenant, userSid);
+        var key = (table, userSid);
 
         if (memo.AccessByTable.TryGetValue(key, out var cached))
         {
@@ -564,7 +557,7 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
     private async Task AuditOnceAsync(OperationMemo memo, ResolvedTableAccess access, TableIdentifier table, CancellationToken ct)
     {
         var userSid = string.IsNullOrWhiteSpace(access.UserSid.Value) ? "anonymous" : access.UserSid.Value;
-        var auditKey = (table, tenant, userSid, access.Decision.IsAllowed);
+        var auditKey = (table, userSid, access.Decision.IsAllowed);
 
         if (!memo.Audited.TryAdd(auditKey, 1))
         {

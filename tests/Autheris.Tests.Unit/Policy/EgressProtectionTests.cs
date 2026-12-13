@@ -151,7 +151,7 @@ public sealed partial class EgressProtectionTests
         var syncLock = new Lock();
 
         epochStore.Epoch = 2;
-        epochProvider.InvalidateTenant();
+        epochProvider.InvalidateAll();
         await Subscription.PollEpochChangeAsync(
             streamCts,
             epochProvider,
@@ -277,7 +277,7 @@ public sealed partial class EgressProtectionTests
         var keyEpoch1 = CompileCacheKey.Material(req1, "SELECT id FROM dbo.orders", DialectCapabilityTable.Default.Get(TargetSqlDialect.PostgreSql));
 
         epochStore.Epoch = 2;
-        epochProvider.InvalidateTenant();
+        epochProvider.InvalidateAll();
 
         var pol2 = await factory.CreateAsync(inputA1, CancellationToken.None);
         var req2 = CompileRequestFactory.Create(pol2, TargetSqlDialect.PostgreSql, new WebSqlOptions(), false, 10, new HashSet<string>());
@@ -346,9 +346,9 @@ public sealed partial class EgressProtectionTests
 
     private sealed class StubPolicyProvider : IAccessPolicySettingsProvider
     {
-        public Task<TenantAccessPolicy> GetEffectiveAsync(CancellationToken ct = default)
-            => Task.FromResult(TenantAccessPolicy.FromDeploymentDefaults(new AccessPolicyOptions()));
-        public Task<AccessPolicyUpdateResult> UpdateAsync(TenantAccessPolicyUpdate update, int expectedVersion, Sid actor, bool dryRun = false, CancellationToken ct = default)
+        public Task<AccessPolicy> GetEffectiveAsync(CancellationToken ct = default)
+            => Task.FromResult(AccessPolicy.FromDeploymentDefaults(new AccessPolicyOptions()));
+        public Task<AccessPolicyUpdateResult> UpdateAsync(AccessPolicyUpdate update, int expectedVersion, Sid actor, bool dryRun = false, CancellationToken ct = default)
             => throw new NotSupportedException();
     }
 

@@ -21,8 +21,7 @@ public static class CallerScopeDiagnostics
     public static void ReportIfClaimlessAdmin(ILogger logger, ClaimsPrincipal? user, CallerScope scope, long? nowTicks = null)
     {
         ArgumentNullException.ThrowIfNull(logger);
-        if (scope != CallerScope.None || user?.Identity?.IsAuthenticated != true || user.GetUserSid() == null ||
-            TenantClaimReader.Read(user).Kind != ClaimTenantKind.Absent || !CallerScopeResolver.HoldsGovernanceAdminRole(user))
+        if (scope != CallerScope.None || user?.Identity?.IsAuthenticated != true || user.GetUserSid() == null || !CallerScopeResolver.HoldsGovernanceAdminRole(user))
         {
             return;
         }

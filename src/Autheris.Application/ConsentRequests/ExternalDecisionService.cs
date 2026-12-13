@@ -23,7 +23,7 @@ public sealed class ExternalDecisionService(
         ArgumentNullException.ThrowIfNull(envelope);
 
         var request = await approvals.GetConsentRequestAsync(envelope.RequestId, ct).ConfigureAwait(false);
-        if (request is null || request.TenantId != tenant || request.ExternalSystemId != envelope.ExternalSystemId)
+        if (request is null || request.ExternalSystemId != envelope.ExternalSystemId)
         {
             throw new ConsentDecisionException("NOT_FOUND", "Permission request was not found.", 404);
         }

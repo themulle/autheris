@@ -340,7 +340,7 @@ public sealed class UsageReportService : IUsageReportService
         }
         while (cursor is not null);
 
-        return await RollUpRowsAsync(filter.Tenant.Value, null, allRows, tariffs, ct).ConfigureAwait(false);
+        return await RollUpRowsAsync(null, allRows, tariffs, ct).ConfigureAwait(false);
     }
 
     private async Task RecordRequiredAuditAsync(

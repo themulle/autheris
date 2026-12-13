@@ -140,7 +140,7 @@ public sealed class ODataMetricEntitySetTests
         {
             SemanticCatalog = catalog,
             MetricQueryService = metrics,
-            SemanticTenancy = new SemanticTenancy(),
+            SemanticCatalogScope = SemanticCatalogScope.Instance,
             RowLimits = limits ?? new ChannelRowLimitOptions()
         };
         return new Fixture(handler, metrics, execution);

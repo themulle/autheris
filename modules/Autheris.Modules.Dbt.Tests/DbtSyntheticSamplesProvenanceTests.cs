@@ -340,15 +340,15 @@ public sealed class DbtSyntheticSamplesProvenanceTests
 
     private sealed class StubPolicyProvider(bool serveImportSamples, bool quarantineSuspectedPii) : IAccessPolicySettingsProvider
     {
-        private readonly TenantAccessPolicy _policy = TenantAccessPolicy.FromDeploymentDefaults(
+        private readonly AccessPolicy _policy = AccessPolicy.FromDeploymentDefaults(
             new AccessPolicyOptions
             {
                 ServeImportSamples = serveImportSamples,
                 QuarantineSuspectedPiiSamples = quarantineSuspectedPii
             });
 
-        public Task<TenantAccessPolicy> GetEffectiveAsync(CancellationToken ct = default) => Task.FromResult(_policy);
-        public Task<AccessPolicyUpdateResult> UpdateAsync(TenantAccessPolicyUpdate update, int expectedVersion, Sid actor, bool dryRun = false, CancellationToken ct = default) => throw new NotImplementedException();
+        public Task<AccessPolicy> GetEffectiveAsync(CancellationToken ct = default) => Task.FromResult(_policy);
+        public Task<AccessPolicyUpdateResult> UpdateAsync(AccessPolicyUpdate update, int expectedVersion, Sid actor, bool dryRun = false, CancellationToken ct = default) => throw new NotImplementedException();
     }
 
     private sealed class AllowOwnershipRepo : IContainerOwnership

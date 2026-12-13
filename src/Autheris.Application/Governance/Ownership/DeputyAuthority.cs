@@ -73,7 +73,7 @@ public sealed class DeputyAuthority(
             foreach (var row in rows ?? [])
             {
                 // Re-check what the store filtered: tenant, window and the identity match itself. A relation of a person with itself is inert.
-                if (row.TenantId == tenant && row.IsActiveAt(now) &&
+                if (row.IsActiveAt(now) &&
                     (keys.Contains(row.DeputyKey) || (row.DeputyAltKey is { } alt && keys.Contains(alt))) &&
                     !keys.Contains(row.PrincipalKey) && !(row.PrincipalAltKey is { } palt && keys.Contains(palt)) &&
                     !await IsLockedAsync(row.DeputyRef, ct).ConfigureAwait(false))
@@ -94,7 +94,7 @@ public sealed class DeputyAuthority(
     public async ValueTask<bool> IsPrincipalOwnerMemberAsync(DeputyRelation relation, Sid ownerGroupSid, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(relation);
-        if (string.IsNullOrWhiteSpace(ownerGroupSid.Value) || relation.TenantId != tenant)
+        if (string.IsNullOrWhiteSpace(ownerGroupSid.Value))
         {
             return false;
         }
@@ -196,7 +196,7 @@ public sealed class DeputyAuthority(
     {
         if (caller is null || !caller.IsAuthenticated || caller.TenantClaimInvalid || caller.Principal is null ||
             string.IsNullOrWhiteSpace(caller.UserSid.Value) ||
-            string.IsNullOrWhiteSpace(tenant.Value) || TenantId.IsReserved(tenant) ||
+            string.IsNullOrWhiteSpace() || TenantId.IsReserved() ||
             AppOnlyPrincipal.Is(caller.Principal))
         {
             return false;
@@ -209,8 +209,7 @@ public sealed class DeputyAuthority(
             return false;
         }
 
-        return caller.ResolvedTenant is { } resolved &&
-               string.Equals(resolved.Value, tenant.Value, StringComparison.OrdinalIgnoreCase);
+        return string.Equals(resolved.Value, tenant.Value, StringComparison.OrdinalIgnoreCase);
     }
 }
 
@@ -226,7 +225,6 @@ public sealed class MemoizedDeputyAuthority(IDeputyAuthority inner) : IDeputyAut
 
     public async ValueTask<IReadOnlyList<DeputyRelation>> GetActiveRelationsAsync(SecurityPrincipalContext? caller, CancellationToken ct = default)
     {
-        var key = tenant.Value ?? string.Empty;
         if (!_relations.TryGetValue(key, out var relations))
         {
             relations = await inner.GetActiveRelationsAsync(caller, ct).ConfigureAwait(false);

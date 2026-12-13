@@ -148,7 +148,7 @@ public sealed class GrantExpiryHostedService : BackgroundService
     private async Task<int> SendDueRemindersAsync(DateTimeOffset now, CancellationToken ct)
     {
         var sent = 0;
-        var reminderCache = new Dictionary<TenantId, IReadOnlyList<int>>();
+        IReadOnlyList<int>? reminderCache = null;
         var cursor = _reminderCursor;
         for (var page = 0; page < MaxPagesPerSweep; page++)
         {
@@ -161,11 +161,7 @@ public sealed class GrantExpiryHostedService : BackgroundService
                     continue;
                 }
 
-                if (!reminderCache.TryGetValue(candidate.Consent.TenantId, out var reminderDays))
-                {
-                    reminderDays = await ResolveReminderDaysAsync(ct).ConfigureAwait(false);
-                    reminderCache[candidate.Consent.TenantId] = reminderDays;
-                }
+                var reminderDays = reminderCache ??= await ResolveReminderDaysAsync(ct).ConfigureAwait(false);
 
                 var stage = NextReminderStage(now, candidate.Consent.ValidTo, candidate.Consent.ExpiryNoticeStage, reminderDays);
                 if (stage > 0 && await _store.MarkReminderStageSentAsync(candidate, stage, now, ct).ConfigureAwait(false))
@@ -191,7 +187,7 @@ public sealed class GrantExpiryHostedService : BackgroundService
     private async Task<int> ExpireTimedOutRequestsAsync(DateTimeOffset now, CancellationToken ct)
     {
         var expired = 0;
-        var timeoutCache = new Dictionary<(TenantId Tenant, TableIdentifier Table), int>();
+        var timeoutCache = new Dictionary<TableIdentifier, int>();
         var cursor = _requestCursor;
         for (var page = 0; page < MaxPagesPerSweep; page++)
         {
@@ -199,7 +195,7 @@ public sealed class GrantExpiryHostedService : BackgroundService
                 now.AddDays(-MinRequestTimeoutDays), cursor, SweepPageSize, ct).ConfigureAwait(false);
             foreach (var request in requests)
             {
-                var key = (request.TenantId, request.TableIdentifier);
+                var key = request.TableIdentifier;
                 if (!timeoutCache.TryGetValue(key, out var timeoutDays))
                 {
                     var resolution = await _workflowRouter.ResolveForTableAsync(

@@ -67,7 +67,7 @@ public sealed partial class ExternalCatalogReader
             pageTables = candidates.GetRange(startIndex, takeCount);
             if (pageTables.Count > 0)
             {
-                var fetched = await _ownershipRepository.GetDataOwnersForTableMetadataInTenantAsync(
+                var fetched = await _ownershipRepository.GetDataOwnersForTableMetadataAsync(
                     pageTables, ct).ConfigureAwait(false);
                 foreach (var kv in fetched)
                 {
@@ -93,7 +93,7 @@ public sealed partial class ExternalCatalogReader
 
                 var chunkLen = Math.Min(windowSize, candidates.Count - offset);
                 var window = candidates.GetRange(offset, chunkLen);
-                var fetched = await _ownershipRepository.GetDataOwnersForTableMetadataInTenantAsync(
+                var fetched = await _ownershipRepository.GetDataOwnersForTableMetadataAsync(
                     window, ct).ConfigureAwait(false);
 
                 for (var i = 0; i < window.Count; i++)

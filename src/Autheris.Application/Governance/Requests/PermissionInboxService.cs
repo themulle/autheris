@@ -78,7 +78,7 @@ public sealed partial class PermissionInboxService(
         }
 
         var size = Math.Clamp(limit, 1, MaxPageSize);
-        if (!caller.IsAuthenticated || caller.TenantClaimInvalid || string.IsNullOrWhiteSpace(tenant.Value) || TenantId.IsReserved(tenant))
+        if (!caller.IsAuthenticated || caller.TenantClaimInvalid || string.IsNullOrWhiteSpace() || TenantId.IsReserved())
         {
             return new PermissionInboxPage([], null);
         }

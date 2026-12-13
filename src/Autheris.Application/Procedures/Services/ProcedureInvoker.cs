@@ -71,7 +71,7 @@ public sealed partial class ProcedureInvoker : IProcedureInvoker
             try
             {
                 // 1. Session settings + security context on the very same connection.
-                if (!TenantId.TryParse(security.TenantId, out var validatedTenantId))
+                if (!TenantId.TryParse(out var validatedTenantId))
                 {
                     throw new GatewayForbiddenException("Invalid tenant identity.");
                 }

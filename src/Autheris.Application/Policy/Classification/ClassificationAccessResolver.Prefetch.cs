@@ -88,8 +88,8 @@ public sealed partial class ClassificationAccessResolver
 
         var readAt = _timeProvider.GetUtcNow();
         var catalog = await LoadCatalogAsync(ct).ConfigureAwait(false);
-        var classifications = await _repository.GetColumnClassificationsBatchAsync(ids, tenantId, ct).ConfigureAwait(false);
-        var overrides = await _repository.GetColumnMaskOverridesBatchAsync(ids, tenantId, ct).ConfigureAwait(false);
+        var classifications = await _repository.GetColumnClassificationsBatchAsync(ids, ct).ConfigureAwait(false);
+        var overrides = await _repository.GetColumnMaskOverridesBatchAsync(ids, ct).ConfigureAwait(false);
         return new ColumnPolicyRowPrefetch(readAt, ids, classifications, overrides, catalog);
     }
 }

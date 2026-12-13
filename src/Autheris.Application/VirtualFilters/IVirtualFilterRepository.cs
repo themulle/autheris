@@ -15,8 +15,8 @@ public sealed record VirtualFilterChangeSet
 {
     public IReadOnlyList<VirtualFilter> SaveFilters { get; init; } = [];
     public IReadOnlyList<VirtualFilterAccessProfile> SaveProfiles { get; init; } = [];
-    public IReadOnlyList<(TenantId Tenant, string Name)> DeleteProfiles { get; init; } = [];
-    public IReadOnlyList<(TenantId Tenant, string Name)> DeleteFilters { get; init; } = [];
+    public IReadOnlyList<string> DeleteProfiles { get; init; } = [];
+    public IReadOnlyList<string> DeleteFilters { get; init; } = [];
 
     /// <summary>
     /// PERS-13: the snapshot generation the change was computed from. The store applies the change only while the stored generation

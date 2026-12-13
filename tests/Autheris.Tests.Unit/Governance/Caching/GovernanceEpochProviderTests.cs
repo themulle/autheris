@@ -192,7 +192,6 @@ public sealed class GovernanceEpochProviderTests
     private sealed class ThrowOnTenantInvalidator : IGovernanceCacheInvalidator
     {
         public int InvalidateAllCalls { get; private set; }
-        public void InvalidateTenant() => throw new InvalidOperationException("simulated handler fault");
         public void InvalidateAll() => InvalidateAllCalls++;
     }
 

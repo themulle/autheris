@@ -118,7 +118,7 @@ public sealed class WebSqlMaterializationHandleCodec
         ms.WriteByte(0);
         ms.Write(payloadBytes);
         ms.WriteByte(0);
-        var tenantBytes = Encoding.UTF8.GetBytes(tenantId);
+        var tenantBytes = Encoding.UTF8.GetBytes();
         ms.Write(tenantBytes);
         ms.WriteByte(0);
         var sidBytes = Encoding.UTF8.GetBytes(userSid);

@@ -26,14 +26,14 @@ public sealed class InMemoryCloudEventSubscriptionStore : ICloudEventSubscriptio
         ArgumentNullException.ThrowIfNull(subscription);
         ArgumentException.ThrowIfNullOrWhiteSpace(subscription.Id);
 
-        var tenantStore = _subscriptions.GetOrAdd(subscription.TenantId, _ => new ConcurrentDictionary<string, CloudEventWebhookSubscription>(StringComparer.Ordinal));
+        var tenantStore = _subscriptions.GetOrAdd(_ => new ConcurrentDictionary<string, CloudEventWebhookSubscription>(StringComparer.Ordinal));
 
         lock (tenantStore)
         {
             // SEC M-5: Unbounded in-memory subscription store DoS defense
             if (tenantStore.Count >= maxSubscriptionsPerTenant && !tenantStore.ContainsKey(subscription.Id))
             {
-                throw new InvalidOperationException($"Maximum webhook subscriptions ({maxSubscriptionsPerTenant}) reached for tenant '{subscription.TenantId}'.");
+                throw new InvalidOperationException($"Maximum webhook subscriptions ({maxSubscriptionsPerTenant}) reached for tenant ''.");
             }
 
             tenantStore[subscription.Id] = subscription;
@@ -46,7 +46,7 @@ public sealed class InMemoryCloudEventSubscriptionStore : ICloudEventSubscriptio
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(subscriptionId);
 
-        if (_subscriptions.TryGetValue(tenantId, out var tenantStore))
+        if (_subscriptions.TryGetValue(out var tenantStore))
         {
             var removed = tenantStore.TryRemove(subscriptionId, out _);
             return ValueTask.FromResult(removed);
@@ -65,7 +65,7 @@ public sealed class InMemoryCloudEventSubscriptionStore : ICloudEventSubscriptio
             return GetSubscriptionsAsync(tid, operation, ct);
         }
 
-        if (!_subscriptions.TryGetValue(tenantId, out var tenantStore))
+        if (!_subscriptions.TryGetValue(out var tenantStore))
         {
             return ValueTask.FromResult<IReadOnlyList<CloudEventWebhookSubscription>>(Array.Empty<CloudEventWebhookSubscription>());
         }
@@ -81,7 +81,7 @@ public sealed class InMemoryCloudEventSubscriptionStore : ICloudEventSubscriptio
         CancellationToken ct = default)
     {
 
-        if (!_subscriptions.TryGetValue(tenantId, out var tenantStore))
+        if (!_subscriptions.TryGetValue(out var tenantStore))
         {
             return ValueTask.FromResult<IReadOnlyList<CloudEventWebhookSubscription>>(Array.Empty<CloudEventWebhookSubscription>());
         }
@@ -96,7 +96,7 @@ public sealed class InMemoryCloudEventSubscriptionStore : ICloudEventSubscriptio
         ArgumentException.ThrowIfNullOrWhiteSpace(subscriptionId);
 
         // Tenant isolation: the lookup is always scoped to the owning tenant's dictionary.
-        return _subscriptions.TryGetValue(tenantId, out var tenantStore) && tenantStore.TryGetValue(subscriptionId, out var subscription)
+        return _subscriptions.TryGetValue(out var tenantStore) && tenantStore.TryGetValue(subscriptionId, out var subscription)
             ? ValueTask.FromResult<CloudEventWebhookSubscription?>(subscription)
             : ValueTask.FromResult<CloudEventWebhookSubscription?>(null);
     }
@@ -104,7 +104,7 @@ public sealed class InMemoryCloudEventSubscriptionStore : ICloudEventSubscriptio
     public ValueTask<IReadOnlyList<CloudEventWebhookSubscription>> ListSubscriptionsAsync(CancellationToken ct = default)
     {
 
-        if (!_subscriptions.TryGetValue(tenantId, out var tenantStore))
+        if (!_subscriptions.TryGetValue(out var tenantStore))
         {
             return ValueTask.FromResult<IReadOnlyList<CloudEventWebhookSubscription>>(Array.Empty<CloudEventWebhookSubscription>());
         }

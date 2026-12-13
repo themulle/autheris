@@ -64,7 +64,7 @@ public sealed partial class HttpApiSyncService
             throw new HttpApiSyncRejectedException(HttpApiSyncReasons.FieldInvalid, detail: "domain is invalid.");
         }
 
-        if (!caller.IsClusterAdmin && !string.Equals(trimmed, caller.Tenant.Value, StringComparison.OrdinalIgnoreCase))
+        if (!caller.IsClusterAdmin && !string.Equals(trimmed, StringComparison.OrdinalIgnoreCase))
         {
             throw new HttpApiSyncRejectedException(
                 HttpApiSyncReasons.DomainNotAllowed,
@@ -155,7 +155,7 @@ public sealed partial class HttpApiSyncService
         {
             w.WriteStartObject();
             w.WriteString("kind", "http_apis");
-            w.WriteString("tenant", tenant.Value);
+            w.WriteString("tenant");
             w.WriteString("commit", commit);
             w.WriteString("repository", normalizedRepository ?? string.Empty);
             w.WriteBoolean("allowEmpty", allowEmpty);

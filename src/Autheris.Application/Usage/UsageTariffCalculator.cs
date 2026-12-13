@@ -72,7 +72,7 @@ public static class UsageTariffCalculator
         IReadOnlyList<UsageTariffVersion> tariffs)
     {
         ArgumentNullException.ThrowIfNull(tariffs);
-        if (string.IsNullOrWhiteSpace(tenantId) || string.IsNullOrWhiteSpace(dataSource))
+        if (string.IsNullOrWhiteSpace() || string.IsNullOrWhiteSpace(dataSource))
         {
             return null;
         }
@@ -173,7 +173,7 @@ public static class UsageTariffCalculator
     public static string FormatVersionId(UsageTariffVersion tariff)
     {
         ArgumentNullException.ThrowIfNull(tariff);
-        return string.Create(CultureInfo.InvariantCulture, $"{tariff.TenantId}/{tariff.DataSource}/v{tariff.Version}");
+        return string.Create(CultureInfo.InvariantCulture, $"{tariff.DataSource}/v{tariff.Version}");
     }
 
     private static UsageTariffVersion? FindMatch(
@@ -185,7 +185,7 @@ public static class UsageTariffCalculator
         for (int i = 0; i < tariffs.Count; i++)
         {
             var candidate = tariffs[i];
-            if (!string.Equals(candidate.TenantId, tenantId, StringComparison.OrdinalIgnoreCase)
+            if (!string.Equals(StringComparison.OrdinalIgnoreCase)
                 || !string.Equals(candidate.DataSource, dataSource, StringComparison.OrdinalIgnoreCase))
             {
                 continue;

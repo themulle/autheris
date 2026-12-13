@@ -32,7 +32,7 @@ public sealed partial class PersistentSemanticCatalog : ISemanticCatalogService,
     private sealed record Snapshot(SemanticCatalogPartition Partition, string? ContentHash, DateTimeOffset CheckedAt);
 
     private readonly ISemanticManifestStore _store;
-    private readonly SemanticTenancy _tenancy;
+    private readonly SemanticCatalogScope _tenancy;
     private readonly ILogger<PersistentSemanticCatalog> _logger;
     private readonly TimeProvider _time;
     private readonly TimeSpan _ttl;
@@ -47,7 +47,7 @@ public sealed partial class PersistentSemanticCatalog : ISemanticCatalogService,
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
         ArgumentNullException.ThrowIfNull(options);
-        _tenancy = SemanticTenancy.FromOptions(gatewayOptions);
+        _tenancy = SemanticCatalogScope.Instance;
         _logger = logger ?? NullLogger<PersistentSemanticCatalog>.Instance;
         _time = timeProvider ?? TimeProvider.System;
         _ttl = TimeSpan.FromSeconds(Math.Clamp(options.Value.ManifestCacheSeconds, 0, SemanticOptions.MaxManifestCacheSeconds));
@@ -64,10 +64,6 @@ public sealed partial class PersistentSemanticCatalog : ISemanticCatalogService,
     public async Task RegisterManifestAsync(DbtSemanticManifest manifest, string? importedBy = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(manifest);
-        if (!_tenancy.TryMapKey())
-        {
-            throw new GatewayForbiddenException();
-        }
 
         var json = SemanticManifestJson.Serialize(manifest);
         var hash = SemanticManifestJson.ComputeHash(json);
@@ -119,10 +115,6 @@ version, hash, SemanticManifestJson.FormatVersion, manifest.SemanticModels.Count
 
     private async ValueTask<SemanticCatalogPartition> PartitionAsync(CancellationToken ct)
     {
-        if (!_tenancy.TryMapKey())
-        {
-            return SemanticCatalogPartition.Empty;
-        }
 
         var entry = _entries.GetOrAdd(key.Value, static _ => new TenantEntry());
         var current = entry.Current;

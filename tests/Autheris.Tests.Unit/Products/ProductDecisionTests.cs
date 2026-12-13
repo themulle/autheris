@@ -173,7 +173,7 @@ public sealed class ProductDecisionTests
     public async Task Product_catalog_object_uses_tenant_scoped_identity()
     {
         var product = await CreateProductAsync();
-        var schema = Autheris.Application.Catalog.Semantic.SemanticVirtualTables.TenantSchema();
+        var schema = Autheris.Application.Catalog.Semantic.SemanticVirtualTables.DomainSchema();
 
         product.Identifier.ShouldBe(new TableIdentifier("products", schema, "sales__orders_view"));
         ProductSource.CacheKey("sales", "orders_view").ShouldBe(product.Identifier);

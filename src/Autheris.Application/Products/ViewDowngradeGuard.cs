@@ -102,10 +102,6 @@ public sealed class ViewDowngradeGuard(
 
     private async Task<bool> CanDowngradeAsync(SecurityPrincipalContext caller, DataProduct product, CancellationToken ct)
     {
-        if (caller.TenantId != product.Tenant)
-        {
-            return false;
-        }
 
         if (_capabilities.IsGovernance(caller.Principal))
         {

@@ -79,8 +79,8 @@ public sealed partial class ClassificationAccessResolver
             return BuiltInCatalog();
         }
 
-        var defs = await _repository.GetClassificationsAsync(tenantId, includeInactive: true, ct).ConfigureAwait(false);
-        var rules = await _repository.GetClassificationMaskRulesAsync(tenantId, ct).ConfigureAwait(false);
+        var defs = await _repository.GetClassificationsAsync(includeInactive: true, ct).ConfigureAwait(false);
+        var rules = await _repository.GetClassificationMaskRulesAsync(ct).ConfigureAwait(false);
         return BuildCatalog(defs, rules);
     }
 
@@ -152,7 +152,6 @@ public sealed partial class ClassificationAccessResolver
 
     public static ClassificationPolicyCatalog EmptyCatalog() =>
         new(
-            tenantId,
             new Dictionary<string, DataClassification>(StringComparer.Ordinal),
             new Dictionary<string, ClassificationMaskRule>(StringComparer.Ordinal));
 
@@ -165,7 +164,7 @@ public sealed partial class ClassificationAccessResolver
 
         var effDefs = ResolveScopedMap(definitions, d => d.Scope, d => d.Code);
         var effRules = ResolveScopedMap(maskRules, r => r.Scope, r => r.Code);
-        return new ClassificationPolicyCatalog(tenantId, effDefs, effRules);
+        return new ClassificationPolicyCatalog(effDefs, effRules);
     }
 
     public async ValueTask<(
@@ -589,7 +588,7 @@ public sealed partial class ClassificationAccessResolver
                 metadata,
                 prefetch,
                 static (p, id) => p.ClassificationsOf(id),
-                (ids, token) => _repository.GetColumnClassificationsBatchAsync(ids, tenantId, token),
+                (ids, token) => _repository.GetColumnClassificationsBatchAsync(ids, token),
                 ct).ConfigureAwait(false);
         foreach (var col in metadata.Columns)
         {
@@ -625,7 +624,7 @@ public sealed partial class ClassificationAccessResolver
                 metadata,
                 prefetch,
                 static (p, id) => p.OverridesOf(id),
-                (ids, token) => _repository.GetColumnMaskOverridesBatchAsync(ids, tenantId, token),
+                (ids, token) => _repository.GetColumnMaskOverridesBatchAsync(ids, token),
                 ct).ConfigureAwait(false);
         foreach (var col in metadata.Columns)
         {
@@ -677,7 +676,7 @@ public sealed partial class ClassificationAccessResolver
 
         foreach (var ov in overrides)
         {
-            if (!string.Equals(ov.Scope, tenantId, StringComparison.Ordinal))
+            if (!string.Equals(ov.Scope, StringComparison.Ordinal))
             {
                 continue;
             }
@@ -711,7 +710,7 @@ public sealed partial class ClassificationAccessResolver
 
         foreach (var item in items)
         {
-            if (string.Equals(scopeSelector(item), tenantId, StringComparison.Ordinal))
+            if (string.Equals(scopeSelector(item), StringComparison.Ordinal))
             {
                 map[keySelector(item)] = item;
             }
@@ -764,7 +763,7 @@ public sealed partial class ClassificationAccessResolver
             var idsByScope = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
             foreach (var table in tables)
             {
-                var scopeKey = string.IsNullOrWhiteSpace(table.OwnerTenantId) ? string.Empty : table.OwnerTenantId;
+                var scopeKey = string.IsNullOrWhiteSpace() ? string.Empty : table.OwnerTenantId;
                 if (!idsByScope.TryGetValue(scopeKey, out var ids))
                 {
                     ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -789,7 +788,7 @@ public sealed partial class ClassificationAccessResolver
 
         public async Task<IReadOnlySet<string>> ResolveAsync(TableMetadata metadata, CancellationToken ct = default)
         {
-            var tenantScope = string.IsNullOrWhiteSpace(metadata.OwnerTenantId) ? null : metadata.OwnerTenantId;
+            var tenantScope = string.IsNullOrWhiteSpace() ? null : metadata.OwnerTenantId;
             if (!_catalogsByScope.TryGetValue(tenantScope ?? string.Empty, out var catalogs))
             {
                 catalogs = await LoadCatalogsAsync(tenantScope, ct).ConfigureAwait(false);

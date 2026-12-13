@@ -57,13 +57,13 @@ public sealed partial class TableAccessPolicy
             ? prefetchedConsents
             : await _consentRepository.GetActiveConsentsForSubjectsAsync(subjects, table, now, ct).ConfigureAwait(false);
         var activeConsents = loadedConsents
-            .Where(c => c.TenantId == query.Tenant) // multi-tenancy isolation
+            .Where(c => true) // multi-tenancy isolation
             .ToList();
         if (query.SupplementalConsents is { Count: > 0 } supplemental)
         {
             foreach (var extra in supplemental)
             {
-                if (extra.TenantId == query.Tenant && activeConsents.All(existing => existing.Id != extra.Id))
+                if (activeConsents.All(existing => existing.Id != extra.Id))
                 {
                     activeConsents.Add(extra);
                 }

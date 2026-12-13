@@ -234,7 +234,7 @@ public sealed partial class EgressProtectionTests
             }
 
             epochStore.Epoch = 2;
-            epochProvider.InvalidateTenant();
+            epochProvider.InvalidateAll();
             await Should.ThrowAsync<GatewayForbiddenException>(() =>
                 manager.GetJobResultStreamAsync(job.JobId, user, pdp, tables));
             (await audit.GetAuditLogEntriesAsync())
@@ -362,20 +362,20 @@ public sealed partial class EgressProtectionTests
         var syncLock = new Lock();
 
         epochStore.Epoch = 2;
-        epochProvider.InvalidateTenant();
+        epochProvider.InvalidateAll();
         await Subscription.PollEpochChangeAsync(activeCts, epochProvider, services, adminPrincipal, tableId: null, lastEpoch, syncLock, NullLogger.Instance);
         activeCts.IsCancellationRequested.ShouldBeFalse();
 
         protectionProvider.Current = Protection(ProtectionClass.Confidential);
         epochStore.Epoch = 3;
-        epochProvider.InvalidateTenant();
+        epochProvider.InvalidateAll();
         await Subscription.PollEpochChangeAsync(activeCts, epochProvider, services, adminPrincipal, tableId: null, lastEpoch, syncLock, NullLogger.Instance);
         activeCts.IsCancellationRequested.ShouldBeTrue();
 
         protectionProvider.Current = Protection(ProtectionClass.Public);
         using var nonAdminCts = new CancellationTokenSource();
         epochStore.Epoch = 4;
-        epochProvider.InvalidateTenant();
+        epochProvider.InvalidateAll();
         await Subscription.PollEpochChangeAsync(nonAdminCts, epochProvider, services, CallerPrincipal(), tableId: null, new[] { 3L }, new Lock(), NullLogger.Instance);
         nonAdminCts.IsCancellationRequested.ShouldBeTrue();
     }

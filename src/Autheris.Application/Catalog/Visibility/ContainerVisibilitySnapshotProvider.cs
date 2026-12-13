@@ -18,7 +18,7 @@ namespace Autheris.Application.Catalog.Visibility;
 public interface IContainerVisibilitySnapshotProvider
 {
     /// <summary>Never throws; a failure answers <see cref="ContainerVisibilitySnapshot.Unavailable"/> (fail-closed).</summary>
-    ValueTask<ContainerVisibilitySnapshot> GetAsync(TenantId tenant, ClaimsPrincipal principal, CancellationToken ct = default);
+    ValueTask<ContainerVisibilitySnapshot> GetAsync(ClaimsPrincipal principal, CancellationToken ct = default);
 }
 
 /// <summary>
@@ -97,12 +97,12 @@ public sealed class ContainerVisibilitySnapshotProvider : IContainerVisibilitySn
             }
             else
             {
-                InvalidateTenant(tenantId);
+                InvalidateAll();
             }
         });
     }
 
-    public async ValueTask<ContainerVisibilitySnapshot> GetAsync(TenantId tenant, ClaimsPrincipal principal, CancellationToken ct = default)
+    public async ValueTask<ContainerVisibilitySnapshot> GetAsync(ClaimsPrincipal principal, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(principal);
 
@@ -110,8 +110,8 @@ public sealed class ContainerVisibilitySnapshotProvider : IContainerVisibilitySn
         bool isItAdmin;
         try
         {
-            isGovernance = _capabilities.IsGovernance(principal, tenant);
-            isItAdmin = _capabilities.IsItAdmin(principal, tenant);
+            isGovernance = _capabilities.IsGovernance(principal);
+            isItAdmin = _capabilities.IsItAdmin(principal);
         }
         catch (Exception) when (!ct.IsCancellationRequested)
         {
@@ -126,7 +126,7 @@ public sealed class ContainerVisibilitySnapshotProvider : IContainerVisibilitySn
         }
 
         var userSid = principal.GetUserSid();
-        if (string.IsNullOrWhiteSpace(tenant.Value) || (userSid is null && !isAppOnly))
+        if (string.IsNullOrWhiteSpace() || (userSid is null && !isAppOnly))
         {
             return ContainerVisibilitySnapshot.Unavailable(isGovernance, isItAdmin);
         }
@@ -140,12 +140,11 @@ public sealed class ContainerVisibilitySnapshotProvider : IContainerVisibilitySn
 
         try
         {
-            var tenantKey = tenant.Value;
             for (var attempt = 0; attempt < 2; attempt++)
             {
                 var startGlobalGen = Volatile.Read(ref _globalGeneration);
                 var startTenantGen = _tenantGenerations.GetValueOrDefault(tenantKey);
-                var epoch = await _epochProvider.GetEpochAsync(tenant, ct).ConfigureAwait(false);
+                var epoch = await _epochProvider.GetEpochAsync(ct).ConfigureAwait(false);
                 var key = new CacheKey(tenantKey, subjectKey, isGovernance, isItAdmin, groupsComplete, epoch);
 
                 if (_cache.TryGet(key, out var cached))
@@ -158,7 +157,7 @@ public sealed class ContainerVisibilitySnapshotProvider : IContainerVisibilitySn
                     _cache.TryRemove(key);
                 }
 
-                var entry = await LoadAsync(tenant, subjects, groupsComplete, isGovernance, isItAdmin, ct).ConfigureAwait(false);
+                var entry = await LoadAsync(subjects, groupsComplete, isGovernance, isItAdmin, ct).ConfigureAwait(false);
                 if (!IsSameGeneration(tenantKey, startGlobalGen, startTenantGen))
                 {
                     if (attempt == 0)
@@ -181,24 +180,6 @@ public sealed class ContainerVisibilitySnapshotProvider : IContainerVisibilitySn
         }
     }
 
-    public void InvalidateTenant(string tenantId)
-    {
-        if (string.IsNullOrWhiteSpace(tenantId))
-        {
-            InvalidateAll();
-            return;
-        }
-
-        _tenantGenerations.AddOrUpdate(tenantId, 1, static (_, g) => g + 1);
-        foreach (var key in _cache.Keys)
-        {
-            if (string.Equals(key.TenantId, tenantId, StringComparison.Ordinal))
-            {
-                _cache.TryRemove(key);
-            }
-        }
-    }
-
     public void InvalidateAll()
     {
         Interlocked.Increment(ref _globalGeneration);
@@ -217,7 +198,6 @@ public sealed class ContainerVisibilitySnapshotProvider : IContainerVisibilitySn
     }
 
     private async Task<Cached> LoadAsync(
-        TenantId tenant,
         List<Sid> subjects,
         bool groupsComplete,
         bool isGovernance,
@@ -227,7 +207,7 @@ public sealed class ContainerVisibilitySnapshotProvider : IContainerVisibilitySn
         var now = _time.GetUtcNow();
         var containers = new Dictionary<ContainerRef, ContainerInfo>();
 
-        var domains = await _domains.ListAsync(tenant, _maxContainers, 0, ct).ConfigureAwait(false);
+        var domains = await _domains.ListAsync(_maxContainers, 0, ct).ConfigureAwait(false);
         if (domains.Count >= _maxContainers)
         {
             // Truncated: containers beyond the bound are absent from the snapshot and therefore invisible (fail-closed).
@@ -236,10 +216,6 @@ public sealed class ContainerVisibilitySnapshotProvider : IContainerVisibilitySn
 
         foreach (var domain in domains)
         {
-            if (domain.Tenant != tenant)
-            {
-                continue;
-            }
 
             var reference = new ContainerRef(ContainerKind.Domain, domain.Id);
             containers[reference] = new ContainerInfo(
@@ -254,7 +230,7 @@ public sealed class ContainerVisibilitySnapshotProvider : IContainerVisibilitySn
 
         if (_products is not null)
         {
-            var products = await _products.ListProductsAsync(tenant, null, _maxContainers, ct).ConfigureAwait(false);
+            var products = await _products.ListProductsAsync(null, _maxContainers, ct).ConfigureAwait(false);
             if (products.Count >= _maxContainers)
             {
                 _logger.LogWarning("Catalog visibility read hit the data product bound ({Bound}); further products stay invisible.", _maxContainers);
@@ -262,10 +238,6 @@ public sealed class ContainerVisibilitySnapshotProvider : IContainerVisibilitySn
 
             foreach (var product in products)
             {
-                if (product.Tenant != tenant)
-                {
-                    continue;
-                }
 
                 var reference = new ContainerRef(ContainerKind.DataProduct, product.Id);
                 containers[reference] = new ContainerInfo(
@@ -286,10 +258,10 @@ public sealed class ContainerVisibilitySnapshotProvider : IContainerVisibilitySn
         // Degraded group resolution is never treated as "no groups": grants and ownership resolve to nothing.
         if (groupsComplete)
         {
-            var grants = await _catalogGrants.ListActiveForSubjectsAsync(tenant, subjects, now, ct).ConfigureAwait(false);
+            var grants = await _catalogGrants.ListActiveForSubjectsAsync(subjects, now, ct).ConfigureAwait(false);
             foreach (var grant in grants)
             {
-                if (grant.TenantId != tenant || !grant.IsActive(now))
+                if (!grant.IsActive(now))
                 {
                     continue;
                 }
@@ -307,13 +279,12 @@ public sealed class ContainerVisibilitySnapshotProvider : IContainerVisibilitySn
                 }
             }
 
-            var consents = await _consents.GetAllActiveConsentsForSubjectsAsync(subjects, null, now, tenant, ct).ConfigureAwait(false);
+            var consents = await _consents.GetAllActiveConsentsForSubjectsAsync(subjects, null, now, ct).ConfigureAwait(false);
             var dataGrantsTruncated = false;
             foreach (var consent in consents)
             {
                 if (consent.GrantKind == PermissionGrantKind.Data
                     && consent.Effect == ConsentEffect.Allow
-                    && consent.TenantId == tenant
                     && !consent.IsPatternGrant
                     && consent.IsActive(now, _grantLimits))
                 {
@@ -373,7 +344,7 @@ public sealed class ContainerVisibilitySnapshotProvider : IContainerVisibilitySn
         }
         else
         {
-            InvalidateTenant(change.TenantId);
+            InvalidateAll();
         }
     }
 }

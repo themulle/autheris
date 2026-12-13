@@ -704,7 +704,7 @@ public static partial class TreeSqlCompiler
         {
             var tenantColumn = metadata.GetColumn(plan.Access.TenantColumn)?.ColumnName
                 ?? throw new GatewayForbiddenException("Access denied.");
-            var tenantParam = context.AddParameter(plan.Access.TenantValue);
+            var tenantParam = context.AddParameter();
             where.Add(context.Dialect == DatabaseDialect.Databricks
                 ? $"CAST({target}.{Q(context, tenantColumn)} AS BINARY) = CAST({tenantParam} AS BINARY)"
                 : $"{target}.{Q(context, tenantColumn)} = {tenantParam}");

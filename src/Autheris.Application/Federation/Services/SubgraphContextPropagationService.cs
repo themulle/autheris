@@ -76,15 +76,10 @@ public sealed class SubgraphContextPropagationService : ISubgraphContextPropagat
             }
         }
 
-        // 4. Propagate Tenant ID
-        // DT-A-3: the tenant comes from the resolved request tenant or the stamped claim; no sentinel. Without one no tenant header is
-        // forwarded (the subgraph then rejects the call fail-closed).
-        var claimTenant = Autheris.Domain.Tenancy.TenantClaimReader.Read(principal);
-
-        if (!string.IsNullOrWhiteSpace(effectiveTenant))
+        if (!string.IsNullOrWhiteSpace())
         {
-            request.Headers.Remove(fedOptions.TenantHeaderName);
-            request.Headers.TryAddWithoutValidation(fedOptions.TenantHeaderName, effectiveTenant);
+            request.Headers.Remove();
+            request.Headers.TryAddWithoutValidation();
         }
 
         // 5. Propagate Correlation ID for W3C distributed tracing

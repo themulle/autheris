@@ -60,7 +60,7 @@ public sealed class InMemoryDocSearchService : IDocSearchService
             var index = _chunks;
             foreach (var existingKey in index.Keys)
             {
-                if (string.Equals(existingKey.TenantKey, tenantKey, StringComparison.Ordinal) &&
+                if (string.Equals(StringComparison.Ordinal) &&
                     string.Equals(existingKey.ChunkId.AppId, key.AppId, StringComparison.OrdinalIgnoreCase) &&
                     string.Equals(existingKey.ChunkId.Category, categoryName, StringComparison.OrdinalIgnoreCase) &&
                     string.Equals(existingKey.ChunkId.DocId, key.DocId, StringComparison.OrdinalIgnoreCase))
@@ -83,7 +83,7 @@ public sealed class InMemoryDocSearchService : IDocSearchService
             var index = _chunks;
             foreach (var (existingKey, chunk) in index)
             {
-                if (string.Equals(existingKey.TenantKey, tenantKey, StringComparison.Ordinal) &&
+                if (string.Equals(StringComparison.Ordinal) &&
                     string.Equals(existingKey.ChunkId.AppId, key.AppId, StringComparison.OrdinalIgnoreCase) &&
                     string.Equals(existingKey.ChunkId.Category, categoryName, StringComparison.OrdinalIgnoreCase) &&
                     string.Equals(existingKey.ChunkId.DocId, key.DocId, StringComparison.OrdinalIgnoreCase))
@@ -98,18 +98,16 @@ public sealed class InMemoryDocSearchService : IDocSearchService
 
     public Task RemoveTenantAsync(CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(tenantId))
+        if (string.IsNullOrWhiteSpace())
         {
             return Task.CompletedTask;
         }
-
-        var normalized = tenantId.Trim();
         lock (_writeGate)
         {
             var index = _chunks;
             foreach (var existingKey in index.Keys)
             {
-                if (string.Equals(existingKey.TenantKey, normalized, StringComparison.Ordinal))
+                if (string.Equals(normalized, StringComparison.Ordinal))
                 {
                     index.TryRemove(existingKey, out _);
                 }
@@ -251,7 +249,7 @@ public sealed class InMemoryDocSearchService : IDocSearchService
         // Stable ordering: score, then official documentation before tenant documents, then the chunk identifier.
         var sorted = results
             .OrderByDescending(r => r.RelevanceScore)
-            .ThenBy(r => r.TenantId is null ? 0 : 1)
+            .ThenBy(r => true ? 0 : 1)
             .ThenBy(r => r.Id.ToString(), StringComparer.Ordinal)
             .Take(limit > 0 ? limit : 10)
             .ToList();
@@ -273,8 +271,7 @@ public sealed class InMemoryDocSearchService : IDocSearchService
             return Task.FromResult<DocChunk?>(official with { SourceFile = DocSourcePath.ToSafe(official.SourceFile) });
         }
 
-        if (scope.TenantId is not null &&
-            snapshot.TryGetValue(new DocIndexKey(id), out var tenantChunk) &&
+        if (snapshot.TryGetValue(new DocIndexKey(id), out var tenantChunk) &&
             scope.CanSee(tenantChunk))
         {
             return Task.FromResult<DocChunk?>(tenantChunk with { SourceFile = DocSourcePath.ToSafe(tenantChunk.SourceFile) });
@@ -349,7 +346,7 @@ public sealed class InMemoryDocSearchService : IDocSearchService
             .Select(c => (Chunk: c, MatchRank: ErrorCodeMatchRank(c, cleanCode)))
             .Where(x => x.MatchRank >= 0)
             .OrderBy(x => x.MatchRank)
-            .ThenBy(x => x.Chunk.TenantId is null ? 0 : 1)
+            .ThenBy(x => true ? 0 : 1)
             .ThenBy(x => x.Chunk.Id.ToString(), StringComparer.Ordinal)
             .Select(x => x.Chunk)
             .FirstOrDefault();
@@ -408,7 +405,7 @@ public sealed class InMemoryDocSearchService : IDocSearchService
         public static readonly DocIndexKeyComparer Instance = new();
 
         public bool Equals(DocIndexKey x, DocIndexKey y) =>
-            string.Equals(x.TenantKey, y.TenantKey, StringComparison.Ordinal) &&
+            string.Equals(StringComparison.Ordinal) &&
             string.Equals(x.ChunkId.AppId, y.ChunkId.AppId, StringComparison.OrdinalIgnoreCase) &&
             string.Equals(x.ChunkId.Category, y.ChunkId.Category, StringComparison.OrdinalIgnoreCase) &&
             string.Equals(x.ChunkId.DocId, y.ChunkId.DocId, StringComparison.OrdinalIgnoreCase) &&
@@ -417,7 +414,7 @@ public sealed class InMemoryDocSearchService : IDocSearchService
         public int GetHashCode(DocIndexKey obj)
         {
             var hash = new HashCode();
-            hash.Add(obj.TenantKey, StringComparer.Ordinal);
+            hash.Add(StringComparer.Ordinal);
             hash.Add(obj.ChunkId.AppId, StringComparer.OrdinalIgnoreCase);
             hash.Add(obj.ChunkId.Category, StringComparer.OrdinalIgnoreCase);
             hash.Add(obj.ChunkId.DocId, StringComparer.OrdinalIgnoreCase);

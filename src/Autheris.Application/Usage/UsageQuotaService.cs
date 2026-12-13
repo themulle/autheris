@@ -23,7 +23,6 @@ public sealed class UsageQuotaService : IUsageQuotaService
     private readonly byte[]? _hmacKey;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<UsageQuotaService> _logger;
-    private readonly ConcurrentDictionary<TenantId, CachedTenantSnapshot> _snapshots = new();
     private long _lastHealthyFullRefreshTicks;
 
     public UsageQuotaService(
@@ -118,20 +117,18 @@ public sealed class UsageQuotaService : IUsageQuotaService
                 continue;
             }
 
-            if (string.Equals(quota.Tenant, "*", StringComparison.Ordinal))
+            if (string.Equals("*", StringComparison.Ordinal))
             {
                 hasWildcardTenant = true;
             }
-            else if (TenantId.TryParse(quota.Tenant, out var explicitTenant))
+            else if (TenantId.TryParse(out var explicitTenant))
             {
-                targetTenants.Add(explicitTenant);
             }
 
             if (quota.Scope == UsageQuotaScope.Tenant
                 && !string.Equals(quota.Subject, "*", StringComparison.Ordinal)
                 && TenantId.TryParse(quota.Subject, out var subjectTenant))
             {
-                targetTenants.Add(subjectTenant);
             }
         }
 
@@ -142,7 +139,6 @@ public sealed class UsageQuotaService : IUsageQuotaService
             {
                 foreach (var t in active)
                 {
-                    targetTenants.Add(t);
                 }
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -186,7 +182,7 @@ public sealed class UsageQuotaService : IUsageQuotaService
         TimeSpan staleness,
         out UsageQuotaTenantSnapshot snapshot)
     {
-        if (_snapshots.TryGetValue(tenant, out var cached) && now - cached.RefreshedAtUtc <= staleness)
+        if (_snapshots.TryGetValue(out var cached) && now - cached.RefreshedAtUtc <= staleness)
         {
             snapshot = cached.Snapshot;
             return true;
@@ -221,8 +217,8 @@ public sealed class UsageQuotaService : IUsageQuotaService
                 continue;
             }
 
-            if (!string.Equals(quota.Tenant, "*", StringComparison.Ordinal)
-                && !string.Equals(quota.Tenant, tenant.Value, StringComparison.Ordinal))
+            if (!string.Equals("*", StringComparison.Ordinal)
+                && !string.Equals(StringComparison.Ordinal))
             {
                 continue;
             }
@@ -257,7 +253,7 @@ public sealed class UsageQuotaService : IUsageQuotaService
                     || (!string.IsNullOrEmpty(quota.Subject) && new Sid(billingGroup).Equals(new Sid(quota.Subject)))),
             UsageQuotaScope.Tenant =>
                 string.Equals(quota.Subject, "*", StringComparison.Ordinal)
-                || string.Equals(quota.Subject, tenant.Value, StringComparison.Ordinal),
+                || string.Equals(quota.Subject, StringComparison.Ordinal),
             _ => false
         };
 

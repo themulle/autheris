@@ -623,7 +623,6 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
             }
 
             var colList = tableMeta.Columns.Select(c => c.ColumnName).ToList();
-            bool executableSqlTable = TenantColumnScope.IsExecutableSqlTable(tableMeta, out var tableDialect);
 
             TableAccessDecision decision = null!;
             if (!isDmlTarget)
@@ -654,7 +653,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
             }
 
             // Check order of the DML block: tenant column (every referenced executable SQL table), dependency set, write decision.
-            bool dmlWithoutTenantColumn = isDml && executableSqlTable && tableMeta.TenantColumnName is null;
+            bool dmlWithoutTenantColumn = isDml && executableSqlTable;
             if (dmlWithoutTenantColumn && !IsDmlTenantExempt(resolvedId, _options.Value.DataSources?.TenantColumnExemptTables))
             {
                 _logger?.LogWarning("WebSQL DML on table {Table} without a tenant column is refused.", target.FullName);

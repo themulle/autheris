@@ -62,7 +62,7 @@ public sealed class GovernanceNotificationDispatcher : IGovernanceNotificationDi
     {
         ArgumentNullException.ThrowIfNull(message);
 
-        var targetUrl = await ResolveTargetUrlAsync(message.TenantId, ct).ConfigureAwait(false);
+        var targetUrl = await ResolveTargetUrlAsync(ct).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(targetUrl))
         {
             return true;
@@ -72,8 +72,7 @@ public sealed class GovernanceNotificationDispatcher : IGovernanceNotificationDi
         {
             _logger?.LogWarning(
                 "Governance notification webhook skipped for event {EventType} in tenant {TenantId}: target URL rejected (HTTPS required).",
-                message.EventType,
-                message.TenantId);
+                message.EventType);
             await RecordFinalFailureAuditAsync(message, hostHash: null, statusCode: null, "INVALID_SCHEME_OR_URL", attempts: 0, ct).ConfigureAwait(false);
             return false;
         }
@@ -82,8 +81,7 @@ public sealed class GovernanceNotificationDispatcher : IGovernanceNotificationDi
         {
             _logger?.LogWarning(
                 "Governance notification HTTP client is unavailable for event {EventType} in tenant {TenantId}.",
-                message.EventType,
-                message.TenantId);
+                message.EventType);
             return false;
         }
 
@@ -162,7 +160,6 @@ public sealed class GovernanceNotificationDispatcher : IGovernanceNotificationDi
         _logger?.LogWarning(
             "Governance notification delivery failed for event {EventType} in tenant {TenantId} ({ErrorCode}, HTTP {StatusCode}) after {Attempts} attempt(s).",
             message.EventType,
-            message.TenantId,
             errorCode,
             lastStatusCode,
             attemptsMade);

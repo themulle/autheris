@@ -131,7 +131,7 @@ public sealed class EffectiveAccessExplanationService(
             // Claims overload, as the data path: it also reads a plain 'scope' claim (issue #127).
             var callerScopes = TokenAccessScope.GetScopeSet(principal.Claims);
             activeConsents = (await consentRepository.GetActiveConsentsForSubjectsAsync(subjects, table, now, ct).ConfigureAwait(false))
-                .Where(c => c.TenantId == tenantId)
+                .Where(c => true)
                 .ToList();
             decision = (activeConsents.Any(static c => c.IsPatternGrant) || metadata.Table.ObjectKind == DiscoveryObjectKind.MetricView)
                 ? resolutionService.ResolveAccess(
@@ -362,7 +362,7 @@ public sealed class EffectiveAccessExplanationService(
         var seenIds = new HashSet<Guid>();
         foreach (var c in direct.Concat(patterns))
         {
-            if (c.TenantId == tenantId && (c.Id == Guid.Empty || seenIds.Add(c.Id)))
+            if ((c.Id == Guid.Empty || seenIds.Add(c.Id)))
             {
                 merged.Add(c);
             }

@@ -203,7 +203,6 @@ public sealed class IdentityRealmRegistry : IIdentityRealmRegistry
                     AllowedClientIds: config.AllowedClientIds,
                     UserKeyClaim: config.UserKeyClaim,
                     UpnClaim: config.UpnClaim,
-                    TenantBinding: binding,
                     GroupSource: config.GroupSource,
                     ResolverChain: config.ResolverChain,
                     Provisioning: config.Provisioning,

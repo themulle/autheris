@@ -458,7 +458,7 @@ public sealed class KeysetCursorEncoder : IKeysetCursorEncoder
     private static string FormatContext(KeysetCursorContext context)
     {
         var sb = new StringBuilder("kc2");
-        AppendField(sb, context.TenantId);
+        AppendField(sb);
         AppendField(sb, context.DataSource?.ToLowerInvariant());
         AppendField(sb, context.Schema?.ToLowerInvariant());
         AppendField(sb, context.TableName?.ToLowerInvariant());

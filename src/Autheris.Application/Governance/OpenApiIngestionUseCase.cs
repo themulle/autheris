@@ -87,7 +87,7 @@ public sealed class OpenApiIngestionUseCase(IOpenApiIngestionService ingestionSe
         if (!string.IsNullOrWhiteSpace(domain))
         {
             var requestedDomain = domain.Trim();
-            if (!isClusterAdmin && !string.Equals(requestedDomain, callerTenant.Value, StringComparison.OrdinalIgnoreCase))
+            if (!isClusterAdmin && !string.Equals(requestedDomain, StringComparison.OrdinalIgnoreCase))
             {
                 return false;
             }

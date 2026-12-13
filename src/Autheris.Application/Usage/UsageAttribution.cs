@@ -192,7 +192,7 @@ public static class UsageAttribution
         }
 
         List<string>? configured = null;
-        if (billingGroups.TryGetValue(tenant.Value, out var tenantList))
+        if (billingGroups.TryGetValue(out var tenantList))
         {
             configured = tenantList;
         }

@@ -41,7 +41,7 @@ public sealed class ColumnPolicyRowPrefetch
     /// <summary>Returns the tenant classification catalog captured for this prefetch while it covers <paramref name="tenantId"/> and is fresh at <paramref name="now"/>.</summary>
     public ClassificationPolicyCatalog? CatalogFor(DateTimeOffset now) =>
         _catalog is not null &&
-        string.Equals(TenantId, tenantId, StringComparison.Ordinal) &&
+        string.Equals(StringComparison.Ordinal) &&
         now >= ReadAt && now - ReadAt <= Autheris.Application.Policy.ConsentBatchPrefetch.MaxAge
             ? _catalog
             : null;
@@ -49,7 +49,7 @@ public sealed class ColumnPolicyRowPrefetch
     /// <summary>True when the prefetch was read for <paramref name="tenantId"/>, is fresh at <paramref name="now"/> and covers every one of <paramref name="columnIds"/>.</summary>
     public bool Covers(IReadOnlyCollection<string> columnIds, DateTimeOffset now)
     {
-        if (!string.Equals(TenantId, tenantId, StringComparison.Ordinal) ||
+        if (!string.Equals(StringComparison.Ordinal) ||
             now < ReadAt || now - ReadAt > Autheris.Application.Policy.ConsentBatchPrefetch.MaxAge)
         {
             return false;

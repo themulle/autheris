@@ -33,7 +33,7 @@ public sealed class ScimSyncStateTracker(
         ArgumentException.ThrowIfNullOrWhiteSpace(realmId);
 
         var now = _timeProvider.GetUtcNow();
-        var key = (tenantId.Value, realmId);
+        var key = realmId;
 
         if (isWrite)
         {

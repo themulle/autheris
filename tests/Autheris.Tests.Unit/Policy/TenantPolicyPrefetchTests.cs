@@ -20,7 +20,7 @@ using Shouldly;
 using Xunit;
 
 /// <summary>
-/// The protection gate reads the tenant access policy once per batch of decisions (<see cref="TenantPolicyPrefetch"/>) instead of once
+/// The protection gate reads the tenant access policy once per batch of decisions (<see cref="AccessPolicyPrefetch"/>) instead of once
 /// per table. A prefetch is used only for its own tenant and within <see cref="ConsentBatchPrefetch.MaxAge"/>; otherwise the gate reads
 /// the provider as before.
 /// </summary>
@@ -32,12 +32,12 @@ public sealed class TenantPolicyPrefetchTests
     private static readonly Sid EmpGroupSid = new("S-1-5-21-EMP-1");
 
     // The caller is in the employee group: Internal only when the policy lists that group.
-    private static readonly TenantAccessPolicy WithEmployees = TenantAccessPolicy.FromDeploymentDefaults(new AccessPolicyOptions
+    private static readonly AccessPolicy WithEmployees = AccessPolicy.FromDeploymentDefaults(new AccessPolicyOptions
     {
         Internal = new InternalAccessPolicySettings { EmployeeGroupSids = [EmpGroupSid.Value] }
     });
 
-    private static readonly TenantAccessPolicy WithoutEmployees = TenantAccessPolicy.FromDeploymentDefaults(new AccessPolicyOptions());
+    private static readonly AccessPolicy WithoutEmployees = AccessPolicy.FromDeploymentDefaults(new AccessPolicyOptions());
 
     [Fact]
     public async Task Fresh_prefetch_of_the_caller_tenant_is_used_instead_of_the_provider()
@@ -99,8 +99,8 @@ public sealed class TenantPolicyPrefetchTests
         policy.ShouldBeSameAs(WithEmployees);
     }
 
-    private static Task<TenantPolicyPrefetch> LoadAsync(TenantAccessPolicy policy, DateTimeOffset readAt) =>
-        TenantPolicyPrefetch.LoadAsync(new CountingSettingsProvider(policy), readAt, CancellationToken.None);
+    private static Task<AccessPolicyPrefetch> LoadAsync(AccessPolicy policy, DateTimeOffset readAt) =>
+        AccessPolicyPrefetch.LoadAsync(new CountingSettingsProvider(policy), readAt, CancellationToken.None);
 
     private static TableAccessPolicy CreatePolicy(IAccessPolicySettingsProvider settings) =>
         new(
@@ -112,7 +112,7 @@ public sealed class TenantPolicyPrefetchTests
             protectionProvider: new InternalTableProtection(),
             accessPolicySettings: settings);
 
-    private static TableAccessQuery Query(TenantPolicyPrefetch prefetch) =>
+    private static TableAccessQuery Query(AccessPolicyPrefetch prefetch) =>
         new(
             CallerSid,
             new HashSet<Sid> { EmpGroupSid },
@@ -124,7 +124,7 @@ public sealed class TenantPolicyPrefetchTests
                 Columns = [new TableColumn { ColumnName = "id", DataType = "int" }]
             })
         {
-            TenantPolicyPrefetch = prefetch
+            AccessPolicyPrefetch = prefetch
         };
 
     private sealed class InternalTableProtection : IProtectionSnapshotProvider
@@ -140,17 +140,17 @@ public sealed class TenantPolicyPrefetchTests
                 Visibility: CatalogVisibilityMode.Open));
     }
 
-    private sealed class CountingSettingsProvider(TenantAccessPolicy policy) : IAccessPolicySettingsProvider
+    private sealed class CountingSettingsProvider(AccessPolicy policy) : IAccessPolicySettingsProvider
     {
         public int Calls { get; private set; }
 
-        public Task<TenantAccessPolicy> GetEffectiveAsync(CancellationToken ct = default)
+        public Task<AccessPolicy> GetEffectiveAsync(CancellationToken ct = default)
         {
             Calls++;
             return Task.FromResult(policy);
         }
 
-        public Task<AccessPolicyUpdateResult> UpdateAsync(TenantAccessPolicyUpdate update, int expectedVersion, Sid actor, bool dryRun = false, CancellationToken ct = default) =>
+        public Task<AccessPolicyUpdateResult> UpdateAsync(AccessPolicyUpdate update, int expectedVersion, Sid actor, bool dryRun = false, CancellationToken ct = default) =>
             throw new NotImplementedException();
     }
 }

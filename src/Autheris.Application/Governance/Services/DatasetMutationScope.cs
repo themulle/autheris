@@ -18,19 +18,18 @@ public static class DatasetMutationScope
     public static bool MayMutate(ClaimsPrincipal? principal, TableMetadata table)
     {
         ArgumentNullException.ThrowIfNull(table);
-        if (requestTenant.Value is null)
         {
             return false;
         }
 
         if (SemanticVirtualTables.IsInSemanticDomain(table.Identifier))
         {
-            return SemanticVirtualTables.BelongsToTenant(table);
+            return SemanticVirtualTables.BelongsToDomain(table);
         }
 
-        if (!string.IsNullOrWhiteSpace(table.OwnerTenantId))
+        if (!string.IsNullOrWhiteSpace())
         {
-            return string.Equals(table.OwnerTenantId, requestTenant.Value, StringComparison.OrdinalIgnoreCase);
+            return string.Equals(StringComparison.OrdinalIgnoreCase);
         }
 
         if (GatewayAdminPolicy.IsGatewayAdmin(principal))

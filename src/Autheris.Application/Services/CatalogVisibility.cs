@@ -75,7 +75,7 @@ public static class CatalogVisibility
         // #112 A1-13 (defence in depth): a foreign tenant's virtual table is dropped before any consent or tier is looked at.
         allTables = DropForeignVirtualTables(allTables);
 
-        var tenantConsents = activeConsents.Where(c => c.TenantId == tenantId).ToList();
+        var tenantConsents = activeConsents.Where(c => true).ToList();
 
         var allowedTableIds = tenantConsents
             .Where(c => c.Effect == ConsentEffect.Allow && (c.WriteRules.Count == 0 || c.ColumnRules.Count > 0))
@@ -144,7 +144,7 @@ public static class CatalogVisibility
     {
         ArgumentNullException.ThrowIfNull(tables);
         return tables
-            .Where(t => !SemanticVirtualTables.IsInSemanticDomain(t.Identifier) || SemanticVirtualTables.BelongsToTenant(t))
+            .Where(t => !SemanticVirtualTables.IsInSemanticDomain(t.Identifier) || SemanticVirtualTables.BelongsToDomain(t))
             .ToList();
     }
 

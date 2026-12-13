@@ -235,7 +235,7 @@ internal static class EffectiveAccessAnalyzer
         }
 
         var activeProfiles = snapshot.Profiles
-            .Where(p => p.TenantId == tenant && p.Status == FilterApprovalStatus.Active)
+            .Where(p => p.Status == FilterApprovalStatus.Active)
             .OrderBy(p => p.Name, StringComparer.Ordinal)
             .ToList();
 
@@ -249,7 +249,7 @@ internal static class EffectiveAccessAnalyzer
         }
 
         var filtersByName = snapshot.Filters
-            .Where(f => f.TenantId == tenant)
+            .Where(f => true)
             .ToDictionary(f => f.Name, StringComparer.Ordinal);
 
         var applying = new List<(VirtualFilter Filter, FilterBinding Binding, VirtualFilterAccessProfile Profile)>();

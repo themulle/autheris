@@ -57,7 +57,7 @@ public sealed class AccessPolicySettingsStore(
     private readonly IGovernanceWriteInvalidator _writeInvalidator = writeInvalidator ?? new GovernanceWriteInvalidator(changeNotifier: changeNotifier, timeProvider: timeProvider);
     private bool IsSqlServer => _dialect is SqlServerGovernanceDialect;
 
-    public async Task<StoredTenantAccessPolicy?> GetAsync(CancellationToken ct = default)
+    public async Task<StoredAccessPolicy?> GetAsync(CancellationToken ct = default)
     {
         await using var conn = await OpenAsync(ct).ConfigureAwait(false);
         await using var cmd = Cmd(conn, null, GetSql);
@@ -71,12 +71,12 @@ public sealed class AccessPolicySettingsStore(
         var version = reader.GetInt32(1);
         var updatedBy = reader.GetString(2);
         var updatedAt = reader.GetFieldValue<DateTimeOffset>(3);
-        var settings = JsonSerializer.Deserialize<TenantAccessPolicyUpdate>(json, JsonOptions) ?? new TenantAccessPolicyUpdate();
-        return new StoredTenantAccessPolicy(settings, version, updatedBy, updatedAt);
+        var settings = JsonSerializer.Deserialize<AccessPolicyUpdate>(json, JsonOptions) ?? new AccessPolicyUpdate();
+        return new StoredAccessPolicy(settings, version, updatedBy, updatedAt);
     }
 
     public async Task<AccessPolicyWriteResult> UpsertAsync(
-        TenantAccessPolicyUpdate settings,
+        AccessPolicyUpdate settings,
         int expectedVersion,
         Sid actor,
         CancellationToken ct = default)
@@ -98,7 +98,7 @@ public sealed class AccessPolicySettingsStore(
                         ("@updatedAt", now, DbType.DateTimeOffset));
                     await ins.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
                     var createdEpoch = await BumpEpochInTxAsync(conn, tx, now, ct).ConfigureAwait(false);
-                    var created = new StoredTenantAccessPolicy(settings, 1, actorValue, now);
+                    var created = new StoredAccessPolicy(settings, 1, actorValue, now);
                     return (true, (Result: new AccessPolicyWriteResult(AccessPolicyWriteStatus.Created, created), Epoch: createdEpoch));
                 }
 
@@ -111,7 +111,7 @@ public sealed class AccessPolicySettingsStore(
                 if (await upd.ExecuteNonQueryAsync(ct).ConfigureAwait(false) == 1)
                 {
                     var updatedEpoch = await BumpEpochInTxAsync(conn, tx, now, ct).ConfigureAwait(false);
-                    var updated = new StoredTenantAccessPolicy(settings, newVersion, actorValue, now);
+                    var updated = new StoredAccessPolicy(settings, newVersion, actorValue, now);
                     return (true, (Result: new AccessPolicyWriteResult(AccessPolicyWriteStatus.Updated, updated), Epoch: updatedEpoch));
                 }
 

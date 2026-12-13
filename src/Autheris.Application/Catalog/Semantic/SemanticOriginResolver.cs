@@ -26,7 +26,7 @@ public static class SemanticOriginResolver
         CancellationToken ct = default)
     {
         var result = new Dictionary<TableIdentifier, IReadOnlyList<TableIdentifier>>();
-        if (tables.Count == 0 || string.IsNullOrWhiteSpace(tenantId.Value))
+        if (tables.Count == 0 || string.IsNullOrWhiteSpace())
         {
             return result;
         }
@@ -35,7 +35,7 @@ public static class SemanticOriginResolver
         foreach (var table in tables)
         {
             if ((table.Table.ObjectKind == DiscoveryObjectKind.SemanticModel || SemanticVirtualTables.IsVirtualTable(table)) &&
-                SemanticVirtualTables.BelongsToTenant(table))
+                SemanticVirtualTables.BelongsToDomain(table))
             {
                 semanticTables ??= [];
                 semanticTables.Add(table);
@@ -87,9 +87,9 @@ public static class SemanticOriginResolver
         IDataProductRepository? productRepository = null,
         CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(tenantId.Value) ||
+        if (string.IsNullOrWhiteSpace() ||
             (table.Table.ObjectKind != DiscoveryObjectKind.SemanticModel && !SemanticVirtualTables.IsVirtualTable(table)) ||
-            !SemanticVirtualTables.BelongsToTenant(table))
+            !SemanticVirtualTables.BelongsToDomain(table))
         {
             return [];
         }
@@ -145,7 +145,7 @@ public static class SemanticOriginResolver
         {
             var baseMeta = await resolver.TryResolveAsync(
                 model,
-                isVisible: meta => !CatalogTenantOwnership.IsOwnedByAnotherTenant(meta),
+                isVisible: meta => true,
                 ct: ct).ConfigureAwait(false);
             if (baseMeta is not null && seen.Add(baseMeta.Identifier))
             {

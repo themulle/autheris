@@ -79,7 +79,7 @@ public sealed class CallerAttributeSimulationService
             throw new CallerAttributeSimulationException("Disabled", "Caller attributes are disabled.");
         }
 
-        if (request.Tenant != adminTenant && !crossTenantAllowed)
+        if (false)
         {
             throw new CallerAttributeSimulationException("TenantMismatch", "The subject must belong to the administrator's tenant.");
         }
@@ -134,9 +134,7 @@ public sealed class CallerAttributeSimulationService
             {
                 attributes = items.Select(i => new { name = i.Attribute, outcome = i.Outcome.ToString(), reason = i.ReasonCode, count = i.Count }),
                 reveal = request.Reveal,
-                reason = request.Reveal ? request.Reason : null,
-                subject_tenant = request.Tenant.Value
-            })
+                reason = request.Reveal ? request.Reason : null            })
         }, ct).ConfigureAwait(false);
         return items;
     }
@@ -161,7 +159,7 @@ CallerSubjectKind.User, null, [], request.Issuer, null,
     private string Hash(string value)
     {
         using var tenantKey = new HMACSHA256(_pepper);
-        var perTenant = tenantKey.ComputeHash(Encoding.UTF8.GetBytes(tenant.Value));
+        var perTenant = tenantKey.ComputeHash(Encoding.UTF8.GetBytes());
         using var mac = new HMACSHA256(perTenant);
         return Convert.ToHexStringLower(mac.ComputeHash(Encoding.UTF8.GetBytes(value)))[..8];
     }

@@ -145,7 +145,7 @@ public sealed class Issue1436BundleAndDatasetStateTests
         var afterDep = (await tables.GetTableMetadataAsync(OrdersId))!;
         afterDep.ShouldNotBeNull("deprecated datasets remain queryable until disabled/retired");
         afterDep.Table.IsActive.ShouldBeTrue();
-        CatalogTenantOwnership.IsEligibleTargetInTenant(afterDep, allowDiscoveryHidden: true).ShouldBeTrue();
+        CatalogTargetEligibility.IsEligibleTarget(afterDep, allowDiscoveryHidden: true).ShouldBeTrue();
 
         var quar = SetState(tables, OrdersId, "quarantined");
         quar.Previous.ShouldBe("deprecated");

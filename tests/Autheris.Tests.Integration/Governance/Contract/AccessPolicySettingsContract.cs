@@ -24,7 +24,7 @@ public abstract class AccessPolicySettingsContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
 
-        await Repo.UpsertAsync(new TenantAccessPolicyUpdate(MaxSelfGrantDays: 30), expectedVersion: 0, Alice);
+        await Repo.UpsertAsync(new AccessPolicyUpdate(MaxSelfGrantDays: 30), expectedVersion: 0, Alice);
 
         var loadedA = await Repo.GetAsync();
         var loadedB = await Repo.GetAsync();
@@ -40,8 +40,8 @@ public abstract class AccessPolicySettingsContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
 
-        await Repo.UpsertAsync(new TenantAccessPolicyUpdate(MaxSelfGrantDays: 45), expectedVersion: 0, Alice);
-        await Repo.UpsertAsync(new TenantAccessPolicyUpdate(MaxSelfGrantDays: 90), expectedVersion: 0, Bob);
+        await Repo.UpsertAsync(new AccessPolicyUpdate(MaxSelfGrantDays: 45), expectedVersion: 0, Alice);
+        await Repo.UpsertAsync(new AccessPolicyUpdate(MaxSelfGrantDays: 90), expectedVersion: 0, Bob);
 
         var a = await Repo.GetAsync();
         var b = await Repo.GetAsync();
@@ -60,8 +60,8 @@ public abstract class AccessPolicySettingsContract : GovernanceContractBase
 
         await Should.ThrowAsync<ArgumentException>(() => Repo.GetAsync());
         await Should.ThrowAsync<ArgumentException>(() => Repo.GetAsync());
-        await Should.ThrowAsync<ArgumentException>(() => Repo.UpsertAsync(new TenantAccessPolicyUpdate(), 0, Alice));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.UpsertAsync(new TenantAccessPolicyUpdate(), 0, Alice));
+        await Should.ThrowAsync<ArgumentException>(() => Repo.UpsertAsync(new AccessPolicyUpdate(), 0, Alice));
+        await Should.ThrowAsync<ArgumentException>(() => Repo.UpsertAsync(new AccessPolicyUpdate(), 0, Alice));
         await Should.ThrowAsync<ArgumentException>(() => Repo.DeleteIfVersionAsync(1));
         await Should.ThrowAsync<ArgumentException>(() => Repo.DeleteIfVersionAsync(1));
     }
@@ -73,21 +73,21 @@ public abstract class AccessPolicySettingsContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
 
         var created = await Repo.UpsertAsync(
-            new TenantAccessPolicyUpdate(MaxSelfGrantDays: 120, SelfGrantCeiling: ProtectionClass.Internal),
+            new AccessPolicyUpdate(MaxSelfGrantDays: 120, SelfGrantCeiling: ProtectionClass.Internal),
             expectedVersion: 0,
             Alice);
         created.Status.ShouldBe(AccessPolicyWriteStatus.Created);
         created.Stored!.Version.ShouldBe(1);
 
         var updated = await Repo.UpsertAsync(
-            new TenantAccessPolicyUpdate(MaxSelfGrantDays: 60, SelfGrantCeiling: ProtectionClass.Internal),
+            new AccessPolicyUpdate(MaxSelfGrantDays: 60, SelfGrantCeiling: ProtectionClass.Internal),
             expectedVersion: 1,
             Bob);
         updated.Status.ShouldBe(AccessPolicyWriteStatus.Updated);
         updated.Stored!.Version.ShouldBe(2);
 
         var stale = await Repo.UpsertAsync(
-            new TenantAccessPolicyUpdate(MaxSelfGrantDays: 10),
+            new AccessPolicyUpdate(MaxSelfGrantDays: 10),
             expectedVersion: 1,
             Bob);
         stale.Status.ShouldBe(AccessPolicyWriteStatus.Conflict);
@@ -104,8 +104,8 @@ public abstract class AccessPolicySettingsContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
 
         var results = await Task.WhenAll(
-            Repo.UpsertAsync(new TenantAccessPolicyUpdate(MaxSelfGrantDays: 30), 0, Alice),
-            Repo.UpsertAsync(new TenantAccessPolicyUpdate(MaxSelfGrantDays: 60), 0, Bob));
+            Repo.UpsertAsync(new AccessPolicyUpdate(MaxSelfGrantDays: 30), 0, Alice),
+            Repo.UpsertAsync(new AccessPolicyUpdate(MaxSelfGrantDays: 60), 0, Bob));
 
         results.Count(r => r.Status == AccessPolicyWriteStatus.Created).ShouldBe(1);
         results.Count(r => r.Status == AccessPolicyWriteStatus.Conflict).ShouldBe(1);
@@ -123,7 +123,7 @@ public abstract class AccessPolicySettingsContract : GovernanceContractBase
     public override async Task Page_size_above_cap_is_clamped_or_rejected()
     {
         if (!Store.IsAvailable) return;
-        await Repo.UpsertAsync(new TenantAccessPolicyUpdate(MaxPageSize: 250), 0, Alice);
+        await Repo.UpsertAsync(new AccessPolicyUpdate(MaxPageSize: 250), 0, Alice);
         var loaded = await Repo.GetAsync();
         loaded!.Settings.MaxPageSize.ShouldBe(250);
     }

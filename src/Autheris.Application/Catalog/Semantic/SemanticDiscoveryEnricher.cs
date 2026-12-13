@@ -26,8 +26,7 @@ public static class SemanticDiscoveryEnricher
 
         // 1. Semantic virtual table created by dbt semantic manifest import.
         if ((table.Table.ObjectKind == DiscoveryObjectKind.SemanticModel || SemanticVirtualTables.IsVirtualTable(table)) &&
-            semanticCatalog is not null &&
-            tenantId.Value is not null)
+            semanticCatalog is not null)
         {
             var model = await semanticCatalog.GetSemanticModelAsync(table.Identifier.TableName, ct).ConfigureAwait(false);
             if (model is null)

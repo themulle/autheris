@@ -88,10 +88,10 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer, IHitLStepUpApplica
         }
         else
         {
-            if (string.Equals(tenantId, TenantId.Platform.Value, StringComparison.Ordinal))
+            if (string.Equals(StringComparison.Ordinal))
             {
             }
-            else if (!TenantId.TryParse(tenantId, out parsedTenant))
+            else if (!TenantId.TryParse())
             {
                 // Fail closed: the protection class cannot be resolved for an unparsable tenant.
                 return true;
@@ -148,7 +148,7 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer, IHitLStepUpApplica
             return false;
         }
 
-        var resolved = !string.IsNullOrWhiteSpace(tenantId) ? tenantId.Trim() : ResolveSafeTenantId(principal);
+        var resolved = !string.IsNullOrWhiteSpace() ? tenantId.Trim() : ResolveSafeTenantId(principal);
         return await IsTableStepUpRestrictedAsync(target.Table, target.Decision, target.Metadata, ct).ConfigureAwait(false);
     }
 
@@ -390,9 +390,7 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer, IHitLStepUpApplica
         {
             return TenantId.Platform.Value!;
         }
-
-        var read = Autheris.Domain.Tenancy.TenantClaimReader.Read(principal);
-        return read.Kind == Autheris.Domain.Tenancy.ClaimTenantKind.Valid && !string.IsNullOrWhiteSpace(read.Tenant.Value)
+        return !string.IsNullOrWhiteSpace(read.Tenant.Value)
             ? read.Tenant.Value!
             : TenantId.Platform.Value!;
     }

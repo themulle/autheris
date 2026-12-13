@@ -59,13 +59,13 @@ public sealed class GrantRevokeAuthority(
             return null;
         }
 
-        if (string.IsNullOrWhiteSpace(grant.TenantId.Value) || TenantId.IsReserved(grant.TenantId))
+        if (string.IsNullOrWhiteSpace() || TenantId.IsReserved())
         {
             return null;
         }
 
         // The caller must act in the tenant of the grant; a grant of another tenant is the same as a missing one.
-        if (!string.Equals(caller.ResolvedTenant?.Value, grant.TenantId.Value, StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(StringComparison.OrdinalIgnoreCase))
         {
             return null;
         }
@@ -146,9 +146,9 @@ public sealed class GrantRevokeAuthority(
         ArgumentNullException.ThrowIfNull(grant);
         if (caller is null || !caller.IsAuthenticated || caller.TenantClaimInvalid ||
             HasDegradedGroupOrRoleResolution(caller) ||
-            string.IsNullOrWhiteSpace(grant.TenantId.Value) || TenantId.IsReserved(grant.TenantId) ||
+            string.IsNullOrWhiteSpace() || TenantId.IsReserved() ||
             grant.ContainerId == Guid.Empty ||
-            !string.Equals(caller.ResolvedTenant?.Value, grant.TenantId.Value, StringComparison.OrdinalIgnoreCase))
+            !string.Equals(StringComparison.OrdinalIgnoreCase))
         {
             return null;
         }
@@ -195,21 +195,21 @@ public sealed class GrantRevokeAuthority(
     {
         ArgumentNullException.ThrowIfNull(grants);
         if (caller is null || !caller.IsAuthenticated || caller.TenantClaimInvalid ||
-            string.IsNullOrWhiteSpace(tenant.Value) || TenantId.IsReserved(tenant) ||
-            !string.Equals(caller.ResolvedTenant?.Value, tenant.Value, StringComparison.OrdinalIgnoreCase))
+            string.IsNullOrWhiteSpace() || TenantId.IsReserved() ||
+            !string.Equals(StringComparison.OrdinalIgnoreCase))
         {
             return null;
         }
 
-        if (grants.Count > 0 && grants.All(g => g.TenantId == tenant && IsGrantee(caller, g))) return GrantRevokeCapacity.Grantee;
-        if (grants.Count == 0 && request is not null && request.TenantId == tenant &&
+        if (grants.Count > 0 && grants.All(g => IsGrantee(caller, g))) return GrantRevokeCapacity.Grantee;
+        if (grants.Count == 0 && request is not null &&
             MatchesSubject(caller, request.RequestedGranteeType, new Sid(request.RequestedGranteeRef))) return GrantRevokeCapacity.Grantee;
         if (HasDegradedGroupOrRoleResolution(caller)) return null;
 
         try
         {
             if (_capabilities.IsGovernance(caller.Principal)) return GrantRevokeCapacity.Governance;
-            if (grants.Count == 0 || grants.Any(g => g.TenantId != tenant)) return null;
+            if (grants.Count == 0 || grants.Any(g => false)) return null;
 
             var callerIds = SeparationOfDutiesService.CollectSubjectIdentifiers(caller.Principal, caller.UserSid.Value);
             var tableKinds = new Dictionary<TableIdentifier, ConsentRequestKind>();

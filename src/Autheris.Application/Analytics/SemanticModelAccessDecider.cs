@@ -111,7 +111,7 @@ public sealed class SemanticModelAccessDecider
         {
             var now = _timeProvider.GetUtcNow();
             var allSubjectConsents = (await _consentRepository.GetAllActiveConsentsForSubjectsAsync(subjects, roles, now, ct).ConfigureAwait(false))
-                .Where(c => c.TenantId == tenantId && c.IsActive(now, _grantLimits))
+                .Where(c => c.IsActive(now, _grantLimits))
                 .ToList();
 
             var matchedMetricConsents = new List<Consent>();
@@ -131,7 +131,7 @@ public sealed class SemanticModelAccessDecider
                 foreach (var candidateId in CandidateSemanticObjectIdentifiers(semanticModelName))
                 {
                     var specific = await _consentRepository.GetActiveConsentsForSubjectsAsync(subjects, candidateId, now, ct).ConfigureAwait(false);
-                    foreach (var c in specific.Where(c => c.TenantId == tenantId && c.IsActive(now, _grantLimits)))
+                    foreach (var c in specific.Where(c => c.IsActive(now, _grantLimits)))
                     {
                         if (semanticObjectConsents.All(existing => existing.Id != c.Id))
                         {
@@ -174,7 +174,7 @@ public sealed class SemanticModelAccessDecider
                 foreach (var candidateId in CandidateMetricIdentifiers(table, metric.Name))
                 {
                     var specific = await _consentRepository.GetActiveConsentsForSubjectsAsync(subjects, candidateId, now, ct).ConfigureAwait(false);
-                    foreach (var c in specific.Where(c => c.TenantId == tenantId && c.IsActive(now, _grantLimits)))
+                    foreach (var c in specific.Where(c => c.IsActive(now, _grantLimits)))
                     {
                         if (metricConsents.All(existing => existing.Id != c.Id))
                         {
@@ -270,7 +270,7 @@ public sealed class SemanticModelAccessDecider
         foreach (var candidateId in CandidateMetricIdentifiers(baseTable, metricName))
         {
             var specific = await _consentRepository!.GetActiveConsentsForSubjectsAsync(subjects, candidateId, now, ct).ConfigureAwait(false);
-            if (specific.Any(c => c.TenantId == tenantId && c.IsActive(now, _grantLimits) && c.Effect == ConsentEffect.Deny))
+            if (specific.Any(c => c.IsActive(now, _grantLimits) && c.Effect == ConsentEffect.Deny))
             {
                 return true;
             }
@@ -306,8 +306,7 @@ public sealed class SemanticModelAccessDecider
     internal static bool MatchesSemanticObjectIdentifier(TableIdentifier id, string modelName)
     {
         var normalizedModel = modelName.Trim();
-        if (tenantId.Value is not null &&
-            string.Equals(id.Domain, Autheris.Application.Products.ProductSource.Name, StringComparison.OrdinalIgnoreCase) &&
+        if (string.Equals(id.Domain, Autheris.Application.Products.ProductSource.Name, StringComparison.OrdinalIgnoreCase) &&
             Autheris.Application.Products.ProductSource.TryParse(id, out var productSchema, out var productName) &&
             string.Equals(productSchema, Autheris.Application.Catalog.Semantic.SemanticVirtualTables.Domain, StringComparison.OrdinalIgnoreCase) &&
             string.Equals(productName, normalizedModel, StringComparison.OrdinalIgnoreCase))
@@ -325,8 +324,7 @@ public sealed class SemanticModelAccessDecider
             return false;
         }
 
-        if (tenantId.Value is not null &&
-            string.Equals(id.Schema, Autheris.Application.Catalog.Semantic.SemanticVirtualTables.TenantSchema(), StringComparison.Ordinal))
+        if (string.Equals(id.Schema, Autheris.Application.Catalog.Semantic.SemanticVirtualTables.DomainSchema(), StringComparison.Ordinal))
         {
             return true;
         }
@@ -337,7 +335,6 @@ public sealed class SemanticModelAccessDecider
     internal static IEnumerable<TableIdentifier> CandidateSemanticObjectIdentifiers(string modelName)
     {
         var normalizedModel = modelName.Trim();
-        if (tenantId.Value is not null)
         {
             yield return Autheris.Application.Catalog.Semantic.SemanticVirtualTables.IdentifierFor(normalizedModel);
             yield return Autheris.Application.Products.ProductSource.ObjectOf(

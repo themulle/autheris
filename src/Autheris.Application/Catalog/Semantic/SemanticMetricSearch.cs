@@ -38,7 +38,6 @@ public static class SemanticMetricSearch
         for (var i = 0; i < tables.Count; i++)
         {
             var table = tables[i];
-            if (TenantOf(table) is not { } tenant)
             {
                 continue;
             }

@@ -75,7 +75,7 @@ public static class ApprovalEffectPreviewHelper
             return dtos;
         }
 
-        var groups = new Dictionary<TenantId, List<GrantEffectPreviewBatchEntry>>();
+        var entries = new List<GrantEffectPreviewBatchEntry>();
         foreach (var request in requests)
         {
             if (request is null || !IsPendingStatus(request.Status)) continue;
@@ -83,12 +83,7 @@ public static class ApprovalEffectPreviewHelper
             {
                 var requestedItems = BuildRequestedItems(request);
                 if (requestedItems.Count == 0) continue;
-                if (!groups.TryGetValue(request.TenantId, out var list))
-                {
-                    list = new List<GrantEffectPreviewBatchEntry>();
-                    groups[request.TenantId] = list;
-                }
-                list.Add(new GrantEffectPreviewBatchEntry(request.Id, BuildSubjectContext(request), requestedItems));
+                entries.Add(new GrantEffectPreviewBatchEntry(request.Id, BuildSubjectContext(request), requestedItems));
             }
             catch (OperationCanceledException)
             {
@@ -100,7 +95,7 @@ public static class ApprovalEffectPreviewHelper
             }
         }
 
-        foreach (var (actorTenant, entries) in groups)
+        if (entries.Count > 0)
         {
             try
             {

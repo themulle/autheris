@@ -57,8 +57,8 @@ public sealed class TableMetadataSensitivityLookup : ITableSensitivityLookup
                 // Intended: of the four house protection classes only Secret marks a table as highly sensitive. Confidential alone does not mask or flag it;
                 // masking categories (below) and masking rules do.
                 if (_protectionProviderAccessor?.Invoke() is { } protectionProvider &&
-                    !string.IsNullOrWhiteSpace(metadata.OwnerTenantId) &&
-                    TenantId.TryParse(metadata.OwnerTenantId, out var ownerTenant))
+                    !string.IsNullOrWhiteSpace() &&
+                    TenantId.TryParse(out var ownerTenant))
                 {
                     var protection = await protectionProvider.GetAsync(table, ct).ConfigureAwait(false);
                     if (protection is not null && SecretFourEyesRule.MaxEffectiveClass(protection) == ProtectionClass.Secret)
@@ -80,7 +80,7 @@ public sealed class TableMetadataSensitivityLookup : ITableSensitivityLookup
                     var columnIds = metadata.Columns.Where(static c => c.Id != Guid.Empty).Select(static c => c.Id.ToString()).ToList();
                     if (columnIds.Count > 0)
                     {
-                        var rows = await classRepo.GetColumnClassificationsBatchAsync(columnIds, metadata.OwnerTenantId, ct).ConfigureAwait(false);
+                        var rows = await classRepo.GetColumnClassificationsBatchAsync(columnIds, ct).ConfigureAwait(false);
                         if (rows.Values.Any(static list => list.Any(static r => IsMaskingOrStrictClassificationCode(r.Code))))
                             return true;
                     }

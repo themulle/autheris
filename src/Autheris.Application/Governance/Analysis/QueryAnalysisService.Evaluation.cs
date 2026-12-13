@@ -34,7 +34,7 @@ public sealed partial class QueryAnalysisService
         IReadOnlyList<string>? extraValidationColumns = null)
     {
         if (!tableLookup.TryGetValue(rawDatasetName, out var table) ||
-            !Autheris.Application.Catalog.CatalogTenantOwnership.IsEligibleTargetInTenant(table, allowDiscoveryHidden: true))
+            !Autheris.Application.Catalog.CatalogTargetEligibility.IsEligibleTarget(table, allowDiscoveryHidden: true))
         {
             outcome.Diagnostics.Add(UnknownDatasetDiagnostic(rawDatasetName, queryName));
             return;
@@ -463,7 +463,7 @@ public sealed partial class QueryAnalysisService
         var resolverAllowed = false;
         try
         {
-            var tenantConsents = activeConsents.Where(c => c.TenantId == tenantId).ToList();
+            var tenantConsents = activeConsents.Where(c => true).ToList();
             var groups = principal.GetGroupSids();
             var roles = principal.GetUserRoles();
 

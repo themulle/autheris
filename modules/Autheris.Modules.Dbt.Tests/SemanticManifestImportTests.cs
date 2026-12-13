@@ -78,7 +78,7 @@ public sealed class SemanticManifestImportTests
 
         (await rig.Catalog.GetMetricAsync("revenue")).ShouldNotBeNull();
         var table = rig.Upserts.Single();
-        table.Identifier.ShouldBe(new TableIdentifier("semantic", SemanticVirtualTables.TenantSchema(), "orders"));
+        table.Identifier.ShouldBe(new TableIdentifier("semantic", SemanticVirtualTables.DomainSchema(), "orders"));
         SemanticVirtualTables.IsVirtualTable(table).ShouldBeTrue();
     }
 
@@ -92,10 +92,10 @@ public sealed class SemanticManifestImportTests
 
         var table = rig.Upserts.Single();
         table.Identifier.Domain.ShouldBe("semantic");
-        table.Identifier.Schema.ShouldBe(SemanticVirtualTables.TenantSchema());
+        table.Identifier.Schema.ShouldBe(SemanticVirtualTables.DomainSchema());
         table.Identifier.Schema.ShouldMatch("^t_[0-9a-f]{16}$");
         table.Table.SchemaName.ShouldBe(table.Identifier.Schema);
-        SemanticVirtualTables.TenantSchema().ShouldNotBe(SemanticVirtualTables.TenantSchema());
+        SemanticVirtualTables.DomainSchema().ShouldNotBe(SemanticVirtualTables.DomainSchema());
     }
 
     [Fact]
@@ -109,8 +109,8 @@ public sealed class SemanticManifestImportTests
 
         rig.Upserts.Count.ShouldBe(2);
         rig.Upserts[0].Identifier.ShouldNotBe(rig.Upserts[1].Identifier);
-        rig.Upserts[0].Identifier.Schema.ShouldBe(SemanticVirtualTables.TenantSchema());
-        rig.Upserts[1].Identifier.Schema.ShouldBe(SemanticVirtualTables.TenantSchema());
+        rig.Upserts[0].Identifier.Schema.ShouldBe(SemanticVirtualTables.DomainSchema());
+        rig.Upserts[1].Identifier.Schema.ShouldBe(SemanticVirtualTables.DomainSchema());
     }
 
     [Fact]
@@ -224,12 +224,12 @@ public sealed class SemanticManifestImportTests
         var real = SemanticManifestFixtures.Orders();
         var lookalike = real with
         {
-            Identifier = new TableIdentifier("default", SemanticVirtualTables.TenantSchema(), "orders")
+            Identifier = new TableIdentifier("default", SemanticVirtualTables.DomainSchema(), "orders")
         };
-        var otherDomain = lookalike with { Identifier = new TableIdentifier("analytics", SemanticVirtualTables.TenantSchema(), "orders") };
+        var otherDomain = lookalike with { Identifier = new TableIdentifier("analytics", SemanticVirtualTables.DomainSchema(), "orders") };
         var semanticDomainNoMarker = real with
         {
-            Identifier = new TableIdentifier("semantic", SemanticVirtualTables.TenantSchema(), "orders")
+            Identifier = new TableIdentifier("semantic", SemanticVirtualTables.DomainSchema(), "orders")
         };
 
         SemanticVirtualTables.IsVirtualTable(lookalike).ShouldBeFalse();
@@ -254,25 +254,25 @@ public sealed class SemanticManifestImportTests
     [Trait("Category", "Security")]
     public void SemanticStore_NoSid_EmptyInBothModes(TenancyShape mode)
     {
-        new SemanticTenancy().ResolveCallerTenant(Principal(withSid: false)).ShouldBeNull();
-        new SemanticTenancy().ResolveCallerTenant(null).ShouldBeNull();
+        SemanticCatalogScope.Instance.ResolveCallerTenant(Principal(withSid: false)).ShouldBeNull();
+        SemanticCatalogScope.Instance.ResolveCallerTenant(null).ShouldBeNull();
     }
 
     [Fact]
     [Trait("Category", "Security")]
     public void SemanticStore_NoSid_Multi_NoAccess() =>
-        new SemanticTenancy().ResolveCallerTenant(Principal(false, "GovernanceAdmin")).ShouldBeNull();
+        SemanticCatalogScope.Instance.ResolveCallerTenant(Principal(false, "GovernanceAdmin")).ShouldBeNull();
 
     [Fact]
     [Trait("Category", "Security")]
     public void SemanticStore_MultiMode_ClaimlessImport_403()
     {
-        new SemanticTenancy().ResolveCallerTenant(Principal(true)).ShouldBeNull();
-        new SemanticTenancy().ResolveCallerTenant(Principal(true, "GovernanceAdmin")).ShouldBeNull();
-        new SemanticTenancy().ResolveCallerTenant(Principal(true)).ShouldBe(TenantA);
+        SemanticCatalogScope.Instance.ResolveCallerTenant(Principal(true)).ShouldBeNull();
+        SemanticCatalogScope.Instance.ResolveCallerTenant(Principal(true, "GovernanceAdmin")).ShouldBeNull();
+        SemanticCatalogScope.Instance.ResolveCallerTenant(Principal(true)).ShouldBe(TenantA);
     }
 
     [Fact]
     public void SemanticStore_DefaultTenant_ClaimlessCallerHasStanding() =>
-        new SemanticTenancy().ResolveCallerTenant(Principal(true)).ShouldBe(Autheris.Tests.Common.TestTenants.Default);
+        SemanticCatalogScope.Instance.ResolveCallerTenant(Principal(true)).ShouldBe(Autheris.Tests.Common.TestTenants.Default);
 }

@@ -430,7 +430,7 @@ code, ct).ConfigureAwait(false);
             return false;
         }
 
-        var defs = await _repository.GetClassificationsAsync(tenant, includeInactive: true, ct).ConfigureAwait(false);
+        var defs = await _repository.GetClassificationsAsync(includeInactive: true, ct).ConfigureAwait(false);
         var catalog = defs.Count == 0
             ? ClassificationAccessResolver.BuiltInCatalog()
             : ClassificationAccessResolver.BuildCatalog(defs, []);
@@ -449,11 +449,8 @@ code, ct).ConfigureAwait(false);
         {
             return write && !caller.IsClusterAdmin
                 ? (null, null, Forbidden<T>(ClassificationAdminErrorCodes.ScopeForbidden, "Only a cluster administrator may write the global scope."))
-                : (ClassificationScopes.Global, caller.Tenant.Value, null);
+                : (ClassificationScopes.Global, null);
         }
-
-        // The target is always the caller's request tenant (own tenant, or the header tenant of a ClusterAdmin).
-        var own = caller.Tenant.Value;
         return ClassificationScopes.IsValidTenantScope(own)
             ? (own, own, null)
             : (null, null, Invalid<T>("The tenant is not valid."));
@@ -485,11 +482,9 @@ code, ct).ConfigureAwait(false);
             {
                 return (null, null, ColumnNotFound<T>());
             }
-
-            var owner = meta.OwnerTenantId;
             if (!string.IsNullOrWhiteSpace(owner)
                 && !ClassificationScopes.IsGlobal(owner)
-                && !string.Equals(owner, caller.Tenant.Value, StringComparison.Ordinal))
+                && !string.Equals(owner, StringComparison.Ordinal))
             {
                 return (null, null, ColumnNotFound<T>());
             }
@@ -505,12 +500,12 @@ code, ct).ConfigureAwait(false);
                 return (null, null, Forbidden<T>(ClassificationAdminErrorCodes.AuthorityRequired, "Data owner, delegate or governance administrator authority is required."));
             }
         }
-        if (scope == ClassificationAdminScope.Tenant && !ClassificationScopes.IsValidTenantScope(tenant))
+        if (scope == ClassificationAdminScope.Tenant && !ClassificationScopes.IsValidTenantScope())
         {
             return (null, null, Invalid<T>("The tenant is not valid."));
         }
 
-        return (scope == ClassificationAdminScope.Global ? ClassificationScopes.Global : tenant, tenant, null);
+        return (scope == ClassificationAdminScope.Global ? ClassificationScopes.Global : tenant, null);
     }
 
     private static ClassificationAdminResult<T> Forbidden<T>(string code, string message) =>

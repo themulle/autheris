@@ -72,7 +72,6 @@ public sealed class ProfileAssignmentMaintenanceService(
         // The assignment id is the id of the original profile assignment request; the request carries the real profile id.
         var assignment = await _approvalRepository.GetConsentRequestAsync(assignmentId, ct).ConfigureAwait(false);
         if (assignment is null ||
-            assignment.TenantId != patternConsent.TenantId ||
             assignment.RequestKind != ConsentRequestKind.ProfileAssignment ||
             assignment.ProfileId is not { } profileId ||
             profileId == Guid.Empty)
@@ -85,7 +84,6 @@ public sealed class ProfileAssignmentMaintenanceService(
             "PENDING",
             ct).ConfigureAwait(false);
         if (existingPending.Any(r =>
-            r.TenantId == patternConsent.TenantId &&
             r.RequestKind == ConsentRequestKind.ProfileAssignment &&
             string.Equals(r.Status, "PENDING", StringComparison.OrdinalIgnoreCase) &&
             r.TableIdentifier == newTable.Identifier &&

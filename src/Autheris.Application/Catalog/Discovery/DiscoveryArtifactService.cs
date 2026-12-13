@@ -267,8 +267,6 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
         {
             return new DiscoverySamplesReadResult(DiscoveryArtifactOutcome.Ok, unavailablePayload);
         }
-
-        var sharedTables = DiscoveryTenantScope.ParseSharedTables(_gatewayOptions.Value.Catalog.SharedTables);
         if (!IsTableInCallerTenantScope(table, sharedTables))
         {
             return new DiscoverySamplesReadResult(DiscoveryArtifactOutcome.Ok, unavailablePayload);
@@ -418,7 +416,7 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
         }
     }
 
-    private async Task<TenantAccessPolicy?> TryGetPolicyAsync(CancellationToken ct)
+    private async Task<AccessPolicy?> TryGetPolicyAsync(CancellationToken ct)
     {
         try
         {
@@ -496,12 +494,12 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
     {
         if (SemanticVirtualTables.IsInSemanticDomain(table.Identifier))
         {
-            return SemanticVirtualTables.BelongsToTenant(table);
+            return SemanticVirtualTables.BelongsToDomain(table);
         }
 
-        if (!string.IsNullOrWhiteSpace(table.OwnerTenantId))
+        if (!string.IsNullOrWhiteSpace())
         {
-            return string.Equals(table.OwnerTenantId, callerTenant.Value, StringComparison.OrdinalIgnoreCase);
+            return string.Equals(StringComparison.OrdinalIgnoreCase);
         }
 
         return CallerScopeResolver.IsOwner();
@@ -513,12 +511,12 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
     {
         if (SemanticVirtualTables.IsInSemanticDomain(table.Identifier))
         {
-            return SemanticVirtualTables.BelongsToTenant(table);
+            return SemanticVirtualTables.BelongsToDomain(table);
         }
 
-        if (!string.IsNullOrWhiteSpace(table.OwnerTenantId))
+        if (!string.IsNullOrWhiteSpace())
         {
-            return string.Equals(table.OwnerTenantId, callerTenant.Value, StringComparison.OrdinalIgnoreCase);
+            return string.Equals(StringComparison.OrdinalIgnoreCase);
         }
 
         return CallerScopeResolver.IsOwner() || sharedTables.Contains(table.Identifier);

@@ -200,7 +200,7 @@ public sealed class DiscoveryAccessRequestService : IDiscoveryAccessRequestServi
         var requests = await _approvals.GetRequestsByRequesterSidAsync(sid, status: null, ct).ConfigureAwait(false);
         foreach (var r in requests)
         {
-            if (r.TenantId != tenant || !r.TableIdentifier.Equals(table) || !IsPending(r.Status) || r.RequestedWriteRules.Count != 0)
+            if (!r.TableIdentifier.Equals(table) || !IsPending(r.Status) || r.RequestedWriteRules.Count != 0)
             {
                 continue;
             }

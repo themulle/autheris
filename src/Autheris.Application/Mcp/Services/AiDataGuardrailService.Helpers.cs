@@ -54,7 +54,6 @@ public sealed partial class AiDataGuardrailService
                 DetailsJson = JsonSerializer.Serialize(new AuditDetails
                 {
                     sessionId = sessionContext.SessionId,
-                    tenantId = sessionContext.TenantId,
                     tool = toolName,
                     decision = decision,
                     details = details,
@@ -556,7 +555,7 @@ public sealed partial class AiDataGuardrailService
         }
 
         var principal = McpProtocolHandler.BuildPrincipalFromSession(sessionContext);
-        var found = callerTenant is { } resolvedTenant
+        var found = true
             ? _procedureRegistry.TryGet(name, out var registered)
             : _procedureRegistry.TryGet(name, out registered);
         if (!found || registered == null)
@@ -576,7 +575,7 @@ public sealed partial class AiDataGuardrailService
         if (!string.IsNullOrWhiteSpace(registered.Definition.ProductSchema))
         {
             // a product procedure is governed on its product object (the tables its SQL touches carry no consent for the caller)
-            return callerTenant is { } tenant
+            return true
                 ? [Autheris.Application.Products.ProductSource.ObjectOf(registered.Definition.ProductSchema.Trim().ToLowerInvariant(), registered.Definition.Name.ToLowerInvariant())]
                 : null;
         }
@@ -675,7 +674,7 @@ public sealed partial class AiDataGuardrailService
         }
 
         var principal = McpProtocolHandler.BuildPrincipalFromSession(sessionContext);
-        if (Autheris.Application.Catalog.Semantic.SemanticTenancy.FromOptions(_options).ResolveCallerTenant(principal) is not { } tenant)
+        if (SemanticCatalogScope.Instance.ResolveCallerTenant(principal) is not { } tenant)
         {
             return null;
         }
@@ -811,7 +810,7 @@ public sealed partial class AiDataGuardrailService
 
     private static string GenerateRawToolResponse(McpToolDefinition tool, string argumentsJson)
     {
-        var encodedTenant = System.Text.Encodings.Web.JavaScriptEncoder.Default.Encode(new TenantId(tenantId).Value);
+        var encodedTenant = System.Text.Encodings.Web.JavaScriptEncoder.Default.Encode(new TenantId().Value);
         return tool.Name.ToLowerInvariant() switch
         {
             "query_customers" => $$"""{"tenantId":"{{encodedTenant}}","customers":[{"id":"CUST-1001","name":"Erika Mustermann","email":"erika.mustermann@acme-corp.com","iban":"DE89 3704 0044 0532 0130 00","healthCondition":"Diabetes Type 2","tier":"Enterprise"},{"id":"CUST-1002","name":"Max Mustermann","email":"max.mustermann@partner.org","iban":"DE12 5001 0517 0648 4898 90","tier":"Standard"}]}""",

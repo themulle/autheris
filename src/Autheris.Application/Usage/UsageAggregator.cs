@@ -555,8 +555,8 @@ public sealed class UsageAggregator : IUsageAggregator
         private readonly int _maxSeries;
         private readonly ConcurrentDictionary<UsageSeriesKey, UsageSeriesCounters> _series = new();
         private readonly ConcurrentDictionary<UsageGrantSeriesKey, UsageGrantSeriesCounters> _grantSeries = new();
-        private readonly ConcurrentDictionary<(TenantId Tenant, string GroupSetId), IReadOnlyList<Sid>> _groupSets = new();
-        private readonly ConcurrentDictionary<(TenantId Tenant, string GrantId), GrantRef> _grantRefs = new();
+        private readonly ConcurrentDictionary<string, IReadOnlyList<Sid>> _groupSets = new();
+        private readonly ConcurrentDictionary<string, GrantRef> _grantRefs = new();
         public int ActiveWriters;
 
         public UsageGeneration(int maxSeries)
@@ -696,12 +696,12 @@ public sealed class UsageAggregator : IUsageAggregator
 
         public void RecordGroupSet(string groupSetId, IReadOnlyList<Sid> groups)
         {
-            _groupSets.TryAdd((tenant, groupSetId), groups);
+            _groupSets.TryAdd(groupSetId, groups);
         }
 
         public void RecordGrantRef(GrantRef grant)
         {
-            _grantRefs.TryAdd((tenant, grant.GrantId), grant);
+            _grantRefs.TryAdd(grant.GrantId, grant);
         }
 
         public UsageGenerationSnapshot ToSnapshot()
@@ -709,8 +709,8 @@ public sealed class UsageAggregator : IUsageAggregator
             return new UsageGenerationSnapshot(
                 new Dictionary<UsageSeriesKey, UsageSeriesCounters>(_series),
                 new Dictionary<UsageGrantSeriesKey, UsageGrantSeriesCounters>(_grantSeries),
-                new Dictionary<(TenantId Tenant, string GroupSetId), IReadOnlyList<Sid>>(_groupSets),
-                new Dictionary<(TenantId Tenant, string GrantId), GrantRef>(_grantRefs));
+                new Dictionary<string, IReadOnlyList<Sid>>(_groupSets),
+                new Dictionary<string, GrantRef>(_grantRefs));
         }
 
         public void CollectQuotaUsage(
@@ -721,7 +721,7 @@ public sealed class UsageAggregator : IUsageAggregator
         {
             foreach (var (key, counters) in _series)
             {
-                if (key.Tenant == tenant && key.DayUtc >= fromUtc && key.DayUtc <= toUtc)
+                if (key.DayUtc >= fromUtc && key.DayUtc <= toUtc)
                 {
                     destination.Add(new UsageQuotaSeriesEntry(
                         key.DayUtc,
@@ -744,7 +744,7 @@ public sealed class UsageAggregator : IUsageAggregator
 
             foreach (var ((t, groupSetId), sids) in _groupSets)
             {
-                if (t == tenant && !groupSets.ContainsKey(groupSetId))
+                if (!groupSets.ContainsKey(groupSetId))
                 {
                     groupSets[groupSetId] = sids;
                 }

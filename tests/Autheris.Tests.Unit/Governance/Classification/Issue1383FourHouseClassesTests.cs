@@ -363,7 +363,6 @@ Guid tableId, string column, ObjectProtection protection, Sid actor, Cancellatio
     private sealed class RecordingCacheInvalidator : IGovernanceCacheInvalidator
     {
         public List<string> InvalidatedTenants { get; } = [];
-        public void InvalidateTenant() => InvalidatedTenants.Add(tenantId);
         public void InvalidateAll() { }
     }
 

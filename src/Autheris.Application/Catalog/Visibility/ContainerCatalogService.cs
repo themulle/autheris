@@ -149,7 +149,6 @@ ClaimsPrincipal principal, ContainerKind kind, Guid id, CancellationToken ct = d
             foreach (var request in requests)
             {
                 if (request.RequestKind == ConsentRequestKind.Catalog
-                    && request.TenantId == tenant
                     && request.ContainerKind is { } containerKind
                     && request.ContainerId is { } containerId)
                 {

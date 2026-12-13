@@ -330,7 +330,6 @@ public sealed class GovernanceWriteInvalidatorTests
     {
         public List<string> Tenants { get; } = [];
         public int AllInvalidations { get; private set; }
-        public void InvalidateTenant(string tenantId) => Tenants.Add(tenantId);
         public void InvalidateAll() => AllInvalidations++;
     }
 

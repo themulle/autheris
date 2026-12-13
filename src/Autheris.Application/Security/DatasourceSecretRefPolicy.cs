@@ -150,7 +150,7 @@ public static class DatasourceSecretRefPolicy
     /// <summary>GHSA-v5c2: the domain is the caller's own tenant unless the caller is a canonical ClusterAdmin.</summary>
     public static void RequireOwnDomain(string domain, bool isClusterAdmin)
     {
-        if (!isClusterAdmin && !string.Equals(domain.Trim(), tenant, StringComparison.OrdinalIgnoreCase))
+        if (!isClusterAdmin && !string.Equals(domain.Trim(), StringComparison.OrdinalIgnoreCase))
         {
             throw new UnauthorizedAccessException("The datasource domain must be the caller's own tenant.");
         }

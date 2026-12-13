@@ -120,7 +120,7 @@ public static class RowPolicyMigrationConverter
 
         var droppedProfiles = profiles
             .Where(p => !string.IsNullOrWhiteSpace(p.RowFilterPredicate))
-            .Select(p => (p.TenantId.Value, p.ProfileId))
+            .Select(p => p.ProfileId)
             .ToList();
 
         return new RowPolicyMigrationResult(converted, revoked, droppedProfiles);

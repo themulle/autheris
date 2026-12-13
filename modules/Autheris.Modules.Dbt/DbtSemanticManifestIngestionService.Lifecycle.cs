@@ -174,7 +174,7 @@ public sealed partial class DbtSemanticManifestIngestionService
 
     private static bool IsRemovedModelTable(TableMetadata table, IReadOnlySet<string> manifestModels) =>
         table.Table.IsActive &&
-        SemanticVirtualTables.BelongsToTenant(table) &&
+        SemanticVirtualTables.BelongsToDomain(table) &&
         !manifestModels.Contains(table.Identifier.TableName);
 
     /// <summary>
@@ -193,7 +193,7 @@ public sealed partial class DbtSemanticManifestIngestionService
         foreach (var candidate in removed)
         {
             var current = await _tableRepository.GetTableMetadataAsync(candidate.Identifier, ct).ConfigureAwait(false);
-            if (current is { Table.IsActive: true } && SemanticVirtualTables.BelongsToTenant(current))
+            if (current is { Table.IsActive: true } && SemanticVirtualTables.BelongsToDomain(current))
             {
                 deactivated.Add(current with { Table = current.Table with { IsActive = false } });
             }

@@ -110,7 +110,7 @@ public sealed class SubscriptionRevocationIntegrationTests(GovernancePostgresFix
         });
 
         await store.Consents.RevokeConsentAsync(grant.Id, new Sid("S-1-5-21-ADM-1"), "Revoked", ConsentRevocationAuthority.FromPrincipal(adminPrincipal));
-        epochProvider.InvalidateTenant();
+        epochProvider.InvalidateAll();
 
         Task[] pending;
         lock (revalidations)

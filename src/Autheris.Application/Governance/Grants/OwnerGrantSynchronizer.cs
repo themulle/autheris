@@ -338,8 +338,7 @@ ProductSource.ObjectOf(product.Schema, product.Name), desired, actor, reason, pr
     }
 
     private static bool IsActiveOwnerGrant(Consent grant) =>
-        grant.TenantId == tenant
-        && !grant.IsRevoked
+        !grant.IsRevoked
         && !grant.IsPatternGrant
         && grant.GrantSource == ConsentGrantSource.Owner
         && grant.GrantKind == PermissionGrantKind.Data

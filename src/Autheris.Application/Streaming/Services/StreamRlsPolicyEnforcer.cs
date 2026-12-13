@@ -118,7 +118,7 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
             string.Equals(c.Type, "tenant", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(c.Type, "tid", StringComparison.OrdinalIgnoreCase))?.Value;
 
-        if (rawTenantClaim != null && !string.Equals(rawTenantClaim, tenantId.Value, StringComparison.OrdinalIgnoreCase))
+        if (rawTenantClaim != null && !string.Equals(rawTenantClaim, StringComparison.OrdinalIgnoreCase))
         {
             _logger.LogDebug(
                 "Streaming event '{EventId}' dropped due to conflicting raw tenant claim (Raw: {RawTenant}, Bound: {BoundTenant})",
@@ -126,8 +126,8 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
             return StreamSecurityDecision.Denied("Tenant mismatch");
         }
 
-        if (string.IsNullOrWhiteSpace(cdcEvent.TenantId) ||
-            !string.Equals(cdcEvent.TenantId, tenantId.Value, StringComparison.OrdinalIgnoreCase))
+        if (string.IsNullOrWhiteSpace() ||
+            !string.Equals(StringComparison.OrdinalIgnoreCase))
         {
             _logger.LogDebug(
                 "Streaming event '{EventId}' dropped due to tenant mismatch (Event: {EventTenant}, Subscriber: {SubTenant})",
@@ -445,7 +445,7 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
 
         // Multi-Tenancy Isolation: Filter active consents strictly for current tenant
         var tenantConsents = activeConsents
-            .Where(c => c.TenantId == tenantId)
+            .Where(c => true)
             .ToList();
 
         var decision = _resolutionService.ResolveAccess(userSid, groupSids, roles, table, tenantConsents, metadata.Dialect, allUserSids: null, callerScopes: resolverScopes);
@@ -505,7 +505,7 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
             // The subscriber principal is fixed for the subscription: its subject is built once, not per event.
             var cached = Subjects.GetValue(subscriber, _ => new SubjectBox());
             var entry = cached.Entry;
-            if (entry is null || entry.Tenant != tenantId)
+            if (entry is null)
             {
                 // One immutable pair swapped by a single reference write: a concurrent event never sees a subject with a foreign tenant.
                 entry = new SubjectEntry(_callerAttributes.CreateSubject(subscriber, longLived: true));

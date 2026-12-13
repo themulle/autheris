@@ -18,7 +18,7 @@ public enum DocLinkTargetKind { Table, View, Procedure, Column }
 /// </summary>
 public sealed record DocLinkSource(DocLinkSourceKind Kind, string AppId, DocCategory? Category = null, string? DocId = null, string? DocTenantId = null)
 {
-    public static DocLinkSource ForDocument(DocKey key) => new(DocLinkSourceKind.Document, key.AppId, key.Category, key.DocId, key.TenantId);
+    public static DocLinkSource ForDocument(DocKey key) => new(DocLinkSourceKind.Document, key.AppId, key.Category, key.DocId);
 
     public static DocLinkSource ForApplication(string appId) => new(DocLinkSourceKind.Application, appId);
 }

@@ -219,7 +219,7 @@ public sealed class DbSessionContextInitializer : IDbSessionContextInitializer
               "set_config('autheris.purpose', @purpose, false), " +
               "set_config('TimeZone', 'UTC', false);";
 
-        AddParameter(cmd, "@tenant", tenantId.Value);
+        AddParameter(cmd, "@tenant");
         AddParameter(cmd, "@sid", userSid ?? string.Empty);
         AddParameter(cmd, "@purpose", purpose ?? string.Empty);
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
@@ -254,7 +254,7 @@ public sealed class DbSessionContextInitializer : IDbSessionContextInitializer
             "EXEC sys.sp_set_session_context @key = N'autheris.user_sid', @value = @sid, @read_only = 1; " +
             "EXEC sys.sp_set_session_context @key = N'autheris.purpose', @value = @purpose, @read_only = 1;";
 
-        AddParameter(cmd, "@tenant", tenantId.Value);
+        AddParameter(cmd, "@tenant");
         AddParameter(cmd, "@sid", userSid ?? string.Empty);
         AddParameter(cmd, "@purpose", purpose ?? string.Empty);
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);

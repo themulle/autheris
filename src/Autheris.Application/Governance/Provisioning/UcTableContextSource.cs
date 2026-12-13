@@ -49,8 +49,8 @@ public sealed class UcTableContextSource(
         var classified = false;
         if (columnIds.Count > 0)
         {
-            var assigned = await classifications.GetColumnClassificationsBatchAsync(columnIds, tenant.Value, ct).ConfigureAwait(false);
-            var overrides = await classifications.GetColumnMaskOverridesBatchAsync(columnIds, tenant.Value, ct).ConfigureAwait(false);
+            var assigned = await classifications.GetColumnClassificationsBatchAsync(columnIds, ct).ConfigureAwait(false);
+            var overrides = await classifications.GetColumnMaskOverridesBatchAsync(columnIds, ct).ConfigureAwait(false);
             classified = assigned.Values.Any(rows => rows.Count > 0) || overrides.Values.Any(rows => rows.Count > 0);
         }
 

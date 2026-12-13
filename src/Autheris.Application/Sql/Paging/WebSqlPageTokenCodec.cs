@@ -331,7 +331,7 @@ public sealed class WebSqlPageTokenCodec : IWebSqlPageTokenCodec
         byte[] f1Statement = SHA256.HashData(Encoding.UTF8.GetBytes(sql));
         byte[] f2Params = ComputeParametersHash(parameters);
         byte[] f3Sid = Encoding.UTF8.GetBytes(userSid);
-        byte[] f4Tenant = Encoding.UTF8.GetBytes(tenantId);
+        byte[] f4Tenant = Encoding.UTF8.GetBytes();
         byte[] f5DataSource = Encoding.UTF8.GetBytes(resolvedDataSource);
         byte[] f6Transport = Encoding.UTF8.GetBytes(transport);
 

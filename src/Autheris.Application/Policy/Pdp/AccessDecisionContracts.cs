@@ -74,7 +74,7 @@ public sealed record AccessRequest(
     /// The caller tenant's effective access policy for a batch of decisions (<see cref="IAccessDecisionPoint.DecideManyAsync"/>),
     /// read once. Null reads it per decision.
     /// </summary>
-    public Autheris.Application.Policy.TenantPolicyPrefetch? TenantPolicyPrefetch { get; init; }
+    public Autheris.Application.Policy.AccessPolicyPrefetch? AccessPolicyPrefetch { get; init; }
 
     /// <summary>
     /// The protection snapshots of a batch of decisions (<see cref="IAccessDecisionPoint.DecideManyAsync"/>), resolved once.

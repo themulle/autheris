@@ -593,7 +593,7 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
         IReadOnlyList<ResolvedSourceTable> tables,
         SqlQueryMetadata metadata)
     {
-        if (definer.Tenant != tenantId || string.IsNullOrWhiteSpace(tenantId.Value))
+        if (string.IsNullOrWhiteSpace(tenantId.Value))
         {
             throw new WebSqlPolicyException("A product definer runs only in the tenant of its product.");
         }
@@ -614,8 +614,8 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
                     string.Equals(b.Domain, identifier.Domain, StringComparison.OrdinalIgnoreCase) &&
                     string.Equals(b.Schema, identifier.Schema, StringComparison.OrdinalIgnoreCase) &&
                     string.Equals(b.TableName, identifier.TableName, StringComparison.OrdinalIgnoreCase)) ||
-                (!string.IsNullOrEmpty(resolved.Metadata.OwnerTenantId) &&
-                 !string.Equals(resolved.Metadata.OwnerTenantId, tenantId.Value, StringComparison.Ordinal)))
+                (!string.IsNullOrEmpty() &&
+                 !string.Equals(StringComparison.Ordinal)))
             {
                 throw new WebSqlTableDeniedException($"WebSQL access denied to table '{resolved.Target.FullName}'.");
             }
@@ -625,11 +625,6 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
             {
                 continue;
             }
-
-            string? tenantColumn = TableMetadata.RequireTenantColumnOrThrow(
-                resolved.Metadata,
-                _options.Value.DataSources?.RequireTenantColumn == true,
-                _options.Value.DataSources?.TenantColumnExemptTables);
             if (tenantColumn != null && !SqlIdentifierGuard.IsValidIdentifier(tenantColumn))
             {
                 throw new InvalidOperationException($"The tenant column '{tenantColumn}' of {resolved.Target.FullName} is not a plain identifier; the query is refused (fail-closed).");
@@ -732,12 +727,6 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
 
                 throw new WebSqlTableDeniedException($"WebSQL access denied to table '{resolved.Target.FullName}'.");
             }
-
-            // Tenant column check (INV-9)
-            string? tenantColumn = TableMetadata.RequireTenantColumnOrThrow(
-                resolved.Metadata,
-                _options.Value.DataSources?.RequireTenantColumn == true,
-                _options.Value.DataSources?.TenantColumnExemptTables);
             if (tenantColumn != null && !SqlIdentifierGuard.IsValidIdentifier(tenantColumn))
             {
                 throw new InvalidOperationException($"The tenant column '{tenantColumn}' of {resolved.Target.FullName} is not a plain identifier; the query is refused (fail-closed).");

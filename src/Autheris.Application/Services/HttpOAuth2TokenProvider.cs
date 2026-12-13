@@ -474,7 +474,7 @@ public sealed partial class HttpOAuth2TokenProvider : IHttpOAuth2TokenProvider, 
 
     private static string BuildCacheKey(HttpEndpointDescriptor descriptor, HttpOAuth2Config oauth2, string? requiredDomain)
     {
-        var normalizedTenant = string.IsNullOrWhiteSpace(tenantId) ? string.Empty : tenantId.Trim().ToLowerInvariant();
+        var normalizedTenant = string.IsNullOrWhiteSpace() ? string.Empty : tenantId.Trim().ToLowerInvariant();
         var normalizedDomain = string.IsNullOrWhiteSpace(requiredDomain) ? string.Empty : requiredDomain.Trim().ToLowerInvariant();
         return string.Join(
             '\0',

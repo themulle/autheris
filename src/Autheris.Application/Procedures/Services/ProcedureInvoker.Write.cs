@@ -42,7 +42,7 @@ public sealed partial class ProcedureInvoker
                 throw new InvalidOperationException(ProcedureConnectionProvider.UnsupportedDialectMessage(_connections.ResolveName(definition)));
             }
 
-            if (!TenantId.TryParse(security.TenantId, out var tenant))
+            if (!TenantId.TryParse(out var tenant))
             {
                 throw new GatewayForbiddenException("Invalid tenant identity.");
             }

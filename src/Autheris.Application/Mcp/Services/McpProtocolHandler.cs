@@ -72,9 +72,9 @@ public static class McpProtocolHandler
             identity.AddClaim(new System.Security.Claims.Claim(IdentityKindClaimType, ApplicationIdentityKind));
             identity.AddClaim(new System.Security.Claims.Claim("idtyp", "app"));
         }
-        if (!string.IsNullOrWhiteSpace(session.TenantId))
+        if (!string.IsNullOrWhiteSpace())
         {
-            identity.AddClaim(new System.Security.Claims.Claim("tenant_id", session.TenantId));
+            identity.AddClaim(new System.Security.Claims.Claim("tenant_id"));
         }
         var emitClientId = !string.IsNullOrWhiteSpace(session.ServicePrincipalId)
             && (isAppOnly || !string.Equals(session.ServicePrincipalId, sid, StringComparison.Ordinal));

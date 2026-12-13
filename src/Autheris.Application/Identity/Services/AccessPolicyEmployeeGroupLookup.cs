@@ -34,7 +34,7 @@ public sealed class AccessPolicyEmployeeGroupLookup : IEmployeeGroupLookup
     public async ValueTask<IReadOnlyCollection<string>> GetEmployeeGroupSidsAsync(
         CancellationToken ct = default)
     {
-        if (_settingsProvider is null || string.IsNullOrWhiteSpace(tenantId.Value))
+        if (_settingsProvider is null || string.IsNullOrWhiteSpace())
         {
             return GetFallbackSids();
         }

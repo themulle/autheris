@@ -479,7 +479,7 @@ public sealed partial class GovernedSqlExecutor
         var keys = new List<string>(rewrite.AccessedTables.Count);
         foreach (var table in rewrite.AccessedTables)
         {
-            keys.Add($"{tenantId.Value}|{userSid}|{table.ToQualifiedName()}".ToLowerInvariant());
+            keys.Add($"{userSid}|{table.ToQualifiedName()}".ToLowerInvariant());
         }
 
         var wait = TimeSpan.FromMilliseconds(_options.Value.DataSources?.TableReadWaitTimeoutMs ?? 0);

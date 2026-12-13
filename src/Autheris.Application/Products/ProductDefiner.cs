@@ -20,7 +20,7 @@ public sealed class ProductDefiner
         Limits = limits;
         var identity = new ClaimsIdentity("ProductDefiner");
         identity.AddClaim(new Claim(ClaimTypes.PrimarySid, "product:" + product.Id.ToString("N")));
-        identity.AddClaim(new Claim("tid", product.Tenant.Value));
+        identity.AddClaim(new Claim("tid"));
         Principal = new ClaimsPrincipal(identity);
     }
 

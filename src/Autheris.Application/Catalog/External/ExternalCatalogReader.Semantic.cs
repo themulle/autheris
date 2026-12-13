@@ -19,7 +19,6 @@ public sealed partial class ExternalCatalogReader
             IReadOnlyList<TableMetadata> allTables,
             CancellationToken ct)
     {
-        var virtualFiltered = DiscoveryTenantScope.DropForeignVirtualTables(allTables);
         var inScope = await FilterInScopeTablesAsync(virtualFiltered, ct).ConfigureAwait(false);
 
         if (_containerVisibility is null)
@@ -42,8 +41,7 @@ public sealed partial class ExternalCatalogReader
         foreach (var t in virtualFiltered)
         {
             if (t.Table.IsActive &&
-                !candidateSet.ContainsKey(t.Identifier) &&
-                !CatalogTenantOwnership.IsOwnedByAnotherTenant(t))
+                !candidateSet.ContainsKey(t.Identifier))
             {
                 candidateSet[t.Identifier] = t;
             }
@@ -61,12 +59,7 @@ public sealed partial class ExternalCatalogReader
         CancellationToken ct)
     {
         if (SemanticVirtualTables.IsInSemanticDomain(table.Identifier) &&
-            !SemanticVirtualTables.BelongsToTenant(table))
-        {
-            return false;
-        }
-
-        if (CatalogTenantOwnership.IsOwnedByAnotherTenant(table))
+            !SemanticVirtualTables.BelongsToDomain(table))
         {
             return false;
         }

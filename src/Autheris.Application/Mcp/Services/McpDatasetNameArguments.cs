@@ -20,7 +20,7 @@ internal static class McpDatasetNameArguments
     /// <summary>The arguments with expanded dataset names; the input itself when nothing changes or it is no JSON object.</summary>
     public static string? Expand(string? argumentsJson)
     {
-        if (string.IsNullOrWhiteSpace(argumentsJson) || !TenantId.TryParse(sessionTenant, out var tenant) || !MayNameDataset(argumentsJson))
+        if (string.IsNullOrWhiteSpace(argumentsJson) || !TenantId.TryParse(out var tenant) || !MayNameDataset(argumentsJson))
         {
             return argumentsJson;
         }

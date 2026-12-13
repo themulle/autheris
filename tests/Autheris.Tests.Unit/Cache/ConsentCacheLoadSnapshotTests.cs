@@ -58,7 +58,7 @@ public sealed class ConsentCacheLoadSnapshotTests
         await repo.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
         // A schema-wide revoke commits while the consents are loaded: only the tenant generations move, no table epoch.
-        node.InvalidateTenant();
+        node.InvalidateAll();
         repo.Release.SetResult();
         (await decide.WaitAsync(TimeSpan.FromSeconds(5))).IsAllowed.ShouldBeTrue("the in-flight decision was computed before the revoke");
 
@@ -87,7 +87,7 @@ public sealed class ConsentCacheLoadSnapshotTests
         var snapshot = await writer.GetLoadSnapshotAsync(Orders);
 
         // The revoke happens on another node: the cluster generation moves before this node has seen the change event.
-        revoker.InvalidateTenant();
+        revoker.InvalidateAll();
         await writer.SetCachedDecisionAsync(User, Orders, Allowed(), TimeSpan.FromMinutes(10), null, snapshot);
 
         (await reader.GetCachedDecisionAsync(User, Orders)).ShouldBeNull("the L2 entry carries the cluster generation from before the load");

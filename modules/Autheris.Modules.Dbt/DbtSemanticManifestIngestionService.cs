@@ -73,7 +73,7 @@ public sealed partial class DbtSemanticManifestIngestionService : IDbtSemanticMa
     private readonly ITableMetadataRepository? _tableRepository;
     private readonly Autheris.Application.Governance.Interfaces.IDatasetTagImportService? _tagImport;
     private readonly SemanticManifestValidator _validator;
-    private readonly SemanticTenancy _tenancy;
+    private readonly SemanticCatalogScope _tenancy;
     private readonly IConsentRepository? _consentRepository;
     private readonly IReadOnlyCollection<string> _sharedTables;
     private readonly Autheris.Application.Catalog.ICatalogWriteScopeFactory? _catalogWriteScopes;
@@ -115,7 +115,7 @@ public sealed partial class DbtSemanticManifestIngestionService : IDbtSemanticMa
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _tableRepository = tableRepository;
         _validator = validator ?? SemanticManifestValidator.CreateDefault();
-        _tenancy = SemanticTenancy.FromOptions(gatewayOptions);
+        _tenancy = SemanticCatalogScope.Instance;
         _consentRepository = consentRepository ?? (tableRepository as IConsentRepository);
         _sharedTables = gatewayOptions?.Value.Catalog.SharedTables ?? [];
         _productRepository = productRepository;
@@ -186,11 +186,6 @@ public sealed partial class DbtSemanticManifestIngestionService : IDbtSemanticMa
         CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(manifestJson);
-        if (!_tenancy.TryMapKey())
-        {
-            // A tenant without catalog standing is refused before any parsing or side effect.
-            throw new GatewayForbiddenException();
-        }
 
         var manifest = Parse(manifestJson);
         var resolvedBaseTables = await ResolveModelBaseTablesAsync(manifest, cancellationToken).ConfigureAwait(false);
@@ -325,30 +320,11 @@ public sealed partial class DbtSemanticManifestIngestionService : IDbtSemanticMa
         !string.IsNullOrWhiteSpace(metric.Denominator?.Filter) ||
         (metric.InputMetrics is { Count: > 0 } inputs && inputs.Any(i => !string.IsNullOrWhiteSpace(i.Filter)));
 
-    /// <summary>The importer's own scope. The catalog owner (default tenant) is unrestricted (physical metadata); every other tenant sees only tables it holds consents on or that are shared.</summary>
-    private async Task<Func<TableMetadata, bool>?> BuildVisibilityAsync(CancellationToken ct)
+    /// <summary>The importer's own scope: unrestricted (physical metadata of the single governance domain).</summary>
+    private static Task<Func<TableMetadata, bool>?> BuildVisibilityAsync(CancellationToken ct)
     {
-        if (_tenancy.IsCatalogOwner())
-        {
-            return null;
-        }
-
-        if (_consentRepository is null)
-        {
-            return static _ => false;
-        }
-
-        var consentTables = await _consentRepository.GetTablesWithConsentsForTenantAsync(ct).ConfigureAwait(false);
-        var allowed = new HashSet<TableIdentifier>(consentTables);
-        foreach (var shared in _sharedTables)
-        {
-            if (TableIdentifier.TryParse(shared, out var id))
-            {
-                allowed.Add(id);
-            }
-        }
-
-        return t => allowed.Contains(t.Identifier);
+        _ = ct;
+        return Task.FromResult<Func<TableMetadata, bool>?>(null);
     }
 
     private async Task<IReadOnlyList<MetricViewConsistencyDiagnostic>> CheckMetricViewConsistencyAsync(

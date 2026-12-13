@@ -52,7 +52,7 @@ public sealed class AnalyticsMetricsDiscoverabilityTests
     private static DiscoverableObjectsDiscoveryService HidingSecretModel() =>
         new(id => !string.Equals(id.TableName, "secret_model", StringComparison.Ordinal));
 
-    private static SemanticTenancy Tenancy() => new();
+    private static SemanticCatalogScope Tenancy() => new();
 
     private static ClaimsPrincipal Agent()
     {

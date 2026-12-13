@@ -71,7 +71,6 @@ public sealed class IdentityRealmSchemeValidator(GatewayOptions gateway) : IVali
             }
         }
 
-        if (TenantResolver.EffectiveDefaultOf(gateway.Tenancy) is null)
         {
             foreach (var (realmId, config) in realms.Realms)
             {

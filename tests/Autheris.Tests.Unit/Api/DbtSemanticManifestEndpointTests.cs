@@ -81,7 +81,7 @@ public sealed class DbtSemanticManifestEndpointTests
     {
         public required InMemorySemanticCatalog Catalog { get; init; }
         public required DbtSemanticManifestIngestionService Ingestion { get; init; }
-        public required SemanticTenancy Tenancy { get; init; }
+        public required SemanticCatalogScope Tenancy { get; init; }
     }
 
     internal static Host NewHost(TenancyShape mode)
@@ -98,7 +98,7 @@ public sealed class DbtSemanticManifestEndpointTests
         return new Host
         {
             Catalog = catalog,
-            Tenancy = new SemanticTenancy(),
+            Tenancy = SemanticCatalogScope.Instance,
             Ingestion = new DbtSemanticManifestIngestionService(
                 catalog, NullLogger<DbtSemanticManifestIngestionService>.Instance, repository, gatewayOptions: options, consentRepository: consents)
         };

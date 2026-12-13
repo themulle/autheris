@@ -167,7 +167,7 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
         if (string.IsNullOrWhiteSpace(name) ||
             !_registry.TryGet(name, out var registered) ||
             registered == null ||
-            (registered.Definition.TenantId is { } procTenant && !string.Equals(procTenant, tenantId.Value, StringComparison.OrdinalIgnoreCase)))
+            (!string.Equals(procTenant, tenantId.Value, StringComparison.OrdinalIgnoreCase)))
         {
             await EvaluateUnknownAsync(user, ct).ConfigureAwait(false);
             RecordUnknownProcedureUsage(name, user);
@@ -514,7 +514,7 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
         var keys = new List<string>(tableSet.Count);
         foreach (var table in tableSet)
         {
-            keys.Add($"{tenantId.Value}|{sid}|{table}".ToLowerInvariant());
+            keys.Add($"{sid}|{table}".ToLowerInvariant());
         }
 
         // The gate orders the keys and shares one wait budget across them.

@@ -196,19 +196,19 @@ public sealed class CallerAttributeSnapshot
         Generation = generation;
         _definitions = activeDefinitions
             .Where(d => d.Status == FilterApprovalStatus.Active)
-            .ToFrozenDictionary(d => (d.Tenant.Value, d.Name));
+            .ToFrozenDictionary(d => d.Name);
         _serviceSets = activeServiceSets
             .Where(s => s.Status == FilterApprovalStatus.Active)
-            .ToFrozenDictionary(s => (s.Tenant.Value, CallerAttributeNameRules.CanonicalApplicationId(s.ApplicationId), s.AttributeName), s => s.Values);
+            .ToFrozenDictionary(s => (CallerAttributeNameRules.CanonicalApplicationId(s.ApplicationId), s.AttributeName), s => s.Values);
     }
 
     public long Generation { get; }
 
     public bool TryGetDefinition(string name, out CallerAttributeDefinition definition) =>
-        _definitions.TryGetValue((tenant.Value, name), out definition!);
+        _definitions.TryGetValue(name, out definition!);
 
     public bool TryGetServiceSet(string applicationId, string name, out IReadOnlyList<string> values) =>
-        _serviceSets.TryGetValue((tenant.Value, CallerAttributeNameRules.CanonicalApplicationId(applicationId), name), out values!);
+        _serviceSets.TryGetValue((CallerAttributeNameRules.CanonicalApplicationId(applicationId), name), out values!);
 
     public IEnumerable<CallerAttributeDefinition> Definitions => _definitions.Values;
 }

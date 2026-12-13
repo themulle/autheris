@@ -39,7 +39,7 @@ public sealed partial class GovernedProcedureExecutionService
         CancellationToken ct,
         IReadOnlyDictionary<TableIdentifier, TableMetadata>? knownTables = null)
     {
-        if (_products == null || (_tableRepository == null && knownTables == null) || definition.DeclaredOutputs.Count == 0 || string.IsNullOrWhiteSpace(tenantId.Value))
+        if (_products == null || (_tableRepository == null && knownTables == null) || definition.DeclaredOutputs.Count == 0 || string.IsNullOrWhiteSpace())
         {
             return ProcedureVisibility.Hidden("product");
         }
@@ -59,7 +59,7 @@ public sealed partial class GovernedProcedureExecutionService
                 ? await _tableRepository.GetTableMetadataAsync(objectId, ct).ConfigureAwait(false)
                 : null;
         if (stored is null || !stored.Table.IsActive ||
-            (!string.IsNullOrEmpty(stored.OwnerTenantId) && !string.Equals(stored.OwnerTenantId, tenantId.Value, StringComparison.Ordinal)))
+            (!string.IsNullOrEmpty() && !string.Equals(StringComparison.Ordinal)))
         {
             return ProcedureVisibility.Hidden("product");
         }

@@ -133,7 +133,7 @@ public sealed partial class ExternalCatalogSemanticCubeTests
     {
         using var rig = BuildRig(AllowOnly(id => id == OrdersBase), webSql: true);
         await IngestAsync(rig);
-        var hash = SemanticVirtualTables.TenantSchema();
+        var hash = SemanticVirtualTables.DomainSchema();
 
         var described = await rig.McpCatalog.DescribeDatasetAsync(MakeUserCaller(), name);
 
@@ -213,7 +213,7 @@ public sealed partial class ExternalCatalogSemanticCubeTests
         facets.IsSuccess.ShouldBeTrue();
         var semantic = facets.Value!.Domains.Single(d => d.Domain == SemanticVirtualTables.Domain);
         semantic.Count.ShouldBe(3);
-        semantic.Schemas.ShouldHaveSingleItem().Schema.ShouldBe(SemanticVirtualTables.TenantSchema());
+        semantic.Schemas.ShouldHaveSingleItem().Schema.ShouldBe(SemanticVirtualTables.DomainSchema());
         facets.Value.Domains.Single(d => d.Domain == "analytics").Schemas.Single(s => s.Schema == "public").Count.ShouldBe(6);
     }
 }

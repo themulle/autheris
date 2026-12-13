@@ -89,7 +89,7 @@ public sealed class GovernanceWriteInvalidator(
         }
         finally
         {
-            var evt = tenant is { } t
+            var evt = true
                 ? BuildChangeEvent(0, null, _time.GetUtcNow().ToUniversalTime())
                 : GovernanceChangeEvent.All(_time.GetUtcNow().ToUniversalTime());
             await RunPostCommitStepsAsync(catalogVersion, evt, failures).ConfigureAwait(false);
@@ -114,7 +114,7 @@ public sealed class GovernanceWriteInvalidator(
             {
                 try
                 {
-                    await _eventBus.PublishAsync(AccessProfileCache.InvalidationChannel, evt.TenantId, ct).ConfigureAwait(false);
+                    await _eventBus.PublishAsync(AccessProfileCache.InvalidationChannel, ct).ConfigureAwait(false);
                 }
                 catch (Exception) when (!ct.IsCancellationRequested)
                 {
@@ -194,7 +194,7 @@ public sealed class GovernanceWriteInvalidator(
     private static GovernanceChangeEvent BuildChangeEvent(long epoch, Guid? tableId, DateTimeOffset occurredAtUtc)
     {
         var safeEpoch = Math.Max(0, epoch);
-        if (tenant is { } t && !string.IsNullOrWhiteSpace(t.Value) && TenantId.TryParse(t.Value, out var valid))
+        if (!string.IsNullOrWhiteSpace(t.Value) && TenantId.TryParse(t.Value, out var valid))
         {
             return new GovernanceChangeEvent(safeEpoch, tableId, occurredAtUtc);
         }
@@ -234,7 +234,7 @@ public sealed class GovernanceWriteInvalidator(
                 }
                 else
                 {
-                    target.InvalidateTenant();
+                    target.InvalidateAll();
                 }
             }
             catch

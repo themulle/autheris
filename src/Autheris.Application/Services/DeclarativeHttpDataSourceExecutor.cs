@@ -632,13 +632,13 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
                 reserved.Add("offset");
             }
         }
-        if (!string.IsNullOrWhiteSpace(descriptor.TenantIdQueryParam))
+        if (!string.IsNullOrWhiteSpace())
         {
-            reserved.Add(NormalizeParameterName(descriptor.TenantIdQueryParam));
+            reserved.Add(NormalizeParameterName());
         }
-        if (!string.IsNullOrWhiteSpace(descriptor.TenantIdHeaderName))
+        if (!string.IsNullOrWhiteSpace())
         {
-            reserved.Add(NormalizeParameterName(descriptor.TenantIdHeaderName));
+            reserved.Add(NormalizeParameterName());
         }
         if (!string.IsNullOrWhiteSpace(descriptor.ApiKeyHeaderName))
         {
@@ -714,7 +714,7 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
             {
                 if (DisallowedForwardHeaders.Contains(targetHeader) || DisallowedForwardHeaders.Contains(sourceHeader) ||
                     // SEC M-26: gateway-set headers (tenant, API key) can never be supplied via forwarding
-                    string.Equals(targetHeader, descriptor.TenantIdHeaderName, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(targetHeader, StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(targetHeader, descriptor.ApiKeyHeaderName, StringComparison.OrdinalIgnoreCase))
                 {
                     _logger.LogWarning("Security: Blocked forwarding of sensitive header '{Header}' downstream.", targetHeader);
@@ -729,10 +729,10 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
         }
 
         // 2. Tenant ID Header Pushdown - strip any forwarded value first
-        if (!string.IsNullOrWhiteSpace(descriptor.TenantIdHeaderName))
+        if (!string.IsNullOrWhiteSpace())
         {
-            request.Headers.Remove(descriptor.TenantIdHeaderName);
-            request.Headers.TryAddWithoutValidation(descriptor.TenantIdHeaderName, resolvedTenant);
+            request.Headers.Remove();
+            request.Headers.TryAddWithoutValidation();
         }
 
         // 3. User Identity Header Pushdown (X-User-Sid) - strip any forwarded value first

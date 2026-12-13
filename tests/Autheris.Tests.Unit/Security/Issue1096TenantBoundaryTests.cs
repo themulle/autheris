@@ -287,12 +287,12 @@ public sealed class Issue1096TenantBoundaryTests
         CatalogTenantOwnership.IsOwnedByAnotherTenant(malformedOwner).ShouldBeTrue();
         CatalogTenantOwnership.IsOwnedByAnotherTenant(reservedOwner).ShouldBeTrue();
 
-        CatalogTenantOwnership.IsEligibleTargetInTenant(physicalNull).ShouldBeTrue();
-        CatalogTenantOwnership.IsEligibleTargetInTenant(physicalHidden).ShouldBeFalse();
-        CatalogTenantOwnership.IsEligibleTargetInTenant(physicalHidden, allowDiscoveryHidden: true).ShouldBeTrue();
-        CatalogTenantOwnership.IsEligibleTargetInTenant(physicalInactive).ShouldBeFalse();
-        CatalogTenantOwnership.IsEligibleTargetInTenant(foreignVirtual).ShouldBeFalse();
-        CatalogTenantOwnership.IsEligibleTargetInTenant(malformedOwner).ShouldBeFalse();
+        CatalogTargetEligibility.IsEligibleTarget(physicalNull).ShouldBeTrue();
+        CatalogTargetEligibility.IsEligibleTarget(physicalHidden).ShouldBeFalse();
+        CatalogTargetEligibility.IsEligibleTarget(physicalHidden, allowDiscoveryHidden: true).ShouldBeTrue();
+        CatalogTargetEligibility.IsEligibleTarget(physicalInactive).ShouldBeFalse();
+        CatalogTargetEligibility.IsEligibleTarget(foreignVirtual).ShouldBeFalse();
+        CatalogTargetEligibility.IsEligibleTarget(malformedOwner).ShouldBeFalse();
     }
 
     private static SecurityPrincipalContext GovAdmin()

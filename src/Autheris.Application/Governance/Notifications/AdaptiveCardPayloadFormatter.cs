@@ -60,7 +60,7 @@ public sealed partial class AdaptiveCardPayloadFormatter
         var facts = new List<AdaptiveCardFact>
         {
             new("Event", eventType),
-            new("Tenant", tenantId),
+            new("Tenant"),
             new("Subject", subject),
             new("OccurredAtUtc", timestamp)
         };

@@ -18,13 +18,13 @@ public sealed class PolicyEpochService : IPolicyEpochService
 
     public ValueTask<long> GetEpochAsync(CancellationToken ct = default)
     {
-        var epoch = _epochs.GetOrAdd(tenantId.Value, 1);
+        var epoch = _epochs.GetOrAdd(1);
         return ValueTask.FromResult(epoch);
     }
 
     public ValueTask<long> IncrementEpochAsync(CancellationToken ct = default)
     {
-        var next = _epochs.AddOrUpdate(tenantId.Value, 2, (_, current) => current + 1);
+        var next = _epochs.AddOrUpdate(2, (_, current) => current + 1);
         return ValueTask.FromResult(next);
     }
 }

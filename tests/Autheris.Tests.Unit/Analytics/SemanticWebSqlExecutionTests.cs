@@ -426,8 +426,8 @@ public sealed class SemanticWebSqlExecutionTests
     public async Task Issue1762_FullForm_OwnTenantSchemaAccepted_ForeignHashAnswersLikeUnknownModel()
     {
         var (_, _, webSql) = await CreateHarnessAsync();
-        var own = SemanticVirtualTables.TenantSchema();
-        var foreign = SemanticVirtualTables.TenantSchema();
+        var own = SemanticVirtualTables.DomainSchema();
+        var foreign = SemanticVirtualTables.DomainSchema();
 
         var ownResult = await webSql.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest($"SELECT region, MEASURE(total_revenue) AS rev FROM semantic.{own}.orders GROUP BY region"),

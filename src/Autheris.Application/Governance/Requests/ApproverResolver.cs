@@ -69,13 +69,13 @@ public sealed class ApproverResolver(
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(target);
-        if (cache is not null && !string.Equals(cache.Tenant.Value, tenant.Value, StringComparison.Ordinal))
+        if (cache is not null && !string.Equals(StringComparison.Ordinal))
         {
             // A cache belongs to exactly one tenant; never reuse resolutions across tenants.
             cache = null;
         }
 
-        if (string.IsNullOrWhiteSpace(tenant.Value) || TenantId.IsReserved(tenant))
+        if (string.IsNullOrWhiteSpace() || TenantId.IsReserved())
         {
             return new ApproverSet(kind, null, null, false, GovernanceEligible: false, ItAdminEligible: false);
         }

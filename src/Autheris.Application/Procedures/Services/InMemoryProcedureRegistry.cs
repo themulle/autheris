@@ -13,13 +13,13 @@ public sealed class InMemoryProcedureRegistry : IProcedureRegistry
     private readonly record struct RegistryKey(string Name)
     {
         public bool Equals(RegistryKey other) =>
-            string.Equals(TenantKey, other.TenantKey, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(StringComparison.OrdinalIgnoreCase) &&
             string.Equals(Name, other.Name, StringComparison.OrdinalIgnoreCase);
 
         public override int GetHashCode()
         {
             var h = new HashCode();
-            h.Add(TenantKey, StringComparer.OrdinalIgnoreCase);
+            h.Add(StringComparer.OrdinalIgnoreCase);
             h.Add(Name, StringComparer.OrdinalIgnoreCase);
             return h.ToHashCode();
         }
@@ -36,7 +36,7 @@ public sealed class InMemoryProcedureRegistry : IProcedureRegistry
         ArgumentNullException.ThrowIfNull(definition);
         // A (re)registered declaration is always Pending until the validator confirms it (fail-closed).
         var entry = new RegisteredProcedure(definition, ProcedureState.Pending, null, null, null);
-        if (string.IsNullOrWhiteSpace(definition.TenantId))
+        if (string.IsNullOrWhiteSpace())
         {
             _items[definition.Name] = entry;
         }
@@ -44,15 +44,6 @@ public sealed class InMemoryProcedureRegistry : IProcedureRegistry
         {
             _tenantItems[KeyFor(definition.Name)] = entry;
         }
-    }
-
-    public void Register(ProcedureDefinition definition)
-    {
-        ArgumentNullException.ThrowIfNull(definition);
-        var scoped = string.Equals(definition.TenantId, tenant.Value, StringComparison.Ordinal)
-            ? definition
-            : definition with { };
-        Register(scoped);
     }
 
     public bool TryGet(string name, out RegisteredProcedure? procedure)
@@ -90,45 +81,20 @@ public sealed class InMemoryProcedureRegistry : IProcedureRegistry
         return single is not null;
     }
 
-    public bool TryGet(string name, out RegisteredProcedure? procedure)
-    {
-        if (string.IsNullOrWhiteSpace(name))
-        {
-            procedure = null;
-            return false;
-        }
-
-        if (_items.TryGetValue(name, out procedure))
-        {
-            return true;
-        }
-
-        if (!string.IsNullOrWhiteSpace(tenant.Value) &&
-            _tenantItems.TryGetValue(KeyFor(name), out procedure))
-        {
-            return true;
-        }
-
-        procedure = null;
-        return false;
-    }
-
     public IReadOnlyList<RegisteredProcedure> GetAll() =>
         [.. _items.Values, .. _tenantItems.Values];
 
     public IReadOnlyList<RegisteredProcedure> GetForTenant()
     {
-        if (string.IsNullOrWhiteSpace(tenant.Value))
+        if (string.IsNullOrWhiteSpace())
         {
             return [.. _items.Values];
         }
-
-        var trimmedTenant = tenant.Value.Trim();
         var result = new List<RegisteredProcedure>(_items.Count);
         result.AddRange(_items.Values);
         foreach (var kv in _tenantItems)
         {
-            if (string.Equals(kv.Key.TenantKey, trimmedTenant, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(trimmedTenant, StringComparison.OrdinalIgnoreCase))
             {
                 result.Add(kv.Value);
             }
@@ -139,11 +105,6 @@ public sealed class InMemoryProcedureRegistry : IProcedureRegistry
 
     public bool Unregister(string name) =>
         !string.IsNullOrWhiteSpace(name) && _items.TryRemove(name, out _);
-
-    public bool Unregister(string name) =>
-        !string.IsNullOrWhiteSpace(name) &&
-        !string.IsNullOrWhiteSpace(tenant.Value) &&
-        _tenantItems.TryRemove(KeyFor(name), out _);
 
     private static DateTimeOffset UtcNow() => DateTimeOffset.UtcNow;
 
@@ -248,7 +209,7 @@ public sealed class InMemoryProcedureRegistry : IProcedureRegistry
 
     private bool TryUpdate(ProcedureDefinition expected, Func<RegisteredProcedure, RegisteredProcedure> update)
     {
-        if (string.IsNullOrWhiteSpace(expected.TenantId))
+        if (string.IsNullOrWhiteSpace())
         {
             while (_items.TryGetValue(expected.Name, out var current))
             {

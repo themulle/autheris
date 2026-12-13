@@ -135,7 +135,7 @@ public sealed class CatalogAccessViewCacheTests
         await f.FacetsAsync(Caller);
         f.Pdp.Deny.Add(7);
         f.GovernanceStore.Epoch++;
-        f.GovernanceEpochs.InvalidateTenant();
+        f.GovernanceEpochs.InvalidateAll();
 
         (await f.FacetsAsync(Caller)).TotalCount.ShouldBe(1);
         f.LastFilterDiscoverDecisions.ShouldBe(2);

@@ -110,7 +110,7 @@ public sealed partial class HttpApiSyncService(
     {
         ArgumentNullException.ThrowIfNull(request);
         IAsyncDisposable? tenantLock = null;
-        if (request.Caller is not null && !string.IsNullOrWhiteSpace(request.Caller.Tenant.Value))
+        if (request.Caller is not null && !string.IsNullOrWhiteSpace())
         {
             tenantLock = await GitSyncTenantLock.Shared.AcquireAsync(ct).ConfigureAwait(false);
         }
@@ -271,7 +271,7 @@ public sealed partial class HttpApiSyncService(
     private async Task<BuildOutcome> BuildCoreAsync(HttpApiSyncRequest request, bool includeSuggestions, CancellationToken ct)
     {
         var caller = request.Caller;
-        if (caller is null || !caller.ViaSyncPath || string.IsNullOrWhiteSpace(caller.Tenant.Value))
+        if (caller is null || !caller.ViaSyncPath || string.IsNullOrWhiteSpace())
         {
             throw new HttpApiSyncRejectedException(HttpApiSyncReasons.NotAllowed);
         }
@@ -329,7 +329,7 @@ public sealed partial class HttpApiSyncService(
             }
 
             var domain = string.IsNullOrWhiteSpace(entry.Domain) ? caller.Tenant.Value : entry.Domain;
-            if (!caller.IsClusterAdmin && !string.Equals(domain, caller.Tenant.Value, StringComparison.OrdinalIgnoreCase))
+            if (!caller.IsClusterAdmin && !string.Equals(domain, StringComparison.OrdinalIgnoreCase))
             {
                 throw new HttpApiSyncRejectedException(
                     HttpApiSyncReasons.DomainNotAllowed,
@@ -837,8 +837,6 @@ public sealed partial class HttpApiSyncService(
                 ApiKeySecretName = endpoint.ApiKeySecretName,
                 OAuth2 = endpoint.OAuth2,
                 ForwardHeaders = endpoint.ForwardHeaders,
-                TenantIdQueryParam = endpoint.TenantIdQueryParam,
-                TenantIdHeaderName = endpoint.TenantIdHeaderName,
                 BatchType = endpoint.BatchType,
                 BatchParamName = endpoint.BatchParamName,
                 MaxConcurrentRequests = endpoint.MaxConcurrentRequests,

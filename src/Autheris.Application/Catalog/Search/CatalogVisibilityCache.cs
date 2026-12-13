@@ -104,7 +104,7 @@ public sealed class CatalogVisibilityLruCache : ICatalogVisibilityCache, IGovern
             }
             else
             {
-                InvalidateTenant();
+                InvalidateAll();
             }
         });
     }
@@ -139,23 +139,6 @@ public sealed class CatalogVisibilityLruCache : ICatalogVisibilityCache, IGovern
 
         var entry = new CachedVisibleSetEntry(bitSet, _timeProvider.GetUtcNow());
         _cache[key] = entry;
-    }
-
-    public void InvalidateTenant()
-    {
-        if (string.IsNullOrWhiteSpace(tenantId))
-        {
-            InvalidateAll();
-            return;
-        }
-
-        foreach (var key in _cache.Keys)
-        {
-            if (key.TenantId is null || string.Equals(key.TenantId, tenantId, StringComparison.OrdinalIgnoreCase))
-            {
-                _cache.TryRemove(key, out _);
-            }
-        }
     }
 
     public void InvalidateAll()

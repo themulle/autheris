@@ -212,9 +212,9 @@ public sealed partial class DeclarativeHttpDataSourceExecutor
         }
 
         // 4. Tenant ID Pushdown as query parameter (fail-closed without tenant claim, SEC M-26)
-        if (!string.IsNullOrWhiteSpace(descriptor.TenantIdQueryParam))
+        if (!string.IsNullOrWhiteSpace())
         {
-            queryParams.Add($"{Uri.EscapeDataString(descriptor.TenantIdQueryParam)}={Uri.EscapeDataString(resolvedTenant)}");
+            queryParams.Add($"{Uri.EscapeDataString()}={Uri.EscapeDataString()}");
         }
 
         var fullUrl = baseUrl + expandedPath;

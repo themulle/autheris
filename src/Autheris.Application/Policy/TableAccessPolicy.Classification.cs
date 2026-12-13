@@ -54,8 +54,7 @@ public sealed partial class TableAccessPolicy
 
         bool isHidden = query.Metadata.Table.DiscoveryHidden;
         var applicable = combinedConsents
-            .Where(c => c.TenantId == query.Tenant &&
-                        ConsentResolutionService.IsApplicable(
+            .Where(c => ConsentResolutionService.IsApplicable(
                             c, query.Metadata.Identifier, now, query.UserSid, query.GroupSids, query.Roles, query.AllUserSids, _grantLimits) &&
                         !(isHidden && c.IsPatternGrant && c.Effect == ConsentEffect.Allow))
             .ToList();

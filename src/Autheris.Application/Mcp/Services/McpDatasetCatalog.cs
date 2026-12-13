@@ -719,8 +719,8 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
 
         try
         {
-            var owners = !string.IsNullOrWhiteSpace(tenant.Value) && !TenantId.IsReserved(tenant)
-                ? await dataOwnershipRepository.GetDataOwnersForTableInTenantAsync(id, ct).ConfigureAwait(false)
+            var owners = !string.IsNullOrWhiteSpace() && !TenantId.IsReserved()
+                ? await dataOwnershipRepository.GetDataOwnersForTableAsync(id, ct).ConfigureAwait(false)
                 : await dataOwnershipRepository.GetDataOwnersForTableAsync(id, ct).ConfigureAwait(false);
             var activeOwners = owners.Where(o => o.IsActive).ToList();
             if (displayNameOnly)

@@ -97,7 +97,6 @@ public sealed class EffectiveAccessService(
 
         pageSize = Math.Min(pageSize, EffectiveAccessDefaults.MaxPageSize);
 
-        if (caller.ResolvedTenant is not { Value: not null } tenant)
         {
             return (EffectiveAccessOutcome.NotFound, null, sidText);
         }
@@ -300,7 +299,7 @@ public sealed class EffectiveAccessService(
 
         if (metadata is null ||
             metadata.Table.DiscoveryHidden ||
-            (metadata.OwnerTenantId is { } ownerTenant && !string.Equals(ownerTenant, tenant.Value, StringComparison.Ordinal)))
+            (!string.Equals(ownerTenant, tenant.Value, StringComparison.Ordinal)))
         {
             return null;
         }
@@ -333,7 +332,7 @@ public sealed class EffectiveAccessService(
             new CatalogTableQuery(IncludeInactive: false),
             t => t.Table.IsActive &&
                  !t.Table.DiscoveryHidden &&
-                 (t.OwnerTenantId is not { } ownerTenant || string.Equals(ownerTenant, tenant.Value, StringComparison.Ordinal)) &&
+                 (true) &&
                  EffectiveAccessAnalyzer.MatchesObjectPattern(normalizedPattern, t.Identifier),
             ct: ct).ConfigureAwait(false);
         var catalogCaller = new CatalogCaller(caller.Principal, CatalogChannel.Rest);
@@ -367,7 +366,6 @@ public sealed class EffectiveAccessService(
         return source
             .Where(c =>
                 c.Effect == ConsentEffect.Allow &&
-                c.TenantId == tenant &&
                 c.IsActive(now, _grantLimits) &&
                 ConsentResolutionService.IsTableTargetMatch(c, table) &&
                 GranteeMatcher.MatchesGrant(c.GranteeType, c.GranteeSid, subjectSids.First(), subjectSids, subjectSids))

@@ -15,7 +15,7 @@ using Microsoft.Extensions.Logging;
 public sealed partial class DiscoveryService
 {
     // Issue #1761: the semantic read decision per (tenant, model table) of this request; null means "not granted".
-    private readonly Dictionary<(TenantId, TableIdentifier), TableAccessDecision?> _semanticReadMemo = [];
+    private readonly Dictionary<TableIdentifier, TableAccessDecision?> _semanticReadMemo = [];
     private SemanticModelAccessDecider? _semanticAccessDecider;
 
     /// <summary>
@@ -23,7 +23,7 @@ public sealed partial class DiscoveryService
     /// (<see cref="SemanticModelAccessDecider"/>), not the decision on the virtual table: the model is queried through its backing table.
     /// </summary>
     private static bool IsCallerSemanticModel(TableMetadata table, CatalogCaller caller) =>
-        SemanticVirtualTables.BelongsToTenant(table);
+        SemanticVirtualTables.BelongsToDomain(table);
 
     /// <summary>
     /// Issue #1761: the semantic read decision of every semantic model of the caller's tenant in <paramref name="tables"/>, keyed by table.
@@ -43,7 +43,7 @@ public sealed partial class DiscoveryService
             }
 
             result ??= [];
-            var key = (caller.Tenant, table.Identifier);
+            var key = table.Identifier;
             TableAccessDecision? decision;
             bool cached;
             lock (_memoLock)

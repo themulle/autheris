@@ -251,10 +251,10 @@ public sealed class ViewProductSqlSourceLoadIntegrationTests : IClassFixture<Vie
                 await Services.GetRequiredService<ProductLoadService>().LoadAsync(created);
             }
 
-            var handle = new ProductHandle(created, $"{ProductSource.Name}.{SemanticVirtualTables.TenantSchema()}.{ProductSchema}{ProductSource.Separator}{name}");
+            var handle = new ProductHandle(created, $"{ProductSource.Name}.{SemanticVirtualTables.DomainSchema()}.{ProductSchema}{ProductSource.Separator}{name}");
             if (grant)
             {
-                await GrantAsync(new TableIdentifier(ProductSource.Name, SemanticVirtualTables.TenantSchema(), ProductSchema + ProductSource.Separator + name));
+                await GrantAsync(new TableIdentifier(ProductSource.Name, SemanticVirtualTables.DomainSchema(), ProductSchema + ProductSource.Separator + name));
             }
 
             return handle;

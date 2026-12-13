@@ -630,7 +630,7 @@ tool.Name, TransportNotAllowedException.Code,
             return await McpSemanticTools.ExecuteListMetricsAsync(
                 _semanticCatalog ?? new Autheris.Application.Catalog.Semantic.InMemorySemanticCatalog(),
                 userPrincipal,
-                new Autheris.Application.Catalog.Semantic.SemanticTenancy(),
+                SemanticCatalogScope.Instance,
                 argumentsJson,
                 DiscoverableFor(userPrincipal),
                 ct).ConfigureAwait(false);
@@ -641,7 +641,7 @@ tool.Name, TransportNotAllowedException.Code,
             return await McpSemanticTools.ExecuteDescribeMetricAsync(
                 _semanticCatalog ?? new Autheris.Application.Catalog.Semantic.InMemorySemanticCatalog(),
                 userPrincipal,
-                new Autheris.Application.Catalog.Semantic.SemanticTenancy(),
+                SemanticCatalogScope.Instance,
                 argumentsJson,
                 DiscoverableFor(userPrincipal),
                 ct).ConfigureAwait(false);
@@ -887,9 +887,9 @@ tool.Name, TransportNotAllowedException.Code,
     {
         // SR-M-08: same principal as the other MCP paths (user SID, groups, claims, read-only marker); app-only sessions stay marked as such.
         var principal = McpProtocolHandler.BuildPrincipalFromSession(session, timeProvider)!;
-        if (!string.IsNullOrWhiteSpace(session.TenantId) && principal.Identity is ClaimsIdentity identity)
+        if (!string.IsNullOrWhiteSpace() && principal.Identity is ClaimsIdentity identity)
         {
-            identity.AddClaim(new Claim("tid", session.TenantId));
+            identity.AddClaim(new Claim("tid"));
         }
 
         return principal;

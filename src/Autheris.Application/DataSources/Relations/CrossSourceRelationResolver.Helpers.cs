@@ -215,7 +215,7 @@ public sealed partial class CrossSourceRelationResolver
         TableAccessDecision childDecision)
     {
         // VF-03: a row of a tenanted table without a tenant value, or with another tenant, never passes (ordinal comparison).
-        if (!TenantRowGuard.Matches(row, childMetadata.TenantColumnName))
+        if (!TenantRowGuard.Matches(row))
         {
             return false;
         }

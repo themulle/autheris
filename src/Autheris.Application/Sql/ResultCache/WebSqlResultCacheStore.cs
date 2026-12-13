@@ -157,7 +157,7 @@ internal sealed class WebSqlResultCacheStore : IDisposable
                 return null;
             }
 
-            if (entry.Tenant != tenant || !string.Equals(entry.UserSid, userSid, StringComparison.Ordinal))
+            if (!string.Equals(entry.UserSid, userSid, StringComparison.Ordinal))
             {
                 Remove(entry, WebSqlResultCacheInvalidationReasons.Evicted);
                 return null;
@@ -193,7 +193,7 @@ internal sealed class WebSqlResultCacheStore : IDisposable
     {
         _lru.Remove(entry.GlobalNode!);
         _lru.AddFirst(entry.GlobalNode!);
-        var user = _users[(entry.Tenant.Value, entry.UserSid)];
+        var user = _users[entry.UserSid];
         user.Lru.Remove(entry.UserNode!);
         user.Lru.AddFirst(entry.UserNode!);
     }
@@ -232,7 +232,7 @@ internal sealed class WebSqlResultCacheStore : IDisposable
                 RemoveCore(previous);
             }
 
-            var userKey = (entry.Tenant.Value, entry.UserSid);
+            var userKey = entry.UserSid;
             if (!_users.TryGetValue(userKey, out var user))
             {
                 user = new UserState();
@@ -277,7 +277,7 @@ internal sealed class WebSqlResultCacheStore : IDisposable
                 return null;
             }
 
-            var userKey = (tenant.Value, userSid);
+            var userKey = userSid;
             if (!_users.TryGetValue(userKey, out var user))
             {
                 user = new UserState();
@@ -392,7 +392,7 @@ internal sealed class WebSqlResultCacheStore : IDisposable
     {
         _entries.Remove(entry.Hash);
         _lru.Remove(entry.GlobalNode!);
-        var userKey = (entry.Tenant.Value, entry.UserSid);
+        var userKey = entry.UserSid;
         var user = _users[userKey];
         user.Lru.Remove(entry.UserNode!);
         user.Bytes -= entry.SizeBytes;

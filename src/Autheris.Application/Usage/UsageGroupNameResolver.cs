@@ -50,7 +50,7 @@ public sealed class UsageGroupNameResolver : IUsageGroupNameResolver
             return trimmed;
         }
 
-        var cacheKey = (tenant.Value, trimmed);
+        var cacheKey = trimmed;
         if (_cache.TryGet(cacheKey, out var cached))
         {
             return cached;

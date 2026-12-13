@@ -121,7 +121,6 @@ public sealed partial class VirtualFilterAdministrationService
     private readonly Autheris.Application.Identity.Attributes.ICallerAttributeRegistry? _callerAttributes;
     private readonly SqlDataSourceOptions? _dataSources;
     private readonly IContainerOwnership? _ownership;
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<TenantId, List<(DateTimeOffset Timestamp, int Count)>> _removalHistory = new();
 
     private readonly Autheris.Application.State.IDistributedClusterStateProvider _clusterState;
 
@@ -211,7 +210,7 @@ public sealed partial class VirtualFilterAdministrationService
             EnsureNoSelfWideningOnProfiles(actor, ProfilesUsingFilter(snapshot, filter.Name));
         }
 
-        ValidateSupersedes(snapshot.Filters.Where(f => f.TenantId == filter.TenantId && f.Name != filter.Name).Append(filter).ToList());
+        ValidateSupersedes(snapshot.Filters.Where(f => f.Name != filter.Name).Append(filter).ToList());
 
         // The precondition is judged on the snapshot whose generation the commit below compares and sets.
         if (!EntityTagMatch.Matches(expectedHashes, existing?.ComputeDefinitionHash()))
@@ -315,19 +314,19 @@ public sealed partial class VirtualFilterAdministrationService
             EnsureNoSelfWideningOnProfiles(actor, ProfilesUsingFilter(snapshot, name));
         }
 
-        var user = snapshot.Profiles.FirstOrDefault(p => p.TenantId == tenantId && p.Bindings.Any(b => b.FilterName == name));
+        var user = snapshot.Profiles.FirstOrDefault(p => p.Bindings.Any(b => b.FilterName == name));
         if (user != null)
         {
             throw new VirtualFilterConflictException($"The virtual filter '{name}' is still bound in the profile '{user.Name}'.");
         }
 
-        if (snapshot.Filters.Any(f => f.TenantId == tenantId && f.Supersedes.Contains(name)))
+        if (snapshot.Filters.Any(f => f.Supersedes.Contains(name)))
         {
             throw new VirtualFilterConflictException($"The virtual filter '{name}' is superseded by another filter.");
         }
 
         // The delete and its audit entry commit in one transaction (never a delete without an entry, never an entry without the delete).
         var audit = AuditEntry(actor, "VIRTUAL_FILTER_DELETED", $"virtual_filter:{name}", new { name, before = existing.ComputeDefinitionHash() });
-        await ApplyAsync(new VirtualFilterChangeSet { DeleteFilters = [(tenantId, name)], AuditEntries = [audit] }, snapshot.Generation, ct).ConfigureAwait(false);
+        await ApplyAsync(new VirtualFilterChangeSet { DeleteFilters = [name], AuditEntries = [audit] }, snapshot.Generation, ct).ConfigureAwait(false);
     }
 }

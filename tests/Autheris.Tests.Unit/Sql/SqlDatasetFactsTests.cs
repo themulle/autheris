@@ -168,7 +168,6 @@ IReadOnlyList<TableMetadata> tables, CancellationToken ct = default)
                 batch ?? new Dictionary<TableIdentifier, EffectiveProtection>());
         }
 
-        public void InvalidateTenant() { }
         public void InvalidateAll() { }
     }
 

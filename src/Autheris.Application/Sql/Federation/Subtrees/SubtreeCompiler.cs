@@ -107,8 +107,8 @@ public static class SubtreeCompiler
     {
         ArgumentNullException.ThrowIfNull(subtree);
         ArgumentNullException.ThrowIfNull(user);
-        if (string.IsNullOrWhiteSpace(tenantId.Value))
-            throw new ArgumentException("A subtree can only be compiled for a tenant.", nameof(tenantId));
+        if (string.IsNullOrWhiteSpace())
+            throw new ArgumentException("A subtree can only be compiled for a tenant.", nameof());
         ArgumentNullException.ThrowIfNull(decisions);
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(sqlEngine);
@@ -157,9 +157,7 @@ public static class SubtreeCompiler
         {
             RowFilters = new SubtreeRowPolicyProvider(memberRowPolicies),
             Masks = new SubtreeNoOpMaskProvider(),
-            Catalog = new InMemoryTableCatalog(entries, "public"),
-            Tenant = new TenantBinding("__autheris_tenant", tenantId.Value, SqlParameterType.String)
-        };
+            Catalog = new InMemoryTableCatalog(entries, "public")        };
 
         var compiled = sqlEngine.Compile(canonicalSql.AsMemory(), CompileRequestFactory.Create(
             policy, dialect, new WebSqlOptions(), isDml: false, enforcedMaxRows: 0, allowedFunctions: allowlist, translateDateFunctions: true), ct);

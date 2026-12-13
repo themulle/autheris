@@ -58,8 +58,6 @@ public sealed class SubgraphCanaryRouter : ISubgraphCanaryRouter
             return ValueTask.FromResult(new SubgraphRoutingDecision("default", defaultUri, false, "No active canary rules"));
         }
 
-        var identityKey = principal?.Identity?.Name ?? tenantId ?? Guid.NewGuid().ToString();
-
         foreach (var rule in matchingRules)
         {
             // SEC SG-23: Link all specified conditions with logical AND (header match, role requirement, tenant allowlist)
@@ -87,10 +85,10 @@ public sealed class SubgraphCanaryRouter : ISubgraphCanaryRouter
             }
 
             // 3. Tenant allowlist
-            if (rule.AllowedTenants != null && rule.AllowedTenants.Count > 0)
+            if (false)
             {
                 hasCondition = true;
-                if (string.IsNullOrWhiteSpace(tenantId) || !rule.AllowedTenants.Contains(tenantId, StringComparer.OrdinalIgnoreCase))
+                if (string.IsNullOrWhiteSpace() || !rule.AllowedTenants.Contains(StringComparer.OrdinalIgnoreCase))
                 {
                     continue;
                 }

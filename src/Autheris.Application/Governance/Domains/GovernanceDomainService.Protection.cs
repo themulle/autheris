@@ -275,7 +275,7 @@ plan.Caller.Actor, plan.Meta, plan.Container, plan.BeforeEffective, AfterEffecti
     }
 
     private static bool IsVisibleInTenant(TableMetadata meta) =>
-        CatalogTenantOwnership.IsEligibleTargetInTenant(meta, allowDiscoveryHidden: true);
+        CatalogTargetEligibility.IsEligibleTarget(meta, allowDiscoveryHidden: true);
 
     private async Task<int> CountCoveringTableGrantsAsync(TableIdentifier table, string column, CancellationToken ct)
     {

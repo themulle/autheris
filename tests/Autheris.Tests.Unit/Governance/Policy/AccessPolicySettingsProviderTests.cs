@@ -39,7 +39,7 @@ public sealed class AccessPolicySettingsProviderTests
         var (provider, repo, _) = Build();
 
         var result = await provider.UpdateAsync(
-            new TenantAccessPolicyUpdate(SelfGrantCeiling: ProtectionClass.Secret),
+            new AccessPolicyUpdate(SelfGrantCeiling: ProtectionClass.Secret),
             expectedVersion: 0,
             GovActor);
 
@@ -80,8 +80,8 @@ public sealed class AccessPolicySettingsProviderTests
         };
 
         var (provider, repo, _) = Build(deployment);
-        repo.Stored = new StoredTenantAccessPolicy(
-            new TenantAccessPolicyUpdate(
+        repo.Stored = new StoredAccessPolicy(
+            new AccessPolicyUpdate(
                 MaxDataOwnerDays: 3650,
                 MaxGovernanceDays: 3650,
                 MaxItAdminDays: 365,
@@ -129,22 +129,22 @@ public sealed class AccessPolicySettingsProviderTests
         var (provider, _, _) = Build();
 
         (await provider.UpdateAsync(
-            new TenantAccessPolicyUpdate(ReminderDays: Enumerable.Range(1, 11).ToArray()),
+            new AccessPolicyUpdate(ReminderDays: Enumerable.Range(1, 11).ToArray()),
             0,
             GovActor)).Status.ShouldBe(AccessPolicyUpdateStatus.Invalid);
 
         (await provider.UpdateAsync(
-            new TenantAccessPolicyUpdate(ReminderDays: [0, 7]),
+            new AccessPolicyUpdate(ReminderDays: [0, 7]),
             0,
             GovActor)).Status.ShouldBe(AccessPolicyUpdateStatus.Invalid);
 
         (await provider.UpdateAsync(
-            new TenantAccessPolicyUpdate(ReminderDays: [30, 366]),
+            new AccessPolicyUpdate(ReminderDays: [30, 366]),
             0,
             GovActor)).Status.ShouldBe(AccessPolicyUpdateStatus.Invalid);
 
         var valid = await provider.UpdateAsync(
-            new TenantAccessPolicyUpdate(ReminderDays: [7, 30, 7, 1]),
+            new AccessPolicyUpdate(ReminderDays: [7, 30, 7, 1]),
             0,
             GovActor);
 
@@ -202,13 +202,13 @@ public sealed class AccessPolicySettingsProviderTests
         var second = await provider.GetEffectiveAsync();
         repo.GetCalls.ShouldBe(1);
         second.ShouldBeSameAs(first);
-        repo.ByTenant[tenantB] = new StoredTenantAccessPolicy(new TenantAccessPolicyUpdate(MaxPageSize: 123), 1, GovActor.Value, T0);
+        repo.ByTenant[tenantB] = new StoredAccessPolicy(new AccessPolicyUpdate(MaxPageSize: 123), 1, GovActor.Value, T0);
         var bPolicy = await provider.GetEffectiveAsync();
         bPolicy.MaxPageSize.ShouldBe(123);
         repo.GetCalls.ShouldBe(2);
 
         // UpdateAsync invalidates tenant A synchronously without affecting tenant B.
-        var updated = await provider.UpdateAsync(new TenantAccessPolicyUpdate(MaxPageSize: 77), 0, GovActor);
+        var updated = await provider.UpdateAsync(new AccessPolicyUpdate(MaxPageSize: 77), 0, GovActor);
         updated.Status.ShouldBe(AccessPolicyUpdateStatus.Updated);
         var callsBeforeReadA = repo.GetCalls;
         var afterUpdate = await provider.GetEffectiveAsync();
@@ -220,12 +220,12 @@ public sealed class AccessPolicySettingsProviderTests
         repo.GetCalls.ShouldBe(callsBeforeCachedB);
 
         // Remote change notification invalidates tenant A immediately.
-        repo.ByTenant[TenantA] = new StoredTenantAccessPolicy(new TenantAccessPolicyUpdate(MaxPageSize: 88), 2, GovActor.Value, T0);
+        repo.ByTenant[TenantA] = new StoredAccessPolicy(new AccessPolicyUpdate(MaxPageSize: 88), 2, GovActor.Value, T0);
         await notifier.NotifyAsync(new GovernanceChangeEvent(2, null, T0));
         (await provider.GetEffectiveAsync()).MaxPageSize.ShouldBe(88);
 
         // TTL expiry reloads cleanly.
-        repo.ByTenant[TenantA] = new StoredTenantAccessPolicy(new TenantAccessPolicyUpdate(MaxPageSize: 99), 3, GovActor.Value, T0);
+        repo.ByTenant[TenantA] = new StoredAccessPolicy(new AccessPolicyUpdate(MaxPageSize: 99), 3, GovActor.Value, T0);
         time.Advance(TimeSpan.FromSeconds(301));
         (await provider.GetEffectiveAsync()).MaxPageSize.ShouldBe(99);
     }
@@ -266,9 +266,9 @@ public sealed class AccessPolicySettingsProviderTests
     {
         var (provider, repo, audit) = Build();
 
-        var preview = await provider.UpdateAsync(new TenantAccessPolicyUpdate(MaxPageSize: 77), 0, GovActor, dryRun: true);
-        var stale = await provider.UpdateAsync(new TenantAccessPolicyUpdate(MaxPageSize: 77), 5, GovActor, dryRun: true);
-        var invalid = await provider.UpdateAsync(new TenantAccessPolicyUpdate(SelfGrantCeiling: ProtectionClass.Secret), 0, GovActor, dryRun: true);
+        var preview = await provider.UpdateAsync(new AccessPolicyUpdate(MaxPageSize: 77), 0, GovActor, dryRun: true);
+        var stale = await provider.UpdateAsync(new AccessPolicyUpdate(MaxPageSize: 77), 5, GovActor, dryRun: true);
+        var invalid = await provider.UpdateAsync(new AccessPolicyUpdate(SelfGrantCeiling: ProtectionClass.Secret), 0, GovActor, dryRun: true);
 
         preview.Status.ShouldBe(AccessPolicyUpdateStatus.Updated);
         preview.Policy!.MaxPageSize.ShouldBe(77);
@@ -283,8 +283,8 @@ public sealed class AccessPolicySettingsProviderTests
 
     private sealed class FakePolicyRepo : IAccessPolicySettingsRepository
     {
-        public Dictionary<TenantId, StoredTenantAccessPolicy> ByTenant { get; } = [];
-        public StoredTenantAccessPolicy? Stored
+        public Dictionary<TenantId, StoredAccessPolicy> ByTenant { get; } = [];
+        public StoredAccessPolicy? Stored
         {
             get => ByTenant.Values.FirstOrDefault();
             set
@@ -301,21 +301,21 @@ public sealed class AccessPolicySettingsProviderTests
         public int UpsertCalls { get; private set; }
         public Exception? Failure { get; set; }
 
-        public Task<StoredTenantAccessPolicy?> GetAsync(CancellationToken ct = default)
+        public Task<StoredAccessPolicy?> GetAsync(CancellationToken ct = default)
         {
             GetCalls++;
             if (Failure is not null)
             {
-                return Task.FromException<StoredTenantAccessPolicy?>(Failure);
+                return Task.FromException<StoredAccessPolicy?>(Failure);
             }
 
             return Task.FromResult(ByTenant.GetValueOrDefault(tenant));
         }
 
-        public Task<AccessPolicyWriteResult> UpsertAsync(TenantAccessPolicyUpdate settings, int expectedVersion, Sid actor, CancellationToken ct = default)
+        public Task<AccessPolicyWriteResult> UpsertAsync(AccessPolicyUpdate settings, int expectedVersion, Sid actor, CancellationToken ct = default)
         {
             UpsertCalls++;
-            var stored = new StoredTenantAccessPolicy(settings, expectedVersion + 1, actor.Value, T0);
+            var stored = new StoredAccessPolicy(settings, expectedVersion + 1, actor.Value, T0);
             ByTenant[tenant] = stored;
             return Task.FromResult(new AccessPolicyWriteResult(
                 expectedVersion == 0 ? AccessPolicyWriteStatus.Created : AccessPolicyWriteStatus.Updated,

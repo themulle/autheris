@@ -25,13 +25,10 @@ public sealed class ContainerOwnership(
     IGovernanceDomainRepository domains,
     IScimGroupStore? groupStore = null,
     IIdentityRealmRegistry? realmRegistry = null,
-    IDataProductRepository? products = null) : IContainerOwnership, ITenantScopedContainerOwnership
+    IDataProductRepository? products = null) : IContainerOwnership
 {
     /// <param name="ProductBaseObjects">The base objects of a data product container (owner contact lookup only); null for a domain.</param>
     private readonly record struct Resolved(ContainerDefaults Container, Sid OwnerGroup, IReadOnlyList<TableIdentifier>? ProductBaseObjects = null);
-
-    public Task<IReadOnlyList<ContainerOwnerEntry>> GetDataOwnersForTableAsync(TableIdentifier table, CancellationToken ct = default) =>
-        GetDataOwnersForTableCoreAsync(table, ct);
 
     public Task<IReadOnlyList<ContainerOwnerEntry>> GetDataOwnersForTableAsync(TableIdentifier table, CancellationToken ct = default) =>
         GetDataOwnersForTableCoreAsync(table, ct);
@@ -44,14 +41,10 @@ public sealed class ContainerOwnership(
             return [];
         }
 
-        var contacts = new Dictionary<(TenantId, Guid), string?>();
-        var names = new Dictionary<(TenantId, string), string>();
+        var contacts = new Dictionary<Guid, string?>();
+        var names = new Dictionary<string, string>();
         return [await OwnerEntryAsync(r, contacts, names, ct).ConfigureAwait(false)];
     }
-
-    public Task<IReadOnlyDictionary<TableIdentifier, IReadOnlyList<ContainerOwnerEntry>>> GetDataOwnersForTablesAsync(
-        IReadOnlyCollection<TableIdentifier> tables, CancellationToken ct = default) =>
-        GetDataOwnersForTablesCoreAsync(tables, ct);
 
     public Task<IReadOnlyDictionary<TableIdentifier, IReadOnlyList<ContainerOwnerEntry>>> GetDataOwnersForTablesAsync(
         IReadOnlyCollection<TableIdentifier> tables, CancellationToken ct = default) =>
@@ -64,10 +57,6 @@ public sealed class ContainerOwnership(
         var resolved = await ResolveManyAsync(tables, ct).ConfigureAwait(false);
         return await MapOwnerEntriesAsync(tables, resolved, ct).ConfigureAwait(false);
     }
-
-    public Task<IReadOnlyDictionary<TableIdentifier, IReadOnlyList<ContainerOwnerEntry>>> GetDataOwnersForTableMetadataAsync(
-        IReadOnlyCollection<TableMetadata> tables, CancellationToken ct = default) =>
-        GetDataOwnersForTableMetadataCoreAsync(tables, ct);
 
     public Task<IReadOnlyDictionary<TableIdentifier, IReadOnlyList<ContainerOwnerEntry>>> GetDataOwnersForTableMetadataAsync(
         IReadOnlyCollection<TableMetadata> tables, CancellationToken ct = default) =>
@@ -108,8 +97,8 @@ public sealed class ContainerOwnership(
         IReadOnlyDictionary<TableIdentifier, Resolved> resolved,
         CancellationToken ct)
     {
-        var contacts = new Dictionary<(TenantId, Guid), string?>();
-        var names = new Dictionary<(TenantId, string), string>();
+        var contacts = new Dictionary<Guid, string?>();
+        var names = new Dictionary<string, string>();
         var result = new Dictionary<TableIdentifier, IReadOnlyList<ContainerOwnerEntry>>();
         foreach (var table in tableIds)
         {
@@ -133,9 +122,6 @@ public sealed class ContainerOwnership(
             ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{r.Container.Container.Kind}:{r.Container.Container.Id}:{r.OwnerGroup.Value}")
             : null;
     }
-
-    public Task<bool> IsAuthorizedApproverForTableAsync(TableIdentifier table, Sid approverSid, CancellationToken ct = default) =>
-        IsAuthorizedApproverForTableCoreAsync(table, approverSid, ct);
 
     public Task<bool> IsAuthorizedApproverForTableAsync(TableIdentifier table, Sid approverSid, CancellationToken ct = default) =>
         IsAuthorizedApproverForTableCoreAsync(table, approverSid, ct);
@@ -167,7 +153,7 @@ public sealed class ContainerOwnership(
         }
 
         var resolved = await ResolveManyAsync(tables, ct).ConfigureAwait(false);
-        var groupsByTenant = new Dictionary<TenantId, IReadOnlyCollection<string>>();
+        IReadOnlyCollection<string>? actorGroups = null;
         foreach (var (table, r) in resolved)
         {
             if (SeparationOfDutiesService.IdentifiersOverlap(actorSid.Value, r.OwnerGroup.Value))
@@ -176,12 +162,8 @@ public sealed class ContainerOwnership(
                 continue;
             }
 
-            if (!groupsByTenant.TryGetValue(r.Tenant, out var groups))
-            {
-                // One group resolution per tenant, not per table.
-                groups = await EffectiveGroupsAsync(actorSid.Value, ct).ConfigureAwait(false);
-                groupsByTenant[r.Tenant] = groups;
-            }
+            // One group resolution per call, not per table.
+            var groups = actorGroups ??= await EffectiveGroupsAsync(actorSid.Value, ct).ConfigureAwait(false);
 
             if (groups.Any(g => SeparationOfDutiesService.IdentifiersOverlap(g, r.OwnerGroup.Value)))
             {
@@ -237,11 +219,11 @@ public sealed class ContainerOwnership(
         {
             var resolved = new Dictionary<TableIdentifier, Resolved>();
             await ResolveFromMetadataAsync(distinctActive, resolved, ct).ConfigureAwait(false);
-            var groupsCache = new Dictionary<(TenantId, string), IReadOnlyCollection<string>>();
-            var authCache = new Dictionary<(TenantId, string), IReadOnlySet<string>>();
+            var groupsCache = new Dictionary<string, IReadOnlyCollection<string>>();
+            var authCache = new Dictionary<string, IReadOnlySet<string>>();
             foreach (var (table, r) in resolved)
             {
-                if (!authCache.TryGetValue((r.Tenant, r.OwnerGroup.Value), out var auth))
+                if (!authCache.TryGetValue(r.OwnerGroup.Value, out var auth))
                 {
                     var matching = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                     foreach (var sid in candidates)
@@ -250,7 +232,7 @@ public sealed class ContainerOwnership(
                             (await CachedGroupsAsync(groupsCache, sid, ct).ConfigureAwait(false)).Any(g => SeparationOfDutiesService.IdentifiersOverlap(g, r.OwnerGroup.Value)))
                             matching.Add(sid);
                     }
-                    authCache[(r.Tenant, r.OwnerGroup.Value)] = auth = matching;
+                    authCache[r.OwnerGroup.Value] = auth = matching;
                 }
                 result[table] = auth;
             }
@@ -262,13 +244,13 @@ public sealed class ContainerOwnership(
         return result;
     }
 
-    private async Task<IReadOnlyCollection<string>> CachedGroupsAsync(Dictionary<(TenantId, string), IReadOnlyCollection<string>> cache, string sid, CancellationToken ct) =>
-        cache.TryGetValue((tenant, sid), out var cached) ? cached : cache[(tenant, sid)] = await EffectiveGroupsAsync(sid, ct).ConfigureAwait(false);
+    private async Task<IReadOnlyCollection<string>> CachedGroupsAsync(Dictionary<string, IReadOnlyCollection<string>> cache, string sid, CancellationToken ct) =>
+        cache.TryGetValue(sid, out var cached) ? cached : cache[sid] = await EffectiveGroupsAsync(sid, ct).ConfigureAwait(false);
 
-    private async Task<ContainerOwnerEntry> OwnerEntryAsync(Resolved r, Dictionary<(TenantId, Guid), string?> contacts, Dictionary<(TenantId, string), string> names, CancellationToken ct)
+    private async Task<ContainerOwnerEntry> OwnerEntryAsync(Resolved r, Dictionary<Guid, string?> contacts, Dictionary<string, string> names, CancellationToken ct)
     {
         // The contact per container (domain or product; both ids are unique): a product's base-domain lookup runs once per call.
-        var containerKey = (r.Tenant, r.Container.Container.Id);
+        var containerKey = r.Container.Container.Id;
         if (!contacts.TryGetValue(containerKey, out var contact))
         {
             var contactDomain = r.Container.Container.Kind == ContainerKind.Domain
@@ -320,7 +302,7 @@ public sealed class ContainerOwnership(
             var tableIds = new List<Guid>(metas.Count);
             foreach (var meta in metas)
             {
-                if (meta is { Table.IsActive: true } && meta.Table.Id != Guid.Empty && !Autheris.Application.Catalog.CatalogTenantOwnership.IsOwnedByAnotherTenant(meta))
+                if (meta is { Table.IsActive: true } && meta.Table.Id != Guid.Empty)
                 {
                     tableIds.Add(meta.Table.Id);
                 }
@@ -351,9 +333,9 @@ public sealed class ContainerOwnership(
         return null;
     }
 
-    private async Task<string> GroupNameAsync(Sid group, Dictionary<(TenantId, string), string> names, CancellationToken ct)
+    private async Task<string> GroupNameAsync(Sid group, Dictionary<string, string> names, CancellationToken ct)
     {
-        var key = (tenant, group.Value);
+        var key = group.Value;
         if (names.TryGetValue(key, out var cached))
         {
             return cached;
@@ -438,7 +420,7 @@ public sealed class ContainerOwnership(
         var byTenant = new Dictionary<TenantId, List<(TableIdentifier Table, TableMetadata Meta)>>();
         foreach (var (key, meta) in active)
         {
-            if (!meta.Table.IsActive || OwnerTenantOf(meta) is not { } tenant)
+            if (!meta.Table.IsActive)
             {
                 continue;
             }

@@ -47,7 +47,6 @@ public sealed class ProfileGrantMaterializer(
         ArgumentNullException.ThrowIfNull(transaction);
         ArgumentNullException.ThrowIfNull(req);
         ArgumentNullException.ThrowIfNull(context);
-        StoredTenant.RequireWritable();
 
         var itemsToMaterialize = ResolveApprovedItems(req, context, itemRows, externalApproverSids, approvedItemNos);
         if (itemsToMaterialize.Count == 0)
@@ -224,7 +223,6 @@ public sealed class ProfileGrantMaterializer(
     {
         ArgumentNullException.ThrowIfNull(transaction);
         ArgumentNullException.ThrowIfNull(existingPatternConsent);
-        StoredTenant.RequireWritable();
 
         var distinctNew = (newApprovingOwners ?? [])
             .Where(s => !string.IsNullOrWhiteSpace(s))
@@ -326,7 +324,6 @@ public sealed class ProfileGrantMaterializer(
         string reason,
         CancellationToken ct = default)
     {
-        StoredTenant.RequireWritable();
 
         var now = _time.GetUtcNow();
         var normalizedReason = string.IsNullOrWhiteSpace(reason) ? "PROFILE_ASSIGNMENT_REVOKED" : reason.Trim();
@@ -341,7 +338,7 @@ public sealed class ProfileGrantMaterializer(
                 .ConfigureAwait(false);
             foreach (var consent in activeConsents)
             {
-                if (consent.IsRevoked || consent.TenantId != tenantId)
+                if (consent.IsRevoked)
                 {
                     continue;
                 }

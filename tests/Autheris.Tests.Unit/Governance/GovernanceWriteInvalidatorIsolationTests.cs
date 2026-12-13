@@ -169,8 +169,6 @@ public sealed class GovernanceWriteInvalidatorIsolationTests
     {
         public List<string> Tenants { get; } = [];
 
-        public void InvalidateTenant() => Tenants.Add(tenantId);
-
         public void InvalidateAll() => Tenants.Add("*");
     }
 

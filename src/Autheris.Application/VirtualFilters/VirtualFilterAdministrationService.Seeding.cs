@@ -20,7 +20,7 @@ public sealed partial class VirtualFilterAdministrationService
         var validated = new List<VirtualFilter>(request.Filters.Count);
         foreach (var filter in request.Filters)
         {
-            validated.Add(await ValidateDefinitionAsync(filter with { TenantId = request.TenantId }, ct).ConfigureAwait(false));
+            validated.Add(await ValidateDefinitionAsync(filter with { }, ct).ConfigureAwait(false));
         }
 
         // Binding options are validated for every profile of a plan or apply (the same rules as a single profile write).
@@ -64,7 +64,7 @@ public sealed partial class VirtualFilterAdministrationService
         }
 
         // The sync (including its deletes) and its audit entry commit in one transaction.
-        var audit = AuditEntry(request.TenantId, actor, "VIRTUAL_FILTER_SYNC_APPLIED", "virtual_filter:*",
+        var audit = AuditEntry(actor, "VIRTUAL_FILTER_SYNC_APPLIED", "virtual_filter:*",
             new { path = request.ManagedBy.Path, commit = request.ManagedBy.Commit, force, plan });
         await ApplyAsync(changes with
         {
@@ -76,7 +76,7 @@ public sealed partial class VirtualFilterAdministrationService
         // SR15-15: Record relaxations in the sliding window history
         if (plan.TotalRelaxations > 0)
         {
-            var historyList = _removalHistory.GetOrAdd(request.TenantId, _ => new List<(DateTimeOffset, int)>());
+            var historyList = _removalHistory.GetOrAdd(_ => new List<(DateTimeOffset, int)>());
             lock (historyList)
             {
                 historyList.Add((DateTimeOffset.UtcNow, plan.TotalRelaxations));
@@ -88,16 +88,15 @@ public sealed partial class VirtualFilterAdministrationService
 
     private VirtualFilterSyncPlan BuildPlan(VirtualFilterSyncRequest request, VirtualFilterSnapshot snapshot, out VirtualFilterChangeSet changes)
     {
-        var tenant = request.TenantId;
-        var desiredFilters = request.Filters.Select(f => f with { TenantId = tenant, ManagedBy = request.ManagedBy }).ToList();
-        var desiredProfiles = request.Profiles.Select(p => p with { TenantId = tenant, ManagedBy = request.ManagedBy }).ToList();
+        var desiredFilters = request.Filters.Select(f => f with { ManagedBy = request.ManagedBy }).ToList();
+        var desiredProfiles = request.Profiles.Select(p => p with { ManagedBy = request.ManagedBy }).ToList();
         foreach (var filter in desiredFilters) filter.Validate();
         foreach (var profile in desiredProfiles) profile.Validate();
         EnsureUnique(desiredFilters.Select(f => f.Name), "virtual filter");
         EnsureUnique(desiredProfiles.Select(p => p.Name), "access profile");
 
-        var existingFilters = snapshot.Filters.Where(f => f.TenantId == tenant).ToList();
-        var existingProfiles = snapshot.Profiles.Where(p => p.TenantId == tenant).ToList();
+        var existingFilters = snapshot.Filters.Where(f => true).ToList();
+        var existingProfiles = snapshot.Profiles.Where(p => true).ToList();
         var unmanagedFilters = existingFilters.Where(f => f.ManagedBy == null).ToList();
         var unmanagedProfiles = existingProfiles.Where(p => p.ManagedBy == null).ToList();
 

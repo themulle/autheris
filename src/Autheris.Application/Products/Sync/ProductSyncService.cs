@@ -112,7 +112,7 @@ public sealed partial class ProductSyncService(
     public async Task<ProductSyncResult> ApplyAsync(ProductSyncRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        await using var tenantLock = request.Caller is not null && !string.IsNullOrWhiteSpace(request.Caller.Tenant.Value)
+        await using var tenantLock = request.Caller is not null && !string.IsNullOrWhiteSpace()
             ? await GitSyncTenantLock.Shared.AcquireAsync(ct).ConfigureAwait(false)
             : null;
 
@@ -242,7 +242,7 @@ public sealed partial class ProductSyncService(
     private async Task<BuildOutcome> BuildCoreAsync(ProductSyncRequest request, CancellationToken ct)
     {
         var caller = request.Caller;
-        if (caller is null || !caller.ViaSyncPath || string.IsNullOrWhiteSpace(caller.Tenant.Value))
+        if (caller is null || !caller.ViaSyncPath || string.IsNullOrWhiteSpace())
         {
             throw new ProductSyncRejectedException(ProductSyncReasons.NotAllowed);
         }
@@ -683,7 +683,7 @@ public sealed partial class ProductSyncService(
                 cache.ById[domainId] = byId;
             }
 
-            if (byId is null || byId.Tenant != tenant || byId.IsSystemUnassigned)
+            if (byId is null || byId.IsSystemUnassigned)
             {
                 throw new ProductSyncRejectedException(ProductSyncReasons.DomainUnknown, fileIndex);
             }
@@ -717,7 +717,7 @@ public sealed partial class ProductSyncService(
         }
 
         var candidates = cache.AllDomains
-            .Where(d => d.Tenant == tenant && !d.IsSystemUnassigned)
+            .Where(d => !d.IsSystemUnassigned)
             .ToList();
         var exact = candidates.FirstOrDefault(d => string.Equals(d.Name, trimmed, StringComparison.Ordinal));
         if (exact is not null)

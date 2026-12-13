@@ -126,7 +126,6 @@ public sealed partial class RowScopeCompiler
         {
             snapshot = await _snapshots.GetAsync(ct).ConfigureAwait(false);
         }
-        var tenantCtx = snapshot is not null ? await LoadTenantContextAsync(snapshot, ct).ConfigureAwait(false) : null;
         var renderer = new PolicyPredicateRenderer();
         int paramSeq = 0;
         Func<int> nextSeq = () => paramSeq++;
@@ -150,7 +149,7 @@ public sealed partial class RowScopeCompiler
                 IncludeHardPolicies: false);
 
             var (denial, groupPred, unfilteredUnion) = await CompileGrantUnionAsync(
-                groupReq, snapshot, tenantCtx, dialect, nextSeq, ct).ConfigureAwait(false);
+                groupReq, snapshot, dialect, nextSeq, ct).ConfigureAwait(false);
             if (denial is not null)
             {
                 return DeniedPerCell(table, denial);

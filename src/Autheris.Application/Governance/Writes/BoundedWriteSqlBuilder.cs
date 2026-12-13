@@ -97,7 +97,7 @@ public static class BoundedWriteSqlBuilder
 
         if (!string.IsNullOrWhiteSpace(tenantColumn))
         {
-            string tenantMarker = AddParameter(parameters, dialect, style, tenantId.Value);
+            string tenantMarker = AddParameter(parameters, dialect, style);
             whereParts.Add($"{QuoteIdentifier(dialect, tenantColumn)} = {tenantMarker}");
         }
 
@@ -133,7 +133,7 @@ public static class BoundedWriteSqlBuilder
 
         if (!string.IsNullOrWhiteSpace(tenantColumn))
         {
-            string tenantMarker = AddParameter(parameters, dialect, style, tenantId.Value);
+            string tenantMarker = AddParameter(parameters, dialect, style);
             whereParts.Add($"{QuoteIdentifier(dialect, tenantColumn)} = {tenantMarker}");
         }
 
@@ -233,7 +233,7 @@ public static class BoundedWriteSqlBuilder
 
         if (!string.IsNullOrWhiteSpace(tenantColumn))
         {
-            string tenantMarker = AddParameter(parameters, dialect, style, tenantId.Value);
+            string tenantMarker = AddParameter(parameters, dialect, style);
             onParts.Add($"{tAlias}.{QuoteIdentifier(dialect, tenantColumn)} = {tenantMarker}");
         }
 
@@ -302,7 +302,7 @@ public static class BoundedWriteSqlBuilder
 
         if (!string.IsNullOrWhiteSpace(tenantColumn))
         {
-            string tenantMarker = AddParameter(parameters, dialect, style, tenantId.Value);
+            string tenantMarker = AddParameter(parameters, dialect, style);
             whereParts.Add($"{tableQualifier}.{QuoteIdentifier(dialect, tenantColumn)} = {tenantMarker}");
         }
 

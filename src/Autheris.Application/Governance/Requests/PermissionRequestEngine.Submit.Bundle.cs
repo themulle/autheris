@@ -110,8 +110,7 @@ public sealed partial class PermissionRequestEngine
             _logger?.LogInformation(
                 "Created permission request {RequestId} of kind {RequestKind} in tenant {TenantId}.",
                 saved.Id,
-                saved.RequestKind,
-                validTenant.Value);
+                saved.RequestKind);
 
             if (_notificationDispatcher is not null)
             {

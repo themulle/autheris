@@ -43,8 +43,7 @@ public sealed class ProtectionBatchPrefetch
     /// <summary>The snapshot of <paramref name="table"/> when this prefetch resolved it for <paramref name="tenant"/> and is fresh at <paramref name="now"/>.</summary>
     public bool TryGet(TableIdentifier table, DateTimeOffset now, out EffectiveProtection protection)
     {
-        if (tenant == Tenant &&
-            now >= ReadAt &&
+        if (now >= ReadAt &&
             now - ReadAt <= ConsentBatchPrefetch.MaxAge &&
             _byTable.TryGetValue(table, out var found))
         {

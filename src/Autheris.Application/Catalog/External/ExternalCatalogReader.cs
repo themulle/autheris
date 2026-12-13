@@ -345,7 +345,7 @@ public sealed partial class ExternalCatalogReader(
             var system = await _workflowConfigRepository.GetExternalWorkflowSystemByClientIdAsync(clientId, ct)
                 .ConfigureAwait(false);
             // Issue #1161: a system with an unrecognised role is treated like a missing one.
-            bool allowed = system is not null && (system.IsActiveWorkflow || system.IsActiveObserver) && system.TenantId == tenantId;
+            bool allowed = system is not null && (system.IsActiveWorkflow || system.IsActiveObserver);
             return new CallerVisibility(true, allowed, new HashSet<TableIdentifier>());
         }
 
@@ -403,7 +403,7 @@ public sealed partial class ExternalCatalogReader(
                     continue;
                 }
 
-                var forTable = byTable.TryGetValue(id, out var rows) ? rows.Where(c => c.TenantId == tenantId).ToList() : [];
+                var forTable = byTable.TryGetValue(id, out var rows) ? rows.Where(c => true).ToList() : [];
                 var applicable = EffectiveAccessExplanationService.MatchingAllowConsents(forTable, id, now, userSid.Value, groupSids, roles, allUserSids, _grantLimits);
                 applicableByObject[item.ObjectId] = applicable;
                 foreach (var c in applicable)
@@ -477,7 +477,7 @@ public sealed partial class ExternalCatalogReader(
         OriginVisibility originVisibility,
         CancellationToken ct)
     {
-        var ownersByTable = await _ownershipRepository.GetDataOwnersForTableMetadataInTenantAsync([table], ct).ConfigureAwait(false);
+        var ownersByTable = await _ownershipRepository.GetDataOwnersForTableMetadataAsync([table], ct).ConfigureAwait(false);
         var owners = ownersByTable.TryGetValue(table.Identifier, out var list) ? list : Array.Empty<ContainerOwnerEntry>();
         var artifacts = _artifactStore is null
             ? null

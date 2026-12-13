@@ -89,7 +89,7 @@ public sealed class AttributeTableProvider : ICallerAttributeProvider
             return CallerAttributeResult.Failed("SourceNotAllowed");
         }
 
-        if (spec.TenantColumn is null && !(IsTenantExempt(dataSources.TenantColumnExemptTables, spec) && spec.IssuerColumn is not null))
+        if (spec.TenantColumn is null && !(IsTenantExempt(spec) && spec.IssuerColumn is not null))
         {
             return CallerAttributeResult.Failed("TenantColumnRequired");
         }
@@ -166,7 +166,7 @@ public sealed class AttributeTableProvider : ICallerAttributeProvider
                 // Ordinal tenant and issuer comparison, whatever the collation of the source says. The Max+1 row limit ran in the database
                 // before this check, so a skipped row could have crowded a real one out of the window: the result is not trustworthy and
                 // fails closed as OverCardinality (the same constant as Missing for the caller).
-                if (statement.TenantOrdinal is { } t && !string.Equals(reader.GetString(t), subject.Tenant.Value, StringComparison.Ordinal))
+                if (statement.TenantOrdinal is { } t && !string.Equals(reader.GetString(t), StringComparison.Ordinal))
                 {
                     return null;
                 }
@@ -228,8 +228,6 @@ public sealed class AttributeTableDefinitionValidator : ICallerAttributeDefiniti
 
         if (spec.TenantColumn is null)
         {
-            bool exempt = dataSources.TenantColumnExemptTables.Any(e =>
-                string.Equals(e, spec.QualifiedName, StringComparison.OrdinalIgnoreCase) || string.Equals(e, spec.Table, StringComparison.OrdinalIgnoreCase));
             if (!exempt || spec.IssuerColumn is null)
             {
                 throw new CallerAttributeAdminException("InvalidProvider", "An attribute table needs a tenant column; a tenant-exempt table needs an issuer column as part of the key.");

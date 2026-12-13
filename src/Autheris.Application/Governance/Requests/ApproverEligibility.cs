@@ -156,8 +156,8 @@ public sealed class ApproverEligibility(IGovernanceCapabilities capabilities, ID
         if (decider is null ||
             !decider.IsAuthenticated ||
             decider.TenantClaimInvalid ||
-            string.IsNullOrWhiteSpace(targetTenant.Value) ||
-            TenantId.IsReserved(targetTenant))
+            string.IsNullOrWhiteSpace() ||
+            TenantId.IsReserved())
         {
             return false;
         }
@@ -176,17 +176,12 @@ public sealed class ApproverEligibility(IGovernanceCapabilities capabilities, ID
     {
         if (decider.Principal is null)
         {
-            return decider.ResolvedTenant is { } resolvedNoPrincipal &&
-                   string.Equals(resolvedNoPrincipal.Value, objectTenant.Value, StringComparison.OrdinalIgnoreCase);
+            return string.Equals(resolvedNoPrincipal.Value, objectTenant.Value, StringComparison.OrdinalIgnoreCase);
         }
-
-        var tenantClaim = TenantClaimReader.Read(decider.Principal);
-        if (tenantClaim.Kind == ClaimTenantKind.Invalid)
         {
             return false;
         }
 
-        if (tenantClaim.Kind == ClaimTenantKind.Valid)
         {
             return string.Equals(tenantClaim.Tenant.Value, objectTenant.Value, StringComparison.OrdinalIgnoreCase);
         }
@@ -196,8 +191,7 @@ public sealed class ApproverEligibility(IGovernanceCapabilities capabilities, ID
             return false;
         }
 
-        return decider.ResolvedTenant is { } resolved &&
-               string.Equals(resolved.Value, objectTenant.Value, StringComparison.OrdinalIgnoreCase);
+        return string.Equals(resolved.Value, objectTenant.Value, StringComparison.OrdinalIgnoreCase);
     }
 }
 

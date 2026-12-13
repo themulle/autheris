@@ -212,7 +212,7 @@ public sealed class TableWritePolicyService(
         }
 
         var meta = await _tables.GetTableMetadataAsync(id, ct).ConfigureAwait(false);
-        if (meta is null || !meta.Table.IsActive || !CatalogTenantOwnership.IsEligibleTargetInTenant(meta))
+        if (meta is null || !meta.Table.IsActive || !CatalogTargetEligibility.IsEligibleTarget(meta))
         {
             return null;
         }

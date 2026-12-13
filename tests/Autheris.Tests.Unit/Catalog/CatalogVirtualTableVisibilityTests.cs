@@ -145,7 +145,7 @@ public sealed class CatalogVirtualTableVisibilityTests
         // A real table of another domain whose schema looks like a tenant hash is not a virtual table: normal consent rules apply.
         var lookalike = Wp0.Table("sales", "orders") with
         {
-            Identifier = new TableIdentifier("sales", SemanticVirtualTables.TenantSchema(), "orders")
+            Identifier = new TableIdentifier("sales", SemanticVirtualTables.DomainSchema(), "orders")
         };
         var consents = Wp0.Consents(Wp0.Allow(lookalike.Identifier, "S-USER", "id"));
 
@@ -228,12 +228,12 @@ public sealed class CatalogVirtualTableVisibilityTests
 
             result.ShouldNotBeNull(sql);
             var text = string.Join('|', result.Rows.SelectMany(r => r.Values.Select(v => v?.ToString())));
-            text.ShouldNotContain(SemanticVirtualTables.TenantSchema(), customMessage: sql);
+            text.ShouldNotContain(SemanticVirtualTables.DomainSchema(), customMessage: sql);
         }
 
         var tables = await TrinoMetadataQueryHandler.TryExecuteAsync("SELECT table_schema, table_name, table_type FROM information_schema.tables", user, repo, consents, options, null, visibility);
-        tables!.Rows.Select(r => (string?)r["table_schema"]).ShouldContain(SemanticVirtualTables.TenantSchema());
-        tables.Rows.Single(r => (string?)r["table_schema"] == SemanticVirtualTables.TenantSchema())["table_type"].ShouldBe("VIEW");
+        tables!.Rows.Select(r => (string?)r["table_schema"]).ShouldContain(SemanticVirtualTables.DomainSchema());
+        tables.Rows.Single(r => (string?)r["table_schema"] == SemanticVirtualTables.DomainSchema())["table_type"].ShouldBe("VIEW");
     }
 
     [Fact]
@@ -266,7 +266,7 @@ public sealed class CatalogVirtualTableVisibilityTests
         var user = Wp0.User("S-USER");
 
         var foreignError = await Should.ThrowAsync<Exception>(() => mcp.DescribeDatasetAsync(user, foreign.Identifier.ToString()));
-        var missingError = await Should.ThrowAsync<Exception>(() => mcp.DescribeDatasetAsync(user, "semantic." + SemanticVirtualTables.TenantSchema() + ".nothing"));
+        var missingError = await Should.ThrowAsync<Exception>(() => mcp.DescribeDatasetAsync(user, "semantic." + SemanticVirtualTables.DomainSchema() + ".nothing"));
 
         foreignError.GetType().ShouldBe(missingError.GetType());
         foreignError.Message.Replace("orders", "nothing").ShouldBe(missingError.Message);

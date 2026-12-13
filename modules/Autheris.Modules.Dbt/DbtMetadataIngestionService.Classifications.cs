@@ -246,7 +246,7 @@ public sealed partial class DbtMetadataIngestionService
         {
             foreach (var mutatedTenant in mutatedTenants)
             {
-                _governanceCacheInvalidator.InvalidateTenant();
+                _governanceCacheInvalidator.InvalidateAll();
             }
         }
     }

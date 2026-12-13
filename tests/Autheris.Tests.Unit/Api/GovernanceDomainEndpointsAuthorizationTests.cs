@@ -63,9 +63,9 @@ public sealed class GovernanceDomainEndpointsAuthorizationTests
 
     private sealed class EmptyPolicyRepo : IAccessPolicySettingsRepository
     {
-        public Task<StoredTenantAccessPolicy?> GetAsync(CancellationToken ct = default) =>
-            Task.FromResult<StoredTenantAccessPolicy?>(null);
-        public Task<AccessPolicyWriteResult> UpsertAsync(TenantAccessPolicyUpdate settings, int expectedVersion, Sid actor, CancellationToken ct = default) =>
+        public Task<StoredAccessPolicy?> GetAsync(CancellationToken ct = default) =>
+            Task.FromResult<StoredAccessPolicy?>(null);
+        public Task<AccessPolicyWriteResult> UpsertAsync(AccessPolicyUpdate settings, int expectedVersion, Sid actor, CancellationToken ct = default) =>
             throw new NotSupportedException();
         public Task<bool> DeleteIfVersionAsync(int expectedVersion, CancellationToken ct = default) =>
             throw new NotSupportedException();

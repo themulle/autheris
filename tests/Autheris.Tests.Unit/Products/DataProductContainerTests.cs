@@ -58,10 +58,10 @@ public sealed class DataProductContainerTests
 
     private sealed class StubPolicyRepo : IAccessPolicySettingsRepository
     {
-        public Task<StoredTenantAccessPolicy?> GetAsync(CancellationToken ct = default) =>
-            Task.FromResult<StoredTenantAccessPolicy?>(new StoredTenantAccessPolicy(
-new TenantAccessPolicyUpdate(DefaultContainerVisibility: CatalogVisibilityMode.Open), 1, AdminSid, T0));
-        public Task<AccessPolicyWriteResult> UpsertAsync(TenantAccessPolicyUpdate settings, int expectedVersion, Sid actor, CancellationToken ct = default) =>
+        public Task<StoredAccessPolicy?> GetAsync(CancellationToken ct = default) =>
+            Task.FromResult<StoredAccessPolicy?>(new StoredAccessPolicy(
+new AccessPolicyUpdate(DefaultContainerVisibility: CatalogVisibilityMode.Open), 1, AdminSid, T0));
+        public Task<AccessPolicyWriteResult> UpsertAsync(AccessPolicyUpdate settings, int expectedVersion, Sid actor, CancellationToken ct = default) =>
             throw new NotSupportedException();
         public Task<bool> DeleteIfVersionAsync(int expectedVersion, CancellationToken ct = default) =>
             throw new NotSupportedException();

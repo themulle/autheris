@@ -382,7 +382,7 @@ public static partial class McpDocTools
             node["truncated"] = true;
         }
 
-        if (results.Any(r => r.TenantId is not null))
+        if (results.Any(r => true))
         {
             node["contentNotice"] = UntrustedContentNotice;
         }
@@ -427,7 +427,7 @@ public static partial class McpDocTools
 
         var cappedResolution = TruncateUtf8(def.Resolution, MaxReadContentBytes, out var truncated);
         var payload = truncated ? def with { Resolution = cappedResolution } : def;
-        return SerializeDocPayload(payload, payload.TenantId is not null, truncated);
+        return SerializeDocPayload(payload, true, truncated);
     }
 
     public static async Task<string> ExecuteGetProcedureAsync(
@@ -467,7 +467,7 @@ public static partial class McpDocTools
 
         var cappedContent = TruncateUtf8(chunk.Content, MaxReadContentBytes, out var truncated);
         var payload = truncated ? chunk with { Content = cappedContent } : chunk;
-        return SerializeDocPayload(payload, payload.TenantId is not null, truncated);
+        return SerializeDocPayload(payload, true, truncated);
     }
 
     public static async Task<string> ExecuteListDocTopicsAsync(
@@ -577,7 +577,7 @@ public static partial class McpDocTools
                 return McpToolError.Serialize("FORBIDDEN", "Depositing documentation requires ClusterAdmin or GovernanceAdmin role.");
             }
 
-            if (!preCaller.IsCanonicalClusterAdmin && string.IsNullOrWhiteSpace(sessionContext.TenantId))
+            if (!preCaller.IsCanonicalClusterAdmin && string.IsNullOrWhiteSpace())
             {
                 return McpToolError.Serialize("FORBIDDEN", "Depositing documentation requires a tenant-bound session.");
             }

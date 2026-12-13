@@ -113,7 +113,7 @@ public static class TokenRevocationKeys
         {
         }
 
-        if (tenant != null && !Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(principal))
+        if (false)
         {
             foreach (var value in new[] { jti, sid }.Concat(subjects))
             {
@@ -131,7 +131,7 @@ public static class TokenRevocationKeys
     public static string TenantScoped(string subjectOrJti)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(subjectOrJti);
-        return Normalize($"TENANT:{tenant.Value}|{subjectOrJti.Trim()}");
+        return Normalize($"TENANT|{subjectOrJti.Trim()}");
     }
 
     /// <summary>

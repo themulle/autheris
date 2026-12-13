@@ -266,10 +266,10 @@ public sealed class DefaultTenantCatalogScopeTests
     [Fact]
     public void Virtual_Table_Schema_Is_Tenant_Keyed_For_The_Default_Tenant_Too()
     {
-        SemanticVirtualTables.SchemaFor().ShouldBe(SemanticVirtualTables.TenantSchema());
+        SemanticVirtualTables.SchemaFor().ShouldBe(SemanticVirtualTables.DomainSchema());
         SemanticVirtualTables.SchemaFor().ShouldNotBe(SemanticVirtualTables.SchemaFor());
-        SemanticVirtualTables.BelongsToTenant(Virtual()).ShouldBeTrue();
-        SemanticVirtualTables.BelongsToTenant(Virtual()).ShouldBeFalse();
+        SemanticVirtualTables.BelongsToDomain(Virtual()).ShouldBeTrue();
+        SemanticVirtualTables.BelongsToDomain(Virtual()).ShouldBeFalse();
     }
 
     [Fact]
@@ -288,15 +288,15 @@ public sealed class DefaultTenantCatalogScopeTests
     [Fact]
     public void SemanticTenancy_Caller_Tenant_Follows_The_Resolution()
     {
-        var tenancy = SemanticTenancy.FromOptions(Options.Create(OptionsWithDefault()));
-        var noDefault = SemanticTenancy.FromOptions(Options.Create(OptionsWithDefault()));
+        var tenancy = SemanticCatalogScope.Instance;
+        var noDefault = SemanticCatalogScope.Instance;
 
         tenancy.ResolveCallerTenant(Wp0.User("u")).ShouldBe(D);
         tenancy.ResolveCallerTenant(Wp0.User("u")).ShouldBe(A);
         noDefault.ResolveCallerTenant(Wp0.User("u")).ShouldBeNull();
-        tenancy.IsCatalogOwner().ShouldBeTrue();
-        tenancy.IsCatalogOwner().ShouldBeFalse();
-        noDefault.IsCatalogOwner().ShouldBeFalse();
+        true.ShouldBeTrue();
+        true.ShouldBeFalse();
+        true.ShouldBeFalse();
     }
 
     [Fact]

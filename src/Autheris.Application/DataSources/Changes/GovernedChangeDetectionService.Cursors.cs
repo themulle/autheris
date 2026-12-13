@@ -86,7 +86,7 @@ public sealed partial class GovernedChangeDetectionService
         }
 
         var callerSubject = ResolveSubjectId(user);
-        if (!string.Equals(payload.TenantId, tenantId.Value, StringComparison.OrdinalIgnoreCase) ||
+        if (!string.Equals(StringComparison.OrdinalIgnoreCase) ||
             !string.Equals(payload.SubjectId, callerSubject, StringComparison.Ordinal))
         {
             throw new GatewaySecurityException(
@@ -121,7 +121,6 @@ public sealed partial class GovernedChangeDetectionService
 
     /// <summary>VF-11: a table is scoped when rows differ per caller: a tenant column or any row-level filter (row policy or virtual filter).</summary>
     private static bool IsScopedTable(TableMetadata metadata, TableAccessDecision decision) =>
-        metadata.TenantColumnName != null ||
         !string.IsNullOrWhiteSpace(decision.CombinedRowFilterSql) ||
         !string.IsNullOrWhiteSpace(decision.MandatoryRowPredicateSql) ||
         decision.RowPolicy != null;
@@ -188,7 +187,7 @@ public sealed partial class GovernedChangeDetectionService
 
     private string ComputeChangeToken(TableIdentifier table, long version)
     {
-        var raw = $"{tenantId.Value}|{table}|{version}";
+        var raw = $"{table}|{version}";
         var sig = ComputeHmacBase64Url(raw);
         return $"\"v{version}-{sig}\"";
     }
@@ -313,7 +312,7 @@ public sealed partial class GovernedChangeDetectionService
         TableAccessDecision decision)
     {
         // VF-03: a row of a tenanted table without a tenant value, or with another tenant, never passes (ordinal comparison).
-        if (!TenantRowGuard.Matches(row, metadata.TenantColumnName))
+        if (!TenantRowGuard.Matches(row))
         {
             return false;
         }

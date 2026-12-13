@@ -256,7 +256,7 @@ public sealed class Issue1144And1150ClassificationAndOpenDomainTests
                 new RowPolicyFactory(new PolicyPredicateRenderer()),
                 new ColumnMaskPolicyFactory(maskingProvider),
                 ClassificationResolver: classResolver);
-            var policySettings = new StubPolicyProvider(TenantAccessPolicy.FromDeploymentDefaults(new AccessPolicyOptions()));
+            var policySettings = new StubPolicyProvider(AccessPolicy.FromDeploymentDefaults(new AccessPolicyOptions()));
             var protectionProvider = new MapProtectionProvider(_protections);
 
             Pdp = new AccessDecisionPoint(
@@ -465,10 +465,10 @@ public sealed class Issue1144And1150ClassificationAndOpenDomainTests
             ValueTask.FromResult(map[table]);
     }
 
-    private sealed class StubPolicyProvider(TenantAccessPolicy policy) : IAccessPolicySettingsProvider
+    private sealed class StubPolicyProvider(AccessPolicy policy) : IAccessPolicySettingsProvider
     {
-        public Task<TenantAccessPolicy> GetEffectiveAsync(CancellationToken ct = default) => Task.FromResult(policy);
-        public Task<AccessPolicyUpdateResult> UpdateAsync(TenantAccessPolicyUpdate update, int expectedVersion, Sid actor, bool dryRun = false, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<AccessPolicy> GetEffectiveAsync(CancellationToken ct = default) => Task.FromResult(policy);
+        public Task<AccessPolicyUpdateResult> UpdateAsync(AccessPolicyUpdate update, int expectedVersion, Sid actor, bool dryRun = false, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
     private sealed class NoopExecutionService : IGatewayExecutionService

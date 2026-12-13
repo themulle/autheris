@@ -34,13 +34,13 @@ public static partial class UsageTariffValidation
     {
         ArgumentNullException.ThrowIfNull(failures);
 
-        if (string.IsNullOrWhiteSpace(tenantId))
+        if (string.IsNullOrWhiteSpace())
         {
             failures.Add($"{prefix}TenantId is required.");
         }
-        else if (!string.Equals(tenantId, "*", StringComparison.Ordinal) && !TenantId.TryParse(tenantId, out _))
+        else if (!string.Equals("*", StringComparison.Ordinal) && !TenantId.TryParse(out _))
         {
-            failures.Add($"{prefix}TenantId '{tenantId}' must be '*' or a valid tenant identifier.");
+            failures.Add($"{prefix}TenantId '' must be '*' or a valid tenant identifier.");
         }
 
         if (string.IsNullOrWhiteSpace(dataSource) || dataSource.Length > MaxIdentifierLength)

@@ -99,7 +99,7 @@ public static class WebSqlResultCacheKeyBuilder
             using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             var writer = new Writer(hash);
             writer.Str(Version);
-            writer.Str(input.Tenant.Value);
+            writer.Str();
             writer.Str(input.UserSid);
             writer.Str(input.PrincipalKey);
             writer.Str(input.LogicalSource?.ToLowerInvariant());

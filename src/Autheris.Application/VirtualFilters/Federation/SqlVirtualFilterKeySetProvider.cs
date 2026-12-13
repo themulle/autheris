@@ -77,7 +77,6 @@ public sealed class SqlVirtualFilterKeySetProvider : IVirtualFilterKeySetProvide
         var effectiveMax = EffectiveMaxAuthorizedKeys(filter, federation);
         var cacheKey = string.Join(':',
             "vfkeys",
-            tenant.Value,
             filter.Id.ToString("N"),
             filter.ComputeDefinitionHash(),
             string.Join(',', filter.KeyColumns),
@@ -108,11 +107,6 @@ public sealed class SqlVirtualFilterKeySetProvider : IVirtualFilterKeySetProvide
         if (filter.ValidFromColumn != null || filter.ValidToColumn != null)
         {
             throw Unsupported(filter, "it has a validity window");
-        }
-
-        if (filter.TenantId != tenant)
-        {
-            throw Unsupported(filter, "it belongs to another tenant");
         }
 
         try
@@ -221,7 +215,6 @@ public sealed class SqlVirtualFilterKeySetProvider : IVirtualFilterKeySetProvide
             string? tenantColumn;
             try
             {
-                tenantColumn = TableMetadata.RequireTenantColumnOrThrow(metadata, dataSources?.RequireTenantColumn == true, dataSources?.TenantColumnExemptTables);
             }
             catch (System.Security.SecurityException)
             {

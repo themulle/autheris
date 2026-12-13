@@ -237,7 +237,6 @@ public sealed class ConsentWebhookDispatcherHostedService : BackgroundService
             Id: item.EventId.ToString("D"),
             Source: WebhookSubscriptionSource.CloudEvent,
             SubscriptionId: system.Id.ToString("D"),
-            EventTenantId: item.TenantId,
             EventId: item.EventId.ToString("D"),
             EventType: item.EventType,
             EventSource: ConsentEventTypes.EventSource,

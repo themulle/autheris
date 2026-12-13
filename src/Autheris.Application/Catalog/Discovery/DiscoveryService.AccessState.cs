@@ -270,7 +270,7 @@ public sealed partial class DiscoveryService
             .Select(static c => string.Create(CultureInfo.InvariantCulture, $"{c.Type.Length}:{c.Type}{c.Issuer.Length}:{c.Issuer}{c.Value.Length}:{c.Value}"))
             .Order(StringComparer.Ordinal);
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Concat(claims))));
-        return string.Join('|', caller.Tenant.Value, subject.UserSid.Value, caller.Channel.ToString(), hash);
+        return string.Join('|', subject.UserSid.Value, caller.Channel.ToString(), hash);
     }
 
     /// <summary>Per-token or per-request bookkeeping claims that no access decision reads; every other claim is part of the view key.</summary>
@@ -383,7 +383,7 @@ public sealed partial class DiscoveryService
 
         var ownersTask = _ownershipRepository is null
             ? Task.FromResult<IReadOnlyDictionary<TableIdentifier, IReadOnlyList<ContainerOwnerEntry>>>(new Dictionary<TableIdentifier, IReadOnlyList<ContainerOwnerEntry>>())
-            : _ownershipRepository.GetDataOwnersForTablesInTenantAsync(uncachedIds, ct);
+            : _ownershipRepository.GetDataOwnersForTablesAsync(uncachedIds, ct);
 
         var subject = SecurityPrincipalContext.FromPrincipal(caller.Principal!);
 
@@ -414,7 +414,7 @@ public sealed partial class DiscoveryService
             ? ClassificationAccessResolver.BuiltInCatalog().Definitions
             : colPrefetch?.CatalogFor(prefetchNow)?.Definitions
               ?? ClassificationHierarchyValidator.ResolveEffective(
-                  await _classificationRepository.GetClassificationsAsync(caller.Tenant.Value, includeInactive: true, ct).ConfigureAwait(false), caller.Tenant.Value);
+                  await _classificationRepository.GetClassificationsAsync(includeInactive: true, ct).ConfigureAwait(false));
         var docLinks = await LoadDocumentLinksAsync(uncachedTables, ct).ConfigureAwait(false);
         var unclassifiedColumns = _classificationRepository is null
             ? []
@@ -422,7 +422,7 @@ public sealed partial class DiscoveryService
                 .SelectMany(static t => t.Columns.Where(c => !c.DiscoveryHidden && !t.ColumnClassifications.ContainsKey(c.ColumnName)))
                 .Select(static c => c.Id.ToString()).Distinct().ToList();
         var classificationsByColumnId = await ResolveUnclassifiedColumnsAsync(unclassifiedColumns, colPrefetch, prefetchNow, ct).ConfigureAwait(false);
-        TenantAccessPolicy? tenantPolicy = _accessPolicySettings is null ? null : await _accessPolicySettings.GetEffectiveAsync(ct).ConfigureAwait(false);
+        AccessPolicy? tenantPolicy = _accessPolicySettings is null ? null : await _accessPolicySettings.GetEffectiveAsync(ct).ConfigureAwait(false);
         var batchProtections = await ResolveBatchProtectionsWithPrefetchAsync(uncachedTables, pdp?.LastProtectionPrefetch, prefetchNow, ct).ConfigureAwait(false);
 
         var artifactsByTableId = _artifactStore is null
@@ -519,7 +519,7 @@ public sealed partial class DiscoveryService
             lock (_memoLock)
             {
                 _objectMemo[new ObjectMemoKey(scopeKey, DiscoveryObjectKind.Table, table.Identifier, langKey)] = mapped;
-                if (protection is not null) _protectionMemo[(caller.Tenant, table.Identifier)] = protection;
+                if (protection is not null) _protectionMemo[table.Identifier] = protection;
             }
         }
 
@@ -597,7 +597,7 @@ List<string> columnIds, ColumnPolicyRowPrefetch? colPrefetch, DateTimeOffset now
             foreach (var id in columnIds) { var rows = colPrefetch.ClassificationsOf(id); if (rows.Count > 0) dict[id] = rows; }
             return dict;
         }
-        return await _classificationRepository!.GetColumnClassificationsBatchAsync(columnIds, tenantId, ct).ConfigureAwait(false);
+        return await _classificationRepository!.GetColumnClassificationsBatchAsync(columnIds, ct).ConfigureAwait(false);
     }
 
     private async ValueTask<IReadOnlyDictionary<TableIdentifier, EffectiveProtection>?> ResolveBatchProtectionsWithPrefetchAsync(

@@ -95,7 +95,7 @@ realmId, ScimSources, now - window, settings.MaxDestructiveOperations, ct).Confi
 string realmId, int count, ScimMassChangeProtectionOptions settings, DateTimeOffset now, TimeSpan window, CancellationToken ct)
     {
         // At most one audit event and one log line per realm per window, so a flood of blocked requests cannot flood either.
-        var key = (tenantId.Value, realmId);
+        var key = realmId;
         DateTimeOffset? previous = null;
         while (true)
         {
@@ -130,7 +130,6 @@ string realmId, int count, ScimMassChangeProtectionOptions settings, DateTimeOff
             Decision = "DENY",
             DetailsJson = JsonSerializer.Serialize(new
             {
-                tenant_id = tenantId.Value,
                 realm_id = realmId,
                 count,
                 limit = settings.MaxDestructiveOperations,

@@ -109,7 +109,7 @@ public sealed partial class HitLStepUpApprovalService : IHitLStepUpApprovalServi
         var justification = ticket.Justification ?? string.Empty;
         var payload = string.Create(
             System.Globalization.CultureInfo.InvariantCulture,
-            $"hitl-ticket-v2:{approvalId.Length}:{approvalId}:{toolName.Length}:{toolName}:{tenantId.Length}:{tenantId}:{requesterSid.Length}:{requesterSid}:{targetTable.Length}:{targetTable}:{status.Length}:{status}:{approverSid.Length}:{approverSid}:{hasJustification}:{justification.Length}:{justification}:{ticket.CreatedAt.ToUnixTimeSeconds()}:{ticket.ExpiresAt.ToUnixTimeSeconds()}");
+            $"hitl-ticket-v2:{approvalId.Length}:{approvalId}:{toolName.Length}:{toolName}:{tenantId}:{requesterSid.Length}:{requesterSid}:{targetTable.Length}:{targetTable}:{status.Length}:{status}:{approverSid.Length}:{approverSid}:{hasJustification}:{justification.Length}:{justification}:{ticket.CreatedAt.ToUnixTimeSeconds()}:{ticket.ExpiresAt.ToUnixTimeSeconds()}");
         using var hmac = new System.Security.Cryptography.HMACSHA256(key);
         var hash = hmac.ComputeHash(System.Text.Encoding.UTF8.GetBytes(payload));
         return Convert.ToHexString(hash);
@@ -708,8 +708,8 @@ public sealed partial class HitLStepUpApprovalService : IHitLStepUpApprovalServi
         }
 
         if (!approver.IsCrossTenantAdmin &&
-            (string.IsNullOrWhiteSpace(approver.TenantId) ||
-             !string.Equals(entry.Ticket.TenantId, approver.TenantId, StringComparison.OrdinalIgnoreCase)))
+            (string.IsNullOrWhiteSpace() ||
+             !string.Equals(StringComparison.OrdinalIgnoreCase)))
         {
             var safeApproverSidForLog = (approver.ApproverSid ?? string.Empty).Replace("\r", string.Empty, StringComparison.Ordinal).Replace("\n", string.Empty, StringComparison.Ordinal);
             var safeTenantForLog = (approver.TenantId ?? "none").Replace("\r", string.Empty, StringComparison.Ordinal).Replace("\n", string.Empty, StringComparison.Ordinal);
@@ -812,7 +812,7 @@ public sealed partial class HitLStepUpApprovalService : IHitLStepUpApprovalServi
             }
 
             if (ticket.Status == HitLApprovalStatus.Pending &&
-                (string.IsNullOrWhiteSpace(tenantId) || string.Equals(ticket.TenantId, tenantId, StringComparison.OrdinalIgnoreCase)))
+                (string.IsNullOrWhiteSpace() || string.Equals(StringComparison.OrdinalIgnoreCase)))
             {
                 result.Add(ticket);
             }

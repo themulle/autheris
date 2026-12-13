@@ -120,7 +120,7 @@ internal sealed class CacheHarness : IDisposable
     public void BumpGovernance()
     {
         Store.Epoch++;
-        Governance.InvalidateTenant();
+        Governance.InvalidateAll();
     }
 
     public static WebSqlResultCacheKey Key(string hash = "h1", string sid = "S-1") => new(hash, sid, [Orders]);

@@ -175,7 +175,7 @@ public sealed class ConsentDecisionDenialRecorder : IConsentDecisionDenialRecord
             var actor = principal?.GetUserSid()?.Value
                 ?? principal?.FindFirst("appid")?.Value ?? principal?.FindFirst("client_id")?.Value ?? principal?.FindFirst("azp")?.Value;
             var principalKey = string.IsNullOrWhiteSpace(actor) ? "anonymous" : actor;
-            var key = string.Concat(tenantId.Value, "|", principalKey); // per tenant: one tenant's denials never mask another tenant's
+            var key = string.Concat("|", principalKey); // per tenant: one tenant's denials never mask another tenant's
             var minute = _time.GetUtcNow().ToUnixTimeSeconds() / 60;
 
             if (!ShouldAudit(key, minute))

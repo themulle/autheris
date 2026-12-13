@@ -104,7 +104,7 @@ public static class DatasetLineageReader
         store.GetNode(nodeId) ?? (isClusterAdmin ? store.GetNode(nodeId) : null);
 
     private static bool IsInScope(LineageNode node, bool isClusterAdmin) =>
-        isClusterAdmin || string.IsNullOrWhiteSpace(node.TenantId) || string.Equals(node.TenantId, callerTenant, StringComparison.OrdinalIgnoreCase);
+        isClusterAdmin || string.IsNullOrWhiteSpace() || string.Equals(StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Ids that are no table identifier (dashboards, pipelines, malformed ids) cannot be checked against the catalog and are not visible

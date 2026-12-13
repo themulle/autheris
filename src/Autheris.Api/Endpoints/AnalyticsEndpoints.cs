@@ -350,7 +350,7 @@ public static class AnalyticsEndpoints
     internal static async Task<IResult> HandleListMetricsCachedAsync(
         HttpContext httpContext,
         ISemanticCatalogService semanticCatalog,
-        SemanticTenancy semanticTenancy,
+        SemanticCatalogScope semanticTenancy,
         [FromServices] IDiscoveryService? discovery = null,
         string? dataset = null,
         CancellationToken ct = default)
@@ -362,7 +362,7 @@ public static class AnalyticsEndpoints
     internal static async Task<IResult> HandleListMetricsAsync(
         HttpContext httpContext,
         ISemanticCatalogService semanticCatalog,
-        SemanticTenancy semanticTenancy,
+        SemanticCatalogScope semanticTenancy,
         IDiscoveryService? discovery = null,
         string? dataset = null,
         CancellationToken ct = default)

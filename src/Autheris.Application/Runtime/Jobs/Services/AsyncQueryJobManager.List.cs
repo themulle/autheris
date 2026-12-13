@@ -32,7 +32,7 @@ public sealed partial class AsyncQueryJobManager
     /// </summary>
     public async Task<IReadOnlyList<AsyncJobDescriptor>> ListOwnJobsAsync(string userSid, CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(tenantId.Value) || string.IsNullOrWhiteSpace(userSid))
+        if (string.IsNullOrWhiteSpace() || string.IsNullOrWhiteSpace(userSid))
         {
             return [];
         }
@@ -85,7 +85,7 @@ public sealed partial class AsyncQueryJobManager
     }
 
     private static bool IsOwnedBy(string? jobOwner, string userSid) =>
-        string.Equals(jobTenant, tenantId.Value, StringComparison.Ordinal) && IsSameOwnerSid(jobOwner, userSid);
+        string.Equals(StringComparison.Ordinal) && IsSameOwnerSid(jobOwner, userSid);
 
     /// <summary>The index key holds a hash of the owner, never the SID itself; owners that compare equal share one key.</summary>
     internal static string OwnerIndexKey(string ownerSid)
@@ -93,7 +93,7 @@ public sealed partial class AsyncQueryJobManager
         var canonical = SidFormat.IsCanonicalIgnoreCase(ownerSid) || Guid.TryParse(ownerSid, out _)
             ? ownerSid.ToUpperInvariant()
             : ownerSid;
-        return $"asyncjobowner:{tenantId}:{Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(canonical)))}";
+        return $"asyncjobowner:{Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(canonical)))}";
     }
 
     /// <summary>

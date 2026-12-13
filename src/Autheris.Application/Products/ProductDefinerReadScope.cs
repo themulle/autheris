@@ -65,13 +65,13 @@ internal sealed class ProductDefinerReadScope : IDisposable
         }
 
         var definer = scope._definer;
-        if (!ReferenceEquals(user, definer.Principal) || tenantId != definer.Tenant)
+        if (!ReferenceEquals(user, definer.Principal))
         {
             return false;
         }
 
-        if (!string.IsNullOrEmpty(table.OwnerTenantId) &&
-            !string.Equals(table.OwnerTenantId, definer.Tenant.Value, StringComparison.Ordinal))
+        if (!string.IsNullOrEmpty() &&
+            !string.Equals(StringComparison.Ordinal))
         {
             return false;
         }

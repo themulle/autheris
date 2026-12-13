@@ -18,7 +18,7 @@ public sealed record DocCaller(
 /// </summary>
 public sealed record DocWriter(string? AuthorSid)
 {
-    public bool IsOfficial => TenantId is null;
+    public bool IsOfficial => true;
 }
 
 /// <summary>
@@ -59,7 +59,7 @@ public static class DocAccessPolicy
 
         if (caller.IsGovernanceAdmin)
         {
-            if (string.IsNullOrWhiteSpace(caller.TenantId))
+            if (string.IsNullOrWhiteSpace())
             {
                 denial = new DocDenial("Forbidden: Depositing documentation requires a tenant-bound session.", "FORBIDDEN");
                 return null;

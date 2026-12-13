@@ -28,7 +28,6 @@ public sealed class IdentityRealmOptionsValidator : IValidateOptions<IdentityRea
         ArgumentNullException.ThrowIfNull(options);
         if (workforceCorporateTenantId.HasValue)
         {
-            workforceTenants.Add(workforceCorporateTenantId.Value);
         }
 
         // 1. Validate all tenant IDs across all realms and collect workforce tenants
@@ -59,7 +58,6 @@ public sealed class IdentityRealmOptionsValidator : IValidateOptions<IdentityRea
                 if (config.Kind is IdentityRealmKind.EntraWorkforce or IdentityRealmKind.Adfs or IdentityRealmKind.Kerberos ||
                     string.Equals(realmId, "workforce-entra", StringComparison.OrdinalIgnoreCase))
                 {
-                    workforceTenants.Add(fixedId);
                 }
             }
 
@@ -75,7 +73,6 @@ public sealed class IdentityRealmOptionsValidator : IValidateOptions<IdentityRea
                     if (config.Kind is IdentityRealmKind.EntraWorkforce or IdentityRealmKind.Adfs or IdentityRealmKind.Kerberos ||
                         string.Equals(realmId, "workforce-entra", StringComparison.OrdinalIgnoreCase))
                     {
-                        workforceTenants.Add(mappedId);
                     }
                 }
             }
@@ -149,21 +146,21 @@ public sealed class IdentityRealmOptionsValidator : IValidateOptions<IdentityRea
 
         if (realm.Kind is IdentityRealmKind.EntraExternalId or IdentityRealmKind.AzureAdB2C or IdentityRealmKind.Customer)
         {
-            if (realm.TenantBinding.Kind == TenantBindingKind.Fixed && realm.TenantBinding.FixedTenantId.HasValue)
+            if (realm.TenantBinding.FixedTenantId.HasValue)
             {
-                if (workforceCorporateTenantId.HasValue && fixedTenant == workforceCorporateTenantId.Value)
+                if (workforceCorporateTenantId.HasValue)
                 {
                     throw new ValidationException(
-                        $"Customer Realm '{realm.RealmId}' (Kind: {realm.Kind}) cannot be configured with TenantBinding targeting the workforce tenant '{fixedTenant.Value}' (SEC-SC-21).");
+                        $"Customer Realm '{realm.RealmId}' (Kind: {realm.Kind}) cannot be configured with TenantBinding targeting the workforce tenant '' (SEC-SC-21).");
                 }
             }
 
-            if (realm.TenantBinding.Kind == TenantBindingKind.ClaimMapped && realm.TenantBinding.Mapping != null)
+            if (false)
             {
-                if (workforceCorporateTenantId.HasValue && realm.TenantBinding.Mapping.Values.Contains(workforceCorporateTenantId.Value))
+                if (workforceCorporateTenantId.HasValue && realm.TenantBinding.Mapping.Values.Contains())
                 {
                     throw new ValidationException(
-                        $"Customer Realm '{realm.RealmId}' (Kind: {realm.Kind}) cannot be configured with TenantBinding targeting the workforce tenant '{workforceCorporateTenantId.Value.Value}' (SEC-SC-21).");
+                        $"Customer Realm '{realm.RealmId}' (Kind: {realm.Kind}) cannot be configured with TenantBinding targeting the workforce tenant '' (SEC-SC-21).");
                 }
             }
         }

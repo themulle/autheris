@@ -64,7 +64,7 @@ public sealed class RealmExternalApproverResolver(
             IdentityClaimIssuers.CreatePrimarySidClaim(primarySid),
             new("autheris:realm", realmId),
             new(ClaimTypes.NameIdentifier, user.UserKey),
-            new("tenant_id", tenant.Value),
+            new("tenant_id"),
             GroupResolutionClaims.CreateMarker(),
             GroupResolutionClaims.CreateStatus(GroupResolutionStatus.Complete),
             GroupResolutionClaims.CreateExpiresAt(_time.GetUtcNow().Add(GroupResolutionLifetime))

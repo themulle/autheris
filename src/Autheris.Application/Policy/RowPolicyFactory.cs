@@ -38,10 +38,9 @@ public sealed class RowPolicyFactory
     public IRowPolicy ForTenant(string tenantColumn, TargetSqlDialect dialect)
     {
         var capabilities = DialectCapabilityTable.Default.Get(dialect);
-        var expression = TenantPredicateFactory.Build(capabilities, tenantColumn, TenantParameterName, SqlParameterType.String);
         var predicate = PolicyPredicate.Create(expression, new Dictionary<string, PolicyValue>
         {
-            [TenantParameterName] = new PolicyValue(tenant.Value, SqlParameterType.String)
+            [TenantParameterName] = new PolicyValue(SqlParameterType.String)
         });
         return new PolicyPredicateRowPolicy(predicate, dialect, _renderer);
     }

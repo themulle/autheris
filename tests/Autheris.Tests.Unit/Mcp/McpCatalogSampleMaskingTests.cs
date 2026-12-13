@@ -90,7 +90,7 @@ public sealed class McpCatalogSampleMaskingTests
 
         var gatewayOptions = Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() });
         var discoveryOptions = Options.Create(new CatalogDiscoveryOptions { Discovery = new CatalogDiscoverySettings() });
-        var policy = TenantAccessPolicy.FromDeploymentDefaults(new AccessPolicyOptions());
+        var policy = AccessPolicy.FromDeploymentDefaults(new AccessPolicyOptions());
         var pdp = new AccessDecisionPoint(
             gatewayOptions,
             new ConsentResolutionService(),
@@ -202,10 +202,10 @@ public sealed class McpCatalogSampleMaskingTests
             => ValueTask.FromResult(protection);
     }
 
-    private sealed class StubPolicyProvider(TenantAccessPolicy policy) : IAccessPolicySettingsProvider
+    private sealed class StubPolicyProvider(AccessPolicy policy) : IAccessPolicySettingsProvider
     {
-        public Task<TenantAccessPolicy> GetEffectiveAsync(CancellationToken ct = default) => Task.FromResult(policy);
-        public Task<AccessPolicyUpdateResult> UpdateAsync(TenantAccessPolicyUpdate update, int expectedVersion, Sid actor, bool dryRun = false, CancellationToken ct = default) => throw new NotImplementedException();
+        public Task<AccessPolicy> GetEffectiveAsync(CancellationToken ct = default) => Task.FromResult(policy);
+        public Task<AccessPolicyUpdateResult> UpdateAsync(AccessPolicyUpdate update, int expectedVersion, Sid actor, bool dryRun = false, CancellationToken ct = default) => throw new NotImplementedException();
     }
 
     private sealed class CapturingExecutionService(Func<ClaimsPrincipal?, TableIdentifier, (IReadOnlyList<IReadOnlyDictionary<string, object?>> Rows, TableAccessDecision Decision)> execute) : IGatewayExecutionService

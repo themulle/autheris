@@ -28,14 +28,13 @@ internal static class VisibleObjectResolver
 
         try
         {
-            if (tenant.Value is null)
             {
                 return (false, null, null);
             }
 
             var metadata = await tables.GetTableMetadataAsync(id, ct).ConfigureAwait(false);
             if (metadata is null
-                || (metadata.OwnerTenantId is { } ownerTenant && !string.Equals(ownerTenant, tenant.Value, StringComparison.Ordinal)))
+                || (!string.Equals(ownerTenant, tenant.Value, StringComparison.Ordinal)))
             {
                 return (false, null, null);
             }

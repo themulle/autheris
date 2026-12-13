@@ -309,7 +309,7 @@ public sealed class GovernedSqlExecutorResultCacheTests
         await pipeline.RunAsync();
 
         pipeline.Store.Epoch++;
-        pipeline.Governance.InvalidateTenant();
+        pipeline.Governance.InvalidateAll();
         var run = await pipeline.RunAsync();
 
         run.Outcomes[0].Status.ShouldBe(WebSqlResultCacheStatus.Miss);

@@ -566,7 +566,7 @@ public sealed class PermissionRequestEngineSubmitTests
 
         var policyProvider = NullFake.Create<IAccessPolicySettingsProvider>((m, _) =>
             m.Name == nameof(IAccessPolicySettingsProvider.GetEffectiveAsync)
-                ? Task.FromResult(TenantAccessPolicy.FromDeploymentDefaults(new AccessPolicyOptions
+                ? Task.FromResult(AccessPolicy.FromDeploymentDefaults(new AccessPolicyOptions
                 {
                     MaxBundleItems = 2,
                     MaxPendingRequestsPerRequester = 10
@@ -600,7 +600,7 @@ public sealed class PermissionRequestEngineSubmitTests
         // A tenant may tighten the cap.
         var tightened = NullFake.Create<IAccessPolicySettingsProvider>((m, _) =>
             m.Name == nameof(IAccessPolicySettingsProvider.GetEffectiveAsync)
-                ? Task.FromResult(TenantAccessPolicy.FromDeploymentDefaults(new AccessPolicyOptions { MaxPendingRequestsPerRequester = 3 }))
+                ? Task.FromResult(AccessPolicy.FromDeploymentDefaults(new AccessPolicyOptions { MaxPendingRequestsPerRequester = 3 }))
                 : NullFake.UseDefault);
         var atTenantCap = NullFake.Create<IConsentApprovalRepository>((m, _) =>
             m.Name == nameof(IConsentApprovalRepository.CountPendingRequestsForRequesterAsync) ? Task.FromResult(3) : NullFake.UseDefault);
@@ -620,7 +620,7 @@ public sealed class PermissionRequestEngineSubmitTests
             .Code.ShouldBe("BUNDLE_LIMIT_EXCEEDED");
 
         // Caps are bounded: a tenant cannot raise a cap beyond the hard maximum.
-        TenantAccessPolicy.FromDeploymentDefaults(new AccessPolicyOptions { MaxBundleItems = 5000 }).MaxBundleItems.ShouldBeLessThanOrEqualTo(1000);
+        AccessPolicy.FromDeploymentDefaults(new AccessPolicyOptions { MaxBundleItems = 5000 }).MaxBundleItems.ShouldBeLessThanOrEqualTo(1000);
     }
 
     [Fact]

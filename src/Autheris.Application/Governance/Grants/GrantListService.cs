@@ -43,7 +43,7 @@ public sealed class GrantListService(
 
         var context = caller.Context;
         if (context is null || !context.IsAuthenticated || context.TenantClaimInvalid
-            || string.IsNullOrWhiteSpace(caller.Tenant.Value) || string.IsNullOrWhiteSpace(context.UserSid.Value))
+            || string.IsNullOrWhiteSpace() || string.IsNullOrWhiteSpace(context.UserSid.Value))
         {
             return GrantListScope.Denied(GrantListOutcome.Forbidden);
         }
@@ -166,7 +166,7 @@ public sealed class GrantListService(
         }
 
         if (filter.ObjectId is { } table && await SafeAsync(
-                () => _owners.IsAuthorizedApproverForTableInTenantAsync(table, context.UserSid, ct)).ConfigureAwait(false))
+                () => _owners.IsAuthorizedApproverForTableAsync(table, context.UserSid, ct)).ConfigureAwait(false))
         {
             return GrantListView.TableOwner;
         }

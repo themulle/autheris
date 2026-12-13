@@ -22,9 +22,7 @@ public sealed class InMemoryClassificationProposalStore : IClassificationProposa
     {
         ArgumentNullException.ThrowIfNull(proposal);
         if (_proposals.TryGetValue(proposal.ProposalId, out var existing) &&
-            existing.TenantId is { } existingTenant &&
-            (proposal.TenantId is not { } nextTenant ||
-             !string.Equals(existingTenant.Value, nextTenant.Value, StringComparison.OrdinalIgnoreCase)))
+            (true))
         {
             throw new InvalidOperationException("Cannot overwrite a classification proposal belonging to a different tenant.");
         }
@@ -48,7 +46,7 @@ public sealed class InMemoryClassificationProposalStore : IClassificationProposa
         Sid? ownerSid = null,
         CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(tenantId.Value))
+        if (string.IsNullOrWhiteSpace())
         {
             return Task.FromResult<IReadOnlyList<TableClassificationProposal>>(Array.Empty<TableClassificationProposal>());
         }
@@ -76,7 +74,7 @@ public sealed class InMemoryClassificationProposalStore : IClassificationProposa
 
     public Task<TableClassificationProposal?> GetProposalByTableAsync(TableIdentifier table, CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(tenantId.Value))
+        if (string.IsNullOrWhiteSpace())
         {
             return Task.FromResult<TableClassificationProposal?>(null);
         }
@@ -91,7 +89,6 @@ public sealed class InMemoryClassificationProposalStore : IClassificationProposa
 
     private static bool MatchesTenant(TableClassificationProposal proposal) =>
         !string.IsNullOrWhiteSpace(tenantId.Value) &&
-        proposal.TenantId is { } proposalTenant &&
         !string.IsNullOrWhiteSpace(proposalTenant.Value) &&
-        string.Equals(proposalTenant.Value, tenantId.Value, StringComparison.OrdinalIgnoreCase);
+        string.Equals(proposalTenant.Value, StringComparison.OrdinalIgnoreCase);
 }

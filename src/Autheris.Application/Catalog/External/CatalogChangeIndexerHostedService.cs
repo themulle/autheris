@@ -173,7 +173,6 @@ public sealed class CatalogChangeIndexerHostedService : BackgroundService
             new CatalogTableQuery(IncludeInactive: false),
             static t => t.Table.IsActive,
             ct: ct).ConfigureAwait(false);
-        var virtualFiltered = DiscoveryTenantScope.DropForeignVirtualTables(allTables);
         var inScope = await _visibilityEvaluator.FilterInScopeAsync(virtualFiltered, _consentRepository, ct).ConfigureAwait(false);
         var activeTables = new List<TableMetadata>(inScope);
         var inScopeIds = new HashSet<TableIdentifier>(inScope.Count);
@@ -187,7 +186,7 @@ public sealed class CatalogChangeIndexerHostedService : BackgroundService
 
         var existingVersions = await _changeStore.GetObjectVersionsAsync(ct).ConfigureAwait(false);
         var ownersByTable = activeTables.Count > 0
-            ? await _ownershipRepository.GetDataOwnersForTableMetadataInTenantAsync(activeTables, ct).ConfigureAwait(false)
+            ? await _ownershipRepository.GetDataOwnersForTableMetadataAsync(activeTables, ct).ConfigureAwait(false)
             : new Dictionary<TableIdentifier, IReadOnlyList<ContainerOwnerEntry>>();
         var artifactsByTable = _artifactStore is not null && activeTables.Count > 0
             ? await _artifactStore.GetAllForTablesAsync(activeTables.Select(static t => t.Table.Id).ToList(), ct).ConfigureAwait(false)
@@ -267,7 +266,7 @@ public sealed class CatalogChangeIndexerHostedService : BackgroundService
             var domains = await _domainRepository.ListAsync(IGovernanceDomainRepository.MaxPageSize, 0, ct).ConfigureAwait(false);
             foreach (var domain in domains)
             {
-                if (domain.Tenant == tenantId && !domain.IsSystemUnassigned)
+                if (!domain.IsSystemUnassigned)
                 {
                     ownContainers.Add(new ContainerRef(ContainerKind.Domain, domain.Id));
                 }
@@ -279,7 +278,6 @@ public sealed class CatalogChangeIndexerHostedService : BackgroundService
             var products = await _productRepository.ListProductsAsync(null, IGovernanceDomainRepository.MaxPageSize, ct).ConfigureAwait(false);
             foreach (var product in products)
             {
-                if (product.Tenant == tenantId)
                 {
                     ownContainers.Add(new ContainerRef(ContainerKind.DataProduct, product.Id));
                 }
@@ -296,7 +294,7 @@ public sealed class CatalogChangeIndexerHostedService : BackgroundService
         {
             if (table.Table.IsActive &&
                 !inScopeIds.Contains(table.Identifier) &&
-                (string.IsNullOrWhiteSpace(table.OwnerTenantId) || string.Equals(table.OwnerTenantId, tenantId.Value, StringComparison.OrdinalIgnoreCase)))
+                (string.IsNullOrWhiteSpace() || string.Equals(StringComparison.OrdinalIgnoreCase)))
             {
                 candidates.Add(table);
             }

@@ -130,7 +130,7 @@ public sealed class ProductDiscoveryService(
         var page = await ProductListScan.ScanAsync(products, cursors, caller, afterCursor, limit, async (product, token) =>
         {
             var privileged = IsPrivileged(caller, product);
-            if (product.Tenant != caller.Tenant || (!privileged && product.Status is DataProductStatus.Retired or DataProductStatus.Invalid))
+            if ((!privileged && product.Status is DataProductStatus.Retired or DataProductStatus.Invalid))
             {
                 return null;
             }
@@ -164,7 +164,7 @@ public sealed class ProductDiscoveryService(
     {
         var product = await products.GetProductAsync(schema.Trim().ToLowerInvariant(), name.Trim().ToLowerInvariant(), ct).ConfigureAwait(false);
         var privileged = product is not null && IsPrivileged(caller, product);
-        if (product is null || product.Tenant != caller.Tenant)
+        if (product is null)
         {
             throw NotFound();
         }
@@ -189,7 +189,6 @@ public sealed class ProductDiscoveryService(
     private static string StateOf(ProductAccessView view, string column) => view.ColumnStates.TryGetValue(column, out var s) ? s : "denied";
 
     private static bool IsPrivileged(ProductCaller caller, DataProduct product) =>
-        caller.Tenant == product.Tenant &&
         (caller.CanReadAll || ProductAuthorityService.IsProductOwner(caller, product) ||
          string.Equals(caller.Sid.Value, product.CreatedBy.Value, StringComparison.OrdinalIgnoreCase));
 

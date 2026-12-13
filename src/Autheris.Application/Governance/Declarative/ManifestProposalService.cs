@@ -252,7 +252,6 @@ public sealed class ManifestProposalService(
     public void EnsureMayDecide(ClaimsPrincipal decider)
     {
         ArgumentNullException.ThrowIfNull(decider);
-        AuthorizeTenantRole(decider, DecideRoles, out _);
     }
 
     /// <summary>

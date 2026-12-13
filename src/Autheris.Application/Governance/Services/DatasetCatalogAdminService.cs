@@ -719,7 +719,7 @@ public sealed partial class DatasetCatalogAdminService : IDatasetCatalogAdminSer
         // that is not the global administrator reaches only the semantic tables of its own tenant schema (identical NotFound otherwise).
         if (scope != CallerScope.Global &&
             SemanticVirtualTables.IsInSemanticDomain(table) &&
-            !string.Equals(table.Schema, SemanticVirtualTables.TenantSchema(), StringComparison.Ordinal))
+            !string.Equals(table.Schema, SemanticVirtualTables.DomainSchema(), StringComparison.Ordinal))
         {
             return new Gate(notFound, caller.IsAdmin ? null : caller, default);
         }

@@ -175,8 +175,8 @@ public readonly record struct HttpKeyPushdownCapability(HttpKeyPushdownKind Kind
             }
         }
 
-        return !IsDescriptorReserved(descriptor.TenantIdQueryParam, name) &&
-               !IsDescriptorReserved(descriptor.TenantIdHeaderName, name) &&
+        return !IsDescriptorReserved(name) &&
+               !IsDescriptorReserved(name) &&
                !IsDescriptorReserved(descriptor.ApiKeyHeaderName, name);
     }
 

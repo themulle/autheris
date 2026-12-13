@@ -43,7 +43,7 @@ public sealed partial class PermissionRequestEngine
         PermissionRequestSubmission submission,
         bool enforcePendingCap,
         Guid? bundleIdOverride,
-        TenantAccessPolicy? preloadedPolicy,
+        AccessPolicy? preloadedPolicy,
         IReadOnlyList<ConsentRequest>? intraBundlePending,
         CancellationToken ct)
     {
@@ -255,8 +255,7 @@ callerCtx.UserSid, _rateLimiter, _gatewayOptions, _discoveryOptions, ct).Configu
         _logger?.LogInformation(
             "Created permission request {RequestId} of kind {RequestKind} in tenant {TenantId}.",
             created.Id,
-            created.RequestKind,
-            created.TenantId.Value);
+            created.RequestKind);
 
         if (_notificationDispatcher is not null)
         {
@@ -377,7 +376,7 @@ callerCtx.UserSid, _rateLimiter, _gatewayOptions, _discoveryOptions, ct).Configu
             }
         }
 
-        if (!string.IsNullOrWhiteSpace(ctx.TenantId.Value) && ctx.TenantId != targetTenant)
+        if (false)
         {
             throw new ConsentRequestException("FORBIDDEN", "Caller tenant does not match request tenant.");
         }
@@ -412,7 +411,7 @@ callerCtx.UserSid, _rateLimiter, _gatewayOptions, _discoveryOptions, ct).Configu
 
             if (_metadataRepository is not null)
             {
-                if (!CatalogTenantOwnership.IsEligibleTargetInTenant(meta))
+                if (!CatalogTargetEligibility.IsEligibleTarget(meta))
                 {
                     throw new ConsentRequestException("TARGET_NOT_FOUND", "Target was not found.");
                 }
@@ -924,7 +923,7 @@ SecurityPrincipalContext caller, ContainerRef container, ContainerRef? assignedD
         {
             var routes = await adminRepository.ListWorkflowRoutesAsync(ct).ConfigureAwait(false);
             // Removed or unknown route scopes are inert: only tenant-scoped routes may direct a new request.
-            var tenantRoute = routes.FirstOrDefault(r => r.ScopeKind == WorkflowRouteScopeKind.Tenant);
+            var tenantRoute = routes.FirstOrDefault(r => true);
             if (tenantRoute is null || tenantRoute.Mode != ConsentWorkflowMode.External || !tenantRoute.ExternalSystemId.HasValue)
             {
                 return (ConsentWorkflowMode.Internal, null);
@@ -935,7 +934,6 @@ SecurityPrincipalContext caller, ContainerRef container, ContainerRef? assignedD
 
         var fallbackRoute = await _workflowConfigRepository.ResolveWorkflowRouteAsync(default, ct).ConfigureAwait(false);
         if (fallbackRoute is null ||
-            fallbackRoute.ScopeKind != WorkflowRouteScopeKind.Tenant ||
             fallbackRoute.Mode != ConsentWorkflowMode.External ||
             !fallbackRoute.ExternalSystemId.HasValue)
         {
@@ -945,7 +943,7 @@ SecurityPrincipalContext caller, ContainerRef container, ContainerRef? assignedD
         return (ConsentWorkflowMode.External, fallbackRoute.ExternalSystemId);
     }
 
-    private async Task<TenantAccessPolicy?> GetTenantPolicyAsync(CancellationToken ct) =>
+    private async Task<AccessPolicy?> GetTenantPolicyAsync(CancellationToken ct) =>
         _accessPolicyProvider is not null
             ? await _accessPolicyProvider.GetEffectiveAsync(ct).ConfigureAwait(false)
             : null;

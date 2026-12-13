@@ -46,7 +46,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
     private readonly ILogger<SemanticMetricQueryService>? _logger;
     private SemanticModelAccessDecider? _accessDecider;
     private readonly IAuditWriter? _auditWriter;
-    private readonly SemanticTenancy _tenancy;
+    private readonly SemanticCatalogScope _tenancy;
     private readonly IPolicyExpressionParser _policyParser;
     private readonly IReadOnlyList<ISemanticQueryBackend> _backends;
     private readonly GatewayOptions? _gatewayOptions;
@@ -90,7 +90,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         _analyticsOptions = analyticsOptions?.Value ?? new AnalyticsOptions();
         _resultCache = resultCache;
         _transportGate = transportGate;
-        _tenancy = SemanticTenancy.FromOptions(gatewayOptions);
+        _tenancy = SemanticCatalogScope.Instance;
         _policyParser = policyParser ?? PolicyParserSetup.CreateParser();
         _catalogService = catalogService ?? throw new ArgumentNullException(nameof(catalogService));
         _aggregationService = aggregationService ?? throw new ArgumentNullException(nameof(aggregationService));
@@ -133,7 +133,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         _analyticsOptions = analyticsOptions?.Value ?? new AnalyticsOptions();
         _resultCache = resultCache;
         _transportGate = transportGate;
-        _tenancy = SemanticTenancy.FromOptions(gatewayOptions);
+        _tenancy = SemanticCatalogScope.Instance;
         _policyParser = policyParser ?? PolicyParserSetup.CreateParser();
         _catalogService = catalogService ?? throw new ArgumentNullException(nameof(catalogService));
         _aggregationService = aggregationService ?? throw new ArgumentNullException(nameof(aggregationService));

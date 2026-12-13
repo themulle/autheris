@@ -291,7 +291,7 @@ public sealed partial class UcProvisioningReconciler(
     private async Task<bool> ConsentSetIsStableAsync(string name, UcDesiredState desired, DateTimeOffset now, string operation, CancellationToken ct)
     {
         var again = (await store.ListTableConsentsAsync(name, now, ct).ConfigureAwait(false))
-            .Where(c => c.TenantId == tenant && c.IsActive(now, _grantLimits))
+            .Where(c => c.IsActive(now, _grantLimits))
             .Select(c => c.Id)
             .ToHashSet();
         var stable = again.SetEquals(desired.Consents.Select(p => p.Consent.Id));
@@ -307,7 +307,7 @@ public sealed partial class UcProvisioningReconciler(
     private async Task<UcDesiredState> PlanOffAsync(string name, DateTimeOffset now, CancellationToken ct)
     {
         var consents = await store.ListTableConsentsAsync(name, now, ct).ConfigureAwait(false);
-        var plans = consents.Where(c => c.TenantId == tenant && c.IsActive(now, _grantLimits))
+        var plans = consents.Where(c => c.IsActive(now, _grantLimits))
             .Select(c => new UcConsentPlan(c, [], ProvisioningOffReason, null, null))
             .ToList();
         return new UcDesiredState(new Dictionary<UcPrivilegeKey, UcDesiredPrivilege>(), plans);
@@ -317,7 +317,7 @@ public sealed partial class UcProvisioningReconciler(
     private async Task<UcDesiredState> PlanAsync(string name, DatabricksDataSourceOptions db, DateTimeOffset now, CancellationToken ct)
     {
         var consents = (await store.ListTableConsentsAsync(name, now, ct).ConfigureAwait(false))
-            .Where(c => c.TenantId == tenant && c.IsActive(now, _grantLimits))
+            .Where(c => c.IsActive(now, _grantLimits))
             .ToList();
         if (consents.Count == 0)
         {

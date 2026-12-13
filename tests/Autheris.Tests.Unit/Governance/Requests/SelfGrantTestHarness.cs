@@ -97,7 +97,7 @@ internal sealed class SelfGrantHarness
         Sid? ownerGroup = null,
         Exception? auditFailure = null,
         bool grantWriteFails = false,
-        TenantAccessPolicy? tenantPolicy = null)
+        AccessPolicy? tenantPolicy = null)
     {
         TableClass = tableClass;
         ColumnClass = columnClass;

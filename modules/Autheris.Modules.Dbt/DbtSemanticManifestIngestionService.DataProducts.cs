@@ -27,10 +27,6 @@ public sealed partial class DbtSemanticManifestIngestionService
         var baseFilter = await BuildVisibilityAsync(ct).ConfigureAwait(false);
         return meta =>
         {
-            if (CatalogTenantOwnership.IsOwnedByAnotherTenant(meta))
-            {
-                return false;
-            }
 
             if (baseFilter is null || baseFilter(meta))
             {
@@ -747,7 +743,7 @@ SemanticVirtualTables.Domain, normalizedName, ct).ConfigureAwait(false);
             };
 
             var existingMeta = await _tableRepository.GetTableMetadataAsync(tableMeta.Identifier, cancellationToken).ConfigureAwait(false);
-            if (productState.Reactivate && existingMeta is { Table.IsActive: false } && SemanticVirtualTables.BelongsToTenant(existingMeta))
+            if (productState.Reactivate && existingMeta is { Table.IsActive: false } && SemanticVirtualTables.BelongsToDomain(existingMeta))
             {
                 // Only an entry this import path deactivated (its product was invalidated with it) comes back; a deactivation by anyone else
                 // stays, since the merge keeps an inactive entry inactive.

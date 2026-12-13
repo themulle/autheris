@@ -21,8 +21,6 @@ public sealed class IdentitySubjectResolver : IIdentitySubjectResolver
         }
 
         var roles = principal.GetUserRoles();
-        // DT-SC-03: the one claim reader. A conflicting or malformed tenant claim denies (never first-wins); an absent one stays null.
-        var tenantClaim = Autheris.Domain.Tenancy.TenantClaimReader.Read(principal);
         switch (tenantClaim.Kind)
         {
             case Autheris.Domain.Tenancy.ClaimTenantKind.Valid:

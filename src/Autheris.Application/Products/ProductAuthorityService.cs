@@ -151,7 +151,7 @@ public sealed class ProductAuthorityService(
     {
         ArgumentNullException.ThrowIfNull(caller);
         ArgumentNullException.ThrowIfNull(product);
-        if (caller.ViaSyncPath || caller.Tenant != product.Tenant ||
+        if (caller.ViaSyncPath ||
             (!caller.IsDataProductAdmin && !IsGovernanceCaller(caller)))
         {
             return ProductAuthorityDecision.Deny(ProductErrorCodes.CreationNotAuthorized);
@@ -176,7 +176,7 @@ public sealed class ProductAuthorityService(
     {
         ArgumentNullException.ThrowIfNull(caller);
         ArgumentNullException.ThrowIfNull(product);
-        if (caller.Tenant != product.Tenant || caller.ViaSyncPath || product.OwnerGroupSid is not { } ownerGroupSid)
+        if (caller.ViaSyncPath || product.OwnerGroupSid is not { } ownerGroupSid)
         {
             return false;
         }
@@ -184,7 +184,6 @@ public sealed class ProductAuthorityService(
         if (caller.PrincipalContext is { } ctx)
         {
             return ctx.GroupResolutionStatus == GroupResolutionStatus.Complete &&
-                   ctx.ResolvedTenant == product.Tenant &&
                    ctx.GroupSids.Contains(ownerGroupSid);
         }
 
@@ -195,12 +194,12 @@ public sealed class ProductAuthorityService(
     {
         ArgumentNullException.ThrowIfNull(caller);
         ArgumentNullException.ThrowIfNull(product);
-        if (caller.Tenant != product.Tenant || caller.ViaSyncPath || product.OwnerGroupSid is not { } ownerGroupSid)
+        if (caller.ViaSyncPath || product.OwnerGroupSid is not { } ownerGroupSid)
         {
             return false;
         }
 
-        if (_capabilities is not null && caller.PrincipalContext is { } ctx && ctx.ResolvedTenant == product.Tenant)
+        if (_capabilities is not null && caller.PrincipalContext is { } ctx)
         {
             return await _capabilities.IsOwnerMemberAsync(
                 ctx,
@@ -240,7 +239,7 @@ public sealed class ProductAuthorityService(
         var distinct = baseObjects.Distinct().ToList();
         if (_capabilities is not null && _domains is not null && _tables is not null && caller.PrincipalContext is { } ctx)
         {
-            if (ctx.GroupResolutionStatus != GroupResolutionStatus.Complete || ctx.ResolvedTenant != caller.Tenant)
+            if (ctx.GroupResolutionStatus != GroupResolutionStatus.Complete)
             {
                 return (false, null);
             }

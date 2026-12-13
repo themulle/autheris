@@ -141,7 +141,6 @@ public sealed class AsyncQueryJobBackgroundWorker : BackgroundService
             var jobs = JobOptions;
             using var scheduler = new AsyncJobScheduler(
                 jobs.MaxConcurrentJobs,
-                jobs.MaxConcurrentJobsPerTenant,
                 ProcessJobItemAsync,
                 _logger,
                 DiscardQueuedAsync,
@@ -368,7 +367,7 @@ public sealed class AsyncQueryJobBackgroundWorker : BackgroundService
             cost.Failed = false;
 
             // Persist output to scratch directory (Pre-Storage DDM & RLS applied by GovernedSqlExecutionService)
-            var tenantDir = Path.Combine(_queue.ScratchDirectory, item.Job.TenantId);
+            var tenantDir = Path.Combine(_queue.ScratchDirectory);
             Directory.CreateDirectory(tenantDir);
 
             var ext = item.Job.Format.Equals("csv", StringComparison.OrdinalIgnoreCase) ? "csv" : "json";

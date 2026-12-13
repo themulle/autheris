@@ -29,7 +29,7 @@ public sealed class ODataProductShortNameTests
     public void ProductEntitySet_IsNamedByTheShortName_WithoutTenantHash()
     {
         var product = ProductSource.ObjectOf("sales", "orders_daily");
-        var hash = SemanticVirtualTables.TenantSchema();
+        var hash = SemanticVirtualTables.DomainSchema();
 
         var names = ODataEntityNames.For([Table(product)]);
 
@@ -59,6 +59,6 @@ public sealed class ODataProductShortNameTests
         ODataHandler.IsForeignProduct(foreign).ShouldBeTrue();
         ODataHandler.IsForeignProduct(own).ShouldBeFalse();
         ODataHandler.IsForeignProduct(new TableIdentifier("products", "public", "orders")).ShouldBeFalse();
-        ODataHandler.IsForeignProduct(new TableIdentifier("sales", SemanticVirtualTables.TenantSchema(), "orders")).ShouldBeFalse();
+        ODataHandler.IsForeignProduct(new TableIdentifier("sales", SemanticVirtualTables.DomainSchema(), "orders")).ShouldBeFalse();
     }
 }

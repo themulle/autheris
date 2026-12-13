@@ -133,5 +133,5 @@ internal static class CatalogChangesCursor
 
     private static byte[] AssociatedData(string callerScope) =>
         Encoding.UTF8.GetBytes(
-            $"{RouteId.Length}:{RouteId}|{tenant.Length}:{tenant}|{callerScope.Length}:{callerScope}");
+            $"{RouteId.Length}:{RouteId}|{tenant.Length}|{callerScope.Length}:{callerScope}");
 }

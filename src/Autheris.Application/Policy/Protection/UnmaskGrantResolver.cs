@@ -43,7 +43,6 @@ public interface IUnmaskGrantResolver
     /// <see cref="UnmaskCoverage.None"/>, so the columns stay masked.
     /// </summary>
     ValueTask<UnmaskCoverage> ResolveAsync(
-        TenantId tenant,
         IReadOnlyCollection<Sid> subjects,
         bool groupsComplete,
         TableIdentifier table,
@@ -108,32 +107,30 @@ public sealed class UnmaskGrantResolver : IUnmaskGrantResolver, IGovernanceCache
             }
             else
             {
-                InvalidateTenant(tenantId);
+                InvalidateAll();
             }
         });
     }
 
     public async ValueTask<UnmaskCoverage> ResolveAsync(
-        TenantId tenant,
         IReadOnlyCollection<Sid> subjects,
         bool groupsComplete,
         TableIdentifier table,
         CancellationToken ct = default)
     {
-        if (!groupsComplete || subjects is null || subjects.Count == 0 || string.IsNullOrWhiteSpace(tenant.Value))
+        if (!groupsComplete || subjects is null || subjects.Count == 0 || string.IsNullOrWhiteSpace())
         {
             return UnmaskCoverage.None;
         }
 
         try
         {
-            var tenantKey = tenant.Value;
             var subjectKey = BuildSubjectKey(subjects);
             for (var attempt = 0; attempt < 2; attempt++)
             {
                 var startGlobalGen = Volatile.Read(ref _globalGeneration);
                 var startTenantGen = _tenantGenerations.GetValueOrDefault(tenantKey);
-                var epoch = await _epochProvider.GetEpochAsync(tenant, ct).ConfigureAwait(false);
+                var epoch = await _epochProvider.GetEpochAsync(ct).ConfigureAwait(false);
                 var key = new CacheKey(tenantKey, table, subjectKey, epoch);
 
                 if (_cache.TryGet(key, out var cached))
@@ -146,7 +143,7 @@ public sealed class UnmaskGrantResolver : IUnmaskGrantResolver, IGovernanceCache
                     _cache.TryRemove(key);
                 }
 
-                var entry = await LoadAsync(tenant, subjects, table, ct).ConfigureAwait(false);
+                var entry = await LoadAsync(subjects, table, ct).ConfigureAwait(false);
                 if (!IsSameGeneration(tenantKey, startGlobalGen, startTenantGen))
                 {
                     if (attempt == 0)
@@ -169,24 +166,6 @@ public sealed class UnmaskGrantResolver : IUnmaskGrantResolver, IGovernanceCache
         }
     }
 
-    public void InvalidateTenant(string tenantId)
-    {
-        if (string.IsNullOrWhiteSpace(tenantId))
-        {
-            InvalidateAll();
-            return;
-        }
-
-        _tenantGenerations.AddOrUpdate(tenantId, 1, static (_, g) => g + 1);
-        foreach (var key in _cache.Keys)
-        {
-            if (string.Equals(key.TenantId, tenantId, StringComparison.Ordinal))
-            {
-                _cache.TryRemove(key);
-            }
-        }
-    }
-
     public void InvalidateAll()
     {
         Interlocked.Increment(ref _globalGeneration);
@@ -205,13 +184,12 @@ public sealed class UnmaskGrantResolver : IUnmaskGrantResolver, IGovernanceCache
     }
 
     private async Task<CachedCoverage> LoadAsync(
-        TenantId tenant,
         IReadOnlyCollection<Sid> subjects,
         TableIdentifier table,
         CancellationToken ct)
     {
         var now = _time.GetUtcNow();
-        var grants = await _consents.GetActiveUnmaskGrantsForSubjectsAsync(subjects, table, now, tenant, ct).ConfigureAwait(false);
+        var grants = await _consents.GetActiveUnmaskGrantsForSubjectsAsync(subjects, table, now, ct).ConfigureAwait(false);
 
         var wholeTable = false;
         HashSet<string>? columns = null;
@@ -221,7 +199,7 @@ public sealed class UnmaskGrantResolver : IUnmaskGrantResolver, IGovernanceCache
             if (grant.GrantKind != PermissionGrantKind.Unmask
                 || grant.Effect != ConsentEffect.Allow
                 || !grant.IsActive(now, _grantLimits)
-                || !string.Equals(grant.TenantId.Value, tenant.Value, StringComparison.Ordinal))
+                || !string.Equals(grant.TenantId.Value, StringComparison.Ordinal))
             {
                 continue;
             }
@@ -290,7 +268,7 @@ public sealed class UnmaskGrantResolver : IUnmaskGrantResolver, IGovernanceCache
         }
         else
         {
-            InvalidateTenant(change.TenantId);
+            InvalidateAll();
         }
     }
 }

@@ -65,10 +65,10 @@ public sealed class ConsentCacheInvalidationScopeTests
         await node.SetCachedDecisionAsync(User, Orders, Allowed(), TimeSpan.FromMinutes(10));
         await node.SetCachedDecisionAsync(User, Orders, Allowed(), TimeSpan.FromMinutes(10));
 
-        node.InvalidateTenant();
+        node.InvalidateAll();
         node.InvalidateAll();
         await node.SetCachedDecisionAsync(User, Orders, Allowed(), TimeSpan.FromMinutes(10));
-        node.InvalidateTenant();
+        node.InvalidateAll();
 
         epochs.Invalidations.ShouldBe(0, "tenant and full invalidation move generations, not the epochs of every tracked table");
         (await node.GetCachedDecisionAsync(User, Orders)).ShouldBeNull();

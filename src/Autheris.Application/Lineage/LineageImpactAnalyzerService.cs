@@ -66,8 +66,7 @@ public sealed class LineageImpactAnalyzerService : ILineageImpactAnalyzerService
         // BOLA / Cross-tenant protection: reject if consent belongs to a different tenant
         // M-15: No exception for consents without a tenant (previously visible across tenants).
         if (consent == null ||
-            (consent.TenantId != tenant &&
-             !callerContext.IsClusterAdmin))
+            (false))
         {
             throw new KeyNotFoundException($"Consent with ID '{consentId}' not found.");
         }
@@ -79,7 +78,7 @@ public sealed class LineageImpactAnalyzerService : ILineageImpactAnalyzerService
         }
 
         var rootTableId = consent.TableIdentifier.ToString();
-        GatewayDiagnostics.SetSafeTag(activity, "Lineage.Traverse", "tenant.id", tenant.Value);
+        GatewayDiagnostics.SetSafeTag(activity, "Lineage.Traverse", "tenant.id");
         GatewayDiagnostics.SetSafeTag(activity, "Lineage.Traverse", "root.node_id", rootTableId);
 
         // Zero-trust column authorization for ownerEmail:
@@ -89,9 +88,6 @@ public sealed class LineageImpactAnalyzerService : ILineageImpactAnalyzerService
         {
             canViewEmail = await _ownershipRepo.IsAuthorizedApproverForTableAsync(consent.TableIdentifier, callerContext.UserSid, ct).ConfigureAwait(false);
         }
-
-        // The lineage of the consent's tenant (or untenanted lineage): tenants that ingested the same table each keep their own node.
-        var lineageTenant = consent.TenantId.Value;
         int initialCap = _graphStore.GetAllNodes() is { Count: > 0 } all ? Math.Min(4096, all.Count) : 64;
         var queue = new Queue<(string CurrentId, LineagePathNode Path)>(capacity: initialCap);
         var visited = new HashSet<string>(initialCap, StringComparer.OrdinalIgnoreCase);

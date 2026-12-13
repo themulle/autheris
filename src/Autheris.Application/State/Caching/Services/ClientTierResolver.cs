@@ -305,7 +305,7 @@ public sealed class ClientTierResolver : IClientTierResolver
             }
         }
 
-        var subject = $"user:{tenant}:{userSid}";
+        var subject = $"user:{userSid}";
         if (!string.IsNullOrWhiteSpace(clientId) && !string.Equals(clientId, userSid, StringComparison.OrdinalIgnoreCase))
         {
             subject += $":{clientId}";

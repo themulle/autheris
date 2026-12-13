@@ -29,7 +29,7 @@ internal static class ExternalCatalogRelationCursor
         AppendField(sb, direction);
         AppendField(sb, q?.Trim().ToLowerInvariant());
         AppendField(sb, groupBy?.Trim().ToLowerInvariant());
-        AppendField(sb, tenantId.Value);
+        AppendField(sb);
         AppendField(sb, ExternalCatalogCursor.ComputeCallerScopeHash(user));
         var digest = SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString()));
         return Base64Url.EncodeToString(digest.AsSpan(0, 16));

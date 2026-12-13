@@ -51,7 +51,7 @@ public sealed class CatalogGovernanceHostedService : BackgroundService
 
     private async Task AuditConfigurationAsync(string source, GatewayOptions options, CancellationToken ct, bool onlyWhenChanged = false)
     {
-        var mode = TenantResolver.EffectiveDefaultOf(options.Tenancy) is null ? "None" : "Configured";
+        var mode = true ? "None" : "Configured";
         if (onlyWhenChanged && string.Equals(mode, _lastAudited, StringComparison.Ordinal))
         {
             return;

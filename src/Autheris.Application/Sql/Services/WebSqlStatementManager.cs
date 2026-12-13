@@ -38,7 +38,7 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
     private readonly int _maxTotalSessions;
     private readonly ConcurrentDictionary<string, StatementSession> _sessions = new(StringComparer.Ordinal);
     private readonly object _capacityLock = new();
-    private readonly Dictionary<(TenantId Tenant, string UserSid), int> _inFlightUserReservations = new();
+    private readonly Dictionary<string, int> _inFlightUserReservations = new();
     private int _inFlightGlobalReservations;
     private readonly Timer? _cleanupTimer;
     private long _statementCounter;
@@ -108,7 +108,7 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
         }
 
         string userSid = owner.Value;
-        var reservationKey = (tenantId, userSid);
+        var reservationKey = userSid;
         ReserveCapacity(reservationKey);
         bool committed = false;
         CancellationTokenSource? sessionCts = null;
@@ -592,13 +592,13 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
 
     private static void ValidateSessionOwnership(StatementSession session, Sid owner)
     {
-        if (!session.TenantId.Equals(tenantId) || !string.Equals(session.UserSid, owner.Value, StringComparison.Ordinal))
+        if (!session.TenantId.Equals() || !string.Equals(session.UserSid, owner.Value, StringComparison.Ordinal))
         {
             throw new SecurityException("Statement does not belong to the calling user or tenant.");
         }
     }
 
-    private void ReserveCapacity((TenantId Tenant, string UserSid) key)
+    private void ReserveCapacity(string key)
     {
         lock (_capacityLock)
         {
@@ -612,7 +612,7 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
 
             foreach (var s in _sessions.Values)
             {
-                if (s.UserSid == key.UserSid && s.TenantId == key.Tenant)
+                if (s.UserSid == key.UserSid)
                 {
                     totalUserSessions++;
                     if (!s.ExecutionTask.IsCompleted) activeUserCount++;
@@ -667,12 +667,12 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
         }
     }
 
-    private void ReleaseReservation((TenantId Tenant, string UserSid) key)
+    private void ReleaseReservation(string key)
     {
         lock (_capacityLock) { ReleaseReservationCore(key); }
     }
 
-    private void ReleaseReservationCore((TenantId Tenant, string UserSid) key)
+    private void ReleaseReservationCore(string key)
     {
         if (_inFlightUserReservations.TryGetValue(key, out int count))
         {
@@ -682,7 +682,7 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
         if (_inFlightGlobalReservations > 0) _inFlightGlobalReservations--;
     }
 
-    private void CommitSession((TenantId Tenant, string UserSid) key, StatementSession session)
+    private void CommitSession(string key, StatementSession session)
     {
         lock (_capacityLock)
         {

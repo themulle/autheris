@@ -179,8 +179,8 @@ public sealed class CatalogObjectNamesTests
 
         CatalogObjectNames.ShortName(product).ShouldBe("products.sales.orders");
         CatalogObjectNames.ShortName(model).ShouldBe("semantic.orders_kpis");
-        CatalogObjectNames.ShortName(product).ShouldNotContain(SemanticVirtualTables.TenantSchema());
-        CatalogObjectNames.ShortName(model).ShouldNotContain(SemanticVirtualTables.TenantSchema());
+        CatalogObjectNames.ShortName(product).ShouldNotContain(SemanticVirtualTables.DomainSchema());
+        CatalogObjectNames.ShortName(model).ShouldNotContain(SemanticVirtualTables.DomainSchema());
         CatalogObjectNames.ShortName(new TableIdentifier("sales", "dbo", "orders")).ShouldBe("sales.dbo.orders");
     }
 

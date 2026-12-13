@@ -102,8 +102,7 @@ public sealed class WriteGrantEvaluator : IWriteGrantEvaluator
         var matchingConsents = new List<Consent>();
         foreach (var consent in loaded)
         {
-            if (consent.TenantId == query.Tenant &&
-                consent.TableIdentifier.Equals(query.Table.Identifier) &&
+            if (consent.TableIdentifier.Equals(query.Table.Identifier) &&
                 consent.GrantKind == PermissionGrantKind.Data &&
                 consent.IsActive(now, _grantLimits) &&
                 GranteeMatcher.MatchesGrant(

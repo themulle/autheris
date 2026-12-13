@@ -74,7 +74,7 @@ public sealed class ConsentWorkflowRouter(
                 return FromRoute(domainRoute);
             }
 
-            var tenantRoute = routes.FirstOrDefault(r => r.ScopeKind == WorkflowRouteScopeKind.Tenant);
+            var tenantRoute = routes.FirstOrDefault(r => true);
             return tenantRoute is not null ? FromRoute(tenantRoute) : DefaultInternal();
         }
 
@@ -98,7 +98,7 @@ public sealed class ConsentWorkflowRouter(
             return FromRoute(domainRoute);
         }
 
-        var tenantRoute = routes.FirstOrDefault(r => r.ScopeKind == WorkflowRouteScopeKind.Tenant);
+        var tenantRoute = routes.FirstOrDefault(r => true);
         return tenantRoute is not null ? FromRoute(tenantRoute) : DefaultInternal();
     }
 

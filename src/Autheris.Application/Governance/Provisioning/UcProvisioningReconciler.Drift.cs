@@ -460,19 +460,17 @@ public sealed partial class UcProvisioningReconciler
         var patterns = new List<Consent>();
         try
         {
-            tenants.Add(tenant);
             foreach (var other in tenants)
             {
                 patterns.AddRange((await context.GetActivePatternConsentsAsync(now, ct).ConfigureAwait(false))
-                    .Where(c => c.TenantId == other && c.Effect == ConsentEffect.Allow && c.IsActive(now, _grantLimits)));
-                if (other == tenant)
+                    .Where(c => c.Effect == ConsentEffect.Allow && c.IsActive(now, _grantLimits)));
                 {
                     continue;
                 }
 
                 foreach (var consent in await store.ListTableConsentsAsync(dataSource, now, ct).ConfigureAwait(false))
                 {
-                    if (consent.TenantId == other && consent.Effect == ConsentEffect.Allow && consent.IsActive(now, _grantLimits))
+                    if (consent.Effect == ConsentEffect.Allow && consent.IsActive(now, _grantLimits))
                     {
                         Block(consent.TableIdentifier);
                     }
@@ -685,7 +683,7 @@ public sealed partial class UcProvisioningReconciler
                 }
 
                 foreach (var id in new[] { db.Auth.ClientId, db.Auth.Obo?.ClientId, db.Provisioning?.Auth?.ClientId }
-                             .Concat(db.Auth.Tenants.Values.Select(t => t?.ClientId)))
+                             .Concat())
                 {
                     if (!string.IsNullOrWhiteSpace(id))
                     {

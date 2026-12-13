@@ -114,7 +114,7 @@ public sealed class CallerAttributeAdministrationService
 
         RequireApproverRole(definition.Provider.Kind, actor);
         var before = (await _repository.LoadCallerAttributeSnapshotAsync(ct).ConfigureAwait(false)).Attributes
-            .FirstOrDefault(a => a.Definition.Tenant == definition.Tenant && string.Equals(a.Definition.Name, definition.Name, StringComparison.Ordinal));
+            .FirstOrDefault(a => string.Equals(a.Definition.Name, definition.Name, StringComparison.Ordinal));
         EnsurePrecondition(expectedHashes, before?.DefinitionHash);
         if (dryRun)
         {
@@ -134,7 +134,7 @@ public sealed class CallerAttributeAdministrationService
         ArgumentNullException.ThrowIfNull(actor);
         EnsureEnabled();
         var before = (await _repository.LoadCallerAttributeSnapshotAsync(ct).ConfigureAwait(false)).Attributes
-            .FirstOrDefault(a => a.Definition.Tenant == tenant && string.Equals(a.Definition.Name, name, StringComparison.Ordinal))
+            .FirstOrDefault(a => string.Equals(a.Definition.Name, name, StringComparison.Ordinal))
             ?? throw new CallerAttributeAdminException(CallerAttributeChangeResult.NotFound.ToString(), "The caller attribute does not exist.");
         RequireApproverRole(before.Definition.Provider.Kind, actor);
         var audit = SelfWideningGuard.AuditEntry(actor.ToWriter(), new SingleApprovalChange(AuditEventTypes.CallerAttributeDefinitionDeleted,
@@ -179,7 +179,7 @@ public sealed class CallerAttributeAdministrationService
             throw new CallerAttributeAdminException(ex.Code, ex.Message);
         }
         var before = (await _repository.LoadCallerAttributeSnapshotAsync(ct).ConfigureAwait(false)).ServiceSets
-            .FirstOrDefault(x => x.Set.Tenant == tenant && string.Equals(x.Set.ApplicationId, app, StringComparison.Ordinal) && string.Equals(x.Set.AttributeName, attributeName, StringComparison.Ordinal));
+            .FirstOrDefault(x => string.Equals(x.Set.ApplicationId, app, StringComparison.Ordinal) && string.Equals(x.Set.AttributeName, attributeName, StringComparison.Ordinal));
         EnsurePrecondition(expectedHashes, before?.Set.ComputeValuesHash());
         if (dryRun)
         {

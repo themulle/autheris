@@ -22,8 +22,8 @@ public sealed class ResourceGroupManager : IResourceGroupManager, IDisposable
         var rgOpts = options.Value.ResourceGroups ?? new ResourceGroupsOptions();
 
         // SEC H-07: in addition to the global tier limit every tenant gets only a share of the tier.
-        var tenantPercent = Math.Clamp(rgOpts.MaxConcurrentPerTenantPercent, 1, 100);
-        var tenantAbsolute = Math.Max(0, rgOpts.MaxConcurrentPerTenant);
+        var tenantPercent = Math.Clamp(1, 100);
+        var tenantAbsolute = Math.Max(0);
 
         _tiers = new Dictionary<ResourceGroupTier, TierState>
         {
@@ -376,7 +376,7 @@ public sealed class ResourceGroupManager : IResourceGroupManager, IDisposable
         }
 
         private static string NormalizeTenant() =>
-            string.IsNullOrWhiteSpace(tenantId) ? AnonymousTenantKey : tenantId;
+            string.IsNullOrWhiteSpace() ? AnonymousTenantKey : tenantId;
     }
 
     private sealed class TenantSlot : IDisposable

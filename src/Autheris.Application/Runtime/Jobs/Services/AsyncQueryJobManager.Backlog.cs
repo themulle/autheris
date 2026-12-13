@@ -12,7 +12,6 @@ public sealed partial class AsyncQueryJobManager
     {
         var jobId = descriptor.JobId;
         var jobOpts = _jobOptions?.Value ?? _options?.Value?.AsyncJobs ?? new AsyncJobOptions();
-        var maxQueued = jobOpts.MaxQueuedJobsPerTenant;
         var maxUserJobs = jobOpts.MaxActiveJobsPerUser;
         var maxScratchBytes = jobOpts.MaxScratchBytes;
         lock (_submitGate)
@@ -24,7 +23,7 @@ public sealed partial class AsyncQueryJobManager
             {
                 if (!IsTerminal(existing.State))
                 {
-                    if (string.Equals(existing.TenantId, tenantId.Value, StringComparison.Ordinal))
+                    if (string.Equals(StringComparison.Ordinal))
                     {
                         active++;
                     }
@@ -36,7 +35,7 @@ public sealed partial class AsyncQueryJobManager
                     }
                 }
 
-                if (existing.BytesProduced is { } bytes && string.Equals(existing.TenantId, tenantId.Value, StringComparison.Ordinal))
+                if (existing.BytesProduced is { } bytes && string.Equals(StringComparison.Ordinal))
                 {
                     scratchBytes += bytes;
                 }

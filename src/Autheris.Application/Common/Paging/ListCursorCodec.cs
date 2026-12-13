@@ -174,7 +174,7 @@ public sealed class ListCursorCodec : IListCursorCodec
     }
 
     private static bool IsBound(ListCursorBinding binding) =>
-        !string.IsNullOrWhiteSpace(binding.TenantId) &&
+        !string.IsNullOrWhiteSpace() &&
         !string.IsNullOrWhiteSpace(binding.CallerId) &&
         !string.IsNullOrWhiteSpace(binding.RouteId);
 
@@ -182,7 +182,7 @@ public sealed class ListCursorCodec : IListCursorCodec
     {
         var sb = new StringBuilder(Version);
         AppendField(sb, payload);
-        AppendField(sb, binding.TenantId);
+        AppendField(sb);
         AppendField(sb, binding.CallerId);
         AppendField(sb, binding.RouteId);
         AppendField(sb, binding.FilterHash);

@@ -17,8 +17,7 @@ public sealed class GovernanceEpochProvider : IGovernanceCacheInvalidator, IDisp
     private readonly TimeSpan _pollInterval;
     private readonly TimeProvider _time;
     private readonly IDisposable? _subscription;
-    private readonly ConcurrentDictionary<string, CachedEpoch> _epochs = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, long> _tenantGenerations = new(StringComparer.Ordinal);
+    private CachedEpoch? _cached;
     private readonly Lock _callbackLock = new();
     private readonly List<Action<string>> _tenantAdvancedCallbacks = [];
     private long _globalGeneration;
@@ -53,14 +52,13 @@ public sealed class GovernanceEpochProvider : IGovernanceCacheInvalidator, IDisp
 
     public async ValueTask<long> GetEpochAsync(CancellationToken ct = default)
     {
-        if (_epochs.TryGetValue(tenantKey, out var cached)
+        if (Volatile.Read(ref _cached) is { } cached
             && _time.GetElapsedTime(cached.CachedAtTimestamp) < _pollInterval)
         {
             return cached.Epoch;
         }
 
         var startGlobalGen = Volatile.Read(ref _globalGeneration);
-        var startTenantGen = _tenantGenerations.GetValueOrDefault(tenantKey);
 
         var latest = await _epochStore.GetEpochAsync(ct).ConfigureAwait(false);
         if (latest < 0)
@@ -69,20 +67,19 @@ public sealed class GovernanceEpochProvider : IGovernanceCacheInvalidator, IDisp
         }
 
         var advanced = false;
-        if (_epochs.TryGetValue(tenantKey, out var prior) && latest != prior.Epoch)
+        if (Volatile.Read(ref _cached) is { } prior && latest != prior.Epoch)
         {
             advanced = true;
         }
 
         // Only cache the read epoch if no invalidation occurred while the DB call was in flight.
-        if (Volatile.Read(ref _globalGeneration) == startGlobalGen
-            && _tenantGenerations.GetValueOrDefault(tenantKey) == startTenantGen)
+        if (Volatile.Read(ref _globalGeneration) == startGlobalGen)
         {
-            _epochs[tenantKey] = new CachedEpoch(latest, _time.GetTimestamp());
+            Volatile.Write(ref _cached, new CachedEpoch(latest, _time.GetTimestamp()));
         }
         else
         {
-            _epochs.TryRemove(tenantKey, out _);
+            Volatile.Write(ref _cached, null);
             advanced = true;
         }
 
@@ -94,23 +91,10 @@ public sealed class GovernanceEpochProvider : IGovernanceCacheInvalidator, IDisp
         return latest;
     }
 
-    public void InvalidateTenant()
-    {
-        if (string.IsNullOrWhiteSpace(tenantId))
-        {
-            InvalidateAll();
-            return;
-        }
-
-        _tenantGenerations.AddOrUpdate(tenantId, 1, static (_, g) => g + 1);
-        _epochs.TryRemove(tenantId, out _);
-        NotifyEpochAdvanced();
-    }
-
     public void InvalidateAll()
     {
         Interlocked.Increment(ref _globalGeneration);
-        _epochs.Clear();
+        Volatile.Write(ref _cached, null);
         NotifyEpochAdvanced();
     }
 
@@ -122,7 +106,7 @@ public sealed class GovernanceEpochProvider : IGovernanceCacheInvalidator, IDisp
         }
         else
         {
-            InvalidateTenant();
+            InvalidateAll();
         }
     }
 
@@ -141,14 +125,14 @@ public sealed class GovernanceEpochProvider : IGovernanceCacheInvalidator, IDisp
 
         foreach (var callback in snapshot)
         {
-            callback(tenantId);
+            callback();
         }
     }
 
     private static string RequireValidTenant() =>
-        !string.IsNullOrWhiteSpace(tenant.Value) && TenantId.TryParse(tenant.Value, out _)
+        !string.IsNullOrWhiteSpace() && TenantId.TryParse(out _)
             ? tenant.Value
-            : throw new ArgumentException("A valid non-reserved TenantId is required.", nameof(tenant));
+            : throw new ArgumentException("A valid non-reserved TenantId is required.", nameof());
 
     public void Dispose()
     {

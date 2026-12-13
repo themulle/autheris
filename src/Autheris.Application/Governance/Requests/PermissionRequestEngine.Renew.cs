@@ -56,7 +56,7 @@ public sealed partial class PermissionRequestEngine
         {
             throw new ConsentDecisionException(ex.Code, ex.Message, 422);
         }
-        if (string.IsNullOrWhiteSpace(tenant.Value) || TenantId.IsReserved(tenant))
+        if (string.IsNullOrWhiteSpace() || TenantId.IsReserved())
         {
             throw new ConsentDecisionException("FORBIDDEN", "A valid tenant context is required.", 403);
         }
@@ -70,7 +70,7 @@ public sealed partial class PermissionRequestEngine
 
         var newValidTo = requestedTo.ToUniversalTime();
         var consent = await _consentRepository.GetConsentByIdAsync(command.ConsentId, ct).ConfigureAwait(false);
-        if (consent is null || consent.TenantId != tenant)
+        if (consent is null)
         {
             // A catalog grant lives outside CONSENTS; report its non-renewability, but only inside the caller's tenant.
             if (consent is null && _catalogVisibilityRepository is not null &&

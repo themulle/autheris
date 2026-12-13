@@ -617,34 +617,6 @@ public sealed class ConsentCacheService : IConsentCacheService, IGovernanceCache
     }
 
     /// <summary>
-    /// Invalidates every consent decision of <paramref name="tenantId"/>: the tenant generation stamped on L1 entries and the cluster
-    /// generation stamped on L2 entries both move, so no decision of the tenant is served again on any node; its tracked L1 entries
-    /// are also removed to free memory. Table epochs are not touched (they belong to per-table invalidation).
-    /// </summary>
-    public void InvalidateTenant()
-    {
-        if (string.IsNullOrWhiteSpace(tenantId))
-        {
-            InvalidateAll();
-            return;
-        }
-
-        var normalizedTenant = tenantId.Trim();
-        _tenantGenerations.AddOrUpdate(normalizedTenant, 1, static (_, gen) => gen + 1);
-        var clusterBump = DispatchClusterGenerationBump(global: false);
-
-        lock (_syncLock)
-        {
-            if (_tenantCacheKeys.TryRemove(normalizedTenant, out var keys))
-            {
-                RemoveFromMemoryCache(keys.Keys);
-            }
-        }
-
-        _ = ObserveClusterBumpAsync(clusterBump);
-    }
-
-    /// <summary>
     /// Invalidates every consent decision of every tenant (global generations move on L1 and L2). Only entries this service
     /// stored are removed; other entries of the memory cache are never touched.
     /// </summary>

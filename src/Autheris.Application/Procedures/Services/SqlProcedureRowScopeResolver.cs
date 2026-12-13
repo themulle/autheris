@@ -110,12 +110,6 @@ public sealed class SqlProcedureRowScopeResolver : IProcedureRowScopeResolver
 
         int tuplesPerBatch = Math.Min(1000, keyBudget / keyColumns.Count);
 
-        // Same tenant isolation as every governed table read.
-        var tenantColumn = TableMetadata.RequireTenantColumnOrThrow(
-            table,
-            _options.Value.DataSources?.RequireTenantColumn == true,
-            _options.Value.DataSources?.TenantColumnExemptTables);
-
         int timeout = Math.Max(1, Math.Min(definition.TimeoutSeconds, _options.Value.SqlEndpoints.Procedures.MaxTimeoutSeconds));
 
         // Distinct tuples only (the procedure may return several rows per key).
@@ -182,7 +176,7 @@ public sealed class SqlProcedureRowScopeResolver : IProcedureRowScopeResolver
             var bound = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             if (tenantColumn != null)
             {
-                AddParameter(cmd, "@rs_tenant", security.TenantId, bound);
+                AddParameter(cmd, "@rs_tenant", bound);
             }
 
             if (!string.IsNullOrWhiteSpace(filterSql) && decision.RowFilterParameters != null)

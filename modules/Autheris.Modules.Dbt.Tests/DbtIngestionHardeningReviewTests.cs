@@ -346,7 +346,7 @@ public sealed class DbtIngestionHardeningReviewTests
     [Trait("Category", "Security")]
     public async Task HandleImportSemanticManifest_MapsInvalidTo400_InfraFailureTo503_AndRethrowsCancellation()
     {
-        var tenancy = new SemanticTenancy();
+        var tenancy = SemanticCatalogScope.Instance;
         var reqCtx = new ModuleRequestContext();
         var user = new ClaimsPrincipal(new ClaimsIdentity(
         [

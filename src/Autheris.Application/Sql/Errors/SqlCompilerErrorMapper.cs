@@ -227,7 +227,7 @@ public static class SqlCompilerErrorMapper
         e => e is UnfilteredDmlException ? Of(403, GovernedSqlErrorCodes.UnfilteredDml) : null,
         // one code for every "table not usable" cause, so a response never tells whether a table exists.
         e => e is PolicyParseException or PolicyConflictException or WebSqlTableDeniedException ? PolicyDenied() : null,
-        e => e is GatewaySecurityException { ErrorCode: GovernedSqlErrorCodes.TenantIdCollision } ? Of(403, GovernedSqlErrorCodes.TenantIdCollision) : null,
+        e => e is GatewaySecurityException { ErrorCode: GovernedSqlErrorCodes.TenantIdCollision } ? Of(403) : null,
         // Gateway defects fail closed. They precede the generic SecurityException row because they derive from it.
         e => e is SecurityCoverageException or EmittedSqlInvariantViolationException or SqlCompileConfigurationException
             or Autheris.Application.Sql.WebSqlPolicyException { Code: GovernedSqlErrorCodes.CompilerInvariant }

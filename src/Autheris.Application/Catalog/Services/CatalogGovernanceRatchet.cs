@@ -582,8 +582,6 @@ public static class CatalogGovernanceRatchet
             ApiKeySecretName = exTable.HttpEndpoint.ApiKeySecretName,
             OAuth2 = exTable.HttpEndpoint.OAuth2,
             ForwardHeaders = exTable.HttpEndpoint.ForwardHeaders,
-            TenantIdQueryParam = exTable.HttpEndpoint.TenantIdQueryParam,
-            TenantIdHeaderName = exTable.HttpEndpoint.TenantIdHeaderName,
             BatchType = exTable.HttpEndpoint.BatchType,
             BatchParamName = exTable.HttpEndpoint.BatchParamName,
             MaxConcurrentRequests = exTable.HttpEndpoint.MaxConcurrentRequests,

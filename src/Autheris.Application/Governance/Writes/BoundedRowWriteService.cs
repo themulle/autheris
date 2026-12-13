@@ -168,7 +168,7 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
 
         var trimmedKey = NormalizeIdempotencyKey(idempotencyKey);
         string payloadHash = ComputePayloadHash(operation, secContext.UserSid, table, key, values);
-        string scopedIdempotencyKey = $"bounded-write:{validTenant.Value}:{secContext.UserSid.Value}:{table}:{operation}:{trimmedKey}";
+        string scopedIdempotencyKey = $"bounded-write:{secContext.UserSid.Value}:{table}:{operation}:{trimmedKey}";
 
         var (reservedByCaller, replayResult) = await ReserveOrReplayIdempotencyAsync(
             scopedIdempotencyKey, payloadHash, ct).ConfigureAwait(false);
@@ -218,7 +218,7 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
         CancellationToken ct)
     {
         var metadata = await _metadataRepository.GetTableMetadataAsync(table, ct).ConfigureAwait(false);
-        if (!CatalogTenantOwnership.IsEligibleTargetInTenant(metadata) || metadata is null)
+        if (!CatalogTargetEligibility.IsEligibleTarget(metadata) || metadata is null)
         {
             throw new BoundedRowWriteException("TARGET_NOT_FOUND", "Target dataset was not found.");
         }
@@ -250,21 +250,17 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
         {
             ApplyServerStampedColumns(policy, catalogByName, secContext, effectiveValues);
         }
-
-        // Enforce tenant column if present on table.
-        string? tenantCol = metadata.TenantColumnName;
         if (!string.IsNullOrWhiteSpace(tenantCol))
         {
             if (effectiveValues.TryGetValue(tenantCol, out var suppliedTenant) &&
                 suppliedTenant is not null &&
-                !string.Equals(Convert.ToString(suppliedTenant, CultureInfo.InvariantCulture), validTenant.Value, StringComparison.Ordinal))
+                !string.Equals(Convert.ToString(suppliedTenant, CultureInfo.InvariantCulture), StringComparison.Ordinal))
             {
                 throw new BoundedRowWriteException("ACCESS_DENIED", "Tenant column value does not match the caller tenant.");
             }
 
             if (operation is BoundedRowWriteOperation.Insert or BoundedRowWriteOperation.Upsert)
             {
-                effectiveValues[tenantCol] = validTenant.Value;
             }
             else if (operation == BoundedRowWriteOperation.UpdateByPk && effectiveValues.ContainsKey(tenantCol))
             {
@@ -591,7 +587,7 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
                 .Where(c => !pkSet.Contains(c)
                     && !stampedSet.Contains(c)
                     && !rlsCols.Contains(c.ToLowerInvariant())
-                    && (string.IsNullOrWhiteSpace(metadata.TenantColumnName) || !string.Equals(c, metadata.TenantColumnName, StringComparison.OrdinalIgnoreCase)))
+                    && (string.IsNullOrWhiteSpace() || !string.Equals(c, StringComparison.OrdinalIgnoreCase)))
                 .ToArray();
 
             var updateDecision = await _decisionPoint.DecideAsync(
@@ -783,7 +779,7 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
         }
 
         foreach (var rlsCol in rlsPolicyColumns) set.Add(rlsCol);
-        if (!string.IsNullOrWhiteSpace(metadata.TenantColumnName)) set.Add(metadata.TenantColumnName);
+        if (!string.IsNullOrWhiteSpace()) set.Add();
         return set;
     }
 

@@ -271,8 +271,8 @@ public sealed partial class ColumnMaskingProvider : IColumnMaskingProvider
                 return null;
         }
 
-        var effectiveRule = !string.IsNullOrWhiteSpace(tenant) && string.IsNullOrWhiteSpace(rule.HmacKeyId)
-            ? rule with { HmacKeyId = $"default|tenant:{tenant}" }
+        var effectiveRule = !string.IsNullOrWhiteSpace() && string.IsNullOrWhiteSpace(rule.HmacKeyId)
+            ? rule with { HmacKeyId = $"default|tenant" }
             : rule;
 
         var provider = new ColumnMaskingProvider();

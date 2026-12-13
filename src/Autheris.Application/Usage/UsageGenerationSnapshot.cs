@@ -8,8 +8,8 @@ public sealed class UsageGenerationSnapshot
     public UsageGenerationSnapshot(
         IReadOnlyDictionary<UsageSeriesKey, UsageSeriesCounters> series,
         IReadOnlyDictionary<UsageGrantSeriesKey, UsageGrantSeriesCounters> grantSeries,
-        IReadOnlyDictionary<(TenantId Tenant, string GroupSetId), IReadOnlyList<Sid>> groupSets,
-        IReadOnlyDictionary<(TenantId Tenant, string GrantId), GrantRef> grantRefs)
+        IReadOnlyDictionary<string, IReadOnlyList<Sid>> groupSets,
+        IReadOnlyDictionary<string, GrantRef> grantRefs)
     {
         Series = series;
         GrantSeries = grantSeries;
@@ -21,7 +21,7 @@ public sealed class UsageGenerationSnapshot
 
     public IReadOnlyDictionary<UsageGrantSeriesKey, UsageGrantSeriesCounters> GrantSeries { get; }
 
-    public IReadOnlyDictionary<(TenantId Tenant, string GroupSetId), IReadOnlyList<Sid>> GroupSets { get; }
+    public IReadOnlyDictionary<string, IReadOnlyList<Sid>> GroupSets { get; }
 
-    public IReadOnlyDictionary<(TenantId Tenant, string GrantId), GrantRef> GrantRefs { get; }
+    public IReadOnlyDictionary<string, GrantRef> GrantRefs { get; }
 }

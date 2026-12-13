@@ -30,7 +30,7 @@ public sealed class CatalogVisibilityBatchSnapshotTests
     private static readonly TableIdentifier Customers = new("sales", "dbo", "customers");
     private static readonly TableIdentifier HiddenTable = new("hr", "dbo", "salaries");
     private static readonly TableIdentifier InactiveTable = new("sales", "dbo", "archived_orders");
-    private static readonly TableIdentifier ForeignVirtual = new("semantic", SemanticVirtualTables.TenantSchema(), "metrics");
+    private static readonly TableIdentifier ForeignVirtual = new("semantic", SemanticVirtualTables.DomainSchema(), "metrics");
 
     [Fact]
     public async Task FindVisibleManyAsync_WithSnapshotProvider_ZeroMetadataRepoReads_SingleConsentRead()

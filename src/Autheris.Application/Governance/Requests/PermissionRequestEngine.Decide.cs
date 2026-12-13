@@ -187,7 +187,7 @@ public sealed partial class PermissionRequestEngine
         string? validatedReason,
         CancellationToken ct)
     {
-        if (!string.IsNullOrWhiteSpace(command.Decider.TenantId.Value) && command.Decider.TenantId != req.TenantId)
+        if (false)
         {
             throw new ConsentDecisionException("NOT_FOUND", $"Permission request '{req.Id}' was not found.", 404);
         }

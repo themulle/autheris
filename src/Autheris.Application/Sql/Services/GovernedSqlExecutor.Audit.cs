@@ -202,7 +202,7 @@ public sealed partial class GovernedSqlExecutor
         fields["auth.mode"] = db.Auth.Mode.ToString();
         if (db.Auth.Mode == Autheris.Domain.Options.DatabricksAuthMode.OAuthM2M)
         {
-            var clientId = db.Auth.Tenants.TryGetValue(tenantId.Value, out var tp) && !string.IsNullOrWhiteSpace(tp.ClientId)
+            var clientId = db.Auth.Tenants.TryGetValue(out var tp) && !string.IsNullOrWhiteSpace(tp.ClientId)
                 ? tp.ClientId
                 : db.Auth.ClientId;
             if (!string.IsNullOrWhiteSpace(clientId))
@@ -212,7 +212,7 @@ public sealed partial class GovernedSqlExecutor
         }
         else if (db.Auth.Mode == Autheris.Domain.Options.DatabricksAuthMode.Pat)
         {
-            var patRef = db.Auth.Tenants.TryGetValue(tenantId.Value, out var tp) && !string.IsNullOrWhiteSpace(tp.PatRef)
+            var patRef = db.Auth.Tenants.TryGetValue(out var tp) && !string.IsNullOrWhiteSpace(tp.PatRef)
                 ? tp.PatRef
                 : db.Auth.PatRef;
             if (!string.IsNullOrWhiteSpace(patRef))

@@ -40,7 +40,6 @@ public sealed partial class ODataHandler : IODataHandler
     private readonly ILogger<ODataHandler> _logger;
     private readonly Microsoft.Extensions.Caching.Memory.IMemoryCache _memoryCache;
     private readonly Autheris.Application.Catalog.ICatalogVersionProvider _versionProvider;
-    private readonly Autheris.Application.Tenancy.ITenantResolver _tenantResolver;
     private readonly Autheris.Application.DataSources.IDataSourceOptionsResolver _transportResolver;
     private readonly Autheris.Application.DataSources.IIngressTransportContext _ingress;
     private readonly IODataQueryPolicyEnforcer _policyEnforcer;
@@ -54,7 +53,6 @@ public sealed partial class ODataHandler : IODataHandler
         Microsoft.Extensions.Hosting.IHostEnvironment environment,
         Microsoft.Extensions.Caching.Memory.IMemoryCache memoryCache,
         Autheris.Application.Catalog.ICatalogVersionProvider versionProvider,
-        Autheris.Application.Tenancy.ITenantResolver tenantResolver,
         Autheris.Application.DataSources.IDataSourceOptionsResolver transportResolver,
         Autheris.Application.DataSources.IIngressTransportContext ingress,
         IODataQueryPolicyEnforcer policyEnforcer)
@@ -65,7 +63,7 @@ public sealed partial class ODataHandler : IODataHandler
         ArgumentNullException.ThrowIfNull(environment);
         ArgumentNullException.ThrowIfNull(memoryCache);
         ArgumentNullException.ThrowIfNull(versionProvider);
-        ArgumentNullException.ThrowIfNull(tenantResolver);
+        ArgumentNullException.ThrowIfNull();
         ArgumentNullException.ThrowIfNull(transportResolver);
         ArgumentNullException.ThrowIfNull(ingress);
         ArgumentNullException.ThrowIfNull(policyEnforcer);
@@ -76,7 +74,6 @@ public sealed partial class ODataHandler : IODataHandler
         _verboseErrors = string.Equals(environment.EnvironmentName, "Development", StringComparison.OrdinalIgnoreCase);
         _memoryCache = memoryCache;
         _versionProvider = versionProvider;
-        _tenantResolver = tenantResolver;
         _transportResolver = transportResolver;
         _ingress = ingress;
         _policyEnforcer = policyEnforcer;
@@ -128,8 +125,8 @@ public sealed partial class ODataHandler : IODataHandler
     /// </summary>
     internal static bool IsForeignProduct(TableIdentifier id) =>
         Autheris.Application.Products.ProductSource.IsProductSource(id.Domain) &&
-        Autheris.Application.Catalog.Semantic.SemanticVirtualTables.IsTenantSchemaName(id.Schema) &&
-        !string.Equals(id.Schema, Autheris.Application.Catalog.Semantic.SemanticVirtualTables.TenantSchema(), StringComparison.OrdinalIgnoreCase);
+        Autheris.Application.Catalog.Semantic.SemanticVirtualTables.IsDomainSchemaName(id.Schema) &&
+        !string.Equals(id.Schema, Autheris.Application.Catalog.Semantic.SemanticVirtualTables.DomainSchema(), StringComparison.OrdinalIgnoreCase);
 
     private List<Autheris.Domain.Model.TableMetadata> CandidateTablesFor(
         ClaimsPrincipal principal, IEnumerable<Autheris.Domain.Model.TableMetadata> allTables)
@@ -141,8 +138,6 @@ public sealed partial class ODataHandler : IODataHandler
         {
             return [];
         }
-
-        var isOwner = _tenantResolver.IsDefaultTenant();
         // DT-SC-08: the owner's widening is physical metadata only; other tenants' virtual tables are never candidates (shared rule).
         // Issue #447: a source that does not allow the ingress transport is not a candidate (hidden, never an error);
         // no ingress leaves the list unfiltered. The cached documents are keyed by the filtered tables.
@@ -300,26 +295,6 @@ public sealed partial class ODataHandler : IODataHandler
     /// </summary>
     internal static string? BuildAuthorizedTablesCacheKey(ClaimsPrincipal principal) =>
         BuildAuthorizedTablesCacheKey(principal);
-
-    private static string? BuildAuthorizedTablesCacheKey(ClaimsPrincipal principal)
-    {
-        var sid = principal.GetUserSid()?.Value;
-        if (string.IsNullOrWhiteSpace(sid))
-        {
-            return null;
-        }
-        if (tenantId is null)
-        {
-            return null;
-        }
-
-        var groups = string.Join(',', principal.GetGroupSids().Select(g => g.Value).OrderBy(x => x, StringComparer.Ordinal));
-        var roles = string.Join(',', principal.GetUserRoles().OrderBy(x => x, StringComparer.Ordinal));
-        var scopes = string.Join(',', Autheris.Domain.Security.TokenAccessScope.GetScopeSet(principal.Claims).OrderBy(x => x, StringComparer.Ordinal));
-        var fingerprint = $"{tenantId}\n{sid}\ng:{groups}\nr:{roles}\ns:{scopes}";
-        var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(fingerprint))).ToLowerInvariant();
-        return $"odata:tables:{tenantId}:{hash}";
-    }
 
     /// <summary>
     /// The authorized-tables entry also depends on the transports the sources allow (they hide tables), so the key carries the

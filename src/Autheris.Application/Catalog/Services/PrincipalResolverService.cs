@@ -37,8 +37,8 @@ public sealed class PrincipalResolverService : IPrincipalResolverService
 
         var normalizedQuery = query.Trim();
         var users = _gatewayOptions.Value.Authentication.BasicAuth.Users
-            .Where(u => string.Equals(u.TenantId, callerTenant, StringComparison.OrdinalIgnoreCase) ||
-                        (string.IsNullOrWhiteSpace(u.TenantId) && defaultTenant is { } d && string.Equals(d.Value, callerTenant, StringComparison.Ordinal)))
+            .Where(u => string.Equals(StringComparison.OrdinalIgnoreCase) ||
+                        (string.IsNullOrWhiteSpace(u.TenantId) && string.Equals(d.Value, StringComparison.Ordinal)))
             .ToList();
 
         var matches = new List<(BasicAuthUserConfig User, bool IsExact, int Distance)>();

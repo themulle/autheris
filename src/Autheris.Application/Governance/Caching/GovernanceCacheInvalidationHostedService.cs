@@ -49,7 +49,7 @@ public sealed class GovernanceCacheInvalidationHostedService(
                 }
                 else
                 {
-                    target.InvalidateTenant();
+                    target.InvalidateAll();
                 }
             }
             catch (Exception ex)

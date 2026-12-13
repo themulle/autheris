@@ -199,13 +199,13 @@ public sealed class UsageAccountingOptionsValidator : IValidateOptions<UsageAcco
                 failures.Add($"{prefix}Metric '{quota.Metric}' is invalid.");
             }
 
-            if (string.IsNullOrWhiteSpace(quota.Tenant))
+            if (string.IsNullOrWhiteSpace())
             {
                 failures.Add($"{prefix}Tenant is required.");
             }
-            else if (!string.Equals(quota.Tenant, "*", StringComparison.Ordinal) && !TenantId.TryParse(quota.Tenant, out _))
+            else if (!string.Equals("*", StringComparison.Ordinal) && !TenantId.TryParse(out _))
             {
-                failures.Add($"{prefix}Tenant '{quota.Tenant}' must be '*' or a valid tenant identifier.");
+                failures.Add($"{prefix}Tenant '' must be '*' or a valid tenant identifier.");
             }
 
             ValidateQuotaSubject(quota, prefix, failures);
@@ -234,14 +234,13 @@ public sealed class UsageAccountingOptionsValidator : IValidateOptions<UsageAcco
 
             var key = (
                 quota.Scope,
-                quota.Tenant ?? string.Empty,
                 quota.Subject ?? string.Empty,
                 quota.Period,
                 quota.Metric,
                 quota.UnitLabel ?? string.Empty);
             if (!seen.Add(key))
             {
-                failures.Add($"{prefix} duplicate quota rule for ({quota.Scope}, {quota.Tenant}, {quota.Subject}, {quota.Period}, {quota.Metric}).");
+                failures.Add($"{prefix} duplicate quota rule for ({quota.Scope},  {quota.Subject}, {quota.Period}, {quota.Metric}).");
             }
         }
     }

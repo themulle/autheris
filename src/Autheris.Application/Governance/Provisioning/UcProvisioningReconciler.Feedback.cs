@@ -120,7 +120,7 @@ public sealed partial class UcProvisioningReconciler
         foreach (var former in formers)
         {
             var active = (await store.ListTableConsentsAsync(dataSource, now, ct).ConfigureAwait(false))
-                .Where(c => c.TenantId == former && c.IsActive(now, _grantLimits))
+                .Where(c => c.IsActive(now, _grantLimits))
                 .ToDictionary(c => c.Id);
             var rows = new List<UcGrantFeedback>();
             var events = new List<UcFeedbackEvent>();

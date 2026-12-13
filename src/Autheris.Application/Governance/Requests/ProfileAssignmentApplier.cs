@@ -113,7 +113,7 @@ public sealed class ProfileAssignmentApplier(
                 }
 
                 var matched = await _metadataRepository.GetTableMetadataAsync(parsedTable, ct).ConfigureAwait(false);
-                if (!CatalogTenantOwnership.IsEligibleTargetInTenant(matched))
+                if (!CatalogTargetEligibility.IsEligibleTarget(matched))
                 {
                     throw new ConsentDecisionException("NOT_FOUND", $"Profile target table '{rawTarget}' was not found.", 404);
                 }
@@ -229,7 +229,6 @@ public sealed class ProfileAssignmentApplier(
 
         var existing = await _assignmentStore.GetConsentByIdInTransactionAsync(transaction.Transaction, extendingConsentId, ct).ConfigureAwait(false);
         if (existing is null ||
-            existing.TenantId != req.TenantId ||
             !existing.IsPatternGrant ||
             existing.ProfileAssignmentId is null ||
             existing.IsRevoked ||
@@ -241,7 +240,7 @@ public sealed class ProfileAssignmentApplier(
         }
 
         var owners = (await _assignmentStore.GetAssignmentItemsAsync(transaction.Transaction, req.Id, ct).ConfigureAwait(false))
-            .Where(i => i.TenantId == req.TenantId && !string.IsNullOrWhiteSpace(i.OwnerSid))
+            .Where(i => !string.IsNullOrWhiteSpace(i.OwnerSid))
             .Select(i => i.OwnerSid)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();

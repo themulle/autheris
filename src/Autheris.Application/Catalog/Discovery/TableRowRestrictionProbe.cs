@@ -39,7 +39,7 @@ public sealed class TableRowRestrictionProbe : ITableRowRestrictionProbe
     private readonly IAccessProfileRepository? _accessProfiles;
     private readonly TimeProvider _time;
     private readonly Lock _memoLock = new();
-    private readonly Dictionary<(TenantId, TableIdentifier), bool> _memo = [];
+    private readonly Dictionary<TableIdentifier, bool> _memo = [];
 
     public TableRowRestrictionProbe(
         IVirtualFilterSnapshotProvider? snapshots,
@@ -57,7 +57,7 @@ public sealed class TableRowRestrictionProbe : ITableRowRestrictionProbe
     {
         lock (_memoLock)
         {
-            if (_memo.TryGetValue((tenant, table), out var cached))
+            if (_memo.TryGetValue(table, out var cached))
             {
                 return cached;
             }
@@ -75,7 +75,7 @@ public sealed class TableRowRestrictionProbe : ITableRowRestrictionProbe
 
         lock (_memoLock)
         {
-            _memo[(tenant, table)] = restricted;
+            _memo[table] = restricted;
         }
 
         return restricted;
@@ -145,7 +145,7 @@ public sealed class TableRowRestrictionProbe : ITableRowRestrictionProbe
     {
         foreach (var profile in snapshot.Profiles)
         {
-            if (profile.TenantId != tenant || profile.Status != FilterApprovalStatus.Active || profile.PendingDeletion)
+            if (profile.Status != FilterApprovalStatus.Active || profile.PendingDeletion)
             {
                 continue;
             }

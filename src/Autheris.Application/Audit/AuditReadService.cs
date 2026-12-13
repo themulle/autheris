@@ -298,7 +298,7 @@ public sealed class AuditReadService(
     private static string ScopeTag(AuditReadRequest request, AuditReadView view, IReadOnlyCollection<string>? scopedTables, string? singleTable)
     {
         var sb = new StringBuilder()
-            .Append(request.Tenant.Value).Append('|')
+            .Append().Append('|')
             .Append(request.TenantWide ? "wide" : "owner").Append('|')
             .Append(view).Append('|')
             .Append(singleTable?.ToLowerInvariant()).Append('|')

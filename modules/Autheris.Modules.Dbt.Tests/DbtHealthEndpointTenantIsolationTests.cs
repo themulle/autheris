@@ -407,7 +407,7 @@ public sealed class DbtHealthEndpointTenantIsolationTests
                         services.AddSingleton<IDbtExposurePublisher, StubExposurePublisher>();
                         services.AddSingleton<IDbtSemanticManifestIngestionService, StubSemanticManifestIngestionService>();
                         services.AddSingleton<ISemanticCatalogService, StubSemanticCatalogService>();
-                        services.AddSingleton(SemanticTenancy.FromOptions(null));
+                        services.AddSingleton(SemanticCatalogScope.Instance);
                     })
                     .Configure(app =>
                     {

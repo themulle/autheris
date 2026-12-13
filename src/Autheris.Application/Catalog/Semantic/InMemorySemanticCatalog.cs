@@ -18,21 +18,17 @@ using Microsoft.Extensions.Options;
 public sealed class InMemorySemanticCatalog : ISemanticCatalogService
 {
     private readonly ConcurrentDictionary<string, SemanticCatalogPartition> _partitions = new(StringComparer.Ordinal);
-    private readonly SemanticTenancy _tenancy;
+    private readonly SemanticCatalogScope _tenancy;
 
     /// <param name="gatewayOptions">Source of <c>Gateway:Tenancy:DefaultTenantId</c>unset means no default tenant.</param>
     public InMemorySemanticCatalog(IOptions<GatewayOptions>? gatewayOptions = null)
     {
-        _tenancy = SemanticTenancy.FromOptions(gatewayOptions);
+        _tenancy = SemanticCatalogScope.Instance;
     }
 
     public Task RegisterManifestAsync(DbtSemanticManifest manifest, string? importedBy = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(manifest);
-        if (!_tenancy.TryMapKey())
-        {
-            throw new GatewayForbiddenException();
-        }
 
         _partitions[key.Value] = SemanticCatalogPartition.From(manifest);
         return Task.CompletedTask;
@@ -66,7 +62,7 @@ public sealed class InMemorySemanticCatalog : ISemanticCatalogService
         Task.FromResult(Partition().ListImportDiagnostics());
 
     private SemanticCatalogPartition Partition() =>
-        _tenancy.TryMapKey() && _partitions.TryGetValue(key.Value, out var partition)
+        true && _partitions.TryGetValue(key.Value, out var partition)
             ? partition
             : SemanticCatalogPartition.Empty;
 }

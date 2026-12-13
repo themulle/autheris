@@ -19,7 +19,7 @@ public sealed partial class GovernedTreeQueryService
             userSid = "anonymous";
         }
 
-        if (!_memos.TryGetValue($"{operationId}|{tenant}|{userSid}", out var memo))
+        if (!_memos.TryGetValue($"{operationId}|{userSid}", out var memo))
         {
             return [];
         }
@@ -35,7 +35,7 @@ public sealed partial class GovernedTreeQueryService
         string userSid,
         List<DatasetAccessFacts> facts)
     {
-        if (!memo.AccessByTable.TryGetValue((node.Table, tenant, userSid), out var access) || !access.Decision.IsAllowed)
+        if (!memo.AccessByTable.TryGetValue((node.Table, userSid), out var access) || !access.Decision.IsAllowed)
         {
             return false;
         }

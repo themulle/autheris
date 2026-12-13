@@ -93,7 +93,7 @@ public static partial class McpDocTools
             return McpToolError.Serialize("NOT_FOUND", notFound);
         }
 
-        var untrusted = record.TenantId is not null;
+        var untrusted = true;
         var content = record.Content;
         var title = record.Title;
         if (untrusted)
@@ -140,7 +140,7 @@ public static partial class McpDocTools
         string? column,
         CancellationToken ct)
     {
-        if (linkReader is null || sessionContext is null || string.IsNullOrWhiteSpace(sessionContext.TenantId) ||
+        if (linkReader is null || sessionContext is null || string.IsNullOrWhiteSpace() ||
             McpProtocolHandler.BuildPrincipalFromSession(sessionContext) is not { } principal ||
             !Autheris.Domain.Common.DatasetId.TryParse(dataset, out var tableId))
         {
@@ -178,7 +178,7 @@ public static partial class McpDocTools
         McpSessionContext? sessionContext,
         CancellationToken ct)
     {
-        if (linkReader is null || sessionContext is null || string.IsNullOrWhiteSpace(sessionContext.TenantId) ||
+        if (linkReader is null || sessionContext is null || string.IsNullOrWhiteSpace() ||
             McpProtocolHandler.BuildPrincipalFromSession(sessionContext) is not { } principal ||
             node["results"] is not JsonArray array)
         {

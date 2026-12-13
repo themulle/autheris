@@ -88,7 +88,7 @@ public sealed class ProductGraphQlNamesTests
         printed.ShouldContain("{ products_sales_orders ...F }");
         printed.ShouldContain($"a: {own}_aggregate");
         printed.ShouldContain($"fragment F on {own}");
-        printed.ShouldNotContain(SemanticVirtualTables.TenantSchema());
+        printed.ShouldNotContain(SemanticVirtualTables.DomainSchema());
     }
 
     [Fact]

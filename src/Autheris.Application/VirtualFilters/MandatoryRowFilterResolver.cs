@@ -98,18 +98,6 @@ public interface IVirtualFilterPredicateBuilder
     /// </summary>
     TrinoSqlEngine.Governance.PolicyPredicate? BuildTyped(
         VirtualFilter filter, FilterBinding binding, TableMetadata target, DatabaseDialect dialect, string parameterPrefix) => null;
-
-    /// <summary>
-    /// SR-L-11: <see cref="Build(VirtualFilter, FilterBinding, TableMetadata, DatabaseDialect)"/> with the caller's tenant bound to every tenanted
-    /// source table. A builder that does not know tenants ignores it (the default).
-    /// </summary>
-    string Build(VirtualFilter filter, FilterBinding binding, TableMetadata target, DatabaseDialect dialect, VirtualFilterTenantContext? tenant) =>
-        Build(filter, binding, target, dialect);
-
-    /// <summary>SR-L-11: tenant-bound typed form; ignores the tenant by default.</summary>
-    TrinoSqlEngine.Governance.PolicyPredicate? BuildTyped(
-        VirtualFilter filter, FilterBinding binding, TableMetadata target, DatabaseDialect dialect, string parameterPrefix, VirtualFilterTenantContext? tenant) =>
-        BuildTyped(filter, binding, target, dialect, parameterPrefix);
 }
 
 /// <summary>Restrictive row predicates from virtual filters (design 3.3): never grants, only narrows.</summary>
@@ -272,18 +260,8 @@ public sealed class MandatoryRowFilterResolver : IMandatoryRowFilterResolver
 
         snapshot = await WithoutStaleSqlFiltersAsync(snapshot, ct).ConfigureAwait(false);
 
-        VirtualFilterTenantContext? tenantContext;
-        try
-        {
-            tenantContext = await LoadTenantContextAsync(snapshot, ct).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            // Without the tenant columns of the source tables the tenant cannot be bound (fail closed, not memoized).
-            return MandatoryFilterOutcome.Deny($"{VirtualFilterErrorCodes.BindingMisconfigured}: the tenant columns of the virtual filter source tables could not be resolved ({ex.GetType().Name}).");
-        }
 
-        var outcome = Resolve(snapshot, query, trace: null, tenantContext);
+        var outcome = Resolve(snapshot, query, trace: null);
         _memo[key] = outcome;
         return outcome;
     }
@@ -304,7 +282,7 @@ public sealed class MandatoryRowFilterResolver : IMandatoryRowFilterResolver
         for (var i = 0; i < snapshot.Filters.Count; i++)
         {
             var filter = snapshot.Filters[i];
-            var stale = filter.Sql != null && filter.TenantId == tenant && await IsStaleAsync(filter, ct).ConfigureAwait(false);
+            var stale = filter.Sql != null && await IsStaleAsync(filter, ct).ConfigureAwait(false);
             if (stale && kept is null)
             {
                 kept = [.. snapshot.Filters.Take(i)];
@@ -352,88 +330,12 @@ public sealed class MandatoryRowFilterResolver : IMandatoryRowFilterResolver
         return stale;
     }
 
-    /// <summary>
-    /// SR-L-11: the tenant column of every source table of the tenant's filters (structured FROM/JOIN tables and the tables of sql
-    /// definitions), looked up once per resolution. A table that is unknown or must be tenanted and is not fails only when a filter
-    /// that uses it is built (deny).
-    /// </summary>
-    private async ValueTask<VirtualFilterTenantContext?> LoadTenantContextAsync(VirtualFilterSnapshot snapshot, CancellationToken ct)
-    {
-        if (_catalog == null)
-        {
-            return null;
-        }
-
-        var tables = new Dictionary<string, TableIdentifier>(StringComparer.OrdinalIgnoreCase);
-        foreach (var filter in snapshot.Filters.Where(f => f.TenantId == tenant))
-        {
-            IEnumerable<TableIdentifier> sources;
-            if (filter.Structured != null)
-            {
-                sources = filter.Structured.Joins.Select(j => j.Table).Prepend(filter.Structured.From);
-            }
-            else if (filter.Sql != null)
-            {
-                try
-                {
-                    sources = SqlFilterCompiler.ReferencedTables(filter);
-                }
-                catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or NotSupportedException)
-                {
-                    continue;   // building this filter fails closed on its own
-                }
-            }
-            else
-            {
-                continue;
-            }
-
-            foreach (var source in sources)
-            {
-                tables[source.ToString()] = source;
-            }
-        }
-
-        var columns = new Dictionary<string, (string? Column, string? Error)>(StringComparer.OrdinalIgnoreCase);
-        var requested = tables.Values.ToList();
-        var resolved = await _catalog.GetTableMetadataBatchAsync(requested, ct).ConfigureAwait(false);
-        var tableIndex = 0;
-        foreach (var (name, identifier) in tables)
-        {
-            var metadata = resolved[tableIndex++];
-            if (metadata == null)
-            {
-                columns[name] = (null, $"the source table '{name}' is unknown in the catalog");
-                continue;
-            }
-
-            try
-            {
-                columns[name] = (VirtualFilterTenantColumns.Resolve(metadata, _dataSources?.RequireTenantColumn == true, _dataSources?.TenantColumnExemptTables), null);
-            }
-            catch (InvalidOperationException ex)
-            {
-                columns[name] = (null, ex.Message);
-            }
-        }
-
-        return new VirtualFilterTenantContext(identifier =>
-        {
-            if (!columns.TryGetValue(identifier.ToString(), out var entry))
-            {
-                throw new InvalidOperationException($"The source table '{identifier}' is unknown in the catalog.");
-            }
-
-            return entry.Error != null ? throw new InvalidOperationException(entry.Error) : entry.Column;
-        });
-    }
-
     public async ValueTask<bool> HasActiveProfilesAsync(CancellationToken ct = default)
     {
         try
         {
             var snapshot = await _snapshots.GetAsync(ct).ConfigureAwait(false);
-            return snapshot.Profiles.Any(p => p.TenantId == tenant && p.Status == FilterApprovalStatus.Active);
+            return snapshot.Profiles.Any(p => p.Status == FilterApprovalStatus.Active);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -448,34 +350,21 @@ public sealed class MandatoryRowFilterResolver : IMandatoryRowFilterResolver
         var snapshot = await _snapshots.GetAsync(ct).ConfigureAwait(false);
         snapshot = await WithoutStaleSqlFiltersAsync(snapshot, ct).ConfigureAwait(false);
         var trace = new List<ProfileExplanation>();
-        VirtualFilterTenantContext? tenantContext;
-        try
-        {
-            tenantContext = await LoadTenantContextAsync(snapshot, ct).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            return new MandatoryFilterExplanation(
-                snapshot.Generation,
-                MandatoryFilterOutcome.Deny($"{VirtualFilterErrorCodes.BindingMisconfigured}: the tenant columns of the virtual filter source tables could not be resolved ({ex.GetType().Name})."),
-                trace);
-        }
 
-        var outcome = Resolve(snapshot, query, trace, tenantContext);
+        var outcome = Resolve(snapshot, query, trace);
         return new MandatoryFilterExplanation(snapshot.Generation, outcome, trace);
     }
 
-    private MandatoryFilterOutcome Resolve(VirtualFilterSnapshot snapshot, MandatoryFilterQuery query, List<ProfileExplanation>? trace, VirtualFilterTenantContext? tenantContext)
+    private MandatoryFilterOutcome Resolve(VirtualFilterSnapshot snapshot, MandatoryFilterQuery query, List<ProfileExplanation>? trace)
     {
         var table = query.Metadata.Identifier;
         var profiles = snapshot.Profiles
-            .Where(p => p.TenantId == query.Tenant &&
-                        p.Status == FilterApprovalStatus.Active &&
+            .Where(p => p.Status == FilterApprovalStatus.Active &&
                         GranteeMatcher.MatchesRestriction(p.GranteeType, p.GranteeSid, query.UserSid, query.GroupSids, query.AllUserSids))
             .OrderBy(p => p.Name, StringComparer.Ordinal)
             .ToList();
 
-        var filtersByName = snapshot.Filters.Where(f => f.TenantId == query.Tenant).ToDictionary(f => f.Name, StringComparer.Ordinal);
+        var filtersByName = snapshot.Filters.Where(f => true).ToDictionary(f => f.Name, StringComparer.Ordinal);
         var applying = new List<(VirtualFilter Filter, FilterBinding Binding, VirtualFilterAccessProfile Profile)>();
         string? currentFilter = null;
         try
@@ -606,16 +495,12 @@ public sealed class MandatoryRowFilterResolver : IMandatoryRowFilterResolver
             {
                 var (filter, binding, _) = effective[i];
                 currentFilter = filter.Name;
-                var pred = tenantContext == null
-                    ? _predicates.Build(filter, binding, query.Metadata, query.Metadata.Dialect)
-                    : _predicates.Build(filter, binding, query.Metadata, query.Metadata.Dialect, tenantContext);
+                var pred = _predicates.Build(filter, binding, query.Metadata, query.Metadata.Dialect);
 
                 // The prefix carries the position in the effective order, so parameter names of different filters never collide;
                 // an exception here denies (fail closed), it never falls back to the text.
                 var typedPrefix = $"{SqlFilterCompiler.DefaultTypedParameterPrefix}{i}_";
-                var typed = tenantContext == null
-                    ? _predicates.BuildTyped(filter, binding, query.Metadata, query.Metadata.Dialect, typedPrefix)
-                    : _predicates.BuildTyped(filter, binding, query.Metadata, query.Metadata.Dialect, typedPrefix, tenantContext);
+                var typed = _predicates.BuildTyped(filter, binding, query.Metadata, query.Metadata.Dialect, typedPrefix);
                 // A caller attribute filter's text is the constant (1 = 0) for every such filter: dedupe by filter and binding, never by text (two different
                 // filters must both stay in the typed predicate).
                 var dedupeKey = CallerPlaceholders.Contains(filter.Sql) ? $"{pred}\u0001{filter.Name}\u0001{binding.TargetPattern}" : pred;

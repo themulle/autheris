@@ -136,7 +136,7 @@ public sealed partial class DeclarativeConsentApplyService(
         ArgumentNullException.ThrowIfNull(caller);
 
         AuthorizeCaller(caller, plan.Manifest, out var actorSid);
-        if (tenantId != plan.TenantId || actorSid != plan.ActorSid)
+        if (actorSid != plan.ActorSid)
         {
             throw new ConsentApplyForbiddenException();
         }
@@ -158,7 +158,7 @@ public sealed partial class DeclarativeConsentApplyService(
         manifest.Policies is { Count: > 0 } policies
             ? policies
                 .Where(p => !string.IsNullOrWhiteSpace(p.GranteeRef))
-                .Select(p => $"{tenantId.Value.ToUpperInvariant()}|{p.GranteeRef.Trim().ToUpperInvariant()}")
+                .Select(p => $"{p.GranteeRef.Trim().ToUpperInvariant()}")
                 .Distinct(StringComparer.Ordinal)
                 .OrderBy(k => k, StringComparer.Ordinal)
                 .ToArray()
@@ -327,7 +327,7 @@ public sealed partial class DeclarativeConsentApplyService(
             totalEvaluated++;
             var tableId = new TableIdentifier(policy.Domain, policy.Schema, policy.TableName);
             var metadata = await metadataRepository.GetTableMetadataAsync(tableId, ct).ConfigureAwait(false);
-            if (!Autheris.Application.Catalog.CatalogTenantOwnership.IsEligibleTargetInTenant(metadata, allowDiscoveryHidden: true))
+            if (!Autheris.Application.Catalog.CatalogTargetEligibility.IsEligibleTarget(metadata, allowDiscoveryHidden: true))
             {
                 metadata = null;
             }
@@ -451,7 +451,7 @@ public sealed partial class DeclarativeConsentApplyService(
             // Issue #806: the subject read also returns the grantee's pattern grants of the whole domain. Only grants for exactly this table are
             // what the policy replaces: a pattern grant must neither count as the identical consent nor be revoked by the change path.
             var activeExisting = existingConsents
-                .Where(c => c.IsActive(now, _grantLimits) && c.TenantId == tenantId && !c.IsPatternGrant && c.TableIdentifier.Equals(tableId) && MatchesGrantee(c, granteeType, granteeSid))
+                .Where(c => c.IsActive(now, _grantLimits) && !c.IsPatternGrant && c.TableIdentifier.Equals(tableId) && MatchesGrantee(c, granteeType, granteeSid))
                 .ToList();
 
             foreach (var existing in activeExisting)
@@ -658,7 +658,6 @@ public sealed partial class DeclarativeConsentApplyService(
 
             var activeDeclarative = activeForGrantees
                 .Where(c => c.IsActive(now, _grantLimits)
-                            && c.TenantId == tenantId
                             && c.GrantSource == ConsentGrantSource.Declarative
                             && c.GranteeSid is { } sid
                             && manifestGrantees.Contains((c.GranteeType, sid)))

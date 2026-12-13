@@ -674,7 +674,7 @@ internal static partial class DbtEndpoints
         HttpContext context,
         IModuleRequestContext requestContext,
         [FromServices] IDbtSemanticManifestIngestionService ingestionService,
-        [FromServices] SemanticTenancy semanticTenancy)
+        [FromServices] SemanticCatalogScope semanticTenancy)
     {
         var isPrivileged = RoleEvaluator.HasRole(context.User, GatewayRole.GovernanceAdmin) ||
                            requestContext.IsCanonicalClusterAdmin(context.User) ||

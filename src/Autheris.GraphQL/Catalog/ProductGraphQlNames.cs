@@ -68,11 +68,11 @@ public sealed class ProductGraphQlNames
 
     /// <summary>True for a catalog identity of a data product (reserved product source and a tenant schema).</summary>
     public static bool IsProductTable(TableIdentifier id) =>
-        ProductSource.IsProductSource(id.Domain) && SemanticVirtualTables.IsTenantSchemaName(id.Schema);
+        ProductSource.IsProductSource(id.Domain) && SemanticVirtualTables.IsDomainSchemaName(id.Schema);
 
     /// <summary>The names of <paramref name="tenant"/>'s products; empty for no tenant or a tenant without products.</summary>
     public ProductGraphQlTenantNames ForTenant() =>
-        string.IsNullOrWhiteSpace(tenant.Value) ? ProductGraphQlTenantNames.Empty : ForTenantSchema(SemanticVirtualTables.TenantSchema());
+        string.IsNullOrWhiteSpace(tenant.Value) ? ProductGraphQlTenantNames.Empty : ForTenantSchema(SemanticVirtualTables.DomainSchema());
 
     /// <summary>The names of the products in tenant schema <paramref name="tenantSchema"/> (<c>t_&lt;hash&gt;</c>).</summary>
     public ProductGraphQlTenantNames ForTenantSchema(string tenantSchema)

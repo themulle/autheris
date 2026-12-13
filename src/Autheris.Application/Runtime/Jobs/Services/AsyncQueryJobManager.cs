@@ -176,7 +176,7 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
         return true;
     }
 
-    private static string TombstoneKey(string jobId) => $"asyncjob:{tenantId}:{jobId}:cancel";
+    private static string TombstoneKey(string jobId) => $"asyncjob:{jobId}:cancel";
 
     private static void DeleteQuietly(string? path)
     {
@@ -186,7 +186,7 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
         }
     }
 
-    private static string RecordKey(string jobId) => $"asyncjob:{tenantId}:{jobId}";
+    private static string RecordKey(string jobId) => $"asyncjob:{jobId}";
 
     private TimeSpan RecordTtl
     {
@@ -280,9 +280,9 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
             throw new ArgumentException("Query cannot be empty.", nameof(request));
         }
 
-        if (string.IsNullOrWhiteSpace(tenantId.Value))
+        if (string.IsNullOrWhiteSpace())
         {
-            throw new ArgumentException("TenantId is required.", nameof(tenantId));
+            throw new ArgumentException("TenantId is required.", nameof());
         }
 
         // Canonical owner (same resolution as the status/result/cancel endpoints). Fail-closed: a principal without a
@@ -422,7 +422,7 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
         if (_jobs.TryGetValue(jobId, out var job))
         {
             // Zero-IDOR isolation: return 404 (null) if tenant or user do not match
-            if (!string.Equals(job.TenantId, tenantId.Value, StringComparison.Ordinal) ||
+            if (!string.Equals(StringComparison.Ordinal) ||
                 !IsSameOwnerSid(job.SubmittedByUserId, userSid))
             {
                 _logger.LogWarning("Zero-IDOR access violation blocked for job {JobId}. Tenant mismatch or user mismatch.", LogSanitizer.Sanitize(job.JobId));
@@ -433,7 +433,7 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
             return new ResolvedJob(job, null);
         }
 
-        if (_cluster is null || string.IsNullOrWhiteSpace(tenantId.Value) || !Guid.TryParseExact(jobId, "D", out _))
+        if (_cluster is null || string.IsNullOrWhiteSpace() || !Guid.TryParseExact(jobId, "D", out _))
         {
             return null;
         }
@@ -445,7 +445,7 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
             return null;
         }
 
-        if (!string.Equals(record.TenantId, tenantId.Value, StringComparison.Ordinal) ||
+        if (!string.Equals(StringComparison.Ordinal) ||
             !IsSameOwnerSid(record.OwnerSid, userSid))
         {
             _logger.LogWarning("Zero-IDOR access violation blocked for job {JobId}. Tenant mismatch or user mismatch.", LogSanitizer.Sanitize(record.JobId));
@@ -511,7 +511,7 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
                 throw new Autheris.Domain.Exceptions.GatewaySecurityException("Unauthorized path traversal detected in job result retrieval.", "JOB_RESULT_PATH_FORBIDDEN");
             }
 
-            fullResultPath = Path.GetFullPath(Path.Combine(_scratchDirectory, record.TenantId, record.ResultFileName));
+            fullResultPath = Path.GetFullPath(Path.Combine(_scratchDirectory, record.ResultFileName));
         }
         else
         {
@@ -540,7 +540,7 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
 
         await RecordAuditAsync(
             job,
-            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, userSid), new Claim("tenant_id", tenantId.Value)], "JobAuth")),
+            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, userSid), new Claim("tenant_id")], "JobAuth")),
             AuditEventTypes.AsyncJobDownloaded,
             "ALLOW",
             "Job result stream downloaded.",
@@ -552,7 +552,7 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
     private Task DenyResultAsync(AsyncJobDescriptor job, string userSid, string message, CancellationToken ct) =>
         RecordAuditAsync(
             job,
-            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, userSid), new Claim("tenant_id", tenantId.Value)], "JobAuth")),
+            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, userSid), new Claim("tenant_id")], "JobAuth")),
             AuditEventTypes.AsyncJobDownloaded,
             "DENY",
             message,
@@ -616,7 +616,7 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
 
         await RecordAuditAsync(
             updated,
-            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, userSid), new Claim("tenant_id", tenantId.Value)], "JobAuth")),
+            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, userSid), new Claim("tenant_id")], "JobAuth")),
             AuditEventTypes.AsyncJobCancelled,
             "ALLOW",
             "Job cancelled.",
@@ -693,7 +693,7 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
 
     private async ValueTask<bool> IsJobKnownAsync(string jobId, CancellationToken ct)
     {
-        if (_jobs.TryGetValue(jobId, out var job) && string.Equals(job.TenantId, tenantId, StringComparison.Ordinal))
+        if (_jobs.TryGetValue(jobId, out var job) && string.Equals(StringComparison.Ordinal))
         {
             return true;
         }
@@ -745,7 +745,7 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
         };
         await RecordAuditAsync(
             ToDescriptor(cancelled),
-            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, userSid), new Claim("tenant_id", tenantId.Value)], "JobAuth")),
+            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, userSid), new Claim("tenant_id")], "JobAuth")),
             AuditEventTypes.AsyncJobCancelled,
             "ALLOW",
             "Job cancelled.",
@@ -766,7 +766,7 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
             return;
         }
 
-        if (!string.Equals(job.TenantId, signal.TenantId, StringComparison.Ordinal) ||
+        if (!string.Equals(StringComparison.Ordinal) ||
             !IsSameOwnerSid(job.SubmittedByUserId, signal.RequesterSid))
         {
             // Not requested by the job's owner: a forged or misrouted signal changes nothing.

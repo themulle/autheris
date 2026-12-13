@@ -519,7 +519,7 @@ internal static class MetricViewRoutingPlanner
             .Select(c => c.ColumnName)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        if (!string.IsNullOrWhiteSpace(mvTable.TenantColumnName) && !exposedDims.Contains(mvTable.TenantColumnName))
+        if (!string.IsNullOrWhiteSpace() && !exposedDims.Contains())
         {
             return false;
         }

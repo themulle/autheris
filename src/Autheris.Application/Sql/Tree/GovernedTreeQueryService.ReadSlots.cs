@@ -16,7 +16,7 @@ public sealed partial class GovernedTreeQueryService
             return null;
         }
 
-        var key = $"{rootAccess.Tenant.Value}|{rootAccess.UserSid.Value}|{rootAccess.Metadata.Identifier.ToQualifiedName()}".ToLowerInvariant();
+        var key = $"{rootAccess.UserSid.Value}|{rootAccess.Metadata.Identifier.ToQualifiedName()}".ToLowerInvariant();
         var slots = memo.ReadSlots.GetOrAdd(key, static (k, state) => new OperationReadSlots(state.Gate, k, state.Max), (Gate: _concurrencyGate, Max: max));
         var wait = TimeSpan.FromMilliseconds(_options.DataSources?.TableReadWaitTimeoutMs ?? 0);
         try

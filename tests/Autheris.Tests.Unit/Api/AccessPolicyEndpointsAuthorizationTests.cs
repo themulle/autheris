@@ -183,9 +183,9 @@ public sealed class AccessPolicyEndpointsAuthorizationTests
     private sealed class StubPolicyProvider : IAccessPolicySettingsProvider
     {
         public int UpdateCalls { get; private set; }
-        public Task<TenantAccessPolicy> GetEffectiveAsync(CancellationToken ct = default) =>
+        public Task<AccessPolicy> GetEffectiveAsync(CancellationToken ct = default) =>
             throw new NotSupportedException();
-        public Task<AccessPolicyUpdateResult> UpdateAsync(TenantAccessPolicyUpdate update, int expectedVersion, Sid actor, bool dryRun = false, CancellationToken ct = default)
+        public Task<AccessPolicyUpdateResult> UpdateAsync(AccessPolicyUpdate update, int expectedVersion, Sid actor, bool dryRun = false, CancellationToken ct = default)
         {
             UpdateCalls++;
             return Task.FromResult(new AccessPolicyUpdateResult(AccessPolicyUpdateStatus.Updated));
@@ -194,11 +194,11 @@ public sealed class AccessPolicyEndpointsAuthorizationTests
 
     private sealed class StubPolicyRepo : IAccessPolicySettingsRepository
     {
-        public Task<StoredTenantAccessPolicy?> GetAsync(CancellationToken ct = default) =>
-            Task.FromResult<StoredTenantAccessPolicy?>(null);
-        public Task<AccessPolicyWriteResult> UpsertAsync(TenantAccessPolicyUpdate settings, int expectedVersion, Sid actor, CancellationToken ct = default) =>
+        public Task<StoredAccessPolicy?> GetAsync(CancellationToken ct = default) =>
+            Task.FromResult<StoredAccessPolicy?>(null);
+        public Task<AccessPolicyWriteResult> UpsertAsync(AccessPolicyUpdate settings, int expectedVersion, Sid actor, CancellationToken ct = default) =>
             Task.FromResult(new AccessPolicyWriteResult(AccessPolicyWriteStatus.Created,
-                new StoredTenantAccessPolicy(settings, 1, actor.Value, DateTimeOffset.UtcNow)));
+                new StoredAccessPolicy(settings, 1, actor.Value, DateTimeOffset.UtcNow)));
         public Task<bool> DeleteIfVersionAsync(int expectedVersion, CancellationToken ct = default) =>
             Task.FromResult(false);
     }

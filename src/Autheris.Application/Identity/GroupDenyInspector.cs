@@ -83,8 +83,7 @@ public sealed class GovernanceGroupDenyInspector(
             var snapshot = await virtualFilterRepository.LoadSnapshotAsync(ct).ConfigureAwait(false);
             foreach (var profile in snapshot.Profiles)
             {
-                if (profile.TenantId != tenantId
-                    || profile.Status != FilterApprovalStatus.Active
+                if (profile.Status != FilterApprovalStatus.Active
                     || profile.PendingDeletion
                     || profile.GranteeType != GranteeType.Group
                     || profile.GranteeSid is not { } sid
@@ -103,7 +102,7 @@ public sealed class GovernanceGroupDenyInspector(
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            logger?.LogWarning(ex, "Failed to inspect group deny policies for tenant {TenantId}; failing closed.", tenantId.Value);
+            logger?.LogWarning(ex, "Failed to inspect group deny policies for tenant {TenantId}; failing closed.");
             return true;
         }
     }

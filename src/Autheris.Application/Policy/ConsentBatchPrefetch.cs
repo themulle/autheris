@@ -125,7 +125,7 @@ public sealed class ConsentBatchPrefetch
         out List<Consent> consents)
     {
         consents = [];
-        if (tenant != Tenant || !IsFresh(now) || !_byTable.TryGetValue(table, out var prefetched))
+        if (!IsFresh(now) || !_byTable.TryGetValue(table, out var prefetched))
         {
             return false;
         }
@@ -170,7 +170,7 @@ public sealed class ConsentBatchPrefetch
     public bool TryGetActivePatternConsents(IEnumerable<Sid> subjects, DateTimeOffset now, out List<Consent> consents)
     {
         consents = [];
-        if (tenant != Tenant || !IsFresh(now))
+        if (!IsFresh(now))
         {
             return false;
         }

@@ -110,8 +110,7 @@ public sealed class DatasourceTestingService : IDatasourceTestingService
                     return false;
                 }
 
-                if (restrictToTenant is { } callerTenant &&
-                    !string.Equals(t.OwnerTenantId, callerTenant.Value, StringComparison.OrdinalIgnoreCase))
+                if (!string.Equals(t.OwnerTenantId, callerTenant.Value, StringComparison.OrdinalIgnoreCase))
                 {
                     // GHSA-9229: a tenant-confined caller only ever probes datasources of its own tenant.
                     return false;
@@ -148,7 +147,7 @@ public sealed class DatasourceTestingService : IDatasourceTestingService
         }
 
         // 2. Pre-flight connectivity testing when catalog tables have not yet been populated
-        if (restrictToTenant is null && _gateway?.Value.DataSources?.Connections is { } connections)
+        if (_gateway?.Value.DataSources?.Connections is { } connections)
         {
             DataSourceConnectionOptions? configuredConnection = null;
             if (connections.TryGetValue(datasourceId, out configuredConnection))

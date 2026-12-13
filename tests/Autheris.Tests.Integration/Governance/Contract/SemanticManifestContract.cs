@@ -83,7 +83,7 @@ public abstract class SemanticManifestContract : GovernanceContractBase
     public async Task UserSchemaNamedLikeTenantHash_CannotBeCreated_AndTheSemanticDomainIsReserved()
     {
         if (!Store.IsAvailable) return;
-        var hash = SemanticVirtualTables.TenantSchema();
+        var hash = SemanticVirtualTables.DomainSchema();
 
         // A real table with a tenant-hash schema name, and a semantic-domain table without the server-set marker, are refused.
         await Should.ThrowAsync<GatewayInvalidQueryException>(() => Store.TableMetadata.UpsertTableMetadataAsync(TableOf("sales", hash, null), default));

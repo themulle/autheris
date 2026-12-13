@@ -24,14 +24,13 @@ public sealed partial class RowScopeCompiler
         IReadOnlyList<AppliedVirtualFilterBinding> AppliedBindings)> CompileHardPoliciesInternalAsync(
         RowScopeCompileRequest request,
         VirtualFilterSnapshot snapshot,
-        VirtualFilterTenantContext? tenantContext,
         TargetSqlDialect dialect,
         Func<int> nextSeq,
         CancellationToken ct)
     {
         var table = request.Metadata.Identifier;
         var activeProfiles = snapshot.Profiles
-            .Where(p => p.TenantId == request.Tenant && p.Status == FilterApprovalStatus.Active)
+            .Where(p => p.Status == FilterApprovalStatus.Active)
             .OrderBy(p => p.Name, StringComparer.Ordinal)
             .ToList();
 
@@ -45,7 +44,7 @@ public sealed partial class RowScopeCompiler
         }
 
         var filtersByName = snapshot.Filters
-            .Where(f => f.TenantId == request.Tenant)
+            .Where(f => true)
             .ToDictionary(f => f.Name, StringComparer.Ordinal);
 
         var applying = new List<(VirtualFilter Filter, FilterBinding Binding, VirtualFilterAccessProfile Profile)>();
@@ -147,7 +146,7 @@ public sealed partial class RowScopeCompiler
                 string prefix = $"__gql_vf_{nextSeq().ToString(CultureInfo.InvariantCulture)}_";
                 PolicyPredicate pred = filter.EvaluationMode == RowPolicyEvaluationMode.KeySet
                     ? await CompileKeySetFilterAsync(filter, binding.ColumnMap, request.Metadata, dialect, prefix, ct).ConfigureAwait(false)
-                    : BuildLiveTypedPredicate(filter, binding, request.Metadata, tenantContext, prefix, parameterValues: null);
+                    : BuildLiveTypedPredicate(filter, binding, request.Metadata, prefix, parameterValues: null);
                 predicates.Add(pred);
                 appliedBindings.Add(new AppliedVirtualFilterBinding(filter, binding, snapshot.Generation));
             }

@@ -10,17 +10,19 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 
 /// <summary>
-/// Runs async jobs in parallel: at most <c>maxConcurrent</c> overall and <c>maxPerTenant</c> per tenant. Jobs of a
-/// tenant at its cap wait in a per-tenant queue. A freed slot always goes back to the dispatch loop, which files all
-/// readable work under its tenant and then serves the tenants round-robin. A finished job releases its per-tenant count and its global slot; nothing is handed over.
+/// Runs async jobs in parallel: at most <c>maxConcurrent</c> overall. Jobs wait in a FIFO queue. A freed slot always goes back to the
+/// dispatch loop, which files all readable work and then serves the queue. A finished job releases its count and its global slot;
+/// nothing is handed over.
 /// </summary>
 internal sealed class AsyncJobScheduler : IDisposable
 {
     private static readonly Meter Meter = new("Autheris.AsyncJobs");
     private static readonly UpDownCounter<long> RunningGauge = Meter.CreateUpDownCounter<long>("autheris.asyncjobs.running", description: "Async jobs currently executing on this node.");
-    private static readonly UpDownCounter<long> PendingGauge = Meter.CreateUpDownCounter<long>("autheris.asyncjobs.pending", description: "Async jobs waiting for a per-tenant slot on this node.");
+    private static readonly UpDownCounter<long> PendingGauge = Meter.CreateUpDownCounter<long>("autheris.asyncjobs.pending", description: "Async jobs waiting for a slot on this node.");
     private static readonly Counter<long> DiscardedCounter = Meter.CreateCounter<long>("autheris.asyncjobs.discarded", description: "Async jobs cancelled before start because the node shut down.");
 
+    // One governance domain: every job is filed under the same key, so the cap equals the global concurrency.
+    private const string DomainKey = "";
     private readonly int _maxPerTenant;
     private readonly Func<AsyncJobExecutionItem, CancellationToken, Task> _run;
     private readonly Func<AsyncJobExecutionItem, Task>? _onDiscard;
@@ -36,18 +38,16 @@ internal sealed class AsyncJobScheduler : IDisposable
 
     public AsyncJobScheduler(
         int maxConcurrent,
-        int maxPerTenant,
         Func<AsyncJobExecutionItem, CancellationToken, Task> run,
         ILogger logger,
         Func<AsyncJobExecutionItem, Task>? onDiscard = null,
         Func<bool>? canDequeue = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(maxConcurrent, 1);
-        ArgumentOutOfRangeException.ThrowIfLessThan(maxPerTenant, 1);
         ArgumentNullException.ThrowIfNull(run);
         ArgumentNullException.ThrowIfNull(logger);
         _global = new SemaphoreSlim(maxConcurrent, maxConcurrent);
-        _maxPerTenant = Math.Min(maxPerTenant, maxConcurrent);
+        _maxPerTenant = maxConcurrent;
         _run = run;
         _logger = logger;
         _onDiscard = onDiscard;
@@ -170,14 +170,14 @@ internal sealed class AsyncJobScheduler : IDisposable
         }
     }
 
-    private bool UnderCap() => _running.GetValueOrDefault(tenant) < _maxPerTenant;
+    private bool UnderCap() => _running.GetValueOrDefault(DomainKey) < _maxPerTenant;
 
     private void Enqueue(AsyncJobExecutionItem item)
     {
-        if (!_pending.TryGetValue(tenant, out var queue))
+        if (!_pending.TryGetValue(DomainKey, out var queue))
         {
-            _pending[tenant] = queue = new Queue<AsyncJobExecutionItem>();
-            _rotation.Enqueue(tenant);
+            _pending[DomainKey] = queue = new Queue<AsyncJobExecutionItem>();
+            _rotation.Enqueue(DomainKey);
         }
 
         queue.Enqueue(item);
@@ -189,10 +189,10 @@ internal sealed class AsyncJobScheduler : IDisposable
     {
         for (var i = _rotation.Count; i > 0; i--)
         {
-            var queue = _pending[tenant];
+            var queue = _pending[DomainKey];
             if (!UnderCap())
             {
-                _rotation.Enqueue(tenant);
+                _rotation.Enqueue(DomainKey);
                 continue;
             }
 
@@ -200,14 +200,14 @@ internal sealed class AsyncJobScheduler : IDisposable
             PendingGauge.Add(-1);
             if (queue.Count == 0)
             {
-                _pending.Remove(tenant);
+                _pending.Remove(DomainKey);
             }
             else
             {
-                _rotation.Enqueue(tenant);
+                _rotation.Enqueue(DomainKey);
             }
 
-            _running[tenant] = _running.GetValueOrDefault(tenant) + 1;
+            _running[DomainKey] = _running.GetValueOrDefault(DomainKey) + 1;
             return item;
         }
 
@@ -244,14 +244,14 @@ internal sealed class AsyncJobScheduler : IDisposable
             RunningGauge.Add(-1);
             lock (_gate)
             {
-                var left = _running.GetValueOrDefault(tenant) - 1;
+                var left = _running.GetValueOrDefault(DomainKey) - 1;
                 if (left <= 0)
                 {
-                    _running.Remove(tenant);
+                    _running.Remove(DomainKey);
                 }
                 else
                 {
-                    _running[tenant] = left;
+                    _running[DomainKey] = left;
                 }
 
                 // A waiting tenant may be eligible again: wake the dispatch loop if it is waiting for work.

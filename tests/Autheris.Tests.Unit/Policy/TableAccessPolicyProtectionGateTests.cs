@@ -63,14 +63,14 @@ public sealed class TableAccessPolicyProtectionGateTests
         IProtectionSnapshotProvider protectionProvider,
         FakeConsentRepository? consents = null,
         IMandatoryRowFilterResolver? mandatoryFilters = null,
-        TenantAccessPolicy? tenantPolicy = null,
+        AccessPolicy? tenantPolicy = null,
         bool bypassConsent = false)
     {
         var opts = new GatewayOptions
         {
             Insecure = new InsecureGettingStartedOptions { danger_bypass_consent_checks = bypassConsent }
         };
-        var policy = tenantPolicy ?? TenantAccessPolicy.FromDeploymentDefaults(new AccessPolicyOptions
+        var policy = tenantPolicy ?? AccessPolicy.FromDeploymentDefaults(new AccessPolicyOptions
         {
             Internal = new InternalAccessPolicySettings { EmployeeGroupSids = [EmpGroupSid.Value] }
         });
@@ -315,10 +315,10 @@ public sealed class TableAccessPolicyProtectionGateTests
             => ValueTask.FromResult(factory(tenant, table));
     }
 
-    private sealed class StubAccessPolicySettingsProvider(TenantAccessPolicy policy) : IAccessPolicySettingsProvider
+    private sealed class StubAccessPolicySettingsProvider(AccessPolicy policy) : IAccessPolicySettingsProvider
     {
-        public Task<TenantAccessPolicy> GetEffectiveAsync(CancellationToken ct = default) => Task.FromResult(policy);
-        public Task<AccessPolicyUpdateResult> UpdateAsync(TenantAccessPolicyUpdate update, int expectedVersion, Sid actor, bool dryRun = false, CancellationToken ct = default) => throw new NotImplementedException();
+        public Task<AccessPolicy> GetEffectiveAsync(CancellationToken ct = default) => Task.FromResult(policy);
+        public Task<AccessPolicyUpdateResult> UpdateAsync(AccessPolicyUpdate update, int expectedVersion, Sid actor, bool dryRun = false, CancellationToken ct = default) => throw new NotImplementedException();
     }
 
     private sealed class FixedMandatoryFilterResolver(string predicateSql) : IMandatoryRowFilterResolver

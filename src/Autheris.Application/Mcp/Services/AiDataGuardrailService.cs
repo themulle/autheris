@@ -422,7 +422,7 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
                 if (McpDatasetTools.TryGetStringArgument(request.ArgumentsJson, "dataSource", out var requestedSource)
                     && !string.IsNullOrWhiteSpace(requestedSource))
                 {
-                    if (!Autheris.Domain.Common.TenantId.TryParse(sessionContext.TenantId, out var sourceTenant)
+                    if (!Autheris.Domain.Common.TenantId.TryParse(out var sourceTenant)
                         || !new Autheris.Application.Sql.Services.SqlDataSourceResolver(_options, liveEnablement: _liveEnablement).TryResolveAllowedDataSource(requestedSource, out var canonicalSource))
                     {
                         activity?.SetTag(McpDiagnostics.GenAiGuardrailVerdictKey, "deny");
@@ -486,7 +486,7 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
         }
 
         // A short product name in a statement names the product object of the session tenant (as the WebSQL router resolves it).
-        if (resolvedTables is { Count: > 0 } && Autheris.Domain.Common.TenantId.TryParse(sessionContext.TenantId, out var targetTenant))
+        if (resolvedTables is { Count: > 0 } && Autheris.Domain.Common.TenantId.TryParse(out var targetTenant))
         {
             resolvedTables = ExpandShortNames(resolvedTables);
 

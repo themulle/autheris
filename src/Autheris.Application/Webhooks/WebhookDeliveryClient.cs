@@ -156,9 +156,9 @@ public sealed class WebhookDeliveryClient
         request.Headers.TryAddWithoutValidation("ce-type", message.EventType);
         request.Headers.TryAddWithoutValidation("ce-source", message.EventSource);
         request.Headers.TryAddWithoutValidation("ce-time", message.EventTime.ToString("O", System.Globalization.CultureInfo.InvariantCulture));
-        if (!string.IsNullOrWhiteSpace(message.EventTenantId))
+        if (!string.IsNullOrWhiteSpace())
         {
-            request.Headers.TryAddWithoutValidation("ce-tenantid", message.EventTenantId);
+            request.Headers.TryAddWithoutValidation("ce-tenantid");
         }
 
         // SR-L-13: HMAC-SHA256 over "{timestamp}.{body}" with a fresh timestamp per attempt (replay protection).

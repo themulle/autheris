@@ -36,7 +36,6 @@ public sealed class GitSyncTenantLock
     // (an async method would discard it on return), so nested acquisitions along the same flow see it.
     public ValueTask<IAsyncDisposable> AcquireAsync(CancellationToken ct)
     {
-        var key = tenantId.Trim();
         // A flow that inherits an active marker (for example tasks started inside a locked flow) is treated as holding
         // the lock; a marker left inactive by a cancelled wait is ignored by the IsActive check below.
         var parent = _heldByFlow.Value;

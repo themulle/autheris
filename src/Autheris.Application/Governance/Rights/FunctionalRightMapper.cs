@@ -187,7 +187,7 @@ realmId, groupsAndRoles, ct).ConfigureAwait(false);
             return null;
         }
 
-        var canonical = string.Join('\n', mapping.TenantId.Value, mapping.RealmId, mapping.GroupOrRole, mapping.FunctionalRight.Value,
+        var canonical = string.Join('\n', mapping.RealmId, mapping.GroupOrRole, mapping.FunctionalRight.Value,
             mapping.ApprovedBy ?? string.Empty, mapping.RecertClass);
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonical)));
     }

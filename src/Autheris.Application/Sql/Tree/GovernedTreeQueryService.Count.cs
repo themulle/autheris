@@ -57,8 +57,8 @@ public sealed partial class GovernedTreeQueryService
 
         // The count only reuses the decision the page statement of this operation was authorised with. It never asks the resolver again
         // and writes no audit entry or usage fact of its own.
-        if (!_memos.TryGetValue($"{operationId}|{tenant}|{userSid}", out var memo)
-            || !memo.AccessByTable.TryGetValue((root.Table, tenant, userSid), out var access)
+        if (!_memos.TryGetValue($"{operationId}|{userSid}", out var memo)
+            || !memo.AccessByTable.TryGetValue((root.Table, userSid), out var access)
             || !access.Decision.IsAllowed)
         {
             throw new GatewayForbiddenException("Access denied.");
@@ -92,11 +92,6 @@ public sealed partial class GovernedTreeQueryService
         {
             throw new InvalidOperationException($"Catalog dialect '{access.Metadata.Dialect}' of '{access.Metadata.Identifier}' does not match the provider '{connOptions.Provider}' of data source '{sourceName}'.");
         }
-
-        var tenantColumn = TableMetadata.RequireTenantColumnOrThrow(
-            access.Metadata,
-            _options.DataSources?.RequireTenantColumn == true,
-            _options.DataSources?.TenantColumnExemptTables);
         var treeAccess = new Dictionary<TableIdentifier, TreeTableAccess>
         {
             [root.Table] = new TreeTableAccess(access.Metadata, access.Decision, tenantColumn)

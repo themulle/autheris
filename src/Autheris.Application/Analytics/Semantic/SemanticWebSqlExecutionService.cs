@@ -31,7 +31,7 @@ public sealed class SemanticWebSqlExecutionService : ISemanticWebSqlExecutionSer
 {
     private readonly ISemanticCatalogService _catalogService;
     private readonly ISemanticMetricQueryService _metricQueryService;
-    private readonly SemanticTenancy _tenancy;
+    private readonly SemanticCatalogScope _tenancy;
 
     public SemanticWebSqlExecutionService(
         ISemanticCatalogService catalogService,
@@ -40,7 +40,7 @@ public sealed class SemanticWebSqlExecutionService : ISemanticWebSqlExecutionSer
     {
         _catalogService = catalogService ?? throw new ArgumentNullException(nameof(catalogService));
         _metricQueryService = metricQueryService ?? throw new ArgumentNullException(nameof(metricQueryService));
-        _tenancy = SemanticTenancy.FromOptions(gatewayOptions);
+        _tenancy = SemanticCatalogScope.Instance;
     }
 
     public bool CanHandle(string? sql) => SemanticWebSqlParser.IsSemanticQuery(sql);
@@ -249,7 +249,7 @@ public sealed class SemanticWebSqlExecutionService : ISemanticWebSqlExecutionSer
         // The full form semantic.<tenant schema>.<model> is accepted with the caller's own tenant schema only; any other schema answers like an unknown model.
         if (parsed.ExplicitTenantSchema is { } tenantSchema &&
             (catalogTenant is not { } ownTenant ||
-             !string.Equals(tenantSchema, SemanticVirtualTables.TenantSchema(), StringComparison.OrdinalIgnoreCase)))
+             !string.Equals(tenantSchema, SemanticVirtualTables.DomainSchema(), StringComparison.OrdinalIgnoreCase)))
         {
             throw new WebSqlTableDeniedException("Access denied.");
         }
@@ -405,11 +405,10 @@ public sealed class SemanticWebSqlExecutionService : ISemanticWebSqlExecutionSer
         return false;
     }
 
-    private async Task<(IReadOnlyDictionary<string, DbtMetric> Metrics, IReadOnlyList<DbtSemanticModel> Models, string ManifestVersion, TenantId? Tenant)> LoadTenantCatalogAsync(
+    private async Task<(IReadOnlyDictionary<string, DbtMetric> Metrics, IReadOnlyList<DbtSemanticModel> Models, string ManifestVersion)> LoadTenantCatalogAsync(
         ClaimsPrincipal user,
         CancellationToken ct)
     {
-        if (catalogTenant is null)
         {
             return (new Dictionary<string, DbtMetric>(StringComparer.OrdinalIgnoreCase), [], "1.0", null);
         }
@@ -419,7 +418,7 @@ public sealed class SemanticWebSqlExecutionService : ISemanticWebSqlExecutionSer
         var version = await _catalogService.GetManifestVersionAsync(ct).ConfigureAwait(false);
 
         var metricsDict = metricsList.ToDictionary(m => m.Name, StringComparer.OrdinalIgnoreCase);
-        return (metricsDict, modelsList, version, catalogTenant.Value);
+        return (metricsDict, modelsList, version);
     }
 
     private static SemanticExecutionMetadata BuildMetadata(ParsedSemanticWebSql parsed, MetricQueryResult result) =>

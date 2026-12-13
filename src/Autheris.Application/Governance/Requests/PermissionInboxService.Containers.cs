@@ -98,8 +98,8 @@ public sealed partial class PermissionInboxService
         ContainerRef container,
         CancellationToken ct)
     {
-        if (!caller.IsAuthenticated || caller.TenantClaimInvalid || string.IsNullOrWhiteSpace(tenant.Value) ||
-            TenantId.IsReserved(tenant) || _domains is null || container.Kind != ContainerKind.Domain)
+        if (!caller.IsAuthenticated || caller.TenantClaimInvalid || string.IsNullOrWhiteSpace() ||
+            TenantId.IsReserved() || _domains is null || container.Kind != ContainerKind.Domain)
         {
             return null;
         }
@@ -162,7 +162,7 @@ public sealed partial class PermissionInboxService
         var membershipCache = new Dictionary<(string PrincipalKey, string PrincipalRef, string PrincipalAltKey), bool>();
         foreach (var relation in relations)
         {
-            if (!relation.IsActiveAt(now) || relation.TenantId != tenant)
+            if (!relation.IsActiveAt(now))
             {
                 continue;
             }
@@ -202,7 +202,7 @@ Guid domainId, bool includeInactive, CancellationToken ct)
         var matched = new List<Consent>();
         foreach (var grant in candidates)
         {
-            if (!grant.IsPatternGrant || grant.TenantId != tenant || (!includeInactive && grant.IsRevoked) ||
+            if (!grant.IsPatternGrant || (!includeInactive && grant.IsRevoked) ||
                 !ObjectPatternSpec.TryParse(grant.ObjectPattern, out var spec, out _) || spec is null ||
                 !considered.Any(spec.Matches))
             {

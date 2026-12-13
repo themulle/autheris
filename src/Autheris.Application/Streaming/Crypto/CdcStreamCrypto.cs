@@ -41,7 +41,7 @@ public sealed class CdcStreamCrypto : ICdcStreamCrypto
     }
 
     public async ValueTask<CdcProtectedBlob> ProtectEventAsync(
-        CdcStreamId id, long offset, CdcStreamEventKind kind, CdcTenantScope scope, string? priorTenantId,
+        CdcStreamId id, long offset, CdcStreamEventKind kind, string? priorTenantId,
         ReadOnlyMemory<byte> plaintext, CancellationToken ct = default)
     {
         var dek = await _keyring.AcquireForEncryptionAsync(id, CdcKeyPurpose.Payload, ct).ConfigureAwait(false);
@@ -51,7 +51,7 @@ public sealed class CdcStreamCrypto : ICdcStreamCrypto
     public async ValueTask<byte[]> UnprotectEventAsync(CdcStreamEventRecord record, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(record);
-        var aad = EventAad(record.StreamId, record.Offset, record.Kind, record.TenantScope, record.PriorTenantId);
+        var aad = EventAad(record.StreamId, record.Offset, record.Kind);
         return await OpenAsync(record.StreamId, record.Payload, aad, record.Offset, ct).ConfigureAwait(false);
     }
 
@@ -86,10 +86,10 @@ public sealed class CdcStreamCrypto : ICdcStreamCrypto
     }
 
     /// <summary>AAD of an event payload: <c>cdc-evt|v1|stream|offset|kind|scope|tenant|priorTenant</c> (numeric enums, stable under renames).</summary>
-    public static byte[] EventAad(CdcStreamId id, long offset, CdcStreamEventKind kind, CdcTenantScope scope, string? priorTenantId) =>
+    public static byte[] EventAad(CdcStreamId id, long offset, CdcStreamEventKind kind, string? priorTenantId) =>
         Encoding.UTF8.GetBytes(string.Create(
             CultureInfo.InvariantCulture,
-            $"cdc-evt|v1|{id.Value}|{offset}|{(int)kind}|{(int)scope}|{tenantId ?? string.Empty}|{priorTenantId ?? string.Empty}"));
+            $"cdc-evt|v1|{id.Value}|{offset}|{(int)kind}|{(int)scope}|{priorTenantId ?? string.Empty}"));
 
     /// <summary>AAD of a row image: <c>cdc-img|v1|stream|fingerprintHex</c>.</summary>
     public static byte[] ImageAad(CdcStreamId id, byte[] fingerprint) =>

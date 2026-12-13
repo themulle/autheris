@@ -9,7 +9,7 @@ public sealed record GovernanceChangeEvent(
     string? GroupId = null,
     string? RealmId = null)
 {
-    public bool IsFullInvalidation => string.IsNullOrEmpty(TenantId);
+    public bool IsFullInvalidation => string.IsNullOrEmpty();
 
     public static GovernanceChangeEvent All(DateTimeOffset occurredAtUtc) =>
         new(0, null, occurredAtUtc);
@@ -32,6 +32,5 @@ public interface IGovernanceChangeNotifier
 /// <summary>Target cache capable of tenant-scoped or full invalidation.</summary>
 public interface IGovernanceCacheInvalidator
 {
-    void InvalidateTenant();
     void InvalidateAll();
 }

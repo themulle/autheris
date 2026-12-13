@@ -70,16 +70,6 @@ public sealed class GovernanceCacheInvalidationHostedServiceTests
 
         public int AllCalls { get; private set; }
 
-        public void InvalidateTenant()
-        {
-            if (throwOnTenant)
-            {
-                throw new InvalidOperationException("simulated tenant invalidation fault");
-            }
-
-            Tenants.Add(tenantId);
-        }
-
         public void InvalidateAll()
         {
             AllCalls++;

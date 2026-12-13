@@ -77,7 +77,6 @@ public sealed partial class DiscoveryService
             return null;
         }
 
-        if (DiscoveryTenantScope.DropForeignVirtualTables([match]).Count == 0)
         {
             return null;
         }
@@ -193,10 +192,10 @@ public sealed partial class DiscoveryService
             _snapshotProvider is null ? schemaFilter : null,
             ct).ConfigureAwait(false);
 
-        if (_snapshotProvider is null && !isUnfilteredQuery && !string.IsNullOrWhiteSpace(caller.Tenant.Value))
+        if (_snapshotProvider is null && !isUnfilteredQuery && !string.IsNullOrWhiteSpace())
         {
             var extraTables = new List<TableMetadata>();
-            var tenantSchema = Autheris.Application.Catalog.Semantic.SemanticVirtualTables.TenantSchema();
+            var tenantSchema = Autheris.Application.Catalog.Semantic.SemanticVirtualTables.DomainSchema();
             if ((_procedureRegistry is not null || _productRepository is not null) &&
                 !Autheris.Application.Products.ProductSource.IsProductSource(domainFilter))
             {
@@ -247,7 +246,7 @@ public sealed partial class DiscoveryService
 
         // a table of a source that is not enabled is never listed (discovery hides; the transport gate is the enforcement point)
         var virtualFiltered = Autheris.Application.DataSources.TransportDiscoveryFilter.ApplyEnablement(
-            _sourceResolver, DiscoveryTenantScope.DropForeignVirtualTables(allTables));
+            _sourceResolver);
 
         ScopedCatalog result;
         if (_containerVisibility is null)
@@ -318,7 +317,6 @@ public sealed partial class DiscoveryService
 
         if (CallerScopeResolver.IsAdminView(callerScope))
         {
-            var sharedTables = DiscoveryTenantScope.ParseSharedTables(_gatewayOptions.Catalog.SharedTables);
             return ScopeAdminCandidatesWithContainersAsync(candidates, caller, callerScope, sharedTables, ct);
         }
 
@@ -370,7 +368,7 @@ public sealed partial class DiscoveryService
                 {
                     admitted.Add(table.Identifier);
                 }
-                else if (!CatalogTenantOwnership.IsOwnedByAnotherTenant(table))
+                else
                 {
                     containerCandidates.Add(table);
                 }
@@ -427,7 +425,7 @@ public sealed partial class DiscoveryService
             var hasGrant = grantCandidates.IsCandidate(table);
             candidateHasGrant[i] = hasGrant;
 
-            if (table.Table.DiscoveryHidden || (!hasGrant && !CatalogTenantOwnership.IsOwnedByAnotherTenant(table)))
+            if (table.Table.DiscoveryHidden || !hasGrant)
             {
                 ownershipQueryIds.Add(table.Identifier);
             }
@@ -450,11 +448,11 @@ public sealed partial class DiscoveryService
                 continue;
             }
 
-            if (candidateHasGrant[i] || (!CatalogTenantOwnership.IsOwnedByAnotherTenant(table) && ownedTables.Contains(table.Identifier)))
+            if (candidateHasGrant[i] || ownedTables.Contains(table.Identifier))
             {
                 admitted.Add(table.Identifier);
             }
-            else if (!CatalogTenantOwnership.IsOwnedByAnotherTenant(table))
+            else
             {
                 ungrantedCandidates.Add(table);
             }

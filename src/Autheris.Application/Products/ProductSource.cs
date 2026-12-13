@@ -21,7 +21,7 @@ public static class ProductSource
     /// the semantic virtual tables use, so the global catalog and ownership model stays tenant-scoped.
     /// </summary>
     public static TableIdentifier ObjectOf(string schema, string name) =>
-        new(Name, SemanticVirtualTables.TenantSchema(), schema + Separator + name);
+        new(Name, SemanticVirtualTables.DomainSchema(), schema + Separator + name);
 
     /// <summary>
     /// The product a catalog identifier names, for <paramref name="tenant"/> only: the domain is the reserved product source, the schema is the
@@ -30,8 +30,8 @@ public static class ProductSource
     public static bool TryParse(TableIdentifier id, out string schema, out string name)
     {
         schema = name = string.Empty;
-        if (!IsProductSource(id.Domain) || string.IsNullOrWhiteSpace(tenant.Value) ||
-            !string.Equals(id.Schema, SemanticVirtualTables.TenantSchema(), StringComparison.OrdinalIgnoreCase))
+        if (!IsProductSource(id.Domain) || string.IsNullOrWhiteSpace() ||
+            !string.Equals(id.Schema, SemanticVirtualTables.DomainSchema(), StringComparison.OrdinalIgnoreCase))
         {
             return false;
         }
@@ -60,7 +60,7 @@ public static class ProductSource
     public static void EnsureProductObject(TableMetadata metadata)
     {
         ArgumentNullException.ThrowIfNull(metadata);
-        if (!string.Equals(metadata.OwnerTenantId, tenant.Value, StringComparison.Ordinal) ||
+        if (!string.Equals(StringComparison.Ordinal) ||
             !TryParse(metadata.Identifier, out var schema, out var name) ||
             !string.Equals(metadata.Identifier.Domain, Name, StringComparison.Ordinal) ||
             !string.Equals(metadata.Table.SourceName, metadata.Identifier.Domain, StringComparison.Ordinal) ||

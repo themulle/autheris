@@ -87,7 +87,7 @@ public sealed class Issue1097CacheInvalidationSecurityTests
         await nodeA.SetCachedDecisionAsync(UserAlice, OrdersTable, decisionB, TimeSpan.FromMinutes(10));
 
         // Node B has an empty L1 (_tenantTables does not contain OrdersTable for TenantA).
-        nodeA.InvalidateTenant();
+        nodeA.InvalidateAll();
 
         var resurrected = await nodeB.GetCachedDecisionAsync(UserAlice, OrdersTable);
         resurrected.ShouldBeNull("stale L2 entries for an invalidated tenant must not resurrect into another node's L1 cache");
@@ -149,7 +149,7 @@ public sealed class Issue1097CacheInvalidationSecurityTests
         var readTask = reader.GetCachedDecisionAsync(UserAlice, OrdersTable);
         await enteredGet.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
-        reader.InvalidateTenant();
+        reader.InvalidateAll();
         pauseGate.SetResult();
 
         var result = await readTask.WaitAsync(TimeSpan.FromSeconds(5));
@@ -271,7 +271,6 @@ public sealed class Issue1097CacheInvalidationSecurityTests
     {
         public int InvalidateAllCount { get; private set; }
         public List<string> Tenants { get; } = [];
-        public void InvalidateTenant() => Tenants.Add(tenantId);
         public void InvalidateAll() => InvalidateAllCount++;
     }
 

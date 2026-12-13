@@ -207,8 +207,8 @@ public sealed class ProductGraphQlNeutralNameSecurityTests
         own.ShouldBe(unknown.Replace(InternalField(OrdersT1) + "x", InternalField(OrdersT1)));
         _reads.ShouldBeEmpty();
         typo.ShouldContain("\"table\":\"products_sales_orders\"");
-        typo.ShouldNotContain(SemanticVirtualTables.TenantSchema());
-        typo.ShouldNotContain(SemanticVirtualTables.TenantSchema());
+        typo.ShouldNotContain(SemanticVirtualTables.DomainSchema());
+        typo.ShouldNotContain(SemanticVirtualTables.DomainSchema());
     }
 
     [Fact]
@@ -239,8 +239,8 @@ public sealed class ProductGraphQlNeutralNameSecurityTests
         foreach (var json in new[] { t1, t2 })
         {
             json.ShouldContain("products_sales_order_items");
-            json.ShouldNotContain(SemanticVirtualTables.TenantSchema());
-            json.ShouldNotContain(SemanticVirtualTables.TenantSchema());
+            json.ShouldNotContain(SemanticVirtualTables.DomainSchema());
+            json.ShouldNotContain(SemanticVirtualTables.DomainSchema());
         }
     }
 

@@ -283,7 +283,6 @@ previous, previousOwner: null, newOwner: owner, actorSid, ct: CancellationToken.
         {
             _logger?.LogCritical(
                 "Owner grant reconciliation failed after a data product rollback failure (tenant {TenantId}, product {ProductId}, previous owner {PreviousOwner}, current owner {CurrentOwner}, status {Status}, {ExceptionType}).",
-                previous.Tenant,
                 previous.Id,
                 previous.OwnerGroupSid?.Value,
                 current.OwnerGroupSid?.Value,
@@ -358,7 +357,6 @@ previous, previousOwner: null, newOwner: owner, actorSid, ct: CancellationToken.
     private static ProductException Invalid() => new(ProductFailure.Invalid, ProductErrorCodes.DefinitionInvalid);
 
     private static bool CanView(ProductCaller caller, DataProduct product) =>
-        caller.Tenant == product.Tenant &&
         (caller.CanReadAll || ProductAuthorityService.IsProductOwner(caller, product) ||
          string.Equals(caller.Sid.Value, product.CreatedBy.Value, StringComparison.OrdinalIgnoreCase));
 

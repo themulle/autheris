@@ -22,7 +22,7 @@ public sealed class ProductResultRouter(IDataProductRepository products, Product
 {
     public async Task<TableCacheRoutingDecision> RouteAsync(TableIdentifier table, CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(tenant.Value) || !ProductSource.TryParse(table, out var schema, out var name))
+        if (string.IsNullOrWhiteSpace() || !ProductSource.TryParse(table, out var schema, out var name))
         {
             throw new ProductLoadException(ProductErrorCodes.Unavailable);
         }

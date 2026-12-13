@@ -142,7 +142,7 @@ public sealed class Issue1091IdentityRemediationTests
         (await cache.GetAsync(SharedRealmId, $"scim:t{TenantB.Value}:e1:scim-alice")).ShouldNotBeNull();
 
         await cache.SetAsync(SharedRealmId, $"role:t{TenantA.Value}:alice", resA);
-        cache.InvalidateTenant(TenantA.Value);
+        cache.InvalidateAll(TenantA.Value);
         (await cache.GetAsync(SharedRealmId, $"role:t{TenantA.Value}:alice")).ShouldBeNull();
         (await cache.GetAsync(SharedRealmId, $"role:t{TenantB.Value}:e3:alice")).ShouldNotBeNull();
     }
@@ -495,7 +495,7 @@ public sealed class Issue1091IdentityRemediationTests
 
     private sealed class StubAccessPolicySettingsProvider(TenantId targetTenant, IReadOnlyList<string> employeeGroupSids) : IAccessPolicySettingsProvider
     {
-        public Task<TenantAccessPolicy> GetEffectiveAsync(TenantId tenant, CancellationToken ct = default)
+        public Task<AccessPolicy> GetEffectiveAsync(TenantId tenant, CancellationToken ct = default)
         {
             var opts = new AccessPolicyOptions();
             if (tenant == targetTenant)
@@ -503,10 +503,10 @@ public sealed class Issue1091IdentityRemediationTests
                 opts.Internal.EmployeeGroupSids.AddRange(employeeGroupSids);
             }
 
-            return Task.FromResult(TenantAccessPolicy.FromDeploymentDefaults(tenant, opts));
+            return Task.FromResult(AccessPolicy.FromDeploymentDefaults(tenant, opts));
         }
 
-        public Task<AccessPolicyUpdateResult> UpdateAsync(TenantId tenant, TenantAccessPolicyUpdate update, int expectedVersion, Sid actor, bool dryRun = false, CancellationToken ct = default) =>
+        public Task<AccessPolicyUpdateResult> UpdateAsync(TenantId tenant, AccessPolicyUpdate update, int expectedVersion, Sid actor, bool dryRun = false, CancellationToken ct = default) =>
             throw new NotSupportedException();
     }
 

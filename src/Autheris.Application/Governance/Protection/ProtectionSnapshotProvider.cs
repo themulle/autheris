@@ -78,14 +78,14 @@ public sealed class ProtectionSnapshotProvider : IProtectionSnapshotProvider, IG
             }
             else
             {
-                InvalidateTenant(tenantId);
+                InvalidateAll();
             }
         });
     }
 
-    public async ValueTask<EffectiveProtection> GetAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default)
+    public async ValueTask<EffectiveProtection> GetAsync(TableIdentifier table, CancellationToken ct = default)
     {
-        var tenantKey = RequireValidTenant(tenant);
+        var tenantKey = RequireValidTenant();
         RequireValidTable(table);
 
         for (var attempt = 0; attempt < 2; attempt++)
@@ -94,7 +94,7 @@ public sealed class ProtectionSnapshotProvider : IProtectionSnapshotProvider, IG
             var startTenantGen = _tenantGenerations.GetValueOrDefault(tenantKey);
 
             var catalogVersion = await _catalogVersionProvider.GetCatalogVersionAsync(ct).ConfigureAwait(false);
-            var governanceEpoch = await _epochProvider.GetEpochAsync(tenant, ct).ConfigureAwait(false);
+            var governanceEpoch = await _epochProvider.GetEpochAsync(ct).ConfigureAwait(false);
             var key = new CacheKey(tenantKey, table, catalogVersion, governanceEpoch);
 
             if (_cache.TryGet(key, out var cached))
@@ -107,7 +107,7 @@ public sealed class ProtectionSnapshotProvider : IProtectionSnapshotProvider, IG
                 _cache.TryRemove(key);
             }
 
-            var entry = await GetOrAddSnapshotAsync(key, tenant, table, ct).ConfigureAwait(false);
+            var entry = await GetOrAddSnapshotAsync(key, table, ct).ConfigureAwait(false);
 
             if (!IsSameGeneration(tenantKey, startGlobalGen, startTenantGen) || IsExpired(entry))
             {
@@ -133,10 +133,10 @@ public sealed class ProtectionSnapshotProvider : IProtectionSnapshotProvider, IG
     /// per table. Errors propagate (the caller then resolves per table, where a failure is fail-closed).
     /// </summary>
     public async ValueTask<IReadOnlyDictionary<TableIdentifier, EffectiveProtection>> ResolveManyAsync(
-        TenantId tenant, IReadOnlyList<TableMetadata> tables, CancellationToken ct = default)
+IReadOnlyList<TableMetadata> tables, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(tables);
-        var tenantKey = RequireValidTenant(tenant);
+        var tenantKey = RequireValidTenant();
         var result = new Dictionary<TableIdentifier, EffectiveProtection>(tables.Count);
         if (tables.Count == 0)
         {
@@ -144,7 +144,7 @@ public sealed class ProtectionSnapshotProvider : IProtectionSnapshotProvider, IG
         }
 
         var catalogVersion = await _catalogVersionProvider.GetCatalogVersionAsync(ct).ConfigureAwait(false);
-        var governanceEpoch = await _epochProvider.GetEpochAsync(tenant, ct).ConfigureAwait(false);
+        var governanceEpoch = await _epochProvider.GetEpochAsync(ct).ConfigureAwait(false);
 
         var resolvable = new Dictionary<TableIdentifier, TableMetadata>();
         foreach (var meta in tables)
@@ -174,8 +174,8 @@ public sealed class ProtectionSnapshotProvider : IProtectionSnapshotProvider, IG
         }
 
         var ids = resolvable.Values.Select(static m => m.Table.Id).Distinct().ToList();
-        var containers = await _domainRepository.GetContainersForTablesAsync(tenant, ids, ct).ConfigureAwait(false);
-        var protections = await _domainRepository.GetProtectionBatchAsync(tenant, ids, ct).ConfigureAwait(false);
+        var containers = await _domainRepository.GetContainersForTablesAsync(ids, ct).ConfigureAwait(false);
+        var protections = await _domainRepository.GetProtectionBatchAsync(ids, ct).ConfigureAwait(false);
         foreach (var (table, meta) in resolvable)
         {
             if (containers.TryGetValue(meta.Table.Id, out var container) &&
@@ -189,34 +189,16 @@ public sealed class ProtectionSnapshotProvider : IProtectionSnapshotProvider, IG
         return result;
     }
 
-    public void InvalidateTenant(string tenantId)
-    {
-        if (string.IsNullOrWhiteSpace(tenantId))
-        {
-            InvalidateAll();
-            return;
-        }
-
-        _tenantGenerations.AddOrUpdate(tenantId, 1, static (_, g) => g + 1);
-        foreach (var key in _cache.Keys)
-        {
-            if (string.Equals(key.TenantId, tenantId, StringComparison.Ordinal))
-            {
-                _cache.TryRemove(key);
-            }
-        }
-    }
-
     public void InvalidateAll()
     {
         Interlocked.Increment(ref _globalGeneration);
         _cache.Clear();
     }
 
-    private Task<CachedSnapshot> GetOrAddSnapshotAsync(CacheKey key, TenantId tenant, TableIdentifier table, CancellationToken ct) =>
-        _cache.GetOrAddAsync(key, (_, innerCt) => LoadSnapshotAsync(tenant, table, innerCt), ct);
+    private Task<CachedSnapshot> GetOrAddSnapshotAsync(CacheKey key, TableIdentifier table, CancellationToken ct) =>
+        _cache.GetOrAddAsync(key, (_, innerCt) => LoadSnapshotAsync(table, innerCt), ct);
 
-    private async Task<CachedSnapshot> LoadSnapshotAsync(TenantId tenant, TableIdentifier table, CancellationToken ct)
+    private async Task<CachedSnapshot> LoadSnapshotAsync(TableIdentifier table, CancellationToken ct)
     {
         var tableMetadata = await _tableMetadataRepository.GetTableMetadataAsync(table, ct).ConfigureAwait(false);
         if (tableMetadata is null || !tableMetadata.Table.IsActive)
@@ -231,7 +213,7 @@ public sealed class ProtectionSnapshotProvider : IProtectionSnapshotProvider, IG
         if (_productRepository is not null &&
             SemanticModelProductLookup.IsProductBackedTable(tableMetadata))
         {
-            var product = await SemanticModelProductLookup.ResolveAsync(_productRepository, tenant, tableMetadata, ct).ConfigureAwait(false);
+            var product = await SemanticModelProductLookup.ResolveAsync(_productRepository, tableMetadata, ct).ConfigureAwait(false);
             if (product is not null)
             {
                 container = new ContainerDefaults(
@@ -240,7 +222,7 @@ public sealed class ProtectionSnapshotProvider : IProtectionSnapshotProvider, IG
                     product.DefaultClass,
                     product.Visibility,
                     IsValid: true);
-                var domainContainer = await _domainRepository.GetContainerForTableAsync(tenant, tableId, ct).ConfigureAwait(false);
+                var domainContainer = await _domainRepository.GetContainerForTableAsync(tableId, ct).ConfigureAwait(false);
                 if (domainContainer.IsValid &&
                     domainContainer.Container.Kind == ContainerKind.Domain &&
                     domainContainer.Container.Id != Guid.Empty)
@@ -250,14 +232,14 @@ public sealed class ProtectionSnapshotProvider : IProtectionSnapshotProvider, IG
             }
             else
             {
-                container = await _domainRepository.GetContainerForTableAsync(tenant, tableId, ct).ConfigureAwait(false);
+                container = await _domainRepository.GetContainerForTableAsync(tableId, ct).ConfigureAwait(false);
             }
         }
         else
         {
-            container = await _domainRepository.GetContainerForTableAsync(tenant, tableId, ct).ConfigureAwait(false);
+            container = await _domainRepository.GetContainerForTableAsync(tableId, ct).ConfigureAwait(false);
         }
-        var (tableProtection, columnProtections) = await _domainRepository.GetProtectionAsync(tenant, tableId, ct).ConfigureAwait(false);
+        var (tableProtection, columnProtections) = await _domainRepository.GetProtectionAsync(tableId, ct).ConfigureAwait(false);
         var columnNames = tableMetadata.Columns.Select(static c => c.ColumnName).ToList();
 
         var resolved = EffectiveProtectionResolver.Resolve(container, tableProtection, columnProtections, columnNames) with
@@ -285,14 +267,14 @@ public sealed class ProtectionSnapshotProvider : IProtectionSnapshotProvider, IG
         }
         else
         {
-            InvalidateTenant(change.TenantId);
+            InvalidateAll();
         }
     }
 
-    private static string RequireValidTenant(TenantId tenant) =>
-        !string.IsNullOrWhiteSpace(tenant.Value) && TenantId.TryParse(tenant.Value, out _)
+    private static string RequireValidTenant() =>
+        !string.IsNullOrWhiteSpace() && TenantId.TryParse(out _)
             ? tenant.Value
-            : throw new ArgumentException("A valid non-reserved TenantId is required.", nameof(tenant));
+            : throw new ArgumentException("A valid non-reserved TenantId is required.", nameof());
 
     private static void RequireValidTable(TableIdentifier table)
     {

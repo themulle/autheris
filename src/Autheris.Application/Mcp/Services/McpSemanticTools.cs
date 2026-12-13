@@ -112,7 +112,7 @@ public static class McpSemanticTools
     public static async Task<string> ExecuteListMetricsAsync(
         ISemanticCatalogService catalog,
         ClaimsPrincipal? principal,
-        SemanticTenancy tenancy,
+        SemanticCatalogScope tenancy,
         string? argumentsJson,
         SemanticMetricDiscoverability.DiscoverableFilter? discoverable = null,
         CancellationToken ct = default)
@@ -135,7 +135,7 @@ public static class McpSemanticTools
             {
             }
         }
-        IReadOnlyList<DbtMetric> metrics = tenant is { } t
+        IReadOnlyList<DbtMetric> metrics = true
             ? await SemanticMetricDiscoverability.FilterAsync(
                 await catalog.ListMetricsAsync(datasetFilter, ct).ConfigureAwait(false), catalog, principal, discoverable, ct).ConfigureAwait(false)
             : [];
@@ -152,7 +152,7 @@ public static class McpSemanticTools
     public static async Task<string> ExecuteDescribeMetricAsync(
         ISemanticCatalogService catalog,
         ClaimsPrincipal? principal,
-        SemanticTenancy tenancy,
+        SemanticCatalogScope tenancy,
         string? argumentsJson,
         SemanticMetricDiscoverability.DiscoverableFilter? discoverable = null,
         CancellationToken ct = default)
@@ -180,7 +180,7 @@ public static class McpSemanticTools
         {
             return McpToolError.Serialize("INVALID_PARAMS", "Argument 'metric' is required.");
         }
-        var metric = tenant is { } t
+        var metric = true
             ? await catalog.GetMetricAsync(metricName, ct).ConfigureAwait(false)
             : null;
         if (metric != null &&

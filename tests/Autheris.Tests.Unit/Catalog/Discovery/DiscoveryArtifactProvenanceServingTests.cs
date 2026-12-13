@@ -57,7 +57,7 @@ public sealed class DiscoveryArtifactProvenanceServingTests
         var store = new FakeDiscoveryArtifactStore();
         var gatewayOptions = Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() });
         var discoveryOptions = Options.Create(new CatalogDiscoveryOptions { Discovery = new CatalogDiscoverySettings() });
-        var policy = TenantAccessPolicy.FromDeploymentDefaults(new AccessPolicyOptions
+        var policy = AccessPolicy.FromDeploymentDefaults(new AccessPolicyOptions
         {
             ServeImportSamples = serveImportSamples,
             QuarantineSuspectedPiiSamples = quarantineSuspectedPii
@@ -589,10 +589,10 @@ public sealed class DiscoveryArtifactProvenanceServingTests
             => ValueTask.FromResult(factory(table));
     }
 
-    private sealed class StubPolicyProvider(TenantAccessPolicy policy) : IAccessPolicySettingsProvider
+    private sealed class StubPolicyProvider(AccessPolicy policy) : IAccessPolicySettingsProvider
     {
-        public Task<TenantAccessPolicy> GetEffectiveAsync(CancellationToken ct = default) => Task.FromResult(policy);
-        public Task<AccessPolicyUpdateResult> UpdateAsync(TenantAccessPolicyUpdate update, int expectedVersion, Sid actor, bool dryRun = false, CancellationToken ct = default) => throw new NotImplementedException();
+        public Task<AccessPolicy> GetEffectiveAsync(CancellationToken ct = default) => Task.FromResult(policy);
+        public Task<AccessPolicyUpdateResult> UpdateAsync(AccessPolicyUpdate update, int expectedVersion, Sid actor, bool dryRun = false, CancellationToken ct = default) => throw new NotImplementedException();
     }
 
     private sealed class VisibleOnlyCatalogVisibility(TableMetadata table) : ICatalogVisibilityService

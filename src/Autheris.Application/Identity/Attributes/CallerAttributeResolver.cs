@@ -174,13 +174,13 @@ public sealed class CallerAttributeResolver : ICallerAttributeResolver, ICallerA
     public void InvalidateAttribute(string attributeName)
     {
         BumpAttribute(attributeName);
-        Publish($"A|{tenant.Value}|{attributeName}");
+        Publish($"A|{attributeName}");
     }
 
     public void InvalidateSubject(string subjectKey)
     {
         BumpSubject(subjectKey);
-        Publish($"S|{tenant.Value}|{subjectKey}");
+        Publish($"S|{subjectKey}");
     }
 
     public async ValueTask<CallerAttributeSet> ResolveAsync(CallerSubject subject, IReadOnlyCollection<string> names, CancellationToken ct)
@@ -501,7 +501,7 @@ public sealed class CallerAttributeResolver : ICallerAttributeResolver, ICallerA
         _subjectEpochs.TryGetValue(EpochKey(keyValue.ToLowerInvariant()), out long subjectEpoch);
 
         var sb = new StringBuilder(CacheDomain);
-        AppendPart(sb, subject.Tenant.Value);
+        AppendPart(sb);
         AppendPart(sb, subject.Issuer ?? string.Empty);
         AppendPart(sb, subject.Kind.ToString());
         AppendPart(sb, providerKind);
@@ -516,7 +516,7 @@ public sealed class CallerAttributeResolver : ICallerAttributeResolver, ICallerA
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString())));
     }
 
-    private static string EpochKey(string name) => $"{tenant.Length}:{tenant}|{name}";
+    private static string EpochKey(string name) => $"{tenant.Length}|{name}";
 
     /// <summary>A cached result with the key hash it was stored under (defensive equality check on read).</summary>
     internal sealed record ResolvedAttributeEntry(string KeyHash, CallerAttributeResult Result);

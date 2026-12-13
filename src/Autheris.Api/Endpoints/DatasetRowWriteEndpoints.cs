@@ -416,7 +416,7 @@ public static class DatasetRowWriteEndpoints
     {
         var keyMap = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
         var metadata = await metadataRepository.GetTableMetadataAsync(table, ct).ConfigureAwait(false);
-        if (!CatalogTenantOwnership.IsEligibleTargetInTenant(metadata) || string.IsNullOrEmpty(rawKey))
+        if (!CatalogTargetEligibility.IsEligibleTarget(metadata) || string.IsNullOrEmpty(rawKey))
         {
             return keyMap;
         }

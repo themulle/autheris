@@ -266,7 +266,7 @@ public sealed partial class CatalogDiscoveryService : ICatalogDiscoveryService
                 return null;
             }
             var consents = prefetchedConsents ?? await FetchCallerConsentsAsync(context, userSid.Value, ct).ConfigureAwait(false);
-            var granted = consents.Any(c => c.Effect == ConsentEffect.Allow && c.TableIdentifier == metadata.Identifier && c.TenantId == tenantId);
+            var granted = consents.Any(c => c.Effect == ConsentEffect.Allow && c.TableIdentifier == metadata.Identifier);
             return CatalogCallerColumnLevels.Resolve(resolution, principal, metadata, consents, isAdmin: false, isGranted: granted, bypass: false, _logger);
         }
         catch (OperationCanceledException)

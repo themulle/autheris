@@ -58,8 +58,8 @@ public sealed partial class TableAccessPolicy
         var protection = resolvedProtection ?? DefaultConfidentialProtection(query.Metadata);
         var effectiveTableClass = RollupEffectiveTableClass(protection);
 
-        TenantAccessPolicy tenantPolicy;
-        if (query.TenantPolicyPrefetch is { } policyPrefetch &&
+        AccessPolicy tenantPolicy;
+        if (query.AccessPolicyPrefetch is { } policyPrefetch &&
             policyPrefetch.TryGet(_timeProvider.GetUtcNow(), out var prefetchedPolicy))
         {
             tenantPolicy = prefetchedPolicy;
@@ -77,7 +77,7 @@ public sealed partial class TableAccessPolicy
         }
         else
         {
-            tenantPolicy = TenantAccessPolicy.FromDeploymentDefaults(new Autheris.Domain.Options.AccessPolicyOptions());
+            tenantPolicy = AccessPolicy.FromDeploymentDefaults(new Autheris.Domain.Options.AccessPolicyOptions());
         }
 
         var callerContext = BuildSecurityPrincipalContext(query, _timeProvider);

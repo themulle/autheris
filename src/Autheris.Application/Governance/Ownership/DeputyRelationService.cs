@@ -177,7 +177,7 @@ public sealed partial class DeputyRelationService
         var existing = await _repository.ListAsync(new DeputyRelationFilter(Source: source), MaxEntriesPerSource + 1, ct).ConfigureAwait(false) ?? [];
         var now = _time.GetUtcNow();
         var (desired, rejected) = await BuildDesiredAsync(caller, source, entries, existing, now, ct).ConfigureAwait(false);
-        return await ApplyDiffAsync(caller, capacity, existing.Where(e => e.Source == source && e.TenantId == tenant).ToList(), desired, rejected, dryRun, now, ct)
+        return await ApplyDiffAsync(caller, capacity, existing.Where(e => e.Source == source).ToList(), desired, rejected, dryRun, now, ct)
             .ConfigureAwait(false);
     }
 
@@ -203,7 +203,7 @@ public sealed partial class DeputyRelationService
         }
 
         var existing = (await _repository.ListAsync(new DeputyRelationFilter(Source: source), MaxEntriesPerSource + 1, ct).ConfigureAwait(false) ?? [])
-            .Where(e => e.TenantId == tenant && e.Source == source && string.Equals(e.ExternalId, entry.ExternalId?.Trim(), StringComparison.Ordinal))
+            .Where(e => e.Source == source && string.Equals(e.ExternalId, entry.ExternalId?.Trim(), StringComparison.Ordinal))
             .ToList();
 
         // Judged on the rows the apply below compares; a concurrent change between both is refused there as a conflict.
@@ -254,7 +254,7 @@ public sealed partial class DeputyRelationService
         }
 
         var existing = (await _repository.ListAsync(new DeputyRelationFilter(Source: source), MaxEntriesPerSource + 1, ct).ConfigureAwait(false) ?? [])
-            .Where(e => e.TenantId == tenant && e.Source == source && string.Equals(e.ExternalId, externalId?.Trim(), StringComparison.Ordinal))
+            .Where(e => e.Source == source && string.Equals(e.ExternalId, externalId?.Trim(), StringComparison.Ordinal))
             .ToList();
         if (existing.Count == 0)
         {
@@ -307,7 +307,7 @@ public sealed partial class DeputyRelationService
             DeputyKeys: deputyKeys.Count > 0 ? deputyKeys : null,
             PrincipalKeys: principalKeys.Count > 0 ? principalKeys : null,
             ActiveAt: query.ActiveOnly || !full ? now : null);
-        var rows = (await _repository.ListAsync(filter, MaxReadRows, ct).ConfigureAwait(false) ?? []).Where(r => r.TenantId == tenant).ToList();
+        var rows = (await _repository.ListAsync(filter, MaxReadRows, ct).ConfigureAwait(false) ?? []).Where(r => true).ToList();
         if (ownerGroup is { } og)
         {
             var effective = new List<DeputyRelation>();
@@ -343,9 +343,9 @@ public sealed partial class DeputyRelationService
     /// </summary>
     public async Task<int> EndAllForSubjectAsync(Sid subject, string reason, CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(tenant.Value) || TenantId.IsReserved(tenant))
+        if (string.IsNullOrWhiteSpace() || TenantId.IsReserved())
         {
-            throw new ArgumentException("A valid tenant is required.", nameof(tenant));
+            throw new ArgumentException("A valid tenant is required.", nameof());
         }
 
         ArgumentException.ThrowIfNullOrWhiteSpace(subject.Value);
@@ -357,7 +357,7 @@ public sealed partial class DeputyRelationService
         }
 
         var rows = (await _repository.ListAsync(new DeputyRelationFilter(SubjectKeys: [key]), MaxEntriesPerSource, ct).ConfigureAwait(false) ?? [])
-            .Where(r => r.TenantId == tenant)
+            .Where(r => true)
             .ToList();
         if (rows.Count == 0)
         {
@@ -593,8 +593,7 @@ string? identifier, Dictionary<string, (ResolvedDeputyIdentity?, DeputyIdentityF
     private static bool IsPersonOrSyncInTenant(SecurityPrincipalContext? caller) =>
         caller is not null && caller.IsAuthenticated && !caller.TenantClaimInvalid && caller.Principal is not null &&
         !string.IsNullOrWhiteSpace(caller.UserSid.Value) &&
-        !string.IsNullOrWhiteSpace(tenant.Value) && !TenantId.IsReserved(tenant) &&
-        caller.ResolvedTenant is { } resolved && string.Equals(resolved.Value, tenant.Value, StringComparison.OrdinalIgnoreCase);
+        !string.IsNullOrWhiteSpace(tenant.Value) && !TenantId.IsReserved(tenant) && string.Equals(resolved.Value, StringComparison.OrdinalIgnoreCase);
 
     private static bool IsDegraded(SecurityPrincipalContext caller) =>
         caller.GroupResolutionStatus != GroupResolutionStatus.Complete ||

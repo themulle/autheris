@@ -68,7 +68,7 @@ public sealed class TableAccessPolicyUnmaskTests
             new GatewayOptions(),
             NullMandatoryRowFilterResolver.Instance,
             protectionProvider: new StubProtectionProvider(protection),
-            accessPolicySettings: new StubSettings(TenantAccessPolicy.FromDeploymentDefaults(new AccessPolicyOptions())),
+            accessPolicySettings: new StubSettings(AccessPolicy.FromDeploymentDefaults(new AccessPolicyOptions())),
             unmaskResolver: unmask);
 
     private static TableAccessQuery Query(params Sid[] groups) =>
@@ -250,10 +250,10 @@ IReadOnlyCollection<Sid> subjects, bool groupsComplete, TableIdentifier table, C
             ValueTask.FromResult(protection);
     }
 
-    private sealed class StubSettings(TenantAccessPolicy policy) : IAccessPolicySettingsProvider
+    private sealed class StubSettings(AccessPolicy policy) : IAccessPolicySettingsProvider
     {
-        public Task<TenantAccessPolicy> GetEffectiveAsync(CancellationToken ct = default) => Task.FromResult(policy);
-        public Task<AccessPolicyUpdateResult> UpdateAsync(TenantAccessPolicyUpdate update, int expectedVersion, Sid actor, bool dryRun = false, CancellationToken ct = default) =>
+        public Task<AccessPolicy> GetEffectiveAsync(CancellationToken ct = default) => Task.FromResult(policy);
+        public Task<AccessPolicyUpdateResult> UpdateAsync(AccessPolicyUpdate update, int expectedVersion, Sid actor, bool dryRun = false, CancellationToken ct = default) =>
             throw new NotImplementedException();
     }
 }

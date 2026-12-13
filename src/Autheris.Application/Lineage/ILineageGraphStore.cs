@@ -27,26 +27,11 @@ public interface ILineageGraphStore
             return [];
         }
         return GetAllNodes()
-            .Where(n => string.Equals(LineageTenantGroup.Of(), tenant, StringComparison.Ordinal) &&
+            .Where(n => string.Equals(LineageTenantGroup.Of(), StringComparison.Ordinal) &&
                         n.DownstreamNodeIds.Contains(node.Id, StringComparer.Ordinal))
             .Select(n => n.Id)
             .ToArray();
     }
-
-    /// <summary>
-    /// The node of <paramref name="nodeId"/> as the tenant <paramref name="tenantId"/> sees it: the node of its tenant group, else the
-    /// untenanted node; never a node of another tenant. Tenants that ingested the same catalog table each keep their own node.
-    /// </summary>
-    LineageNode? GetNode(string nodeId)
-    {
-        var node = GetNode(nodeId);
-        var group = LineageTenantGroup.Of();
-        return node is not null && (group is null || string.Equals(group, LineageTenantGroup.Of(), StringComparison.Ordinal)) ? node : null;
-    }
-
-    /// <summary>The upstream ids of the node that <see cref="GetNode(string, string?)"/> resolves for <paramref name="tenantId"/>.</summary>
-    IReadOnlyCollection<string> GetUpstreamNodeIds(string nodeId) =>
-        GetNode(nodeId) is null ? [] : GetUpstreamNodeIds(nodeId);
 
     /// <summary>Persists the nodes (per tenant group) before replacing them in memory; a failed persist leaves the graph unchanged.</summary>
     Task UpdateGraphAsync(IReadOnlyCollection<LineageNode> nodes, CancellationToken ct = default)
@@ -59,5 +44,5 @@ public interface ILineageGraphStore
 /// <summary>The tenant group of a lineage node: its tenant id in lower case, or null for an untenanted (legacy) node.</summary>
 public static class LineageTenantGroup
 {
-    public static string? Of() => string.IsNullOrWhiteSpace(tenantId) ? null : tenantId.ToLowerInvariant();
+    public static string? Of() => string.IsNullOrWhiteSpace() ? null : tenantId.ToLowerInvariant();
 }

@@ -511,7 +511,7 @@ public sealed class Issue1098PolicyAndGrantsTests
             ValidFrom = FixedNow.AddDays(-1),
             ValidTo = FixedNow.AddDays(5)
         });
-        epochProvider.InvalidateTenant();
+        epochProvider.InvalidateAll();
 
         var unmaskedDecision = await pdp.DecideAsync(
             new AccessRequest(subject, meta, AccessOperation.Update, AccessTransport.WebSql, Columns: ["amount"]));
@@ -653,9 +653,9 @@ public sealed class Issue1098PolicyAndGrantsTests
 
     private sealed class StubPolicySettings() : IAccessPolicySettingsProvider
     {
-        public Task<TenantAccessPolicy> GetEffectiveAsync(CancellationToken ct = default) =>
-            Task.FromResult(TenantAccessPolicy.FromDeploymentDefaults(new AccessPolicyOptions()));
-        public Task<AccessPolicyUpdateResult> UpdateAsync(TenantAccessPolicyUpdate update, int expectedVersion, Sid actor, bool dryRun = false, CancellationToken ct = default) =>
+        public Task<AccessPolicy> GetEffectiveAsync(CancellationToken ct = default) =>
+            Task.FromResult(AccessPolicy.FromDeploymentDefaults(new AccessPolicyOptions()));
+        public Task<AccessPolicyUpdateResult> UpdateAsync(AccessPolicyUpdate update, int expectedVersion, Sid actor, bool dryRun = false, CancellationToken ct = default) =>
             throw new NotSupportedException();
     }
 

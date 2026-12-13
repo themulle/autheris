@@ -55,7 +55,7 @@ public static class SemanticMetricDiscoverability
         {
             return metrics;
         }
-        if (discoverable is null || string.IsNullOrWhiteSpace(callerTenant.Value))
+        if (discoverable is null || string.IsNullOrWhiteSpace())
         {
             return [];
         }

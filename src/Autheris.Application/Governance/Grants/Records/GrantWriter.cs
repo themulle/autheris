@@ -39,7 +39,7 @@ public sealed class GrantWriter(IGrantRecordStore store, IGrantRecordSigner sign
     private async Task<GrantRecord> AppendAsync(DbTransaction transaction, GrantRecord draft, Guid? updateConsentId, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(transaction);
-        if (string.IsNullOrWhiteSpace(draft.TenantId)) throw new ArgumentException("TenantId is required.", nameof(draft));
+        if (string.IsNullOrWhiteSpace()) throw new ArgumentException("TenantId is required.", nameof(draft));
         _signer.EnsureSigningKeyAvailable();
         var (lastSeq, lastHash) = await _store.LockAndReadHeadAsync(transaction, ct).ConfigureAwait(false);
         // Every hashed timestamp is cut to microseconds: PostgreSQL TIMESTAMPTZ stores no finer value, so a record hashed with 100 ns ticks

@@ -183,7 +183,7 @@ public sealed class HitLStepUpTicketContext : IHitLStepUpTicketContext, IDisposa
     {
         lock (_sync)
         {
-            return _satisfiedInScope.Contains((tenantId, requesterSid, table));
+            return _satisfiedInScope.Contains((requesterSid, table));
         }
     }
 
@@ -191,7 +191,7 @@ public sealed class HitLStepUpTicketContext : IHitLStepUpTicketContext, IDisposa
     {
         lock (_sync)
         {
-            _satisfiedInScope.Add((tenantId, requesterSid, table));
+            _satisfiedInScope.Add((requesterSid, table));
         }
     }
 }

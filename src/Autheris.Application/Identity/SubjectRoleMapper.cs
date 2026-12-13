@@ -50,8 +50,7 @@ public static class SubjectRoleMapper
         ArgumentNullException.ThrowIfNull(identity);
         if (realm?.SubjectRoles is not { Count: > 0 } mapping
             || realm.Kind != IdentityRealmKind.GenericOidc
-            || !string.Equals(realm.UserKeyClaim, "sub", StringComparison.Ordinal)
-            || realm.TenantBinding.Kind != TenantBindingKind.Fixed)
+            || !string.Equals(realm.UserKeyClaim, "sub", StringComparison.Ordinal))
         {
             return [];
         }

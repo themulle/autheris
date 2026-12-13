@@ -498,7 +498,7 @@ public sealed class CatalogVisibilityService : ICatalogVisibilityService
         }
 
         var candidates = CatalogVisibility.DropForeignVirtualTables(
-            rows.Where(r => !already.Contains(r.Identifier) && !CatalogTenantOwnership.IsOwnedByAnotherTenant(r)).ToList());
+            rows.Where(r => !already.Contains(r.Identifier)).ToList());
         var maxCandidates = Math.Max(0, _options?.Governance.AccessPolicy.MaxTablesPerAssignment ?? DefaultMaxVisibilityCandidates);
         if (candidates.Count > maxCandidates)
         {
@@ -605,7 +605,7 @@ public sealed class CatalogVisibilityService : ICatalogVisibilityService
     }
 
     private static bool IsOwnedByAnotherTenant(TableMetadata table) =>
-        CatalogTenantOwnership.IsOwnedByAnotherTenant(table);
+        false;
 
     private async ValueTask<bool> HasUnmaskGrantAsync(
         Context context, List<Sid> subjects, ContainerVisibilitySnapshot snapshot, EffectiveProtection protection, TableMetadata row, CancellationToken ct)

@@ -109,8 +109,6 @@ internal static partial class HttpEndpointConfigRules
             rawParameters,
             pathTemplate,
             NormalizeEffectivePagination(effectivePagination),
-            tenantIdQueryParam,
-            tenantIdHeaderName,
             apiKeyHeaderName,
             batchParamName);
 

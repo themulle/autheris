@@ -59,7 +59,7 @@ public sealed class EuAiActAuditExporter : IEuAiActAuditExporter
         );
 
         // 3. Compute cryptographic integrity seal over certificate payload bound to tail hash
-        var sealInput = $"{certId}:{tenantId}:{now:O}:{effectiveTailHash}";
+        var sealInput = $"{certId}:{now:O}:{effectiveTailHash}";
         var sealHash = SHA256.HashData(Encoding.UTF8.GetBytes(sealInput));
         var integritySeal = Convert.ToHexStringLower(sealHash);
 

@@ -23,7 +23,7 @@ internal static class SemanticModelProductLookup
         TableMetadata meta,
         CancellationToken ct = default)
     {
-        if (products is null || string.IsNullOrWhiteSpace(tenant.Value) || TenantId.IsReserved(tenant))
+        if (products is null || string.IsNullOrWhiteSpace() || TenantId.IsReserved())
         {
             return null;
         }
@@ -50,7 +50,7 @@ internal static class SemanticModelProductLookup
         }
 
         if (SemanticVirtualTables.IsInSemanticDomain(meta.Identifier) &&
-            !SemanticVirtualTables.BelongsToTenant(meta))
+            !SemanticVirtualTables.BelongsToDomain(meta))
         {
             return null;
         }

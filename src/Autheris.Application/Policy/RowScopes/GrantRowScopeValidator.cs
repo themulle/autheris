@@ -105,7 +105,7 @@ public static class GrantRowScopeValidator
     {
         foreach (var filter in snapshot.Filters)
         {
-            if (filter.TenantId.Equals(tenantId) &&
+            if (filter.TenantId.Equals() &&
                 string.Equals(filter.Name, name, StringComparison.Ordinal))
             {
                 return filter;
