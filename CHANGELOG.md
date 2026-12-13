@@ -21,6 +21,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- SQL Server login breaker: errors that say nothing about the credentials no longer block a data source. A server restart answered logins with 6005 ("SHUTDOWN is in progress") plus "Login failed for user", which Windows authentication classified as a rejected login and blocked the source for the whole `LoginFailureCooldownSeconds`. Shutdown and startup (6005, 6006, 18451), database unavailable and failover (4060, 40613, 40197, 40501, ...), broken connections and timeouts (233, 10053, 10054, 10060, -2, 53, 121) and every error of severity 20 or higher are now passed on as unavailable (503) and never open the breaker. 18456, 18452 and managed NTLM credential failures still do. 18451 ("Only administrators may connect at this time") no longer opens the breaker. See F-AUTH-04 3.7 and the operations runbook (login breaker).
+
 ## [2.9.3] - 2026-12-13
 
 ### Fixed
