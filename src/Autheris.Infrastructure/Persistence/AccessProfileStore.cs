@@ -331,6 +331,7 @@ internal sealed class AccessProfileStore(
             await UpsertAssignmentAsync(conn, tx, profile.TenantId, profile.ProfileId, a, ct).ConfigureAwait(false);
         }
 
+        await BumpTenantEpochAsync(conn, tx, profile.TenantId, ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
         await InvalidateAsync(profile.TenantId, ct).ConfigureAwait(false);
     }
@@ -346,6 +347,7 @@ internal sealed class AccessProfileStore(
             ("@tenantId", tenantId.Value), ("@profileId", profileId)).ConfigureAwait(false);
         var rows = await ExecAsync(scope.Connection, tx, "DELETE FROM ACCESS_PROFILES WHERE tenant_id = @tenantId AND profile_id = @profileId", ct,
             ("@tenantId", tenantId.Value), ("@profileId", profileId)).ConfigureAwait(false);
+        await BumpTenantEpochAsync(scope.Connection, tx, tenantId, ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
         if (rows > 0)
         {
@@ -390,6 +392,7 @@ internal sealed class AccessProfileStore(
         };
         AccessProfileAssignmentRules.ValidateForAssignment(profile, stored, now, _grantLimits);
         await UpsertAssignmentAsync(scope.Connection, tx, tenantId, profileId, stored, ct).ConfigureAwait(false);
+        await BumpTenantEpochAsync(scope.Connection, tx, tenantId, ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
         await InvalidateAsync(tenantId, ct).ConfigureAwait(false);
         return stored;
@@ -466,6 +469,7 @@ internal sealed class AccessProfileStore(
                 throw new AuditUnavailableException("The decision audit could not be written.", ex);
             }
 
+            await BumpTenantEpochAsync(scope.Connection, tx, tenantId, ct).ConfigureAwait(false);
             await tx.CommitAsync(ct).ConfigureAwait(false);
         }
         catch
@@ -640,6 +644,7 @@ internal sealed class AccessProfileStore(
         AccessProfileAssignmentRules.ValidateForAssignment(profile, renewed, now, _grantLimits);
         await UpsertAssignmentAsync(scope.Connection, tx, tenantId, profileId, renewed, ct).ConfigureAwait(false);
         await InsertDecisionAsync(scope.Connection, tx, tenantId, profileId, renewed, DecisionRenewed, renewed.ApprovedBy!, now, reason: null, ct).ConfigureAwait(false);
+        await BumpTenantEpochAsync(scope.Connection, tx, tenantId, ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
         await InvalidateAsync(tenantId, ct).ConfigureAwait(false);
         return renewed;
@@ -650,6 +655,7 @@ internal sealed class AccessProfileStore(
         await using var scope = await open(true, ct).ConfigureAwait(false);
         await using var tx = await scope.Connection.BeginTransactionAsync(ct).ConfigureAwait(false);
         var rows = await DeleteAssignmentAsync(scope.Connection, tx, tenantId, profileId, type, subject, ct).ConfigureAwait(false);
+        await BumpTenantEpochAsync(scope.Connection, tx, tenantId, ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
         if (rows > 0)
         {
@@ -658,6 +664,10 @@ internal sealed class AccessProfileStore(
 
         return rows > 0;
     }
+
+    // Inside the write transaction: other replicas observe the change from the database even if the post-commit invalidation never runs.
+    private Task BumpTenantEpochAsync(DbConnection conn, DbTransaction tx, TenantId tenantId, CancellationToken ct) =>
+        PolicyEpochStore.BumpTenantEpochInTxAsync(conn, tx, dialect == AccessProfileDialect.SqlServer, tenantId.Value, _time.GetUtcNow(), ct);
 
     private Task InvalidateAsync(TenantId tenantId, CancellationToken ct) =>
         _writeInvalidator?.InvalidateWideAsync(tenantId, invalidateAccessProfiles: true, ct: ct) ?? Task.CompletedTask;

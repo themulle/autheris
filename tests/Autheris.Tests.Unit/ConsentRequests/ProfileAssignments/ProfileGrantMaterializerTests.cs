@@ -74,6 +74,24 @@ public sealed class ProfileGrantMaterializerTests
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public async Task MaterializeApprovedAsync_bumps_the_tenant_governance_epoch_inside_the_transaction()
+    {
+        // Other replicas observe an owner grant from the database even when the writer dies before its post-commit invalidation.
+        var fx = new MaterializerFixture();
+        var validTo = FixedNow.AddDays(20);
+        var req = fx.CreateRequest(null, validTo);
+
+        await fx.Materializer.MaterializeApprovedAsync(
+            new DummyTransaction(), req, fx.Context,
+            [new ProfileAssignmentItemRow(Tenant, req.Id, 0, "sales.dbo.orders", Owner.Value, "APPROVED")],
+            [fx.Table], Owner, [], validTo, FixedNow,
+            description: null, narrowedWriteRules: null, approvedItemNos: null, approvedClearColumns: null);
+
+        fx.TenantEpochBumps.ShouldHaveSingleItem().ShouldBe(Tenant);
+    }
+
+    [Fact]
     public async Task MaterializeApprovedAsync_PastOrNullRequestedValidFrom_FallsBackToDecidedAt()
     {
         var fx = new MaterializerFixture();
@@ -175,6 +193,12 @@ public sealed class ProfileGrantMaterializerTests
         public Task AppendGrantRevokedEventsInTransactionAsync(DbTransaction transaction, TenantId tenantId, IReadOnlyList<RevokedProfileGrant> revokedGrants, DateTimeOffset occurredAt, CancellationToken ct = default) => Task.CompletedTask;
         public Task AddApprovingOwnersInTransactionAsync(DbTransaction transaction, Consent consent, IReadOnlyCollection<string> ownerSids, CancellationToken ct = default) => Task.CompletedTask;
         public Task IncrementTableEpochInTransactionAsync(DbTransaction transaction, TableIdentifier table, CancellationToken ct = default) => Task.CompletedTask;
+        public List<TenantId> TenantEpochBumps { get; } = [];
+        public Task IncrementTableEpochInTransactionAsync(DbTransaction transaction, TenantId tenant, TableIdentifier table, CancellationToken ct = default)
+        {
+            TenantEpochBumps.Add(tenant);
+            return Task.CompletedTask;
+        }
         public Task RecordAuditInTransactionAsync(DbTransaction transaction, AuditLogEntry entry, CancellationToken ct = default) => Task.CompletedTask;
         public Task ApplyRequestStepAndStatusInTransactionAsync(DbTransaction transaction, ConsentRequest req, string? newStatus, Sid approverSid, string stepDecision, string? reason, DateTimeOffset decidedAt, CancellationToken ct = default) => Task.CompletedTask;
         public Task InvalidateTablesAfterCommitAsync(IReadOnlyCollection<TableIdentifier> tables, CancellationToken ct = default) => Task.CompletedTask;

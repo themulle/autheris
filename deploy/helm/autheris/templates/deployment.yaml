@@ -5,7 +5,7 @@
 {{- $dpCertSecret := include "autheris.dataProtectionCertificateSecret" . }}
 {{- $dpPreviousCerts := (.Values.gateway.dataProtection | default dict).previousCertificates | default list }}
 {{- $pvc := .Values.gateway.audit.anchor.persistentVolumeClaim | default dict }}
-{{- $pvcClaim := $pvc.existingClaim | default "" | toString | trim }}
+{{- $pvcClaim := include "autheris.auditAnchorClaim" . }}
 {{- $keytab := .Values.gateway.authentication.kerberos.keytab | default dict }}
 {{- $keytabSecret := "" }}
 {{- if .Values.gateway.authentication.kerberos.enabled }}

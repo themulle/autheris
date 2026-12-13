@@ -14,7 +14,7 @@ using StackExchange.Redis;
 
 namespace Autheris.Infrastructure.Cache;
 
-public sealed class EpochValidationService : IEpochValidationService, IHostedService, IDisposable
+public sealed partial class EpochValidationService : IEpochValidationService, IHostedService, IDisposable
 {
     private sealed record LocalEpochEntry(long Epoch, DateTimeOffset CachedAt);
 
@@ -305,7 +305,7 @@ end";
         {
             ArgumentNullException.ThrowIfNull(tables);
             ct.ThrowIfCancellationRequested();
-            if (_multiplexer != null && !_multiplexer.IsConnected)
+            if ((_multiplexer != null && !_multiplexer.IsConnected) || IsDatabaseReconcileStale())
             {
                 return null;
             }
@@ -354,6 +354,16 @@ end";
         }
 
         var results = new Dictionary<TableIdentifier, bool>(checks.Count);
+        if (IsDatabaseReconcileStale())
+        {
+            foreach (var check in checks)
+            {
+                results[check.Table] = false;
+            }
+
+            return results;
+        }
+
         bool isDegraded = _multiplexer != null && !_multiplexer.IsConnected;
 
         if (isDegraded)
@@ -714,6 +724,11 @@ end";
 
     public async Task<bool> IsEpochValidAsync(TableIdentifier table, long cachedEpoch, CancellationToken ct = default)
     {
+        if (IsDatabaseReconcileStale())
+        {
+            return false;
+        }
+
         bool isDegraded = _multiplexer != null && !_multiplexer.IsConnected;
         var key = table.ToString().ToLowerInvariant();
 
@@ -785,7 +800,7 @@ end";
         {
             EnsureSubscribed();
             // Without the subscriptions, peer and catalog-wide invalidations would not reach the log.
-            if (_invalidationSubscription is null || _wideInvalidationSubscriptions is null ||
+            if (_invalidationSubscription is null || _wideInvalidationSubscriptions is null || IsDatabaseReconcileStale() ||
                 (_multiplexer != null && (!_multiplexer.IsConnected || !_pendingRedisBumps.IsEmpty || _time.GetUtcNow() < _reconnectGraceUntil)))
             {
                 return null;

@@ -205,6 +205,41 @@ public sealed class HelmValuesTests
 
     [Fact]
     [Trait("Category", "Security")]
+    public void Production_guard_requires_an_anchor_store_and_never_accepts_the_signer_alone()
+    {
+        var helpers = ChartText("templates/_helpers.tpl");
+        var guards = ExtractDefine(helpers, "autheris.requiredSettingsGuards");
+        guards.ShouldContain("include \"autheris.auditAnchorClaim\" .", customMessage: "the guard must require an anchor claim");
+        guards.ShouldContain("the anchor needs a persistent store");
+        guards.ShouldNotContain("$hasSigner", customMessage: "a signer key only signs anchors; it must never satisfy the store requirement by itself");
+
+        // A signer without an existing claim gets a chart-created claim (kept on uninstall) that the deployment mounts for the anchor file.
+        ExtractDefine(helpers, "autheris.auditAnchorClaim").ShouldContain("-audit-anchor");
+        var pvc = ChartText("templates/pvc-audit-anchor.yaml");
+        pvc.ShouldContain("kind: PersistentVolumeClaim");
+        pvc.ShouldContain("helm.sh/resource-policy: keep");
+        ChartText("templates/deployment.yaml").ShouldContain("$pvcClaim := include \"autheris.auditAnchorClaim\" .");
+        ExtractDefine(helpers, "autheris.appEnv").ShouldContain("if include \"autheris.auditAnchorClaim\" .");
+
+        // The migration job runs the full host startup: it always gets a job-local store (WORM directory next to a signer, else a file).
+        var jobEnv = ExtractDefine(helpers, "autheris.jobEnv");
+        jobEnv.ShouldContain("- name: Gateway__Audit__ChainAnchorWormDirectory");
+        jobEnv.ShouldContain("- name: Gateway__Audit__ChainAnchorPath");
+
+        var helm = TryFindHelmBinary();
+        if (helm is not null)
+        {
+            var chartRoot = Path.Combine(RepositoryScan.RepoRoot, "deploy", "helm", "autheris");
+            var signerOnly = RunHelm(helm, ["template", "t", chartRoot, "--set", "gateway.audit.anchor.signerKey.existingSecret=anchor-secret"]);
+            signerOnly.ExitCode.ShouldBe(0, signerOnly.Output);
+            signerOnly.Output.ShouldContain("claimName: t-autheris-audit-anchor");
+            signerOnly.Output.ShouldContain("name: Gateway__Audit__ChainAnchorPath");
+            RunHelm(helm, ["template", "t", chartRoot]).Output.ShouldNotContain("kind: PersistentVolumeClaim");
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
     public void SharedScratch_RendersOnlyInGatewayDeployment_NeverInMigrationJob()
     {
         var deployment = ChartText("templates/deployment.yaml");

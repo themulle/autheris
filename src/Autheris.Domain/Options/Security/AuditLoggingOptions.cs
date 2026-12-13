@@ -91,7 +91,8 @@ public sealed class AuditOptions
 
     /// <summary>
     /// SEC H-17: Path of the externally kept (outside the governance DB), HMAC-signed tail anchor file of the
-    /// audit hash chain. Empty = "&lt;DB-file&gt;.audit-anchor.json" (in-memory DB: in-process only).
+    /// audit hash chain. Empty = in-process only, which is allowed in Development/Test only: elsewhere this path or
+    /// <c>ChainAnchorWormDirectory</c> is required, also when an anchor signer is configured.
     /// </summary>
     public string ChainAnchorPath { get; init; } = string.Empty;
 
@@ -107,7 +108,8 @@ public sealed class AuditOptions
     /// <summary>
     /// SEC E-11: Key Vault reference of the PEM encoded (PKCS#8) ECDSA/RSA PRIVATE key that signs every anchor
     /// (use a KMS/HSM backed secret provider; a custom <c>IAuditAnchorSigner</c> registered in DI takes precedence).
-    /// Empty = anchors only carry the HMAC signature.
+    /// Empty = anchors only carry the HMAC signature. The signer only signs the anchors of a store; it never replaces
+    /// <c>ChainAnchorPath</c> or <c>ChainAnchorWormDirectory</c>.
     /// </summary>
     public string ChainAnchorSignerKeyVaultRef { get; init; } = string.Empty;
 

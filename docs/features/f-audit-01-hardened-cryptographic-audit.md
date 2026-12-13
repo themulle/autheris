@@ -16,7 +16,7 @@ The audit subsystem decouples in-memory high-throughput hash chaining from perio
 - **Threat model:** the chain and the signed anchors detect tampering by an attacker who can write only to the governance database. An attacker who controls the gateway host or its environment holds both the HMAC chain key and (with the built-in signer) the anchor signing key, and can rewrite and re-sign the history. Only a remote signer whose key stays outside the gateway closes that gap.
 
 ### 2. Production Fail-Closed Default (AU-01 & AU-03)
-- In non-development/production environments (`ASPNETCORE_ENVIRONMENT != Development`), the gateway strictly refuses to start (`InvalidOperationException`) if a persistent audit anchor path (`Audit:ChainAnchorPath`, `Audit:ChainAnchorWormDirectory`) or anchor signer (`Audit:ChainAnchorSignerKeyVaultRef`) is not configured.
+- Outside Development/Test the gateway strictly refuses to start if no persistent audit anchor store (`Audit:ChainAnchorPath` or `Audit:ChainAnchorWormDirectory`) is configured. The anchor signer (`Audit:ChainAnchorSignerKeyVaultRef` or a custom `IAuditAnchorSigner`) is an add-on that signs the anchors of that store; it never counts as a store, because an anchor held only in process memory is lost on restart and could no longer reveal a truncated chain tail.
 - Ephemeral fallback keys and in-memory audit chains are explicitly prohibited outside development and test environments.
 
 ### 3. Transaction-Enrolled Audit Coupling (AU-04)

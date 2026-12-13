@@ -305,6 +305,9 @@ WHERE c.tenant_id = @tenantId
     Task IProfileAssignmentStore.IncrementTableEpochInTransactionAsync(DbTransaction transaction, TableIdentifier table, CancellationToken ct) =>
         string.IsNullOrWhiteSpace(table.TableName) ? BumpCatalogVersionInternalAsync(transaction.Connection!, transaction, 0, 1, ct) : IncrementTableEpochInternalAsync(transaction.Connection!, transaction, table, ct);
 
+    Task IProfileAssignmentStore.IncrementTableEpochInTransactionAsync(DbTransaction transaction, TenantId tenant, TableIdentifier table, CancellationToken ct) =>
+        PolicyEpochStore.BumpTenantEpochAfterAsync(((IProfileAssignmentStore)this).IncrementTableEpochInTransactionAsync(transaction, table, ct), transaction, _dialect is SqlServerGovernanceDialect, tenant.Value, ct);
+
     Task IProfileAssignmentStore.RecordAuditInTransactionAsync(
         DbTransaction transaction, AuditLogEntry entry, CancellationToken ct) =>
         RecordAuditEventAsync(entry, transaction, ct);
