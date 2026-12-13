@@ -460,9 +460,9 @@ internal static class DocEndpointAccess
         }
     }
 
-    public static bool TryResolveDepositor(HttpContext httpContext, string appId, out string? authorSid, out IResult? denied)
+    public static bool TryResolveDepositorSid(HttpContext httpContext, string appId, out string? authorSid, out IResult? denied)
     {
-        if (TryResolveDepositor(httpContext, appId, out var writer, out denied) && writer is not null)
+        if (TryResolveDepositor(httpContext, appId, out DocWriter? writer, out denied) && writer is not null)
         {
             authorSid = writer.AuthorSid;
             return true;

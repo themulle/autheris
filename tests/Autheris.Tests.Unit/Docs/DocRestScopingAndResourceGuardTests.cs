@@ -194,7 +194,7 @@ public sealed class DocRestScopingAndResourceGuardTests
     [Fact]
     public void Depositor_CanonicalClusterAdmin_DepositsOfficialDocumentation()
     {
-        var ok = DocEndpointAccess.TryResolveDepositor(Http("ClusterAdmin"), "autheris", out var authorSid, out var denied);
+        var ok = DocEndpointAccess.TryResolveDepositorSid(Http("ClusterAdmin"), "autheris", out var authorSid, out var denied);
 
         ok.ShouldBeTrue();
         denied.ShouldBeNull();
@@ -205,7 +205,7 @@ public sealed class DocRestScopingAndResourceGuardTests
     [Fact]
     public void Depositor_GovernanceAdmin_DepositsForTheRequestTenant()
     {
-        var ok = DocEndpointAccess.TryResolveDepositor(Http("GovernanceAdmin"), "billing-service", out var authorSid, out var denied);
+        var ok = DocEndpointAccess.TryResolveDepositorSid(Http("GovernanceAdmin"), "billing-service", out var authorSid, out var denied);
 
         ok.ShouldBeTrue();
         denied.ShouldBeNull();

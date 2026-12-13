@@ -136,8 +136,6 @@ internal static class GraphQlAndSwitchStartupChecks
                 "[Autheris] WARNING: security-relevant settings are active (permitted, review regularly):\n  - " +
                 string.Join("\n  - ", warnings));
         }
-
-        GatewayStartupValidator.ReportTenancyAndCatalogSettings(options, logger);
     }
 
     internal static void OperationalInvariants(StartupCheckContext context)

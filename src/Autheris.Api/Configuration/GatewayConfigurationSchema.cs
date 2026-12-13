@@ -54,7 +54,6 @@ public static class GatewayConfigurationSchema
         ("Gateway:State", typeof(StateOptions)),
         ("Gateway:TableCache", typeof(TableCacheOptions)),
         ("Gateway:AsyncJobs", typeof(AsyncJobOptions)),
-        ("Gateway:Tenancy", typeof(TenancyOptions)),
         ("Gateway:CustomQueryPoller", typeof(CustomQueryPollerOptions)),
         ("Gateway:UsageAccounting", typeof(UsageAccountingOptions))
     ];

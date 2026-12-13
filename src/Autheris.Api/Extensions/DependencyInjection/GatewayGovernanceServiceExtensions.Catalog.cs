@@ -107,7 +107,6 @@ public static partial class GatewayGovernanceServiceExtensions
 
         // Governance Data Classification Engine & Workflows
         services.AddAutherisDataClassification();
-        services.AddAutherisTenancy();
 
         // Data Contract Engine
         services.AddSingleton<IDataContractEngine, InMemoryDataContractEngine>();

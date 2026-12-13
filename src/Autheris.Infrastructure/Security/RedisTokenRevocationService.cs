@@ -140,7 +140,7 @@ public sealed class RedisTokenRevocationService : ITokenRevocationService
             await foreach (var key in server.KeysAsync(pattern: _prefix + LegacyTenantScopedPrefix + "*").WithCancellation(ct).ConfigureAwait(false))
             {
                 var name = key.ToString();
-                var separator = name.IndexOf('|', _prefix.Length + LegacyTenantScopedPrefix.Length);
+                var separator = name.IndexOf('|', _prefix.Length + LegacyTenantScopedPrefix.Length, StringComparison.Ordinal);
                 if (separator < 0 || separator == name.Length - 1)
                 {
                     continue;

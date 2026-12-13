@@ -271,7 +271,6 @@ public static class GatewayApplicationBuilderExtensions
         app.MapAuthzMigrationReportEndpoints();
         app.MapAdminWritePrivilegesEndpoints();
         app.MapProvisioningEndpoints();
-        app.MapTenantRegistryAdminEndpoints(); // M-A2: operator resolution of a tenant id collision
         app.MapTrustedDocumentAdminEndpointsWhenEnabled(gatewayOptions); // Issue #281
 
         app.MapUsageEndpoints();
