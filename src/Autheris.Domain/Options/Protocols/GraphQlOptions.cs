@@ -39,7 +39,8 @@ public sealed class GraphQLOptions
 
     /// <summary>
     /// R-GQL-12: interval in which the GraphQL catalog schema checks the catalog for changes and rebuilds itself
-    /// (also after the governance database was unreachable at startup). 0 disables the check.
+    /// (also after the governance database was unreachable at startup). 0 disables the periodic check only; committed
+    /// catalog changes still start a check (<c>SchemaPartitioning=NoCatalogTables</c> switches the catalog schema off).
     /// </summary>
     [Range(0, 3600)] public int CatalogSchemaRefreshSeconds { get; init; } = 60;
 
@@ -78,7 +79,14 @@ public sealed class GraphQLOptions
     /// <summary>Issue #443: Slow-list reporting in GraphQL response extensions (<c>Gateway:GraphQL:SlowLists</c>).</summary>
     public GraphQLSlowListReportOptions SlowLists { get; init; } = new();
 
-    /// <summary>Issue #254: ERP table GraphQL schema partitioning mode.</summary>
+    /// <summary>
+    /// Issue #254: which catalog tables the GraphQL schema contains. <c>None</c>: all visible tables. <c>ByConsentScope</c> and
+    /// <c>ByPermissionTier</c>: the tables of <c>PartitionAllowedDomains</c> (and <c>PartitionAllowedConsentScopes</c>).
+    /// <c>NoCatalogTables</c> (issue #1872): the catalog part of the schema is switched off for deployments that do not use
+    /// GraphQL; no catalog read and no catalog schema build at startup, on a catalog change or by the refresh timer, and no
+    /// table or procedure root fields. The GraphQL endpoint stays mapped with its static root fields only; a query for a
+    /// catalog table fails validation because the field does not exist. Read once at startup.
+    /// </summary>
     public GraphQlSchemaPartitioningMode SchemaPartitioning { get; init; } = GraphQlSchemaPartitioningMode.None;
 
     /// <summary>Domains permitted in partitioned GraphQL schemas when <see cref="SchemaPartitioning"/> is active.</summary>
@@ -99,7 +107,8 @@ public enum GraphQlSchemaPartitioningMode
 {
     None = 0,
     ByConsentScope = 1,
-    ByPermissionTier = 2
+    ByPermissionTier = 2,
+    NoCatalogTables = 3
 }
 
 /// <summary>Issue #443: options for slow-list reporting in GraphQL response extensions (<c>Gateway:GraphQL:SlowLists</c>).</summary>

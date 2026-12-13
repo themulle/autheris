@@ -23,9 +23,9 @@ namespace Autheris.Tests.Unit.GraphQL;
 public sealed class CatalogGraphQlChangeSignalTests
 {
     private const string StatusRoute = "/api/v1/catalog/graphql-schema-status";
-    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(20);
+    internal static readonly TimeSpan Wait = TimeSpan.FromSeconds(20);
 
-    private static TableMetadata MakeTable(string name) => new()
+    internal static TableMetadata MakeTable(string name) => new()
     {
         Identifier = new TableIdentifier("sales", "public", name),
         Table = new Table
@@ -43,7 +43,7 @@ public sealed class CatalogGraphQlChangeSignalTests
     private static Task<CatalogSchemaModel> BuildModelAsync(int tables) =>
         CatalogSchemaModel.BuildAsync(new MetadataRepository(Tables(tables)), new RelationRepository());
 
-    private static List<TableMetadata> Tables(int count) => Enumerable.Range(0, count).Select(i => MakeTable($"t{i}")).ToList();
+    internal static List<TableMetadata> Tables(int count) => Enumerable.Range(0, count).Select(i => MakeTable($"t{i}")).ToList();
 
     [Fact]
     public async Task CatalogChangedEvent_RebuildsAfterDebounce_WithoutPeriodicTick()
@@ -56,7 +56,7 @@ public sealed class CatalogGraphQlChangeSignalTests
         h.Meta.SetTables([MakeTable("orders"), MakeTable("extra")]);
         await h.PublishAsync();
 
-        h.Time.Advance(CatalogGraphQlTypeModule.ChangeSignalDebounce - TimeSpan.FromMilliseconds(1));
+        h.Time.Advance(CatalogGraphQlTypeModule.DefaultQuietPeriod - TimeSpan.FromMilliseconds(1));
         h.Meta.GetAllTablesCalls.ShouldBe(reads, "the check waits for the debounce");
 
         h.Time.Advance(TimeSpan.FromMilliseconds(1));
@@ -78,7 +78,7 @@ public sealed class CatalogGraphQlChangeSignalTests
             h.Time.Advance(TimeSpan.FromMilliseconds(50));
         }
 
-        h.Time.Advance(CatalogGraphQlTypeModule.ChangeSignalDebounce);
+        h.Time.Advance(CatalogGraphQlTypeModule.DefaultQuietPeriod);
         await h.WaitForSchemaAsync(e => e.Schema.Types.ContainsName("sales_public_t10"));
         await WaitHelper.WaitUntil(() => h.BuildsFinished == 2, Wait);
 
@@ -99,7 +99,7 @@ public sealed class CatalogGraphQlChangeSignalTests
         await h.PublishAsync();
         (await h.StatusAsync()).ShouldBeFalse("the change is not checked yet");
 
-        h.Time.Advance(CatalogGraphQlTypeModule.ChangeSignalDebounce);
+        h.Time.Advance(CatalogGraphQlTypeModule.DefaultQuietPeriod);
         await WaitHelper.WaitUntil(h.StatusAsync, Wait);
 
         h.Meta.GetAllTablesCalls.ShouldBe(reads + 1);
@@ -114,7 +114,7 @@ public sealed class CatalogGraphQlChangeSignalTests
 
         h.Meta.SetTables(Tables(2));
         await h.PublishAsync();
-        h.Time.Advance(CatalogGraphQlTypeModule.ChangeSignalDebounce);
+        h.Time.Advance(CatalogGraphQlTypeModule.DefaultQuietPeriod);
         await h.WaitForSchemaAsync(e => e.Schema.Types.ContainsName("sales_public_t1"));
         await WaitHelper.WaitUntil(() => h.BuildsFinished == 2, Wait);
         var reads = h.Meta.GetAllTablesCalls;
@@ -126,14 +126,14 @@ public sealed class CatalogGraphQlChangeSignalTests
             await h.PublishAsync();
         }
 
-        h.Time.Advance(CatalogGraphQlTypeModule.MinQuietPeriod - TimeSpan.FromMilliseconds(1));
+        h.Time.Advance(CatalogGraphQlTypeModule.DefaultQuietPeriod - TimeSpan.FromMilliseconds(1));
         h.Meta.GetAllTablesCalls.ShouldBe(reads, "a write stream causes no check until it settles");
 
         h.Time.Advance(TimeSpan.FromMilliseconds(1));
         await h.WaitForSchemaAsync(e => e.Schema.Types.ContainsName("sales_public_t21"));
         await WaitHelper.WaitUntil(() => h.BuildsFinished == 3, Wait);
         h.Meta.GetAllTablesCalls.ShouldBe(reads + 1);
-        h.BuildsStarted.ShouldBe(3, "startup, leading edge and one trailing rebuild");
+        h.BuildsStarted.ShouldBe(3, "startup, the first change and one rebuild for the whole stream");
     }
 
     [Fact]
@@ -143,24 +143,20 @@ public sealed class CatalogGraphQlChangeSignalTests
         await h.StartAsync();
         var reads = h.Meta.GetAllTablesCalls;
 
-        // One event per second for six minutes: the quiet period (2 s) never passes.
+        // One event per second for six minutes: the quiet period never passes, so the only check runs at the cap.
         for (var second = 0; second <= 360; second++)
         {
             h.Meta.SetTables(Tables(1)); // a committed write without schema effect: the version moves, the schema does not
             await h.PublishAsync();
             h.Time.Advance(TimeSpan.FromSeconds(1));
-            if (second == 0)
+            if (second == 200)
             {
-                await WaitHelper.WaitUntil(() => h.Meta.GetAllTablesCalls == reads + 1, Wait, "leading-edge check");
-            }
-            else if (second == 200)
-            {
-                h.Meta.GetAllTablesCalls.ShouldBe(reads + 1, "no check while the stream continues");
+                h.Meta.GetAllTablesCalls.ShouldBe(reads, "no check while the stream continues (trailing edge only)");
             }
         }
 
-        await WaitHelper.WaitUntil(() => h.Meta.GetAllTablesCalls >= reads + 2, Wait, "check at the deferral cap");
-        h.Meta.GetAllTablesCalls.ShouldBe(reads + 2, "exactly one check after five minutes of continuous change");
+        await WaitHelper.WaitUntil(() => h.Meta.GetAllTablesCalls >= reads + 1, Wait, "check at the deferral cap");
+        h.Meta.GetAllTablesCalls.ShouldBe(reads + 1, "exactly one check within six minutes of continuous change");
     }
 
     [Fact]
@@ -171,7 +167,7 @@ public sealed class CatalogGraphQlChangeSignalTests
         h.Module.HasScheduledSignalCheck.ShouldBeTrue("a deferred rebuild schedules one follow-up check");
         var reads = h.Meta.GetAllTablesCalls;
 
-        h.Time.Advance(CatalogGraphQlTypeModule.MinQuietPeriod - TimeSpan.FromMilliseconds(1));
+        h.Time.Advance(CatalogGraphQlTypeModule.DefaultQuietPeriod - TimeSpan.FromMilliseconds(1));
         h.Meta.GetAllTablesCalls.ShouldBe(reads);
         h.Time.Advance(TimeSpan.FromMilliseconds(1));
         await WaitHelper.WaitUntil(() => h.Meta.GetAllTablesCalls == reads + 1, Wait);
@@ -247,7 +243,7 @@ public sealed class CatalogGraphQlChangeSignalTests
 
         // A signal without any committed write: the store version equals the built version, so no candidate model is built.
         await h.PublishAsync();
-        h.Time.Advance(CatalogGraphQlTypeModule.ChangeSignalDebounce);
+        h.Time.Advance(CatalogGraphQlTypeModule.DefaultQuietPeriod);
         await WaitHelper.WaitUntil(h.StatusAsync, Wait);
 
         h.Meta.GetAllTablesCalls.ShouldBe(reads, "the unchanged store version short-circuits the full check");
@@ -268,7 +264,7 @@ public sealed class CatalogGraphQlChangeSignalTests
     {
         using var h = new Harness(Tables(1));
         await h.PublishAsync();
-        h.Time.Advance(CatalogGraphQlTypeModule.ChangeSignalDebounce);
+        h.Time.Advance(CatalogGraphQlTypeModule.DefaultQuietPeriod);
         await Task.Yield();
 
         h.Meta.GetAllTablesCalls.ShouldBe(0, "the startup build reads the current catalog anyway");
@@ -288,7 +284,7 @@ public sealed class CatalogGraphQlChangeSignalTests
 
         h.Meta.SetTables(Tables(2));
         await h.PublishAsync();
-        h.Time.Advance(CatalogGraphQlTypeModule.MaxQuietPeriod); // a disposed timer never fires
+        h.Time.Advance(CatalogGraphQlTypeModule.DefaultQuietPeriod); // a disposed timer never fires
 
         h.Meta.GetAllTablesCalls.ShouldBe(reads, "a disposed module runs no check");
     }
@@ -305,7 +301,7 @@ public sealed class CatalogGraphQlChangeSignalTests
         h.Meta.SetTables(Tables(2));
         h.Meta.Version = new CatalogVersion(2, 1);
         await h.PublishAsync();
-        h.Time.Advance(CatalogGraphQlTypeModule.ChangeSignalDebounce);
+        h.Time.Advance(CatalogGraphQlTypeModule.DefaultQuietPeriod);
         await warmup.Entered.Task.WaitAsync(Wait);
 
         (await h.StatusAsync()).ShouldBeFalse("the rebuilt executor is not created yet");
@@ -327,7 +323,7 @@ public sealed class CatalogGraphQlChangeSignalTests
         (await h.StatusAsync()).ShouldBeFalse("the store is ahead of the served schema");
 
         await h.PublishAsync();
-        h.Time.Advance(CatalogGraphQlTypeModule.ChangeSignalDebounce);
+        h.Time.Advance(CatalogGraphQlTypeModule.DefaultQuietPeriod);
         await WaitHelper.WaitUntil(h.StatusAsync, Wait);
     }
 
@@ -499,7 +495,7 @@ public sealed class CatalogGraphQlChangeSignalTests
         public string Ping() => "pong";
     }
 
-    private sealed class Harness : IDisposable
+    internal sealed class Harness : IDisposable
     {
         public FakeTimeProvider Time { get; } = new();
         public MetadataRepository Meta { get; }
@@ -509,7 +505,7 @@ public sealed class CatalogGraphQlChangeSignalTests
         public CatalogGraphQlTypeModule Module { get; }
         public IRequestExecutorProvider? Provider { get; private set; }
 
-        public Harness(IReadOnlyList<TableMetadata> tables, TimeSpan? refreshInterval = null)
+        public Harness(IReadOnlyList<TableMetadata> tables, TimeSpan? refreshInterval = null, Autheris.Domain.Options.GraphQLOptions? options = null)
         {
             Meta = new MetadataRepository(tables);
             Module = new CatalogGraphQlTypeModule(
@@ -518,6 +514,7 @@ public sealed class CatalogGraphQlChangeSignalTests
                 Log,
                 refreshInterval: refreshInterval ?? TimeSpan.Zero,
                 versionProvider: Version,
+                graphQlOptions: options,
                 timeProvider: Time,
                 eventBus: Bus);
         }
@@ -600,7 +597,7 @@ public sealed class CatalogGraphQlChangeSignalTests
         public ValueTask<bool> IsSchemaCurrentAsync(CancellationToken ct = default) => ValueTask.FromResult(current);
     }
 
-    private sealed class BlockingWarmup : IRequestExecutorWarmupTask
+    internal sealed class BlockingWarmup : IRequestExecutorWarmupTask
     {
         private volatile TaskCompletionSource? _release;
 
@@ -630,7 +627,7 @@ public sealed class CatalogGraphQlChangeSignalTests
     }
 
     /// <summary>Dispatches synchronously on the publisher's thread.</summary>
-    private sealed class SyncEventBus : IEventBus
+    internal sealed class SyncEventBus : IEventBus
     {
         private readonly List<(string Channel, Func<object, Task> Handler)> _handlers = [];
 
@@ -666,7 +663,7 @@ public sealed class CatalogGraphQlChangeSignalTests
         }
     }
 
-    private sealed class MetadataRepository(IReadOnlyList<TableMetadata> initial) : ITableMetadataRepository
+    internal sealed class MetadataRepository(IReadOnlyList<TableMetadata> initial) : ITableMetadataRepository
     {
         private IReadOnlyList<TableMetadata> _tables = initial;
         private int _calls;
@@ -733,7 +730,7 @@ public sealed class CatalogGraphQlChangeSignalTests
             => throw new NotSupportedException();
     }
 
-    private sealed class RelationRepository : ITableRelationRepository
+    internal sealed class RelationRepository : ITableRelationRepository
     {
         public bool BulkRelationsAuthoritative => true;
 
@@ -751,7 +748,7 @@ public sealed class CatalogGraphQlChangeSignalTests
     }
 
     /// <summary>The cached provider view; tests leave it behind the store to prove the store decides.</summary>
-    private sealed class VersionProvider(CatalogVersion initial) : ICatalogVersionProvider
+    internal sealed class VersionProvider(CatalogVersion initial) : ICatalogVersionProvider
     {
         public CatalogVersion Current { get; set; } = initial;
 

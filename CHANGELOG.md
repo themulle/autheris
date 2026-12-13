@@ -23,6 +23,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 - SQL Server login breaker: errors that say nothing about the credentials no longer block a data source. A server restart answered logins with 6005 ("SHUTDOWN is in progress") plus "Login failed for user", which Windows authentication classified as a rejected login and blocked the source for the whole `LoginFailureCooldownSeconds`. Shutdown and startup (6005, 6006, 18451), database unavailable and failover (4060, 40613, 40197, 40501, ...), broken connections and timeouts (233, 10053, 10054, 10060, -2, 53, 121) and every error of severity 20 or higher are now passed on as unavailable (503) and never open the breaker. 18456, 18452 and managed NTLM credential failures still do. 18451 ("Only administrators may connect at this time") no longer opens the breaker. See F-AUTH-04 3.7 and the operations runbook (login breaker).
+- GraphQL catalog schema: at most one schema build runs at a time. A change found while a build runs (refresh timer, change event, restrictive or transport change) no longer raises a second build behind it; one follow-up check runs right after the build and rebuilds only if the change is still pending. Before, a catalog sync on a large catalog could queue a second full build (about 100 s and several GB each) and the pod lost its liveness probe (#1872).
+- GraphQL catalog schema: catalog change events are debounced on the trailing edge only. A burst of writes (a dbt sync) is checked and rebuilt once after it has been quiet for 5 s (at the latest five minutes after it started), instead of once at its start and again at its end (#1872).
+
+### Added
+- `Gateway:GraphQL:SchemaPartitioning=NoCatalogTables`: switches the catalog-driven GraphQL schema off for deployments that do not use GraphQL; no catalog read and no catalog schema build at startup, on changes or by the timer. `/graphql` keeps its static root fields only (#1872).
 
 ## [2.9.3] - 2026-12-13
 
