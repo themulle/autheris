@@ -104,12 +104,6 @@ internal static class OpenMetadataTableIdentity
             return false;
         }
 
-        if (!TryResolveTenant(service, database, options, out var tenantReason))
-        {
-            reason = tenantReason;
-            return false;
-        }
-
         try
         {
             resolved = new ResolvedTable(new TableIdentifier(domain, schema, tableName), service ?? domain, database);
@@ -122,54 +116,6 @@ internal static class OpenMetadataTableIdentity
 
         reason = string.Empty;
         return true;
-    }
-
-    /// <summary>
-    /// EX-03: Resolves the target tenant for an OpenMetadata entity based on service/database mappings or default tenant.
-    /// Returns false if no tenant can be resolved (fail-closed).
-    /// </summary>
-    public static bool TryResolveTenant(
-        string? service,
-        string? database,
-        OpenMetadataOptions options,
-        out string reason)
-    {
-
-        if (!string.IsNullOrWhiteSpace(service) && !string.IsNullOrWhiteSpace(database))
-        {
-            options.ServiceDatabaseToTenantMap.TryGetValue($"{service}.{database}", out tenantStr);
-        }
-
-        if (string.IsNullOrWhiteSpace(tenantStr) && !string.IsNullOrWhiteSpace(service))
-        {
-            options.ServiceDatabaseToTenantMap.TryGetValue(service, out tenantStr);
-        }
-
-        if (string.IsNullOrWhiteSpace(tenantStr) && !string.IsNullOrWhiteSpace(options.DefaultTenantId))
-        {
-        }
-
-        // DT-A-9: with neither a mapping nor OpenMetadata.DefaultTenantId the configured default tenant D is used; without D the entry is skipped.
-        if (string.IsNullOrWhiteSpace(tenantStr) && defaultTenant is { } d)
-        {
-        }
-
-        if (string.IsNullOrWhiteSpace(tenantStr))
-        {
-            reason = $"no tenant mapping for '{service}.{database}' (configure OpenMetadata.ServiceDatabaseToTenantMap, OpenMetadata.DefaultTenantId or Gateway:Tenancy:DefaultTenantId)";
-            return false;
-        }
-
-        try
-        {
-            reason = string.Empty;
-            return true;
-        }
-        catch (ArgumentException ex)
-        {
-            reason = $"invalid tenant identifier '{tenantStr}': {ex.Message}";
-            return false;
-        }
     }
 
     /// <summary>

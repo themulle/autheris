@@ -246,16 +246,6 @@ public sealed partial class Query
         }
 
         var userSid = userSidNullable.Value;
-        try
-        {
-        }
-        catch (Exception ex) when (ex is System.Security.SecurityException or Autheris.Domain.Exceptions.GatewaySecurityException)
-        {
-            throw new GraphQLException(ErrorBuilder.New()
-                .SetCode("UNAUTHORIZED")
-                .SetMessage("No valid tenant in the authentication token.")
-                .Build());
-        }
 
         var (effectiveFirst, effectiveOffset) = ResolveBoundedCatalogPaging(first, offset, options?.Value?.GraphQL);
         if (effectiveFirst == 0)
@@ -292,7 +282,7 @@ public sealed partial class Query
         var visible = await visibilityService
             .GetVisibleAsync(new Autheris.Application.Catalog.Interfaces.CatalogCaller(principal, Autheris.Application.Catalog.Interfaces.CatalogChannel.GraphQl), contractDef, ct)
             .ConfigureAwait(false);
-        var isAdmin = visible.Scope is CallerScope.Global or CallerScope.CatalogOwner or CallerScope.Tenant;
+        var isAdmin = visible.Scope is CallerScope.Global or CallerScope.CatalogOwner;
 
         var scopedTables = FilterCatalogMetadataByScope(visible.Tables, visible.IsAdminView, domain, tag);
         if (scopedTables.Count == 0)
@@ -382,16 +372,6 @@ public sealed partial class Query
             throw new GraphQLException(ErrorBuilder.New()
                 .SetCode("UNAUTHORIZED")
                 .SetMessage("Authentication is required for catalog queries.")
-                .Build());
-        }
-        try
-        {
-        }
-        catch (Exception ex) when (ex is System.Security.SecurityException or Autheris.Domain.Exceptions.GatewaySecurityException)
-        {
-            throw new GraphQLException(ErrorBuilder.New()
-                .SetCode("UNAUTHORIZED")
-                .SetMessage("No valid tenant in the authentication token.")
                 .Build());
         }
 
@@ -709,8 +689,9 @@ public sealed partial class Query
             throw InvalidTableArgument();
         }
 
-        // GQL-6: Consent and Tenant Authorization Filter
-        bool isPrivilegedAdmin = callerContext.IsClusterAdmin || callerContext.IsGovernanceAdmin;
+        // GQL-6: Consent Authorization Filter
+        var principal = Autheris.GraphQL.Security.GraphQlCallerPrincipal.Resolve(resolverContext, httpContextAccessor);
+        bool isPrivilegedAdmin = Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(principal) || callerContext.IsGovernanceAdmin;
         if (!isPrivilegedAdmin)
         {
             bool isTableApprover = ownershipRepository != null &&

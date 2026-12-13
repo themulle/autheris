@@ -294,7 +294,7 @@ public static class DmlRequestGuard
             return (false, null, null);
         }
 
-        var digest = SHA256.HashData(Encoding.UTF8.GetBytes($"{tenantId.Value}\0{callerIdentity}\0{key}"));
+        var digest = SHA256.HashData(Encoding.UTF8.GetBytes($"{callerIdentity}\0{key}"));
         var reservationKey = keyPrefix + Convert.ToHexString(digest);
         return (true, store, reservationKey);
     }

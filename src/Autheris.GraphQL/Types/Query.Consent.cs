@@ -84,7 +84,7 @@ public sealed partial class Query
                 .Build());
         }
 
-        var (caller, callerId) = BuildGrantListCaller(principal, httpContextAccessor, resolverContext);
+        var (_, callerId) = BuildGrantListCaller(principal, httpContextAccessor, resolverContext);
         var limit = ResolveFirst(first, gatewayOptions?.Value?.GraphQL);
         var binding = new ListCursorBinding(
             callerId,
@@ -245,7 +245,7 @@ public sealed partial class Query
         }
         catch (Exception ex) when (ex is System.Collections.Generic.KeyNotFoundException or Autheris.Domain.Exceptions.GatewayForbiddenException)
         {
-            // #341: an unknown consent, a foreign tenant's consent and a missing owner/admin role answer the same fixed NOT_FOUND
+            // #341: an unknown consent and a missing owner/admin role answer the same fixed NOT_FOUND
             // (the contract of the consent mutations); the service message names the consent id and stays in the server log.
             throw new GraphQLException(ErrorBuilder.New()
                 .SetCode("NOT_FOUND")

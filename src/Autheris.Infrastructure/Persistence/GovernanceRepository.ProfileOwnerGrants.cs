@@ -49,10 +49,10 @@ public partial class GovernanceRepository : IProfileAssignmentStore
 
     private const string PgUpsertProfileItemSql = @"
 INSERT INTO PROFILE_ASSIGNMENT_ITEMS
-    (tenant_id, request_id, item_no, object_ref, owner_sid, owner_decision, decided_by, decided_at)
+    (request_id, item_no, object_ref, owner_sid, owner_decision, decided_by, decided_at)
 VALUES
-    (@tenantId, @requestId, @itemNo, @objectRef, @ownerSid, @decision, @decidedBy, @decidedAt)
-ON CONFLICT (tenant_id, request_id, item_no, owner_sid) DO UPDATE SET
+    (@requestId, @itemNo, @objectRef, @ownerSid, @decision, @decidedBy, @decidedAt)
+ON CONFLICT (request_id, item_no, owner_sid) DO UPDATE SET
     object_ref = EXCLUDED.object_ref,
     owner_decision = EXCLUDED.owner_decision,
     decided_by = EXCLUDED.decided_by,
@@ -60,8 +60,8 @@ ON CONFLICT (tenant_id, request_id, item_no, owner_sid) DO UPDATE SET
 
     private const string SsUpsertProfileItemSql = @"
 MERGE dbo.PROFILE_ASSIGNMENT_ITEMS WITH (HOLDLOCK) AS target
-USING (SELECT @tenantId AS tenant_id, @requestId AS request_id, @itemNo AS item_no, @ownerSid AS owner_sid) AS src
-   ON target.tenant_id = src.tenant_id AND target.request_id = src.request_id
+USING (SELECT @requestId AS request_id, @itemNo AS item_no, @ownerSid AS owner_sid) AS src
+   ON target.request_id = src.request_id
   AND target.item_no = src.item_no AND target.owner_sid = src.owner_sid
 WHEN MATCHED THEN UPDATE SET
     object_ref = @objectRef,
@@ -69,11 +69,11 @@ WHEN MATCHED THEN UPDATE SET
     decided_by = @decidedBy,
     decided_at = @decidedAt
 WHEN NOT MATCHED THEN
-    INSERT (tenant_id, request_id, item_no, object_ref, owner_sid, owner_decision, decided_by, decided_at)
-    VALUES (@tenantId, @requestId, @itemNo, @objectRef, @ownerSid, @decision, @decidedBy, @decidedAt);";
+    INSERT (request_id, item_no, object_ref, owner_sid, owner_decision, decided_by, decided_at)
+    VALUES (@requestId, @itemNo, @objectRef, @ownerSid, @decision, @decidedBy, @decidedAt);";
 
     private const string SelectProfileItemsSql = @"
-SELECT tenant_id, request_id, item_no, object_ref, owner_sid, owner_decision, decided_by, decided_at
+SELECT request_id, item_no, object_ref, owner_sid, owner_decision, decided_by, decided_at
 FROM PROFILE_ASSIGNMENT_ITEMS
 WHERE request_id = @requestId
 ORDER BY item_no ASC, owner_sid ASC";
@@ -91,15 +91,14 @@ WHERE request_id = @requestId AND owner_decision = 'PENDING' AND UPPER(owner_sid
     private const string SelectActiveProfileConsentsSql = @"
 SELECT c.id, c.table_id, c.consent_request_id, c.effect, c.grantee_type,
        c.grantee_sid, c.valid_from, c.valid_to,
-       c.is_revoked, c.tenant_id, c.renewal_count,
+       c.is_revoked, c.renewal_count,
        c.grant_source, c.grant_record_seq, c.profile_assignment_id, c.expiry_notice_stage,
        t.source_name, t.schema_name, t.table_name,
        c.object_pattern, c.data_source, c.column_set_mode, c.workflow_mode, c.profile_item_no,
        c.grant_kind, c.approver_capacity, c.self_grant, c.target_columns
 FROM CONSENTS c
 LEFT JOIN TABLES t ON c.table_id = t.id
-WHERE c.tenant_id = @tenantId
-  AND c.profile_assignment_id = @assignmentId
+WHERE c.profile_assignment_id = @assignmentId
   AND c.is_revoked = 0";
 
     async Task<IProfileAssignmentTransaction> IProfileAssignmentStore.BeginTransactionAsync(CancellationToken ct)
@@ -127,7 +126,6 @@ WHERE c.tenant_id = @tenantId
                 await using var cmd = conn.CreateCommand();
                 cmd.Transaction = transaction;
                 cmd.CommandText = sql;
-                cmd.AddBound("@tenantId", StoredTenant.RequireWritable());
                 cmd.AddBound("@requestId", item.RequestId.ToString("D"));
                 cmd.AddBound("@itemNo", item.ItemNo, DbType.Int32);
                 cmd.AddBound("@objectRef", item.ObjectRef);
@@ -164,13 +162,13 @@ WHERE c.tenant_id = @tenantId
             while (await reader.ReadAsync(ct).ConfigureAwait(false))
             {
                 list.Add(new ProfileAssignmentItemRow(
-                    Guid.Parse(reader.GetString(1)),
-                    reader.GetInt32(2),
+                    Guid.Parse(reader.GetString(0)),
+                    reader.GetInt32(1),
+                    reader.GetString(2),
                     reader.GetString(3),
                     reader.GetString(4),
-                    reader.GetString(5),
-                    reader.IsDBNull(6) ? null : reader.GetString(6),
-                    ConsentWorkflowSql.ReadOptionalTimestamp(reader, 7)));
+                    reader.IsDBNull(5) ? null : reader.GetString(5),
+                    ConsentWorkflowSql.ReadOptionalTimestamp(reader, 6)));
             }
 
             return list;
@@ -228,7 +226,6 @@ WHERE c.tenant_id = @tenantId
             await using var cmd = conn.CreateCommand();
             cmd.Transaction = transaction;
             cmd.CommandText = SelectActiveProfileConsentsSql;
-            cmd.AddBound("@tenantId", StoredTenant.RequireWritable());
             cmd.AddBound("@assignmentId", profileAssignmentId.ToString("D"));
 
             var list = new List<Consent>();
@@ -270,7 +267,7 @@ WHERE c.tenant_id = @tenantId
         DbTransaction transaction, Guid consentId, Sid actorSid, string reason, DateTimeOffset now, CancellationToken ct)
     {
         var conn = transaction.Connection ?? throw new InvalidOperationException("Transaction connection unavailable.");
-        return await MarkRevokedForTenantAsync(conn, transaction, consentId, actorSid, reason, now, ct).ConfigureAwait(false);
+        return await ConsentGrantSqlCore.MarkRevokedAsync(conn, transaction, consentId, actorSid, reason, now, ct).ConfigureAwait(false);
     }
 
     async Task IProfileAssignmentStore.AppendGrantRevokedEventsInTransactionAsync(
@@ -281,8 +278,6 @@ WHERE c.tenant_id = @tenantId
             return;
         }
 
-        TenantScope.RequireTenant(nameof(GovernanceTable.Consents));
-        StoredTenant.RequireWritable();
         var conn = transaction.Connection ?? throw new InvalidOperationException("Transaction connection unavailable.");
         var pending = new List<PendingGrantRevokedEvent>(revokedGrants.Count);
         foreach (var grant in revokedGrants)
@@ -347,11 +342,11 @@ WHERE c.tenant_id = @tenantId
     {
         var granteeSidStr = reader.IsDBNull(5) ? null : reader.GetString(5);
         var tableId = reader.IsDBNull(1) ? Guid.Empty : Guid.Parse(reader.GetString(1));
-        var table = reader.IsDBNull(15)
+        var table = reader.IsDBNull(14)
             ? default
-            : new TableIdentifier(reader.GetString(15), reader.GetString(16), reader.GetString(17));
+            : new TableIdentifier(reader.GetString(14), reader.GetString(15), reader.GetString(16));
 
-        var kindOrdinal = hasPatternCols ? 23 : 18;
+        var kindOrdinal = hasPatternCols ? 22 : 17;
         return new Consent
         {
             Id = Guid.Parse(reader.GetString(0)),
@@ -364,20 +359,20 @@ WHERE c.tenant_id = @tenantId
             ValidFrom = ConsentWorkflowSql.ReadOptionalTimestamp(reader, 6) ?? DateTimeOffset.MinValue,
             ValidTo = ConsentWorkflowSql.ReadOptionalTimestamp(reader, 7) ?? DateTimeOffset.MaxValue,
             IsRevoked = Convert.ToInt32(reader.GetValue(8), CultureInfo.InvariantCulture) == 1,
-            RenewalCount = Convert.ToInt32(reader.GetValue(10), CultureInfo.InvariantCulture),
-            GrantSource = ConsentWorkflowSql.ReadGrantSource(reader, 11),
-            GrantRecordSeq = ConsentWorkflowSql.ReadInt64OrZero(reader, 12),
-            ProfileAssignmentId = ConsentWorkflowSql.ReadOptionalGuid(reader, 13),
-            ExpiryNoticeStage = (int)ConsentWorkflowSql.ReadInt64OrZero(reader, 14),
-            ObjectPattern = hasPatternCols ? ConsentWorkflowSql.ReadOptionalString(reader, 18) : null,
-            DataSource = hasPatternCols ? ConsentWorkflowSql.ReadOptionalString(reader, 19) : null,
+            RenewalCount = Convert.ToInt32(reader.GetValue(9), CultureInfo.InvariantCulture),
+            GrantSource = ConsentWorkflowSql.ReadGrantSource(reader, 10),
+            GrantRecordSeq = ConsentWorkflowSql.ReadInt64OrZero(reader, 11),
+            ProfileAssignmentId = ConsentWorkflowSql.ReadOptionalGuid(reader, 12),
+            ExpiryNoticeStage = (int)ConsentWorkflowSql.ReadInt64OrZero(reader, 13),
+            ObjectPattern = hasPatternCols ? ConsentWorkflowSql.ReadOptionalString(reader, 17) : null,
+            DataSource = hasPatternCols ? ConsentWorkflowSql.ReadOptionalString(reader, 18) : null,
             ColumnSetMode = hasPatternCols
-                ? ColumnSetModeExtensions.ParseColumnSetModeOrDefault(ConsentWorkflowSql.ReadOptionalString(reader, 20))
+                ? ColumnSetModeExtensions.ParseColumnSetModeOrDefault(ConsentWorkflowSql.ReadOptionalString(reader, 19))
                 : ColumnSetMode.Explicit,
             WorkflowMode = hasPatternCols
-                ? ConsentWorkflowSql.ReadWorkflowMode(reader, 21)
+                ? ConsentWorkflowSql.ReadWorkflowMode(reader, 20)
                 : ConsentWorkflowMode.Internal,
-            ProfileItemNo = hasPatternCols && reader.FieldCount > 22 && !reader.IsDBNull(22) ? reader.GetInt32(22) : null,
+            ProfileItemNo = hasPatternCols && reader.FieldCount > 21 && !reader.IsDBNull(21) ? reader.GetInt32(21) : null,
             GrantKind = ConsentWorkflowSql.ReadGrantKind(reader, kindOrdinal),
             ApproverCapacity = ConsentWorkflowSql.ReadApproverCapacity(reader, kindOrdinal + 1),
             SelfGrant = ConsentWorkflowSql.ReadBooleanOrFalse(reader, kindOrdinal + 2),

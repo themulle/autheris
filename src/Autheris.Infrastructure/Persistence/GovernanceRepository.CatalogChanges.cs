@@ -8,7 +8,6 @@ using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Catalog.External;
-using Autheris.Domain.Common;
 using Autheris.Infrastructure.Persistence.Dialects;
 
 public partial class GovernanceRepository : ICatalogChangeStore
@@ -16,15 +15,12 @@ public partial class GovernanceRepository : ICatalogChangeStore
     public async Task<IReadOnlyDictionary<string, CatalogObjectVersionRow>> GetObjectVersionsAsync(
         CancellationToken ct = default)
     {
-        TenantScope.RequireTenant(nameof(GovernanceTable.CatalogObjectVersions));
         const string selectSql = @"SELECT object_id, content_hash, seq, removed
-FROM CATALOG_OBJECT_VERSIONS
-WHERE tenant_id = @tenantId";
+FROM CATALOG_OBJECT_VERSIONS";
 
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = selectSql;
-        cmd.AddBound("@tenantId", tenantId.Value);
 
         var rows = new Dictionary<string, CatalogObjectVersionRow>(StringComparer.OrdinalIgnoreCase);
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
@@ -45,8 +41,6 @@ WHERE tenant_id = @tenantId";
         DateTimeOffset changedAt,
         CancellationToken ct = default)
     {
-        TenantScope.RequireTenant(nameof(GovernanceTable.CatalogChanges));
-        StoredTenant.RequireWritable();
         ArgumentNullException.ThrowIfNull(upserts);
 
         if (upserts.Count == 0)
@@ -55,32 +49,30 @@ WHERE tenant_id = @tenantId";
         }
 
         const string maxSeqSql = @"SELECT COALESCE(MAX(seq), 0)
-FROM CATALOG_CHANGES
-WHERE tenant_id = @tenantId";
+FROM CATALOG_CHANGES";
 
-        const string insertChangeSql = @"INSERT INTO CATALOG_CHANGES (tenant_id, seq, object_id, kind, changed_at)
-VALUES (@tenantId, @seq, @objectId, @kind, @changedAt)";
+        const string insertChangeSql = @"INSERT INTO CATALOG_CHANGES (seq, object_id, kind, changed_at)
+VALUES (@seq, @objectId, @kind, @changedAt)";
 
         const string updateVersionSql = @"UPDATE CATALOG_OBJECT_VERSIONS
 SET content_hash = @contentHash, seq = @seq, removed = @removed
-WHERE tenant_id = @tenantId AND object_id = @objectId";
+WHERE object_id = @objectId";
 
-        const string insertVersionSql = @"INSERT INTO CATALOG_OBJECT_VERSIONS (tenant_id, object_id, content_hash, seq, removed)
-VALUES (@tenantId, @objectId, @contentHash, @seq, @removed)";
+        const string insertVersionSql = @"INSERT INTO CATALOG_OBJECT_VERSIONS (object_id, content_hash, seq, removed)
+VALUES (@objectId, @contentHash, @seq, @removed)";
 
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
         try
         {
-            // Replicas indexing the same tenant would otherwise read the same MAX(seq) and collide on the primary key.
-            await AcquireTenantSequenceLockAsync(conn, tx, "catalog-changes:" + tenantId.Value, _dialect is PostgreSqlGovernanceDialect, ct).ConfigureAwait(false);
+            // Replicas indexing the catalog would otherwise read the same MAX(seq) and collide on the primary key.
+            await AcquireTenantSequenceLockAsync(conn, tx, "catalog-changes", _dialect is PostgreSqlGovernanceDialect, ct).ConfigureAwait(false);
 
             long currentSeq;
             await using (var maxCmd = conn.CreateCommand())
             {
                 maxCmd.Transaction = tx;
                 maxCmd.CommandText = maxSeqSql;
-                maxCmd.AddBound("@tenantId", tenantId.Value);
                 var raw = await maxCmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
                 currentSeq = Convert.ToInt64(raw ?? 0L, CultureInfo.InvariantCulture);
             }
@@ -94,7 +86,6 @@ VALUES (@tenantId, @objectId, @contentHash, @seq, @removed)";
                 {
                     insChange.Transaction = tx;
                     insChange.CommandText = insertChangeSql;
-                    insChange.AddBound("@tenantId", tenantId.Value);
                     insChange.AddBound("@seq", currentSeq, DbType.Int64);
                     insChange.AddBound("@objectId", item.ObjectId);
                     insChange.AddBound("@kind", kind);
@@ -110,7 +101,6 @@ VALUES (@tenantId, @objectId, @contentHash, @seq, @removed)";
                     updVer.AddBound("@contentHash", item.ContentHash);
                     updVer.AddBound("@seq", currentSeq, DbType.Int64);
                     updVer.AddBound("@removed", item.Removed, DbType.Boolean);
-                    updVer.AddBound("@tenantId", tenantId.Value);
                     updVer.AddBound("@objectId", item.ObjectId);
                     updated = await updVer.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
                 }
@@ -120,7 +110,6 @@ VALUES (@tenantId, @objectId, @contentHash, @seq, @removed)";
                     await using var insVer = conn.CreateCommand();
                     insVer.Transaction = tx;
                     insVer.CommandText = insertVersionSql;
-                    insVer.AddBound("@tenantId", tenantId.Value);
                     insVer.AddBound("@objectId", item.ObjectId);
                     insVer.AddBound("@contentHash", item.ContentHash);
                     insVer.AddBound("@seq", currentSeq, DbType.Int64);
@@ -144,29 +133,27 @@ VALUES (@tenantId, @objectId, @contentHash, @seq, @removed)";
         int limit,
         CancellationToken ct = default)
     {
-        TenantScope.RequireTenant(nameof(GovernanceTable.CatalogChanges));
         int clampedLimit = Math.Clamp(limit, 1, 500);
         long normalizedSince = Math.Max(0L, sinceSeq);
 
         const string selectPgSql = @"SELECT object_id, kind, seq, changed_at
 FROM CATALOG_CHANGES
-WHERE tenant_id = @tenantId AND seq > @sinceSeq
+WHERE seq > @sinceSeq
 ORDER BY seq ASC
 LIMIT @limit";
 
         const string selectSqlServerSql = @"SELECT TOP (@limit) object_id, kind, seq, changed_at
 FROM CATALOG_CHANGES
-WHERE tenant_id = @tenantId AND seq > @sinceSeq
+WHERE seq > @sinceSeq
 ORDER BY seq ASC";
 
         // One statement, no separate MIN(seq) read: the expiry decision and the page come from the same snapshot, so a retention purge that
-        // commits in between can never make a page silently skip changes. The sequence is dense (MAX + 1 under the tenant lock) and the purge
-        // keeps the newest change of every tenant, so a gap before the first row of a page can only be a purge, and a cursor at or beyond the
+        // commits in between can never make a page silently skip changes. The sequence is dense (MAX + 1 under the sequence lock) and the purge
+        // keeps the newest change, so a gap before the first row of a page can only be a purge, and a cursor at or beyond the
         // head reads an empty page (never expired).
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = _dialect is SqlServerGovernanceDialect ? selectSqlServerSql : selectPgSql;
-        cmd.AddBound("@tenantId", tenantId.Value);
         cmd.AddBound("@sinceSeq", normalizedSince, DbType.Int64);
         cmd.AddBound("@limit", clampedLimit, DbType.Int32);
 

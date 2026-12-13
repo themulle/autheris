@@ -33,6 +33,10 @@
    }
   },
   {
+   "op": "dropTable",
+   "table": "tenant_registry"
+  },
+  {
    "op": "dropForeignKey",
    "table": "access_profile_assignments",
    "foreignKey": {
@@ -1058,11 +1062,6 @@
    "columns": [
     "table_id"
    ]
-  },
-  {
-   "op": "dropColumn",
-   "table": "tenant_registry",
-   "name": "tenant_id"
   },
   {
    "op": "dropColumn",

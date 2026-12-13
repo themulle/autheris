@@ -20,7 +20,7 @@ public static class ExternalApiPermissions
     public const string GrantsVerify = "Autheris.Grants.Verify";
 
     /// <summary>
-    /// App role an observer system's service principal needs, in addition to <see cref="ConsentRead"/>, for tenant-wide request and event
+    /// App role an observer system's service principal needs, in addition to <see cref="ConsentRead"/>, for domain-wide request and event
     /// reads (issue #1161). Registration as an observer alone is not enough.
     /// </summary>
     public const string ConsentObserve = "Autheris.Consent.Observe";
@@ -29,7 +29,7 @@ public static class ExternalApiPermissions
 
     private static readonly string[] InteractiveReadConsentRoles =
     [
-        "Consumer", "SchemaPublisher", "SecurityAuditor", "GovernanceAdmin", "TenantAdmin"
+        "Consumer", "SchemaPublisher", "SecurityAuditor", "GovernanceAdmin"
     ];
 
     public static bool IsServicePrincipal(ClaimsPrincipal? principal) =>

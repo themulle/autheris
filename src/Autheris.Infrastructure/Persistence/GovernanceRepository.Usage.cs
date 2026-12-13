@@ -24,7 +24,7 @@ public partial class GovernanceRepository : IUsageRepository
         UsageStore.EraseUserAsync(this, userKey, ct);
 
     public Task<IReadOnlyList<UsageTariffVersion>> GetTariffsAsync(
-DateOnly fromUtc, DateOnly toUtc, CancellationToken ct = default) =>
+        DateOnly fromUtc, DateOnly toUtc, CancellationToken ct = default) =>
         UsageStore.GetTariffsAsync(this, fromUtc, toUtc, ct);
 
     public Task<UsageTariffVersion> AddTariffVersionAsync(UsageTariffVersion tariff, int? expectedLatestVersion, CancellationToken ct = default) =>
@@ -42,6 +42,6 @@ DateOnly fromUtc, DateOnly toUtc, CancellationToken ct = default) =>
         UsageStore.QueryDistinctActorCountsAsync(this, tableId, fromUtc, toUtc, ct);
 
     public Task<UsageQuotaTenantSnapshot> GetQuotaSnapshotAsync(
-DateOnly fromUtc, DateOnly toUtc, CancellationToken ct = default) =>
+        DateOnly fromUtc, DateOnly toUtc, CancellationToken ct = default) =>
         UsageStore.GetQuotaSnapshotAsync(this, fromUtc, toUtc, ct);
 }

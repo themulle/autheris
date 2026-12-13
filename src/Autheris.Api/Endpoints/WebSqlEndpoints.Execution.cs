@@ -266,9 +266,7 @@ public static partial class WebSqlEndpoints
             return;
         }
 
-        // Resolve Tenant canonically
         var user = httpContext.User;
-        var securityContext = EndpointSecurity.GetSecurityContext(httpContext);
 
         // An optional structured view narrows and sorts the result of the fixed statement. It is compiled to a wrapper around the statement
         // (the statement still decides what can be read); a refused view never reaches the governed pipeline.
@@ -892,7 +890,6 @@ public static partial class WebSqlEndpoints
         }
 
         var user = httpContext.User;
-        var securityContext = EndpointSecurity.GetSecurityContext(httpContext);
 
         var callerIdentity = EndpointSecurity.GetCallerIdentity(httpContext);
         if (string.IsNullOrWhiteSpace(callerIdentity))
@@ -957,7 +954,6 @@ public static partial class WebSqlEndpoints
         }
 
         var user = httpContext.User;
-        var securityContext = EndpointSecurity.GetSecurityContext(httpContext);
 
         var callerIdentity = EndpointSecurity.GetCallerIdentity(httpContext);
         if (string.IsNullOrWhiteSpace(callerIdentity))

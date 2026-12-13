@@ -298,7 +298,6 @@ public static class AdminWritePrivilegesEndpoints
             }
 
             metadataByTable.TryGetValue(consent.TableIdentifier, out var metadata);
-            string? tenantColumn = metadata?.TenantColumnName;
 
             foreach (WriteRule rule in consent.WriteRules)
             {
@@ -310,10 +309,6 @@ public static class AdminWritePrivilegesEndpoints
                         {
                             acc.InsertColumns.Add(col);
                         }
-                        if (!string.IsNullOrWhiteSpace(tenantColumn))
-                        {
-                            acc.InsertColumns.Add(tenantColumn);
-                        }
                         break;
 
                     case WriteOperation.Update:
@@ -321,12 +316,12 @@ public static class AdminWritePrivilegesEndpoints
                         {
                             acc.UpdateColumns.Add(col);
                         }
-                        AddWhereColumns(acc.SelectColumns, tenantColumn, metadata, rule, consent);
+                        AddWhereColumns(acc.SelectColumns, metadata, rule, consent);
                         break;
 
                     case WriteOperation.Delete:
                         acc.RequiresDelete = true;
-                        AddWhereColumns(acc.SelectColumns, tenantColumn, metadata, rule, consent);
+                        AddWhereColumns(acc.SelectColumns, metadata, rule, consent);
                         break;
                 }
             }
@@ -371,16 +366,10 @@ public static class AdminWritePrivilegesEndpoints
 
     private static void AddWhereColumns(
         SortedSet<string> selectColumns,
-        string? tenantColumn,
         TableMetadata? metadata,
         WriteRule rule,
         Consent consent)
     {
-        if (!string.IsNullOrWhiteSpace(tenantColumn))
-        {
-            selectColumns.Add(tenantColumn);
-        }
-
         if (metadata?.PrimaryKeyColumns is { Count: > 0 })
         {
             foreach (string pk in metadata.PrimaryKeyColumns)

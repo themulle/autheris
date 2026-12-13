@@ -124,7 +124,7 @@ public sealed partial class DefaultEnvironmentSecretProvider : IKeyVaultSecretPr
         candidates.Add(secretRef.Replace("-", ":", StringComparison.Ordinal));
 
         // 3. Strictly bounded well-known aliases (exact match only, preventing accidental cross-secret collisions)
-        // R-DEP-1: well-known aliases apply to exact reference names only. A prefix match ("audit:tenant-x") would
+        // R-DEP-1: well-known aliases apply to exact reference names only. A prefix match ("audit:app-x") would
         // silently resolve a missing, specific secret to the global one.
         if (string.Equals(secretRef, "hmac-masking-secret", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(secretRef, "HMAC_SECRET", StringComparison.OrdinalIgnoreCase) ||

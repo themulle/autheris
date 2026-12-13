@@ -126,7 +126,7 @@ public sealed partial class Query
     }
 
     /// <summary>
-    /// The caller facts of the grant list, the cursor caller id and the tenant all come from one security context: the HTTP request
+    /// The caller facts of the grant list and the cursor caller id come from one security context: the HTTP request
     /// context, or the one built from the session principal when a session override applies. Never from an argument.
     /// </summary>
     private static (GrantListCaller Caller, string CallerId) BuildGrantListCaller(
@@ -142,17 +142,13 @@ public sealed partial class Query
             context = fromRequest;
         }
 
-        context ??= SecurityPrincipalContext.FromPrincipal(
-            principal);
+        context ??= SecurityPrincipalContext.FromPrincipal(principal);
 
-        if (context.TenantClaimInvalid
-            || context.ResolvedTenant is not { } tenant
-            || string.IsNullOrWhiteSpace(tenant.Value)
-            || string.IsNullOrWhiteSpace(context.UserSid.Value))
+        if (string.IsNullOrWhiteSpace(context.UserSid.Value))
         {
             throw new GraphQLException(ErrorBuilder.New()
                 .SetCode("UNAUTHORIZED")
-                .SetMessage("No valid tenant in the authentication token.")
+                .SetMessage("Authentication is required.")
                 .Build());
         }
 

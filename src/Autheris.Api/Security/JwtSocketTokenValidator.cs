@@ -104,7 +104,7 @@ public sealed class JwtSocketTokenValidator : ISocketTokenValidator
                 return (false, null);
             }
 
-            // The privileged-subject check, normalization, realm, tenant and groups are the pipeline's; Degraded or unauthenticated is a rejection.
+            // The privileged-subject check, normalization, realm and groups are the pipeline's; Degraded or unauthenticated is a rejection.
             var processed = await _pipeline.ProcessAsync(rawPrincipal, scheme, null, cancellationToken).ConfigureAwait(false);
             if (processed.Identity?.IsAuthenticated != true || GroupResolutionClaims.Read(processed) != GroupResolutionStatus.Complete)
             {

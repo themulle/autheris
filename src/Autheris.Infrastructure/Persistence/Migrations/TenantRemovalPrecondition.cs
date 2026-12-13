@@ -27,6 +27,10 @@ internal static class TenantRemovalPrecondition
     /// <summary>The keys the step rebuilds without the tenant column: table and remaining key columns.</summary>
     internal static readonly (string Table, string Columns)[] RebuiltKeys =
     [
+        ("caller_attribute_service_sets", "application_id, attribute_name"),
+        ("caller_attributes", "name"),
+        ("virtual_filter_access_profiles", "name"),
+        ("virtual_filters", "name"),
         ("access_profile_assignment_decisions", "decision_id"),
         ("access_profile_assignments", "profile_id, subject_type, subject_norm"),
         ("access_profile_classification_access", "profile_id, code"),
@@ -87,6 +91,12 @@ internal static class TenantRemovalPrecondition
         var tablesWithData = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var (table, column) in columns)
         {
+            if (string.Equals(table, "tenant_registry", StringComparison.OrdinalIgnoreCase))
+            {
+                // The registry lists identity-provider tenants seen at ingress, not governance data; the step drops it.
+                continue;
+            }
+
             var sql = $"SELECT DISTINCT {column} FROM {Qualify(table, postgreSql)} WHERE {column} IS NOT NULL AND {column} <> '' AND {column} <> '*' AND {column} NOT LIKE '\\_%' ESCAPE '\\'";
             foreach (var value in await ReadStringsAsync(ctx, sql).ConfigureAwait(false))
             {

@@ -2,32 +2,26 @@ namespace Autheris.Infrastructure.Streaming.Producers.CustomQuery;
 
 using System;
 using System.Collections.Generic;
-using System.Threading;
-using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Streaming.Validation;
 using Autheris.Domain.Common;
-using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Microsoft.Extensions.Options;
 
 /// <summary>
 /// Options validator for <see cref="CustomQueryPollerOptions"/> enforcing AST DQL validation,
-/// supported read-only source dialects, read-only data source registration, and owner tenant consistency.
+/// supported read-only source dialects, read-only data source registration, and valid table identifiers.
 /// </summary>
 public sealed class CustomQueryPollerOptionsValidator : IValidateOptions<CustomQueryPollerOptions>
 {
     private readonly CustomQueryPollerValidator _pollerValidator;
     private readonly IOptionsMonitor<GatewayOptions> _gatewayOptions;
-    private readonly ITableMetadataRepository? _tableMetadataRepository;
 
     public CustomQueryPollerOptionsValidator(
         CustomQueryPollerValidator pollerValidator,
-        IOptionsMonitor<GatewayOptions> gatewayOptions,
-        ITableMetadataRepository? tableMetadataRepository = null)
+        IOptionsMonitor<GatewayOptions> gatewayOptions)
     {
         _pollerValidator = pollerValidator ?? throw new ArgumentNullException(nameof(pollerValidator));
         _gatewayOptions = gatewayOptions ?? throw new ArgumentNullException(nameof(gatewayOptions));
-        _tableMetadataRepository = tableMetadataRepository;
     }
 
     public ValidateOptionsResult Validate(string? name, CustomQueryPollerOptions options)
@@ -74,24 +68,9 @@ public sealed class CustomQueryPollerOptionsValidator : IValidateOptions<CustomQ
                 errors.Add($"Poller '{poller.StreamName}': DataSource '{poller.DataSource}' provider '{dsOptions.Provider}' is not a supported read-only polling dialect.");
             }
 
-            if (_tableMetadataRepository is not null && !string.IsNullOrWhiteSpace(poller.Table))
+            if (!string.IsNullOrWhiteSpace(poller.Table) && !TableIdentifier.TryParse(poller.Table, out _))
             {
-                if (!TableIdentifier.TryParse(poller.Table, out var tableId))
-                {
-                    errors.Add($"Poller '{poller.StreamName}': Table '{poller.Table}' is not a valid table identifier.");
-                }
-                else
-                {
-                    var tableMeta = _tableMetadataRepository.GetTableMetadataAsync(tableId, CancellationToken.None).GetAwaiter().GetResult();
-                    if (tableMeta is not null && !string.IsNullOrWhiteSpace(tableMeta.OwnerTenantId))
-                    {
-                        if (string.IsNullOrWhiteSpace(poller.OwnerTenantId) ||
-                            !string.Equals(poller.OwnerTenantId, tableMeta.OwnerTenantId, StringComparison.OrdinalIgnoreCase))
-                        {
-                            errors.Add($"Poller '{poller.StreamName}': OwnerTenantId does not match the registered owner tenant of table '{poller.Table}'.");
-                        }
-                    }
-                }
+                errors.Add($"Poller '{poller.StreamName}': Table '{poller.Table}' is not a valid table identifier.");
             }
         }
 

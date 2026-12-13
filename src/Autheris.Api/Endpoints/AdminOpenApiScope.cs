@@ -16,7 +16,6 @@ internal static class AdminOpenApiScope
     [
         "api/v1/governance/",
         "api/v1/admin/",
-        "api/v1/tenants/",
     ];
 
     private static readonly string[] ExcludedSegments =

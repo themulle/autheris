@@ -19,18 +19,17 @@ internal static partial class DbtEndpoints
         [FromServices] IDbtHealthCircuitBreaker circuitBreaker,
         [FromServices] IDbtTestTargetMap? testTargetMap = null)
     {
-        if (!TryAuthorizeHealthAccess(context, requestContext, out var isGlobalAdmin))
+        if (!TryAuthorizeHealthAccess(context, requestContext, out _))
         {
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }
 
         if (context.Request.Query.TryGetValue("table", out var tableValues) && !string.IsNullOrWhiteSpace(tableValues))
         {
-            if (!TryResolveAuthorizedHealthTable(
+            if (!TryResolveHealthTable(
                     context,
                     requestContext,
                     testTargetMap,
-                    isGlobalAdmin,
                     tableValues,
                     out var tableId,
                     out var errorResult))
@@ -42,19 +41,10 @@ internal static partial class DbtEndpoints
             return Results.Ok(health);
         }
 
-        // Intended: a caller that is not a global governance admin only sees its own request tenant. The tenant is forced on the single-table read, the list and the reset,
-        // so a DbtAdmin of one tenant cannot read or reset another tenant's health.
         var allStates = await circuitBreaker.GetAllHealthStatesAsync(context.RequestAborted);
         var visibleStates = new Dictionary<string, DbtHealthState>(StringComparer.OrdinalIgnoreCase);
         foreach (var (key, state) in allStates)
         {
-            if (!isGlobalAdmin &&
-                (!string.Equals(key.Domain, reqTenant.Value, StringComparison.OrdinalIgnoreCase) ||
-                 !string.Equals(state.Table.Domain, reqTenant.Value, StringComparison.OrdinalIgnoreCase)))
-            {
-                continue;
-            }
-
             visibleStates[key.ToString()] = state;
         }
 
@@ -74,11 +64,10 @@ internal static partial class DbtEndpoints
 
         if (context.Request.Query.TryGetValue("table", out var tableValues) && !string.IsNullOrWhiteSpace(tableValues))
         {
-            if (!TryResolveAuthorizedHealthTable(
+            if (!TryResolveHealthTable(
                     context,
                     requestContext,
                     testTargetMap,
-                    isGlobalAdmin,
                     tableValues,
                     out var tableId,
                     out var errorResult))
@@ -90,8 +79,7 @@ internal static partial class DbtEndpoints
             return Results.NoContent();
         }
 
-        // Intended: reset-all has no tenant filter, so it needs a global governance admin; a tenant-scoped DbtAdmin can only reset a single table of its tenant.
-        // Resetting all health states is a global action reserved to canonical ClusterAdmin.
+        // Intended: resetting all health states is a global action reserved to a global governance admin; a DbtAdmin resets single tables.
         if (!isGlobalAdmin)
         {
             return Results.StatusCode(StatusCodes.Status403Forbidden);
@@ -111,11 +99,10 @@ internal static partial class DbtEndpoints
         return isGlobalAdmin || isDbtAdmin;
     }
 
-    private static bool TryResolveAuthorizedHealthTable(
+    private static bool TryResolveHealthTable(
         HttpContext context,
         IModuleRequestContext requestContext,
         IDbtTestTargetMap? testTargetMap,
-        bool isGlobalAdmin,
         StringValues tableValues,
         out TableIdentifier tableId,
         out IResult? errorResult)
@@ -133,87 +120,32 @@ internal static partial class DbtEndpoints
         }
 
         var tableName = tableValues.ToString().Trim();
-        var hasDatabaseQuery = context.Request.Query.TryGetValue("database", out var dbValues) &&
-                               !string.IsNullOrWhiteSpace(dbValues);
-
-        if (!isGlobalAdmin)
-        {
-            if (hasDatabaseQuery &&
-                (dbValues.Count != 1 ||
-                 !string.Equals(dbValues.ToString().Trim(), reqTenant.Value, StringComparison.OrdinalIgnoreCase)))
-            {
-                errorResult = Results.StatusCode(StatusCodes.Status403Forbidden);
-                return false;
-            }
-
-            if (!TryReadOptionalSingleQueryValue(context, requestContext, "schema", out var hasSchemaQuery, out var requestedSchema, out errorResult))
-            {
-                return false;
-            }
-
-            var effectiveSchema = hasSchemaQuery ? requestedSchema! : "default";
-            if (testTargetMap != null && testTargetMap.TryResolveModel(tableName, out var resolvedId))
-            {
-                if (string.IsNullOrWhiteSpace(resolvedId.Domain) ||
-                    !string.Equals(resolvedId.Domain, reqTenant.Value, StringComparison.OrdinalIgnoreCase))
-                {
-                    errorResult = Results.StatusCode(StatusCodes.Status403Forbidden);
-                    return false;
-                }
-
-                if (!hasSchemaQuery || string.Equals(resolvedId.Schema, effectiveSchema, StringComparison.OrdinalIgnoreCase))
-                {
-                    tableId = resolvedId;
-                    return true;
-                }
-            }
-
-            return TryCreateValidatedTableIdentifier(reqTenant.Value, effectiveSchema, tableName, requestContext, context, out tableId, out errorResult);
-        }
-
-        if (!TryReadOptionalSingleQueryValue(context, requestContext, "database", out hasDatabaseQuery, out var requestedDb, out errorResult) ||
-            !TryReadOptionalSingleQueryValue(context, requestContext, "schema", out var hasGlobalSchema, out var requestedGlobalSchema, out errorResult))
+        if (!TryReadOptionalSingleQueryValue(context, requestContext, "database", out var hasDatabaseQuery, out var requestedDb, out errorResult) ||
+            !TryReadOptionalSingleQueryValue(context, requestContext, "schema", out var hasSchemaQuery, out var requestedSchema, out errorResult))
         {
             return false;
         }
 
-        var targetDb = hasDatabaseQuery ? requestedDb! : reqTenant.Value;
-        var targetSchema = hasGlobalSchema ? requestedGlobalSchema! : "default";
-
-        if (!hasGlobalSchema && testTargetMap != null)
+        var targetSchema = hasSchemaQuery ? requestedSchema! : "default";
+        if (testTargetMap != null &&
+            testTargetMap.TryResolveModel(tableName, out var resolvedId) &&
+            (!hasDatabaseQuery || string.Equals(resolvedId.Domain, requestedDb, StringComparison.OrdinalIgnoreCase)) &&
+            (!hasSchemaQuery || string.Equals(resolvedId.Schema, targetSchema, StringComparison.OrdinalIgnoreCase)))
         {
-            if (hasDatabaseQuery)
-            {
-                if (TenantId.TryParse(targetDb, out var targetTenant) &&
-                    testTargetMap.TryResolveModel(tableName, out var targetResolved) &&
-                    string.Equals(targetResolved.Domain, targetDb, StringComparison.OrdinalIgnoreCase))
-                {
-                    tableId = targetResolved;
-                    return true;
-                }
-
-                if (testTargetMap.TryResolveModel(tableName, out var reqResolved) &&
-                    string.Equals(reqResolved.Domain, targetDb, StringComparison.OrdinalIgnoreCase))
-                {
-                    tableId = reqResolved;
-                    return true;
-                }
-            }
-            else if (testTargetMap.TryResolveModel(tableName, out var resolvedId))
-            {
-                tableId = resolvedId;
-                return true;
-            }
-        }
-        else if (!hasDatabaseQuery && hasGlobalSchema && testTargetMap != null &&
-                 testTargetMap.TryResolveModel(tableName, out var schemaResolved) &&
-                 string.Equals(schemaResolved.Schema, targetSchema, StringComparison.OrdinalIgnoreCase))
-        {
-            tableId = schemaResolved;
+            tableId = resolvedId;
             return true;
         }
 
-        return TryCreateValidatedTableIdentifier(targetDb, targetSchema, tableName, requestContext, context, out tableId, out errorResult);
+        if (!hasDatabaseQuery)
+        {
+            errorResult = requestContext.BadRequest(
+                "INVALID_QUERY_PARAMETER",
+                "Query parameter 'database' is required for a table that is not a known dbt model.",
+                context);
+            return false;
+        }
+
+        return TryCreateValidatedTableIdentifier(requestedDb!, targetSchema, tableName, requestContext, context, out tableId, out errorResult);
     }
 
     private static bool TryReadOptionalSingleQueryValue(

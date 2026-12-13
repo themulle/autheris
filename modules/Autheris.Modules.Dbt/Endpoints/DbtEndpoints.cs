@@ -41,7 +41,7 @@ internal static partial class DbtEndpoints
     internal sealed record DbtProposalDecisionRequest(string? Action);
 
     /// <summary>
-    /// Decides a proposal. dbt proposals carry no tenant and change global masking metadata, so only the canonical ClusterAdmin may decide
+    /// Decides a proposal. dbt proposals change global masking metadata, so only a global governance administrator may decide
     /// (APPROVE and REJECT share the gate); the body is read and the action parsed only afterwards.
     /// </summary>
     internal static async Task<IResult> HandleProposalDecisionAsync(
@@ -146,8 +146,7 @@ internal static partial class DbtEndpoints
 
             var yaml = await exposurePublisher.GenerateExposuresYamlAsync(context.RequestAborted);
             return Results.Content(yaml, "text/yaml; charset=utf-8");
-        })
-          .WithModuleAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
+        }).WithModuleAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
 
         app.MapGet("/proposals", ListProposalsAsync)
           .WithModuleAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
@@ -198,13 +197,7 @@ internal static partial class DbtEndpoints
         app.MapPost("/semantic-manifest", HandleImportSemanticManifestAsync)
           .WithModuleRequestBodyLimit(10 * 1024 * 1024)
           .WithModuleAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
-
     }
-
-    private const string ImportsIntoRequestTenant = "Imports the dbt artifact into the catalog of the request tenant.";
-    private const string DbtStateIsGlobal = "The dbt exposures and proposals are global state that carries no tenant.";
-    private const string HealthIsCrossTenant =
-        "A global governance administrator reads and resets the dbt health of every tenant; other callers are confined to the request tenant by the handler.";
 
     private const int MaxAuditedCreatedTables = 100;
     private const int MaxAuditedWarnings = 50;
@@ -225,8 +218,7 @@ internal static partial class DbtEndpoints
     {
         var gate = limiter ?? IngestionConcurrencyLimiter;
         var timeout = waitTimeout ?? IngestionAcquireTimeout;
-        // Intended: the concurrency cap is process-wide, not per tenant. A busy gateway answers 429 instead of queueing manifests in memory.
-        // That one tenant can use the whole cap is an accepted limitation.
+        // Intended: the concurrency cap is process-wide. A busy gateway answers 429 instead of queueing manifests in memory.
         if (!await gate.WaitAsync(timeout, context.RequestAborted).ConfigureAwait(false))
         {
             return requestContext.Problem(
@@ -399,14 +391,14 @@ internal static partial class DbtEndpoints
         }
 
         // The direct governance import writes masking rules, sensitivities, virtual filters and access profiles; the DbtAdmin
-        // role alone (manifest / run-results automation) does not authorize it. Canonical ClusterAdmin only (OD-9).
+        // role alone (manifest / run-results automation) does not authorize it. Global governance administrators only (OD-9).
         if (!requestContext.IsGlobalGovernanceAdmin(context.User))
         {
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }
 
         // Virtual filters and access profiles are saved as the calling user (never as the sync, so the approval workflow
-        // applies) in the server-resolved request tenant; only a canonical ClusterAdmin may import into another tenant.
+        // applies).
         Autheris.Domain.Security.SecurityPrincipalContext security;
         try
         {
@@ -420,6 +412,7 @@ internal static partial class DbtEndpoints
 
         var caller = new DbtGovernanceImportCaller(
             new VirtualFilterActor(security.UserSid, IsSync: false, context.User?.GetUserIdentifiers()),
+            IsGatewayAdmin: GatewayAdminPolicy.IsGatewayAdmin(context.User),
             IsGovernanceAdmin: requestContext.IsGlobalGovernanceAdmin(context.User));
 
         var maxManifestBytes = DbtPayloadStreamHelper.ResolveMaxManifestBytes(context);
@@ -507,9 +500,9 @@ internal static partial class DbtEndpoints
 
         // Review E-7: this endpoint changes global state (metadata, quarantine); a DataOwner role is not enough because
         // it carries no table ownership here. Only global governance administrators or the dedicated DbtAdmin role.
-        var isCanonicalClusterAdmin = requestContext.IsCanonicalClusterAdmin(context.User);
+        var isGatewayAdmin = GatewayAdminPolicy.IsGatewayAdmin(context.User);
         var isPrivileged = RoleEvaluator.HasRole(context.User, GatewayRole.GovernanceAdmin) ||
-                           isCanonicalClusterAdmin ||
+                           isGatewayAdmin ||
                            context.User.IsInRole("DbtAdmin");
         if (!isPrivileged)
         {
@@ -538,7 +531,7 @@ internal static partial class DbtEndpoints
                 context);
         }
 
-        if (rebindOrphaned && !isCanonicalClusterAdmin)
+        if (rebindOrphaned && !isGatewayAdmin)
         {
             if (context.Features.Get<AuditContext>() is { } deniedAudit)
             {
@@ -586,8 +579,9 @@ internal static partial class DbtEndpoints
 
         var caller = new DbtGovernanceImportCaller(
             new VirtualFilterActor(security.UserSid, IsSync: false, context.User?.GetUserIdentifiers()),
-            requestContext.IsGlobalGovernanceAdmin(context.User),
-            RoleEvaluator.HasRole(context.User, GatewayRole.GovernanceAdmin),
+            IsGatewayAdmin: isGatewayAdmin,
+            IsGovernanceAdmin: requestContext.IsGlobalGovernanceAdmin(context.User),
+            IsDataOwner: RoleEvaluator.HasRole(context.User, GatewayRole.GovernanceAdmin),
             RebindOrphaned: rebindOrphaned,
             UpdateDisplayNames: updateDisplayNames,
             DeactivateOrphaned: deactivateOrphaned);
@@ -673,21 +667,18 @@ internal static partial class DbtEndpoints
     internal static async Task<IResult> HandleImportSemanticManifestAsync(
         HttpContext context,
         IModuleRequestContext requestContext,
-        [FromServices] IDbtSemanticManifestIngestionService ingestionService,
-        [FromServices] SemanticCatalogScope semanticTenancy)
+        [FromServices] IDbtSemanticManifestIngestionService ingestionService)
     {
         var isPrivileged = RoleEvaluator.HasRole(context.User, GatewayRole.GovernanceAdmin) ||
-                           requestContext.IsCanonicalClusterAdmin(context.User) ||
+                           GatewayAdminPolicy.IsGatewayAdmin(context.User) ||
                            context.User.IsInRole("DbtAdmin");
         if (!isPrivileged)
         {
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }
 
-        // M-1 / A1-3: the import tenant is the server-resolved request tenant only (never a body or query value). A caller without
-        // catalog standing (no SID in either mode, no tenant claim in Multi) cannot import; the catalog additionally rejects the
-        // legacy tenant id in Multi.
-        if (semanticTenancy.ResolveCallerTenant(context.User) is null)
+        // M-1 / A1-3: a caller without catalog standing (no SID) cannot import.
+        if (!SemanticCatalogScope.HasStanding(context.User))
         {
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }
@@ -701,6 +692,7 @@ internal static partial class DbtEndpoints
         {
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }
+
         var caller = ProductAuthorityService.ForRestRoute(
             security.UserSid,
             security.HasRole(GatewayRole.DataProductAdmin),

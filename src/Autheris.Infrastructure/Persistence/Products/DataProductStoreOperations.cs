@@ -7,13 +7,11 @@ using System.Data.Common;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Products;
-using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Infrastructure.Persistence.Dialects;
 
 internal static class DataProductStoreOperations
 {
-
     public static async Task<DataProduct?> GetAsync(GovernanceRepository repo, string schema, string name, CancellationToken ct)
     {
         await using var conn = await repo.OpenConnectionAsync(ct).ConfigureAwait(false);
@@ -28,7 +26,6 @@ internal static class DataProductStoreOperations
         }
         await using var conn = await repo.OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var cmd = repo.CreateProductCommand(conn, null, DataProductStoreSql.GetByIdSql);
-        cmd.AddBound("@tenant_id", scoped.Value);
         cmd.AddBound("@id", productId.ToString("D"));
         await using var r = await repo.ExecuteReaderAsync(cmd, "Governance.Products.GetById", ct).ConfigureAwait(false);
         return await r.ReadAsync(ct).ConfigureAwait(false) ? DataProductStoreSql.ReadProduct(r) : null;
@@ -47,7 +44,6 @@ internal static class DataProductStoreOperations
         var (afterSchema, afterName) = SplitKey(afterKey);
         await using var conn = await repo.OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var cmd = repo.CreateProductCommand(conn, null, repo.Dialect is PostgreSqlGovernanceDialect ? DataProductStoreSql.ListPgSql : DataProductStoreSql.ListSsSql);
-        cmd.AddBound("@tenant_id", scoped.Value);
         cmd.AddBound("@after_schema", afterSchema);
         cmd.AddBound("@after_name", afterName);
         cmd.AddBound("@limit", Math.Clamp(limit, 1, 200), DbType.Int32);
@@ -65,7 +61,6 @@ internal static class DataProductStoreOperations
     {
         await using var conn = await repo.OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var cmd = repo.CreateProductCommand(conn, null, repo.Dialect is PostgreSqlGovernanceDialect ? DataProductStoreSql.ListScheduledPgSql : DataProductStoreSql.ListScheduledSsSql);
-        cmd.AddBound("@after_tenant", after?.Tenant.Value ?? string.Empty);
         cmd.AddBound("@after_schema", after?.Schema ?? string.Empty);
         cmd.AddBound("@after_name", after?.Name ?? string.Empty);
         cmd.AddBound("@limit", Math.Clamp(limit, 1, 200), DbType.Int32);
@@ -73,7 +68,7 @@ internal static class DataProductStoreOperations
         var items = new List<DataProduct>();
         while (await r.ReadAsync(ct).ConfigureAwait(false))
         {
-            items.Add(DataProductStoreSql.ReadProduct(r, 1));
+            items.Add(DataProductStoreSql.ReadProduct(r));
         }
 
         return items;
@@ -92,7 +87,6 @@ internal static class DataProductStoreOperations
 
     public static Task<ProductWriteOutcome> CreateAsync(GovernanceRepository repo, DataProduct product, DataProductVersion first, CancellationToken ct)
     {
-        Tenant(GovernanceTable.DataProducts);
         return RunInTxAsync(repo, async (conn, tx) =>
         {
             try
@@ -116,7 +110,6 @@ internal static class DataProductStoreOperations
 
     public static Task<ProductWriteOutcome> ReplaceAsync(GovernanceRepository repo, DataProduct product, int expectedVersion, DataProductVersion? revision, CancellationToken ct)
     {
-        Tenant(GovernanceTable.DataProducts);
         return RunInTxAsync(repo, async (conn, tx) =>
         {
             int affected;
@@ -155,7 +148,6 @@ internal static class DataProductStoreOperations
     {
         await using var conn = await repo.OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var cmd = repo.CreateProductCommand(conn, null, DataProductStoreSql.SelectVersionsSql);
-        cmd.AddBound("@tenant_id", scoped.Value);
         cmd.AddBound("@product_id", productId.ToString("D"));
         await using var r = await repo.ExecuteReaderAsync(cmd, "Governance.Products.GetVersions", ct).ConfigureAwait(false);
         var items = new List<DataProductVersion>();
@@ -174,7 +166,6 @@ internal static class DataProductStoreOperations
             int affected;
             await using (var cmd = repo.CreateProductCommand(conn, tx, DataProductStoreSql.DeleteCreatedSql))
             {
-                cmd.AddBound("@tenant_id", scoped.Value);
                 cmd.AddBound("@id", productId.ToString("D"));
                 cmd.AddBound("@expected_version", expectedVersion, DbType.Int32);
                 affected = await repo.ExecuteNonQueryAsync(cmd, "Governance.Products.DeleteCreated", ct).ConfigureAwait(false);
@@ -187,7 +178,6 @@ internal static class DataProductStoreOperations
 
             await using (var vcmd = repo.CreateProductCommand(conn, tx, DataProductStoreSql.DeleteAllVersionsSql))
             {
-                vcmd.AddBound("@tenant_id", scoped.Value);
                 vcmd.AddBound("@product_id", productId.ToString("D"));
                 await repo.ExecuteNonQueryAsync(vcmd, "Governance.Products.DeleteCreatedVersions", ct).ConfigureAwait(false);
             }
@@ -203,7 +193,7 @@ internal static class DataProductStoreOperations
             int affected;
             await using (var cmd = repo.CreateProductCommand(conn, tx, DataProductStoreSql.UpdateSql))
             {
-                DataProductStoreSql.BindProduct(cmd, previous with { });
+                DataProductStoreSql.BindProduct(cmd, previous);
                 cmd.AddBound("@expected_version", expectedVersion, DbType.Int32);
                 affected = await repo.ExecuteNonQueryAsync(cmd, "Governance.Products.RevertReplaced", ct).ConfigureAwait(false);
             }
@@ -216,7 +206,6 @@ internal static class DataProductStoreOperations
             if (removeVersion is { } versionToDelete)
             {
                 await using var vcmd = repo.CreateProductCommand(conn, tx, DataProductStoreSql.DeleteSingleVersionSql);
-                vcmd.AddBound("@tenant_id", scoped.Value);
                 vcmd.AddBound("@product_id", previous.Id.ToString("D"));
                 vcmd.AddBound("@version", versionToDelete, DbType.Int32);
                 await repo.ExecuteNonQueryAsync(vcmd, "Governance.Products.DeleteRevertedVersion", ct).ConfigureAwait(false);

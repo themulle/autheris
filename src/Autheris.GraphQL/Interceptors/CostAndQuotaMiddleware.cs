@@ -488,7 +488,7 @@ public sealed partial class CostAndQuotaMiddleware
 
         if (admission.Outcome == QueryCostOutcome.OverCost)
         {
-            TryRecordQuotaDenialUsage(services, httpContext, principal, doc, UsageOutcome.DenyCost, calculatedCost);
+            TryRecordQuotaDenialUsage(services, principal, doc, UsageOutcome.DenyCost, calculatedCost);
 
             var error = ErrorBuilder.New()
                 .SetMessage($"The query cost ({calculatedCost}) exceeds the limit of {admission.MaxAllowedCost}. Nested list fields require 'first' (e.g. first: 10) or lower pagination limits to bound query cost within budget.")
@@ -504,7 +504,7 @@ public sealed partial class CostAndQuotaMiddleware
 
         if (admission.Outcome == QueryCostOutcome.QuotaExhausted)
         {
-            TryRecordQuotaDenialUsage(services, httpContext, principal, doc, UsageOutcome.DenyRateLimit, calculatedCost);
+            TryRecordQuotaDenialUsage(services, principal, doc, UsageOutcome.DenyRateLimit, calculatedCost);
 
             var errorBuilder = ErrorBuilder.New()
                 .SetMessage("Rate limit exceeded. Wait until the next time window.")
@@ -927,19 +927,12 @@ public sealed partial class CostAndQuotaMiddleware
 
     private static void TryRecordQuotaDenialUsage(
         IServiceProvider? services,
-        HttpContext httpContext,
         ClaimsPrincipal? principal,
         DocumentNode? doc,
         UsageOutcome outcome,
         int calculatedCost)
     {
         if (services?.GetService<IUsageRecorder>() is not { } usageRecorder) return;
-
-        if (tenantId is not { Value: not null } validTenant)
-        {
-            UsageDiagnostics.UnattributedCounter.Add(1);
-            return;
-        }
 
         usageRecorder.Record(
             new UsageFact(ExtractTableFromDocument(doc), string.Empty, outcome, 0, false, calculatedCost, Array.Empty<GrantRef>(), default),

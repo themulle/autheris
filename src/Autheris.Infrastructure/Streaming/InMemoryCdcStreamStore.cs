@@ -135,7 +135,7 @@ public sealed class InMemoryCdcStreamStore : ICdcStreamStore, ICdcStreamKeyStore
                 }
                 else
                 {
-                    s.Images[fp] = new CdcRowImageRecord((byte[])w.KeyFingerprint.Clone(), w.TenantScope, w.Image, w.Offset);
+                    s.Images[fp] = new CdcRowImageRecord((byte[])w.KeyFingerprint.Clone(), w.Image, w.Offset);
                 }
             }
         }

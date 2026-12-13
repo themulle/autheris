@@ -279,14 +279,14 @@ public partial class GovernanceRepository : ICdcStreamStore
                        (SELECT source, domain_name, schema_name, table_name FROM %streams% WHERE stream_id = @id)");
         private readonly string _producerTokenSql = Resolve(sqlServer, "SELECT producer_fencing_token FROM %streams% WHERE stream_id = @id");
         private readonly string _insertEventsSql = Resolve(sqlServer, @"INSERT INTO %events%
-            (stream_id, event_offset, change_version, kind, operation, tenant_scope, tenant_id, prior_tenant_id, dek_id, payload, produced_ms) VALUES %rows%");
+            (stream_id, event_offset, change_version, kind, operation, dek_id, payload, produced_ms) VALUES %rows%");
         private readonly string _deleteImagesByFpSql = Resolve(sqlServer, "DELETE FROM %images% WHERE stream_id = @sid AND key_fingerprint IN (%in%)");
-        private readonly string _insertImagesSql = Resolve(sqlServer, "INSERT INTO %images% (stream_id, key_fingerprint, tenant_scope, tenant_id, dek_id, image, event_offset, updated_ms) VALUES %rows%");
-        private readonly string _getRowImagesSql = Resolve(sqlServer, @"SELECT key_fingerprint, tenant_scope, tenant_id, dek_id, image, event_offset FROM %images%
+        private readonly string _insertImagesSql = Resolve(sqlServer, "INSERT INTO %images% (stream_id, key_fingerprint, dek_id, image, event_offset, updated_ms) VALUES %rows%");
+        private readonly string _getRowImagesSql = Resolve(sqlServer, @"SELECT key_fingerprint, dek_id, image, event_offset FROM %images%
             WHERE stream_id = @sid AND key_fingerprint IN (%in%)");
         private readonly string _readEventsSql = Resolve(sqlServer, sqlServer
-            ? "SELECT TOP (@take) event_offset, change_version, kind, operation, tenant_scope, tenant_id, prior_tenant_id, dek_id, payload, produced_ms FROM %events% WHERE stream_id = @sid AND event_offset >= @from ORDER BY event_offset"
-            : "SELECT event_offset, change_version, kind, operation, tenant_scope, tenant_id, prior_tenant_id, dek_id, payload, produced_ms FROM %events% WHERE stream_id = @sid AND event_offset >= @from ORDER BY event_offset LIMIT @take");
+            ? "SELECT TOP (@take) event_offset, change_version, kind, operation, dek_id, payload, produced_ms FROM %events% WHERE stream_id = @sid AND event_offset >= @from ORDER BY event_offset"
+            : "SELECT event_offset, change_version, kind, operation, dek_id, payload, produced_ms FROM %events% WHERE stream_id = @sid AND event_offset >= @from ORDER BY event_offset LIMIT @take");
         private readonly string _readBoundsSql = Resolve(sqlServer, "SELECT tail_offset, head_offset FROM %streams% WHERE stream_id = @id");
         private readonly string _purgeFenceSql = Resolve(sqlServer, "UPDATE %streams% SET retention_fencing_token = @token, updated_ms = @now WHERE stream_id = @id AND retention_fencing_token <= @token");
         private readonly string _purgeExistsSql = Resolve(sqlServer, "SELECT 1 FROM %streams% WHERE stream_id = @id");
@@ -493,15 +493,12 @@ public partial class GovernanceRepository : ICdcStreamStore
                 P(cmd, "@ver" + n, e.ChangeVersion);
                 P(cmd, "@kind" + n, (int)e.Kind);
                 P(cmd, "@op" + n, e.Operation is { } op ? (int)op : null);
-                P(cmd, "@scope" + n, (int)e.TenantScope);
-                P(cmd, "@tenant" + n, e.TenantId);
-                P(cmd, "@prior" + n, e.PriorTenantId);
                 P(cmd, "@dek" + n, e.Payload.DekId);
                 P(cmd, "@payload" + n, e.Payload.Data);
                 P(cmd, "@prod" + n, Ms(e.ProducedAt));
             }
 
-            cmd.CommandText = cmd.CommandText.Replace("%rows%", Rows(events.Count, "(@sid{n}, @off{n}, @ver{n}, @kind{n}, @op{n}, @scope{n}, @tenant{n}, @prior{n}, @dek{n}, @payload{n}, @prod{n})"), StringComparison.Ordinal);
+            cmd.CommandText = cmd.CommandText.Replace("%rows%", Rows(events.Count, "(@sid{n}, @off{n}, @ver{n}, @kind{n}, @op{n}, @dek{n}, @payload{n}, @prod{n})"), StringComparison.Ordinal);
             await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }
 
@@ -542,14 +539,12 @@ public partial class GovernanceRepository : ICdcStreamStore
                     var w = chunk[j];
                     var n = j.ToString(CultureInfo.InvariantCulture);
                     P(cmd, "@fp" + n, w.KeyFingerprint);
-                    P(cmd, "@scope" + n, (int)w.TenantScope);
-                    P(cmd, "@tenant" + n, w.TenantId);
                     P(cmd, "@dek" + n, w.Image!.DekId);
                     P(cmd, "@img" + n, w.Image.Data);
                     P(cmd, "@off" + n, w.Offset);
                 }
 
-                cmd.CommandText = cmd.CommandText.Replace("%rows%", Rows(chunk.Count, "(@sid, @fp{n}, @scope{n}, @tenant{n}, @dek{n}, @img{n}, @off{n}, @now)"), StringComparison.Ordinal);
+                cmd.CommandText = cmd.CommandText.Replace("%rows%", Rows(chunk.Count, "(@sid, @fp{n}, @dek{n}, @img{n}, @off{n}, @now)"), StringComparison.Ordinal);
                 await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
             }
         }
@@ -570,7 +565,7 @@ public partial class GovernanceRepository : ICdcStreamStore
                 await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
                 while (await r.ReadAsync(ct).ConfigureAwait(false))
                 {
-                    result.Add(new CdcRowImageRecord(B(r, 0), (CdcTenantScope)(int)L(r, 1), new CdcProtectedBlob(r.GetString(3), B(r, 4)), L(r, 5)));
+                    result.Add(new CdcRowImageRecord(B(r, 0), new CdcProtectedBlob(r.GetString(1), B(r, 2)), L(r, 3)));
                 }
             }
 
@@ -596,8 +591,8 @@ public partial class GovernanceRepository : ICdcStreamStore
                 while (await r.ReadAsync(ct).ConfigureAwait(false))
                 {
                     events.Add(new CdcStreamEventRecord(id, L(r, 0), L(r, 1), (CdcStreamEventKind)(int)L(r, 2),
-                        r.IsDBNull(3) ? null : (CdcOperation)(int)L(r, 3), (CdcTenantScope)(int)L(r, 4), S(r, 6),
-                        new CdcProtectedBlob(r.GetString(7), B(r, 8)), DateTimeOffset.FromUnixTimeMilliseconds(L(r, 9))));
+                        r.IsDBNull(3) ? null : (CdcOperation)(int)L(r, 3),
+                        new CdcProtectedBlob(r.GetString(4), B(r, 5)), DateTimeOffset.FromUnixTimeMilliseconds(L(r, 6))));
                 }
             }
 

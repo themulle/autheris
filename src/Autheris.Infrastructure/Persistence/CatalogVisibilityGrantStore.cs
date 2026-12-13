@@ -16,7 +16,7 @@ namespace Autheris.Infrastructure.Persistence;
 
 /// <summary>
 /// Dialect-neutral persistence store for container-scoped <see cref="CatalogVisibilityGrant"/> records.
-/// Always requires a validated tenant id and never writes into <c>CONSENTS</c>.
+/// Never writes into <c>CONSENTS</c>.
 /// </summary>
 public sealed class CatalogVisibilityGrantStore(
     IGovernanceSqlDialect dialect,
@@ -30,52 +30,52 @@ public sealed class CatalogVisibilityGrantStore(
     private const string SsTable = "dbo.CATALOG_VISIBILITY_GRANTS";
 
     private const string InsertPgSql =
-        "INSERT INTO " + PgTable + " (id, tenant_id, container_kind, container_id, grantee_type, grantee_sid, grantee_sid_norm, valid_from, valid_to, granted_by_sid, approver_capacity, request_id, is_revoked, revoked_by_sid, revoked_at, revoke_reason, created_at) " +
-        "VALUES (@id, @tenantId, @containerKind, @containerId, @granteeType, @granteeSid, @granteeSidNorm, @validFrom, @validTo, @grantedBySid, @approverCapacity, @requestId, FALSE, NULL, NULL, NULL, @createdAt)";
+        "INSERT INTO " + PgTable + " (id, container_kind, container_id, grantee_type, grantee_sid, grantee_sid_norm, valid_from, valid_to, granted_by_sid, approver_capacity, request_id, is_revoked, revoked_by_sid, revoked_at, revoke_reason, created_at) " +
+        "VALUES (@id, @containerKind, @containerId, @granteeType, @granteeSid, @granteeSidNorm, @validFrom, @validTo, @grantedBySid, @approverCapacity, @requestId, FALSE, NULL, NULL, NULL, @createdAt)";
 
     private const string InsertSsSql =
-        "INSERT INTO " + SsTable + " (id, tenant_id, container_kind, container_id, grantee_type, grantee_sid, grantee_sid_norm, valid_from, valid_to, granted_by_sid, approver_capacity, request_id, is_revoked, revoked_by_sid, revoked_at, revoke_reason, created_at) " +
-        "VALUES (@id, @tenantId, @containerKind, @containerId, @granteeType, @granteeSid, @granteeSidNorm, @validFrom, @validTo, @grantedBySid, @approverCapacity, @requestId, 0, NULL, NULL, NULL, @createdAt)";
+        "INSERT INTO " + SsTable + " (id, container_kind, container_id, grantee_type, grantee_sid, grantee_sid_norm, valid_from, valid_to, granted_by_sid, approver_capacity, request_id, is_revoked, revoked_by_sid, revoked_at, revoke_reason, created_at) " +
+        "VALUES (@id, @containerKind, @containerId, @granteeType, @granteeSid, @granteeSidNorm, @validFrom, @validTo, @grantedBySid, @approverCapacity, @requestId, 0, NULL, NULL, NULL, @createdAt)";
 
     private const string SelectColumns =
-        "SELECT id, tenant_id, container_kind, container_id, grantee_type, grantee_sid, valid_from, valid_to, granted_by_sid, approver_capacity, request_id, is_revoked, revoked_by_sid, revoked_at, revoke_reason, created_at FROM ";
+        "SELECT id, container_kind, container_id, grantee_type, grantee_sid, valid_from, valid_to, granted_by_sid, approver_capacity, request_id, is_revoked, revoked_by_sid, revoked_at, revoke_reason, created_at FROM ";
 
-    private const string GetByIdPgSql = SelectColumns + PgTable + " WHERE tenant_id = @tenantId AND id = @id";
-    private const string GetByIdSsSql = SelectColumns + SsTable + " WHERE tenant_id = @tenantId AND id = @id";
+    private const string GetByIdPgSql = SelectColumns + PgTable + " WHERE id = @id";
+    private const string GetByIdSsSql = SelectColumns + SsTable + " WHERE id = @id";
 
     private const string RevokePgSql =
         "UPDATE " + PgTable + " SET is_revoked = TRUE, revoked_by_sid = @revokedBy, revoked_at = @revokedAt, revoke_reason = @reason " +
-        "WHERE tenant_id = @tenantId AND id = @id AND is_revoked = FALSE";
+        "WHERE id = @id AND is_revoked = FALSE";
 
     private const string RevokeSsSql =
         "UPDATE " + SsTable + " SET is_revoked = 1, revoked_by_sid = @revokedBy, revoked_at = @revokedAt, revoke_reason = @reason " +
-        "WHERE tenant_id = @tenantId AND id = @id AND is_revoked = 0";
+        "WHERE id = @id AND is_revoked = 0";
 
     private const string RevokeForSubjectsPrefixPgSql =
         "UPDATE " + PgTable + " SET is_revoked = TRUE, revoked_by_sid = @revokedBy, revoked_at = @revokedAt, revoke_reason = @reason " +
-        "WHERE tenant_id = @tenantId AND is_revoked = FALSE AND grantee_sid_norm IN (";
+        "WHERE is_revoked = FALSE AND grantee_sid_norm IN (";
 
     private const string RevokeForSubjectsPrefixSsSql =
         "UPDATE " + SsTable + " SET is_revoked = 1, revoked_by_sid = @revokedBy, revoked_at = @revokedAt, revoke_reason = @reason " +
-        "WHERE tenant_id = @tenantId AND is_revoked = 0 AND grantee_sid_norm IN (";
+        "WHERE is_revoked = 0 AND grantee_sid_norm IN (";
 
     private const string ListActivePrefixPgSql =
-        SelectColumns + PgTable + " WHERE tenant_id = @tenantId AND is_revoked = FALSE AND valid_from <= @atTime AND (valid_to IS NULL OR valid_to > @atTime) AND grantee_sid_norm IN (";
+        SelectColumns + PgTable + " WHERE is_revoked = FALSE AND valid_from <= @atTime AND (valid_to IS NULL OR valid_to > @atTime) AND grantee_sid_norm IN (";
 
     private const string ListActivePrefixSsSql =
-        SelectColumns + SsTable + " WHERE tenant_id = @tenantId AND is_revoked = 0 AND valid_from <= @atTime AND (valid_to IS NULL OR valid_to > @atTime) AND grantee_sid_norm IN (";
+        SelectColumns + SsTable + " WHERE is_revoked = 0 AND valid_from <= @atTime AND (valid_to IS NULL OR valid_to > @atTime) AND grantee_sid_norm IN (";
 
     private const string ListDeprovisionPrefixPgSql =
-        SelectColumns + PgTable + " WHERE tenant_id = @tenantId AND is_revoked = FALSE AND (valid_to IS NULL OR valid_to > @atTime) AND grantee_sid_norm IN (";
+        SelectColumns + PgTable + " WHERE is_revoked = FALSE AND (valid_to IS NULL OR valid_to > @atTime) AND grantee_sid_norm IN (";
 
     private const string ListDeprovisionPrefixSsSql =
-        SelectColumns + SsTable + " WHERE tenant_id = @tenantId AND is_revoked = 0 AND (valid_to IS NULL OR valid_to > @atTime) AND grantee_sid_norm IN (";
+        SelectColumns + SsTable + " WHERE is_revoked = 0 AND (valid_to IS NULL OR valid_to > @atTime) AND grantee_sid_norm IN (";
 
     private const string ListByContainerPgSql =
-        SelectColumns + PgTable + " WHERE tenant_id = @tenantId AND container_kind = @containerKind AND container_id = @containerId";
+        SelectColumns + PgTable + " WHERE container_kind = @containerKind AND container_id = @containerId";
 
     private const string ListByContainerSsSql =
-        SelectColumns + SsTable + " WHERE tenant_id = @tenantId AND container_kind = @containerKind AND container_id = @containerId";
+        SelectColumns + SsTable + " WHERE container_kind = @containerKind AND container_id = @containerId";
 
     private readonly IGovernanceSqlDialect _dialect = dialect ?? throw new ArgumentNullException(nameof(dialect));
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
@@ -125,7 +125,6 @@ public sealed class CatalogVisibilityGrantStore(
             cmd.Transaction = tx;
             cmd.CommandText = IsSqlServer ? InsertSsSql : InsertPgSql;
             cmd.AddBound("@id", persisted.Id.ToString("D"));
-            cmd.AddBound("@tenantId", tenantIdStr);
             cmd.AddBound("@containerKind", persisted.ContainerKind.ToSqlString());
             cmd.AddBound("@containerId", persisted.ContainerId.ToString("D"));
             cmd.AddBound("@granteeType", PersistedVocabularies.GranteeType.ToStored(persisted.GranteeType));
@@ -154,7 +153,6 @@ public sealed class CatalogVisibilityGrantStore(
         await using var conn = await OpenAsync(ct).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = IsSqlServer ? GetByIdSsSql : GetByIdPgSql;
-        cmd.AddBound("@tenantId", tenantIdStr);
         cmd.AddBound("@id", grantId.ToString("D"));
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         return await reader.ReadAsync(ct).ConfigureAwait(false) ? ReadRow(reader) : null;
@@ -185,7 +183,7 @@ public sealed class CatalogVisibilityGrantStore(
 
     /// <summary>
     /// Revokes inside a transaction the caller owns (for example together with its audit entry); the caller commits and then
-    /// calls <see cref="NotifyRevokedAsync"/>. Returns whether a row changed and the bumped tenant epoch.
+    /// calls <see cref="NotifyRevokedAsync"/>. Returns whether a row changed and the bumped governance epoch.
     /// </summary>
     internal Task<(bool Revoked, long Epoch)> RevokeInTransactionAsync(
         DbConnection conn,
@@ -210,7 +208,6 @@ public sealed class CatalogVisibilityGrantStore(
         await using var cmd = conn.CreateCommand();
         cmd.Transaction = tx;
         cmd.CommandText = IsSqlServer ? RevokeSsSql : RevokePgSql;
-        cmd.AddBound("@tenantId", tenantIdStr);
         cmd.AddBound("@id", grantId.ToString("D"));
         cmd.AddBound("@revokedBy", revokedBySid.Value);
         cmd.AddBound("@revokedAt", now, DbType.DateTimeOffset);
@@ -252,7 +249,6 @@ public sealed class CatalogVisibilityGrantStore(
                 cmd.Transaction = tx;
                 var inClause = BindSubjectInClause(cmd, batch);
                 cmd.CommandText = (IsSqlServer ? RevokeForSubjectsPrefixSsSql : RevokeForSubjectsPrefixPgSql) + inClause + ")";
-                cmd.AddBound("@tenantId", tenantIdStr);
                 cmd.AddBound("@revokedBy", revokedBySid.Value);
                 cmd.AddBound("@revokedAt", now, DbType.DateTimeOffset);
                 cmd.AddBound("@reason", reason.Trim());
@@ -313,7 +309,6 @@ public sealed class CatalogVisibilityGrantStore(
             await using var cmd = conn.CreateCommand();
             var inClause = BindSubjectInClause(cmd, batch);
             cmd.CommandText = prefix + inClause + ") ORDER BY created_at DESC, id";
-            cmd.AddBound("@tenantId", tenantIdStr);
             cmd.AddBound("@atTime", utcAt, DbType.DateTimeOffset);
             await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
             while (await reader.ReadAsync(ct).ConfigureAwait(false))
@@ -353,7 +348,6 @@ public sealed class CatalogVisibilityGrantStore(
         }
 
         cmd.CommandText = sql + " ORDER BY created_at DESC, id";
-        cmd.AddBound("@tenantId", tenantIdStr);
         cmd.AddBound("@containerKind", containerKind.ToSqlString());
         cmd.AddBound("@containerId", containerId.ToString("D"));
 
@@ -385,12 +379,12 @@ public sealed class CatalogVisibilityGrantStore(
 
     private static CatalogVisibilityGrant ReadRow(DbDataReader reader)
     {
-        var kindRaw = reader.GetString(2);
+        var kindRaw = reader.GetString(1);
         // Persisted vocabularies are read exactly; an unknown value fails closed instead of defaulting to a kind or capacity.
         var kind = ConsentWorkflowSqlMapping.TryParseStoredContainerKind(kindRaw, out var parsedKind)
             ? parsedKind
             : throw new Autheris.Domain.Exceptions.StoredValueIntegrityException("catalog_visibility_grants.container_kind");
-        var capRaw = reader.GetString(9);
+        var capRaw = reader.GetString(8);
         var capacity = ConsentWorkflowSqlMapping.TryParseApproverCapacity(capRaw, out var parsedCap)
             ? parsedCap
             : throw new Autheris.Domain.Exceptions.StoredValueIntegrityException("catalog_visibility_grants.approver_capacity");
@@ -399,19 +393,19 @@ public sealed class CatalogVisibilityGrantStore(
         {
             Id = Guid.Parse(reader.GetString(0)),
             ContainerKind = kind,
-            ContainerId = Guid.Parse(reader.GetString(3)),
-            GranteeType = PersistedVocabularies.GranteeType.FromStored(reader.GetString(4)),
-            GranteeSid = new Sid(reader.GetString(5)),
-            ValidFrom = ConsentWorkflowSql.ReadOptionalTimestamp(reader, 6) ?? DateTimeOffset.MinValue,
-            ValidTo = ConsentWorkflowSql.ReadOptionalTimestamp(reader, 7),
-            GrantedBySid = new Sid(reader.GetString(8)),
+            ContainerId = Guid.Parse(reader.GetString(2)),
+            GranteeType = PersistedVocabularies.GranteeType.FromStored(reader.GetString(3)),
+            GranteeSid = new Sid(reader.GetString(4)),
+            ValidFrom = ConsentWorkflowSql.ReadOptionalTimestamp(reader, 5) ?? DateTimeOffset.MinValue,
+            ValidTo = ConsentWorkflowSql.ReadOptionalTimestamp(reader, 6),
+            GrantedBySid = new Sid(reader.GetString(7)),
             ApproverCapacity = capacity,
-            RequestId = ConsentWorkflowSql.ReadOptionalGuid(reader, 10),
-            IsRevoked = ConsentWorkflowSql.ReadBooleanOrFalse(reader, 11),
-            RevokedBySid = ConsentWorkflowSql.ReadOptionalSid(reader, 12),
-            RevokedAt = ConsentWorkflowSql.ReadOptionalTimestamp(reader, 13),
-            RevokeReason = ConsentWorkflowSql.ReadOptionalString(reader, 14),
-            CreatedAt = ConsentWorkflowSql.ReadOptionalTimestamp(reader, 15) ?? DateTimeOffset.UnixEpoch
+            RequestId = ConsentWorkflowSql.ReadOptionalGuid(reader, 9),
+            IsRevoked = ConsentWorkflowSql.ReadBooleanOrFalse(reader, 10),
+            RevokedBySid = ConsentWorkflowSql.ReadOptionalSid(reader, 11),
+            RevokedAt = ConsentWorkflowSql.ReadOptionalTimestamp(reader, 12),
+            RevokeReason = ConsentWorkflowSql.ReadOptionalString(reader, 13),
+            CreatedAt = ConsentWorkflowSql.ReadOptionalTimestamp(reader, 14) ?? DateTimeOffset.UnixEpoch
         };
     }
 
@@ -446,7 +440,6 @@ public sealed class CatalogVisibilityGrantStore(
         await using var cmd = conn.CreateCommand();
         cmd.Transaction = tx;
         cmd.CommandText = IsSqlServer ? AccessPolicySettingsStore.BumpEpochSsSql : AccessPolicySettingsStore.BumpEpochPgSql;
-        cmd.AddBound("@tenantId", tenantId);
         cmd.AddBound("@updatedAt", now.ToUniversalTime(), DbType.DateTimeOffset);
         var scalar = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
         return scalar is null or DBNull ? 0L : Convert.ToInt64(scalar, CultureInfo.InvariantCulture);
@@ -466,9 +459,4 @@ public sealed class CatalogVisibilityGrantStore(
             throw;
         }
     }
-
-    private static string RequireTenant() =>
-        TenantId.TryParse(TenantScope.RequireTenant(GovernanceTable.CatalogVisibilityGrants.ToSqlName()).Value, out var valid)
-            ? valid.Value
-            : throw new ArgumentException("A valid non-reserved TenantId is required.", nameof(tenant));
 }

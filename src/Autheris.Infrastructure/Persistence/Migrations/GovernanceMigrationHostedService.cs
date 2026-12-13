@@ -12,12 +12,15 @@ public sealed class GovernanceMigrationHostedService : IHostedService
     private readonly IGovernanceMigrationRunner _runner;
     private readonly IGovernanceStoreInitializer _initializer;
     private readonly ILogger<GovernanceMigrationHostedService>? _logger;
+    private readonly GovernanceDomainIdentity? _domainIdentity;
 
     public GovernanceMigrationHostedService(
         IGovernanceMigrationRunner runner,
         IGovernanceStoreInitializer initializer,
-        ILogger<GovernanceMigrationHostedService>? logger = null)
+        ILogger<GovernanceMigrationHostedService>? logger = null,
+        GovernanceDomainIdentity? domainIdentity = null)
     {
+        _domainIdentity = domainIdentity;
         ArgumentNullException.ThrowIfNull(runner);
         ArgumentNullException.ThrowIfNull(initializer);
         _runner = runner;
@@ -31,6 +34,11 @@ public sealed class GovernanceMigrationHostedService : IHostedService
         {
             await _runner.RunAsync(cancellationToken).ConfigureAwait(false);
             await _initializer.InitializeAsync(cancellationToken).ConfigureAwait(false);
+            if (_domainIdentity is not null && _initializer is GovernanceRepository repository)
+            {
+                await _domainIdentity.LoadAsync(repository, cancellationToken).ConfigureAwait(false);
+            }
+
             await _runner.EmitPendingAuditAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex)

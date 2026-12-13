@@ -26,10 +26,6 @@ public sealed class CatalogGrantRevocationWriter(GovernanceRepository repository
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(audit);
-        if (audit.TenantId != tenantId)
-        {
-            throw new ArgumentException("The audit entry must belong to the tenant of the revoked grant.", nameof(audit));
-        }
 
         var (revoked, epoch) = await _repository.WriteWithAuditAsync(
             (conn, tx) => _store.RevokeInTransactionAsync(conn, tx, grantId, revokedBySid, reason, revokedAt, ct),

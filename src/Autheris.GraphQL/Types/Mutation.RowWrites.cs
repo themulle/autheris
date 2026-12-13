@@ -221,7 +221,7 @@ public sealed partial class Mutation
         string dataset,
         IHttpContextAccessor httpContextAccessor,
         HotChocolate.Resolvers.IResolverContext? resolverContext,
-        Func<System.Security.Claims.ClaimsPrincipal, TenantId, TableIdentifier, CancellationToken, Task<BoundedRowWriteResult>> action,
+        Func<System.Security.Claims.ClaimsPrincipal, TableIdentifier, CancellationToken, Task<BoundedRowWriteResult>> action,
         CancellationToken ct)
     {
         _ = GetAuthenticatedUserSid(httpContextAccessor, resolverContext);
@@ -233,6 +233,7 @@ public sealed partial class Mutation
                 .SetMessage("Read-only tokens cannot execute write mutations.")
                 .Build());
         }
+
         if (!Autheris.Domain.Common.DatasetId.TryParse(dataset, out var table))
         {
             throw new GraphQLException(ErrorBuilder.New()
@@ -243,7 +244,7 @@ public sealed partial class Mutation
 
         try
         {
-            var result = await action(principal, tenantId, table, ct).ConfigureAwait(false);
+            var result = await action(principal, table, ct).ConfigureAwait(false);
             return new RowWritePayload(
                 result.DatasetId,
                 result.Operation,

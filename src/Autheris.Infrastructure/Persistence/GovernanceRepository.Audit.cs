@@ -178,20 +178,20 @@ public partial class GovernanceRepository : IAuditLogRepository, IAuditChainExpo
             SelectSurvivingRowSql: "SELECT TOP 1 seq, prev_hash FROM dbo.AUDIT_LOG_ENTRIES WHERE occurred_at >= @threshold ORDER BY seq ASC",
             SelectNewestRowSql: "SELECT TOP 1 seq, prev_hash FROM dbo.AUDIT_LOG_ENTRIES ORDER BY seq DESC",
             SelectMaxEligibleSeqSql: "SELECT MAX(seq) FROM dbo.AUDIT_LOG_ENTRIES WHERE seq < @survivingSeq");
-        public static string GetAuditLogEntriesPg(bool withTenant) => string.Concat("SELECT id, occurred_at, event_type, actor_sid, target_table, target_column, decision, trace_id, details_json, prev_hash, entry_hash, tenant_id, seq FROM AUDIT_LOG_ENTRIES ", withTenant ? "WHERE tenant_id = @tenantId " : string.Empty, "ORDER BY seq DESC LIMIT @lim");
-        public static string GetAuditLogEntriesSs(bool withTenant) => string.Concat("SELECT TOP (@lim) id, occurred_at, event_type, actor_sid, target_table, target_column, decision, trace_id, details_json, prev_hash, entry_hash, tenant_id, seq FROM AUDIT_LOG_ENTRIES ", withTenant ? "WHERE tenant_id = @tenantId " : string.Empty, "ORDER BY seq DESC");
-        public static string FormatQueryAuditLogsPg(string whereSql) => string.Concat("SELECT id, occurred_at, event_type, actor_sid, target_table, target_column, decision, trace_id, details_json, prev_hash, entry_hash, tenant_id, seq FROM AUDIT_LOG_ENTRIES ", whereSql, " ORDER BY seq DESC LIMIT @lim");
-        public static string FormatQueryAuditLogsSs(string whereSql) => string.Concat("SELECT TOP (@lim) id, occurred_at, event_type, actor_sid, target_table, target_column, decision, trace_id, details_json, prev_hash, entry_hash, tenant_id, seq FROM AUDIT_LOG_ENTRIES ", whereSql, " ORDER BY seq DESC");
-        public static string FormatQueryAuditLogPagePg(string wherePredicate) => string.Concat("SELECT id, occurred_at, event_type, actor_sid, target_table, target_column, decision, trace_id, details_json, prev_hash, entry_hash, tenant_id, seq FROM AUDIT_LOG_ENTRIES WHERE ", wherePredicate, " ORDER BY seq DESC LIMIT @lim");
-        public static string FormatQueryAuditLogPageSs(string wherePredicate) => string.Concat("SELECT TOP (@lim) id, occurred_at, event_type, actor_sid, target_table, target_column, decision, trace_id, details_json, prev_hash, entry_hash, tenant_id, seq FROM AUDIT_LOG_ENTRIES WHERE ", wherePredicate, " ORDER BY seq DESC");
+        public const string GetAuditLogEntriesPg = "SELECT id, occurred_at, event_type, actor_sid, target_table, target_column, decision, trace_id, details_json, prev_hash, entry_hash, seq FROM AUDIT_LOG_ENTRIES ORDER BY seq DESC LIMIT @lim";
+        public const string GetAuditLogEntriesSs = "SELECT TOP (@lim) id, occurred_at, event_type, actor_sid, target_table, target_column, decision, trace_id, details_json, prev_hash, entry_hash, seq FROM AUDIT_LOG_ENTRIES ORDER BY seq DESC";
+        public static string FormatQueryAuditLogsPg(string whereSql) => string.Concat("SELECT id, occurred_at, event_type, actor_sid, target_table, target_column, decision, trace_id, details_json, prev_hash, entry_hash, seq FROM AUDIT_LOG_ENTRIES ", whereSql, " ORDER BY seq DESC LIMIT @lim");
+        public static string FormatQueryAuditLogsSs(string whereSql) => string.Concat("SELECT TOP (@lim) id, occurred_at, event_type, actor_sid, target_table, target_column, decision, trace_id, details_json, prev_hash, entry_hash, seq FROM AUDIT_LOG_ENTRIES ", whereSql, " ORDER BY seq DESC");
+        public static string FormatQueryAuditLogPagePg(string wherePredicate) => string.Concat("SELECT id, occurred_at, event_type, actor_sid, target_table, target_column, decision, trace_id, details_json, prev_hash, entry_hash, seq FROM AUDIT_LOG_ENTRIES WHERE ", wherePredicate, " ORDER BY seq DESC LIMIT @lim");
+        public static string FormatQueryAuditLogPageSs(string wherePredicate) => string.Concat("SELECT TOP (@lim) id, occurred_at, event_type, actor_sid, target_table, target_column, decision, trace_id, details_json, prev_hash, entry_hash, seq FROM AUDIT_LOG_ENTRIES WHERE ", wherePredicate, " ORDER BY seq DESC");
         public const string SelectChainRangeMinMax = "SELECT MIN(rowid), MAX(rowid) FROM AUDIT_LOG_ENTRIES WHERE occurred_at >= @from AND occurred_at < @to";
         public const string SelectChainRangeCount = "SELECT COUNT(*) FROM AUDIT_LOG_ENTRIES WHERE rowid BETWEEN @a AND @b";
-        public const string SelectChainPagePg = "SELECT rowid, seq, id, occurred_at, event_type, actor_sid, target_table, target_column, decision, trace_id, details_json, prev_hash, entry_hash, tenant_id FROM AUDIT_LOG_ENTRIES WHERE rowid > @after AND rowid <= @last ORDER BY rowid ASC LIMIT @lim";
-        public const string SelectChainPageSs = "SELECT TOP (@lim) rowid, seq, id, occurred_at, event_type, actor_sid, target_table, target_column, decision, trace_id, details_json, prev_hash, entry_hash, tenant_id FROM AUDIT_LOG_ENTRIES WHERE rowid > @after AND rowid <= @last ORDER BY rowid ASC";
+        public const string SelectChainPagePg = "SELECT rowid, seq, id, occurred_at, event_type, actor_sid, target_table, target_column, decision, trace_id, details_json, prev_hash, entry_hash FROM AUDIT_LOG_ENTRIES WHERE rowid > @after AND rowid <= @last ORDER BY rowid ASC LIMIT @lim";
+        public const string SelectChainPageSs = "SELECT TOP (@lim) rowid, seq, id, occurred_at, event_type, actor_sid, target_table, target_column, decision, trace_id, details_json, prev_hash, entry_hash FROM AUDIT_LOG_ENTRIES WHERE rowid > @after AND rowid <= @last ORDER BY rowid ASC";
         public const string SelectTailPg = "SELECT entry_hash, seq FROM AUDIT_LOG_ENTRIES ORDER BY rowid DESC LIMIT 1";
         public const string SelectTailSs = "SELECT TOP (1) entry_hash, seq FROM AUDIT_LOG_ENTRIES ORDER BY rowid DESC";
         public const string SelectCount = "SELECT COUNT(*) FROM AUDIT_LOG_ENTRIES";
-        public const string SelectVerifyScan = "SELECT id, occurred_at, event_type, actor_sid, target_table, target_column, decision, trace_id, details_json, prev_hash, entry_hash, seq, tenant_id FROM AUDIT_LOG_ENTRIES ORDER BY rowid ASC";
+        public const string SelectVerifyScan = "SELECT id, occurred_at, event_type, actor_sid, target_table, target_column, decision, trace_id, details_json, prev_hash, entry_hash, seq FROM AUDIT_LOG_ENTRIES ORDER BY rowid ASC";
     }
 
     internal void InitializeAudit()
@@ -297,7 +297,6 @@ public partial class GovernanceRepository : IAuditLogRepository, IAuditChainExpo
     public async Task RecordAuditEventAsync(AuditLogEntry entry, CancellationToken ct = default)
     {
         ThrowIfNotReady();
-        StoredTenant.RequireWritable();
 
         if (entry.Caller == null && _callerContextProvider != null)
         {
@@ -354,10 +353,7 @@ public partial class GovernanceRepository : IAuditLogRepository, IAuditChainExpo
     public async Task RecordAuditEventsAsync(IReadOnlyList<AuditLogEntry> entries, CancellationToken ct = default)
     {
         ThrowIfNotReady();
-        foreach (var candidate in entries ?? throw new ArgumentNullException(nameof(entries)))
-        {
-            StoredTenant.RequireWritable();
-        }
+        ArgumentNullException.ThrowIfNull(entries);
 
         if (entries.Count == 0)
         {
@@ -768,7 +764,7 @@ public partial class GovernanceRepository : IAuditLogRepository, IAuditChainExpo
     {
         await FlushAuditChannelAsync(ct).ConfigureAwait(false);
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        var sql = IsPostgreSql ? AuditSql.GetAuditLogEntriesPg(tenantId != null) : AuditSql.GetAuditLogEntriesSs(tenantId != null);
+        var sql = IsPostgreSql ? AuditSql.GetAuditLogEntriesPg : AuditSql.GetAuditLogEntriesSs;
         return await AuditSqlCore.GetAuditLogEntriesAsync(conn, sql, limit, ct).ConfigureAwait(false);
     }
 
@@ -928,7 +924,7 @@ public partial class GovernanceRepository : IAuditLogRepository, IAuditChainExpo
             var entry = batch[i];
             long currentSequence = ++lastSequence;
             var currentPrevHash = lastEntryHash;
-            // Hash covers the stored redacted DetailsJson (canonical 12-field layout unchanged).
+            // Hash covers the stored redacted DetailsJson.
             string redactedDetails = AuditDetailsBuilder.RedactJson(entry.DetailsJson);
             var entryHash = ComputeAuditEntryHash(currentSequence, entry.Id.ToString(), currentPrevHash, entry.OccurredAt, entry.EventType, entry.ActorSid.Value, entry.TargetTable, entry.TargetColumn, entry.Decision, entry.TraceId, redactedDetails);
             entry.PrevHash = currentPrevHash;

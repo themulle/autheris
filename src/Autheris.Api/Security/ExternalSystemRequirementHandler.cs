@@ -23,7 +23,7 @@ public sealed class ExternalSystemRequirement(ExternalSystemOperation operation)
 /// <summary>
 /// Enforces app-role vs delegated-scope boundaries for consent decision and grant revocation endpoints.
 /// Delegated user tokens are strictly rejected from external system decision/revocation scopes.
-/// Service principals must hold the required app role and a client identifier; tenant/system binding is checked in the endpoint handler.
+/// Service principals must hold the required app role and a client identifier; the system binding is checked in the endpoint handler.
 /// </summary>
 public sealed class ExternalSystemRequirementHandler(
     IConsentDecisionGuard decisionGuard,
@@ -132,7 +132,6 @@ public sealed class ExternalSystemRequirementHandler(
             return;
         }
 
-        var claim = TenantClaimReader.Read(user);
         await _denialRecorder.RecordAsync(user, reasonClass).ConfigureAwait(false);
     }
 }
