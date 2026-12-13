@@ -42,10 +42,14 @@ using Npgsql;
 using Shouldly;
 using TrinoSqlEngine;
 using TrinoSqlEngine.Ast.Emit;
+using TrinoSqlEngine.Ast.Nodes;
 using TrinoSqlEngine.Governance;
 using Xunit;
 
-/// <summary>WebSQL DML execution, tenant isolation, rollback and affected-row limit verification against real PostgreSQL.</summary>
+/// <summary>
+/// WebSQL DML execution, row-policy scoping (a mandatory virtual filter on <c>tenant_id</c>, an ordinary customer data column),
+/// rollback and affected-row limit verification against real PostgreSQL.
+/// </summary>
 [Trait("Category", "Security")]
 public sealed class BypassSemanticsDmlExecutionIntegrationTests
 {
@@ -146,12 +150,13 @@ public sealed class BypassSemanticsDmlExecutionIntegrationTests
                 consentResolution,
                 consentRepo,
                 NullConsentCacheService.Instance,
+                mandatoryFilters: TenantAVirtualFilter.Instance,
                 typedPolicies: typedPolicies,
                 writeGrantEvaluator: new WriteGrantEvaluator(consentRepo, allowDeleteGrants: true));
 
             var rewriteDeps = new GovernedSqlRewriteDependencies(
                 consentResolution, tableRepo, null, consentRepo, FastSqlEngine.Default, policyFactory, null,
-                NullConsentCacheService.Instance, NullMandatoryRowFilterResolver.Instance, null, null, null, typedPolicies, null, pdp);
+                NullConsentCacheService.Instance, TenantAVirtualFilter.Instance, null, null, null, typedPolicies, null, pdp);
             var execDeps = new GovernedSqlExecutionDependencies(
                 ConnectionFactory: new SqlConnectionFactory(new DevelopmentEnvironment()),
                 TransportGate: AllowingTransportGate.Instance,
@@ -220,7 +225,7 @@ public sealed class BypassSemanticsDmlExecutionIntegrationTests
     }
 
     [RequiresContainerRuntimeFact]
-    public async Task DML_UpdateIsTenantScoped_AndDoesNotTouchForeignRows()
+    public async Task DML_UpdateIsScopedByTheVirtualFilter_AndDoesNotTouchRowsOutsideIt()
     {
         await using var fixture = await DmlPgFixture.CreateAsync();
         if (fixture is null) return;
@@ -271,6 +276,26 @@ public sealed class BypassSemanticsDmlExecutionIntegrationTests
         await ExecuteAsync(fixture.Service, "UPDATE orders SET amount = 0 WHERE id > 0");
 
         (await fixture.ScalarAsync("SELECT COUNT(*) FROM orders WHERE amount = 0")).ShouldBe(5);
+    }
+
+    /// <summary>A mandatory virtual filter <c>tenant_id = 'tenant_a'</c> (typed, bound value): the only row policy of the fixture.</summary>
+    private sealed class TenantAVirtualFilter : IMandatoryRowFilterResolver
+    {
+        public static readonly TenantAVirtualFilter Instance = new();
+
+        public ValueTask<MandatoryFilterOutcome> ResolveAsync(MandatoryFilterQuery query, CancellationToken ct = default)
+        {
+            var expression = new BinaryExpression(
+                new ColumnReference(new SqlQualifiedName([new SqlIdentifier("tenant_id", true)])),
+                BinaryOperator.Equal,
+                new PolicyParameterExpression("__vf_tenant", SqlParameterType.String));
+            var typed = PolicyPredicate.Create(
+                expression,
+                new Dictionary<string, PolicyValue> { ["__vf_tenant"] = new("tenant_a", SqlParameterType.String) });
+            return ValueTask.FromResult(new MandatoryFilterOutcome(false, null, "(\"tenant_id\" = @__vf_tenant)", ["tenant_a_only"]) { TypedPredicate = typed });
+        }
+
+        public ValueTask<bool> HasActiveProfilesAsync(CancellationToken ct = default) => ValueTask.FromResult(true);
     }
 
     private sealed class SingleTableRepo(TableMetadata table) : ITableMetadataRepository

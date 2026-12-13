@@ -119,10 +119,8 @@ public static class DmlDenyCodes
         ["MERGE INSERT into a table with a row-level policy is not permitted."] = "merge_not_supported",
         ["MERGE is not supported for governed writes."] = "merge_not_supported",
         ["MERGE is only supported by the governed compiler."] = "merge_not_supported",
-        ["The INSERT source shape cannot be verified against the tenant check option."] = "insert_source_shape",
+        ["The INSERT source shape cannot be verified."] = "insert_source_shape",
         ["The number of inserted values does not match the column list."] = "insert_value_count",
-        ["The tenant column must be explicitly specified in an INSERT statement."] = "tenant_column_required",
-        ["The tenant column must not be modified by an UPDATE statement."] = "tenant_column_assigned",
         ["A client parameter value could not be resolved for pre-execution row verification."] = "pre_execution_check",
         ["A policy column value could not be resolved for pre-execution row verification."] = "pre_execution_check",
         ["A policy parameter value could not be resolved for pre-execution row verification."] = "pre_execution_check",
@@ -162,13 +160,6 @@ public static class DmlDenyCodes
         if (CompileRules.TryGetValue(message, out var rule))
         {
             return rule;
-        }
-
-        // the two tenant-literal messages name the operation (INSERT/UPDATE) only
-        if (message.StartsWith("The tenant column in ", StringComparison.Ordinal) ||
-            message.StartsWith("The tenant column value in ", StringComparison.Ordinal))
-        {
-            return "tenant_value_mismatch";
         }
 
         return "unclassified";

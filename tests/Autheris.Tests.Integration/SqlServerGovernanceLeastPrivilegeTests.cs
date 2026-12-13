@@ -370,32 +370,31 @@ public sealed class SqlServerGovernanceLeastPrivilegeTests : IClassFixture<SqlSe
         var auditRows = await repository.GetAuditLogEntriesAsync(limit: 20);
         auditRows.ShouldContain(e => e.TraceId == traceId);
 
-        var domainTenant = "lp-0036-" + Guid.NewGuid().ToString("N")[..12];
         var domainId = Guid.NewGuid().ToString("D");
         await using (var conn = new SqlConnection(runtimeConnectionString))
         {
             await conn.OpenAsync();
             await using var cmd = conn.CreateCommand();
-            cmd.Parameters.AddWithValue("@t", domainTenant);
             cmd.Parameters.AddWithValue("@id", domainId);
+            cmd.Parameters.AddWithValue("@name", "LP Domain " + domainId);
             cmd.CommandText = """
-                INSERT INTO dbo.GOVERNANCE_DOMAINS (tenant_id, id, name, description, contact, owner_group_sid, default_class, visibility, is_system, version, created_by, created_at, updated_at)
-                VALUES (@t, @id, N'LP Domain', NULL, NULL, NULL, N'CONFIDENTIAL', N'ON_REQUEST', CAST(0 AS BIT), 1, N'lp-test', SYSUTCDATETIME(), SYSUTCDATETIME());
-                UPDATE dbo.GOVERNANCE_DOMAINS SET description = N'updated' WHERE tenant_id = @t AND id = @id;
+                INSERT INTO dbo.GOVERNANCE_DOMAINS (id, name, description, contact, owner_group_sid, default_class, visibility, is_system, version, created_by, created_at, updated_at)
+                VALUES (@id, @name, NULL, NULL, NULL, N'CONFIDENTIAL', N'ON_REQUEST', CAST(0 AS BIT), 1, N'lp-test', SYSUTCDATETIME(), SYSUTCDATETIME());
+                UPDATE dbo.GOVERNANCE_DOMAINS SET description = N'updated' WHERE id = @id;
                 INSERT INTO dbo.TABLES (id, source_type, source_name, schema_name, table_name, display_name, is_active) VALUES (N'tbl-lp', N'Test', N'lp', N'dbo', N'tbl_lp', N'tbl_lp', 1);
-                INSERT INTO dbo.OBJECT_PROTECTION (tenant_id, table_id, column_name, protection_class, mask_category, updated_by, updated_at)
-                VALUES (@t, N'tbl-lp', N'ssn', N'CONFIDENTIAL', N'PII', N'lp-test', SYSUTCDATETIME());
-                UPDATE dbo.OBJECT_PROTECTION SET protection_class = N'SECRET' WHERE tenant_id = @t AND table_id = N'tbl-lp' AND column_name = N'ssn';
+                INSERT INTO dbo.OBJECT_PROTECTION (table_id, column_name, protection_class, mask_category, updated_by, updated_at)
+                VALUES (N'tbl-lp', N'ssn', N'CONFIDENTIAL', N'PII', N'lp-test', SYSUTCDATETIME());
+                UPDATE dbo.OBJECT_PROTECTION SET protection_class = N'SECRET' WHERE table_id = N'tbl-lp' AND column_name = N'ssn';
                 """;
             await cmd.ExecuteNonQueryAsync();
 
-            cmd.CommandText = "SELECT COUNT(*) FROM dbo.OBJECT_PROTECTION WHERE tenant_id = @t AND protection_class = N'SECRET'";
+            cmd.CommandText = "SELECT COUNT(*) FROM dbo.OBJECT_PROTECTION WHERE table_id = N'tbl-lp' AND protection_class = N'SECRET'";
             Convert.ToInt32(await cmd.ExecuteScalarAsync()).ShouldBe(1);
 
             cmd.CommandText = """
-                DELETE FROM dbo.OBJECT_PROTECTION WHERE tenant_id = @t;
+                DELETE FROM dbo.OBJECT_PROTECTION WHERE table_id = N'tbl-lp';
                 DELETE FROM dbo.TABLES WHERE id = N'tbl-lp';
-                DELETE FROM dbo.GOVERNANCE_DOMAINS WHERE tenant_id = @t AND id = @id;
+                DELETE FROM dbo.GOVERNANCE_DOMAINS WHERE id = @id;
                 """;
             await cmd.ExecuteNonQueryAsync();
         }
@@ -438,8 +437,8 @@ public sealed class SqlServerGovernanceLeastPrivilegeTests : IClassFixture<SqlSe
         {
             for (var seq = 1; seq <= 3; seq++)
             {
-                await ExecAsync(runtime, "INSERT INTO dbo.AUDIT_LOG_ENTRIES (id, occurred_at, event_type, actor_sid, target_table, decision, trace_id, details_json, prev_hash, entry_hash, tenant_id, seq) " +
-                    $"VALUES (N'lp-{seq}', N'2026-01-01T00:00:00Z', N'E', N'S-1', N'T', N'Allow', N'trace', N'{{}}', N'p{seq}', N'h{seq}', N'tenant-lp', {seq})");
+                await ExecAsync(runtime, "INSERT INTO dbo.AUDIT_LOG_ENTRIES (id, occurred_at, event_type, actor_sid, target_table, decision, trace_id, details_json, prev_hash, entry_hash, seq) " +
+                    $"VALUES (N'lp-{seq}', N'2026-01-01T00:00:00Z', N'E', N'S-1', N'T', N'Allow', N'trace', N'{{}}', N'p{seq}', N'h{seq}', {seq})");
             }
 
             (await RuntimeFailsAsync(runtime, "DELETE FROM dbo.AUDIT_LOG_ENTRIES")).Number.ShouldBe(229);
@@ -473,25 +472,27 @@ public sealed class SqlServerGovernanceLeastPrivilegeTests : IClassFixture<SqlSe
     [Trait("Category", "Security")]
     public async Task RuntimeLogin_CannotUpdateOrDeleteLedgers()
     {
+        var recordId = Guid.NewGuid();
+        var eventId = Guid.NewGuid();
         await ExecAsync(_runtimeConnectionString,
-            "INSERT INTO dbo.GRANT_RECORDS (tenant_id, seq, id, record_type, grant_source, grantee_type, grantee_ref, object_id, scope_json, requested_by, decision_json, decided_at, recorded_at, prev_hash, record_hash, signature, key_id) " +
-            $"VALUES (N'', 1, N'{Guid.NewGuid()}', N'ISSUED', N'CONSENT_REQUEST', N'USER', N'S-1', N'src.dbo.t', N'{{}}', N'S-1', N'{{}}', SYSDATETIMEOFFSET(), SYSDATETIMEOFFSET(), REPLICATE('0', 64), REPLICATE('1', 64), N'sig', N'k1'); " +
-            "INSERT INTO dbo.CONSENT_EVENTS (tenant_id, seq, id, type, subject_id, payload_json, created_at) " +
-            $"VALUES (N'', 1, N'{Guid.NewGuid()}', N'consent.granted', N'c1', N'{{}}', SYSDATETIMEOFFSET())");
+            "INSERT INTO dbo.GRANT_RECORDS (seq, id, record_type, grant_source, grantee_type, grantee_ref, object_id, scope_json, requested_by, decision_json, decided_at, recorded_at, prev_hash, record_hash, signature, key_id) " +
+            $"VALUES (1, N'{recordId}', N'ISSUED', N'CONSENT_REQUEST', N'USER', N'S-1', N'src.dbo.t', N'{{}}', N'S-1', N'{{}}', SYSDATETIMEOFFSET(), SYSDATETIMEOFFSET(), REPLICATE('0', 64), REPLICATE('1', 64), N'sig', N'k1'); " +
+            "INSERT INTO dbo.CONSENT_EVENTS (seq, id, type, subject_id, payload_json, created_at) " +
+            $"VALUES (1, N'{eventId}', N'consent.granted', N'c1', N'{{}}', SYSDATETIMEOFFSET())");
 
         foreach (var sql in new[]
                  {
-                     $"UPDATE dbo.GRANT_RECORDS SET key_id = N'k2' WHERE tenant_id = N''",
-                     $"DELETE FROM dbo.GRANT_RECORDS WHERE tenant_id = N''",
-                     $"UPDATE dbo.CONSENT_EVENTS SET subject_id = N'c2' WHERE tenant_id = N''"
+                     $"UPDATE dbo.GRANT_RECORDS SET key_id = N'k2' WHERE id = N'{recordId}'",
+                     $"DELETE FROM dbo.GRANT_RECORDS WHERE id = N'{recordId}'",
+                     $"UPDATE dbo.CONSENT_EVENTS SET subject_id = N'c2' WHERE id = N'{eventId}'"
                  })
         {
             (await RuntimeFailsAsync(sql)).Number.ShouldBe(50045, sql);
         }
 
         // The retention purge of the consent event feed still deletes events.
-        await ExecAsync(_runtimeConnectionString, $"DELETE FROM dbo.CONSENT_EVENTS WHERE tenant_id = N''");
-        (await ScalarAsync(_runtimeConnectionString, $"SELECT COUNT(*) FROM dbo.GRANT_RECORDS WHERE tenant_id = N''")).ShouldBe(1L);
+        await ExecAsync(_runtimeConnectionString, $"DELETE FROM dbo.CONSENT_EVENTS WHERE id = N'{eventId}'");
+        (await ScalarAsync(_runtimeConnectionString, $"SELECT COUNT(*) FROM dbo.GRANT_RECORDS WHERE id = N'{recordId}'")).ShouldBe(1L);
     }
 
     private static async Task<long> ScalarAsync(string connectionString, string sql)

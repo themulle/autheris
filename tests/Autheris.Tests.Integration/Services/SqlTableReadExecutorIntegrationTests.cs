@@ -73,7 +73,7 @@ public sealed class SqlTableReadExecutorIntegrationTests
             .Policy("orders", PgGovernedSqlService.RowPolicy("status", "open"))
             .Mask("orders", "email", PgGovernedSqlService.Redact("email", "***"));
         var executor = new PgGovernedSqlService(db.ConnectionString, env).Executor();
-        var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-EXEC"), new Claim("tenant_id", "t1")], "Test"));
+        var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-EXEC")], "Test"));
         var context = new DataSourceExecutionContext(
             SourceName: "shop",
             Metadata: Metadata(),

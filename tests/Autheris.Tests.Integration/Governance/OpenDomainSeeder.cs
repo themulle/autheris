@@ -9,7 +9,7 @@ using Autheris.Domain.Security;
 using Microsoft.Extensions.DependencyInjection;
 
 /// <summary>
-/// A table without a domain assignment belongs to the tenant's system domain Unassigned (<c>OnRequest</c>): without a catalog grant a requester
+/// A table without a domain assignment belongs to the system domain Unassigned (<c>OnRequest</c>): without a catalog grant a requester
 /// cannot see it, and a permission request for it answers <c>TARGET_NOT_FOUND</c> (#1009). Tests of the request workflow itself place their
 /// table in an <c>Open</c> domain first.
 /// </summary>

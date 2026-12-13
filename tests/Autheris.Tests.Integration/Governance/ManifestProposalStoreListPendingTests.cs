@@ -13,7 +13,7 @@ using Xunit;
 namespace Autheris.Tests.Integration.Governance;
 
 /// <summary>
-/// Pending manifest proposal listing of the inbox on PostgreSQL and SQL Server: tenant scoped, pending and unexpired only, summary columns only,
+/// Pending manifest proposal listing of the inbox on PostgreSQL and SQL Server: pending and unexpired only, summary columns only,
 /// deterministic order and a clamped maximum.
 /// </summary>
 public abstract class ManifestProposalStoreListPendingTests : IAsyncLifetime
@@ -52,24 +52,22 @@ public abstract class ManifestProposalStoreListPendingTests : IAsyncLifetime
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public async Task TenantScoped_SummaryColumnsOnly_PgAndSqlServer()
+    public async Task ListsEveryPendingProposal_SummaryColumnsOnly_PgAndSqlServer()
     {
         // SEC-1621-11
         if (!_store.IsAvailable) return;
 
-        var own = NewProposal("own-scope", Now);
-        var foreign = NewProposal("foreign-scope", Now);
-        await Repo.CreateAsync(own);
-        await Repo.CreateAsync(foreign);
+        var newer = NewProposal("newer-scope", Now);
+        var older = NewProposal("older-scope", Now.AddMinutes(-1));
+        await Repo.CreateAsync(newer);
+        await Repo.CreateAsync(older);
 
         var listed = await Repo.ListPendingAsync(Now, 50);
 
-        listed.ShouldHaveSingleItem().Id.ShouldBe(own.Id);
-        (await Repo.ListPendingAsync(Now, 50)).ShouldHaveSingleItem().Id.ShouldBe(foreign.Id);
+        listed.Select(static p => p.Id).ShouldBe([newer.Id, older.Id]);
         typeof(ManifestProposalSummary).GetProperties(BindingFlags.Public | BindingFlags.Instance)
             .Select(static p => p.Name)
             .ShouldNotContain(static n => n.Contains("Manifest", StringComparison.Ordinal) || n.Contains("Diff", StringComparison.Ordinal));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.ListPendingAsync(Now, 50));
     }
 
     [RequiresContainerRuntimeFact]
@@ -95,9 +93,10 @@ public abstract class ManifestProposalStoreListPendingTests : IAsyncLifetime
         (await Repo.ListPendingAsync(Now, int.MaxValue)).Count.ShouldBe(3);
         (await Repo.ListPendingAsync(Now, -1)).ShouldHaveSingleItem().Id.ShouldBe(newest.Id);
     }
+
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public async Task ListPending_AfterKey_PagesWithoutGapsOrDuplicates_TenantIsolated()
+    public async Task ListPending_AfterKey_PagesWithoutGapsOrDuplicates()
     {
         if (!_store.IsAvailable) return;
 
@@ -110,8 +109,7 @@ public abstract class ManifestProposalStoreListPendingTests : IAsyncLifetime
 
         await Repo.CreateAsync(NewProposal("keyset-newest", Now.AddMinutes(-5)));
         await Repo.CreateAsync(NewProposal("keyset-oldest", Now.AddHours(-3)));
-        var foreign = NewProposal("keyset-foreign", Now.AddMinutes(-10));
-        await Repo.CreateAsync(foreign);
+        await Repo.CreateAsync(NewProposal("keyset-middle", Now.AddMinutes(-10)));
 
         var all = await Repo.ListPendingAsync(Now, 50);
         var paged = new System.Collections.Generic.List<ManifestProposalSummary>();
@@ -130,14 +128,8 @@ public abstract class ManifestProposalStoreListPendingTests : IAsyncLifetime
 
         paged.Select(static p => p.Id).ShouldBe(all.Select(static p => p.Id));
         paged.Select(static p => p.Id).Distinct().Count().ShouldBe(paged.Count);
-        paged.Count.ShouldBe(7);
-        paged.ShouldNotContain(p => p.Id == foreign.Id);
-
-        // A cursor taken in tenant A never exposes tenant B rows (and the other way round for tenant B's own cursor).
-        var foreignPage = await Repo.ListPendingAsync(Now, 50, (Now.AddDays(1), Guid.Empty));
-        foreignPage.ShouldAllBe(p => p.Id == foreign.Id);
+        paged.Count.ShouldBe(8);
     }
-
 }
 
 [Collection(GovernancePostgresCollection.Name)]

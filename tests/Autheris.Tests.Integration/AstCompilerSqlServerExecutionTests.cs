@@ -20,7 +20,7 @@ using Xunit;
 
 /// <summary>
 /// Executes the governed AST compiler's SQL Server output on a real SQL Server (Testcontainers or AUTHERIS_TEST_MSSQL):
-/// RLS row visibility, exact tenant comparison under a case-insensitive collation, masks and hostile values.
+/// row policy visibility, policy binds that follow the column type, masks and hostile values.
 /// Without a SQL Server the tests report as unavailable and return early like the other contract tests.
 /// </summary>
 public sealed class AstCompilerSqlServerFixture : IAsyncLifetime
@@ -165,6 +165,11 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
         new BinaryExpression(Col("Region"), BinaryOperator.Equal, new PolicyParameterExpression("__pol_region", SqlParameterType.String)),
         new Dictionary<string, PolicyValue> { ["__pol_region"] = new(region, SqlParameterType.String) });
 
+    /// <summary>An ordinary row policy <c>TenantId = value</c> on the tenant data column (case-insensitive under the column collation).</summary>
+    private static PolicyPredicate TenantColumnPolicy(string value) => PolicyPredicate.Create(
+        new BinaryExpression(Col("TenantId"), BinaryOperator.Equal, new PolicyParameterExpression("__pol_tenant", SqlParameterType.String)),
+        new Dictionary<string, PolicyValue> { ["__pol_tenant"] = new(value, SqlParameterType.String) });
+
     private SqlServerVersion _sqlServerVersion = SqlServerVersion.Sql2017;
 
     private CompileRequest Request() => new()
@@ -177,7 +182,8 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
         {
             RowFilters = _policies,
             Masks = _policies,
-            Catalog = Catalog()        }
+            Catalog = Catalog()
+        }
     };
 
     private async Task<List<object?[]>> RunAsync(string sql, IReadOnlyDictionary<string, object?>? client = null, string? connectionString = null, bool translateDates = false, int? commandTimeoutSeconds = null, ClientNullShapes? nulls = null)
@@ -205,7 +211,7 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
     /// <summary>The ids in the order the database returned them (<see cref="Ids"/> sorts, which would hide an ORDER BY).</summary>
     private static List<int> OrderedIds(List<object?[]> rows) => rows.Select(r => Convert.ToInt32(r[0])).ToList();
 
-    // ---- CR-ADG-09: the tenant bind follows the catalog type of the compared column ----
+    // ---- CR-ADG-09: a row policy bind follows the catalog type of the compared column ----
 
     private static readonly TableIdentity AnsiOrders = new("dbo", "AnsiOrders");
 
@@ -222,7 +228,8 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
         {
             RowFilters = _policies,
             Masks = _policies,
-            Catalog = AnsiCatalog(tenantType)        }
+            Catalog = AnsiCatalog(tenantType)
+        }
     }, CancellationToken.None);
 
     private async Task<string> ShowPlanAsync(CompiledSql compiled)
@@ -256,13 +263,12 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
     }
 
     [Fact]
-    public async Task VarcharTenantColumn_IsBoundAsVarchar_NoImplicitConversionOfTheColumn()
+    public async Task VarcharColumn_RowPolicyValueIsBoundAsVarchar_NoImplicitConversionOfTheColumn()
     {
         if (!_db.IsAvailable) return;
+        _policies.Predicates[AnsiOrders] = TenantColumnPolicy("other");
 
-        // Isolation still exact: acme and ACME are different tenants on a case-insensitive varchar column.
-        Ids(await RunWith(CompileAnsi("varchar(64)"))).ShouldBe(new List<int> { 1 });
-        Ids(await RunWith(CompileAnsi("varchar(64)"))).ShouldBe(new List<int> { 2 });
+        Ids(await RunWith(CompileAnsi("varchar(64)"))).ShouldBe(new List<int> { 3 });
 
         // Control: an nvarchar bind (what the binder produced before CR-ADG-09) converts the column, which turns the seek into a scan.
         (await ShowPlanAsync(CompileAnsi("nvarchar(64)"))).ShouldContain("CONVERT_IMPLICIT");
@@ -304,6 +310,7 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
     public async Task CteBodyReadingThePhysicalTable_IsSecured_OnACaseSensitiveDatabase()
     {
         if (!_db.IsAvailable) return;
+        _policies.Predicates[Orders] = TenantColumnPolicy("other");
         Ids(await RunAsync("WITH orders AS (SELECT Id FROM dbo.Orders) SELECT Id FROM orders", connectionString: _fixture.CaseSensitiveConnectionString))
             .ShouldBe(new List<int> { 5 });
     }
@@ -311,32 +318,11 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
     // ---- RLS row visibility ----
 
     [Fact]
-    public async Task Tenant_SeesOnlyItsOwnRows()
-    {
-        if (!_db.IsAvailable) return;
-        _policies.Predicates[Orders] = PolicyPredicate.DenyAll;
-        _policies.Predicates.Remove(Orders); // no consent filter: tenant isolation only
-
-        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 2, 6 });
-        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 5 });
-    }
-
-    [Fact]
-    public async Task TenantCaseCollision_IsIsolated_UnderACaseInsensitiveCollation()
-    {
-        if (!_db.IsAvailable) return;
-        // The column collation is case-insensitive: a plain "TenantId = 'acme'" would also return the ACME rows 3 and 4.
-        Ids(await RunAsync("SELECT id FROM orders")).ShouldNotContain(3);
-        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 3, 4 });
-        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 2, 6 });
-    }
-
-    [Fact]
-    public async Task ConsentFilter_IsAppliedOnTopOfTheTenant()
+    public async Task ConsentFilter_IsApplied()
     {
         if (!_db.IsAvailable) return;
         _policies.Predicates[Orders] = RegionPolicy("EU");
-        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 6 });
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 3, 5, 6 });
     }
 
     [Fact]
@@ -348,11 +334,10 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
     }
 
     [Fact]
-    public async Task PolicySubquery_ForeignTenantRowsNeverDecideVisibility()
+    public async Task PolicySubquery_CorrelatedEntitlements_DecideVisibility()
     {
         if (!_db.IsAvailable) return;
-        // Visible when an entitlement exists for the order. Entitlement 2 belongs to tenant "other" and points at order 2 (acme):
-        // without the tenant predicate inside the policy subquery, order 2 would become visible to acme.
+        // Visible when an entitlement exists for the order: orders 4 and 5 have none.
         var correlated = new ExistsExpression(new SelectStatement(null,
             new QuerySpecification(false,
                 new SelectItem[] { new ColumnSelectItem(Col("Id", "e"), null) },
@@ -361,18 +346,19 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
                 null, null), null, null));
         _policies.Predicates[Orders] = PolicyPredicate.Create(correlated, new Dictionary<string, PolicyValue>());
 
-        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 6 });
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 2, 3, 6 });
     }
 
     [Fact]
     public async Task UnionCteJoinSubquery_AllScopesAreSecured()
     {
         if (!_db.IsAvailable) return;
+        _policies.Predicates[Orders] = RegionPolicy("US");
         var rows = await RunAsync(
             "WITH o AS (SELECT id, status FROM orders) " +
             "SELECT o.id FROM o JOIN orders p ON p.id = o.id WHERE o.id IN (SELECT id FROM orders) " +
             "UNION ALL SELECT id FROM orders WHERE id = (SELECT max(id) FROM orders)");
-        rows.Select(r => Convert.ToInt32(r[0])).ShouldAllBe(id => id == 1 || id == 2 || id == 6);
+        rows.Select(r => Convert.ToInt32(r[0])).ShouldAllBe(id => id == 2 || id == 4);
     }
 
     [Fact]
@@ -381,6 +367,7 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
         if (!_db.IsAvailable) return;
         // A self-reference needs WITH RECURSIVE (CR-ADG-32), so the body names the physical table schema-qualified; it still
         // resolves to dbo.Orders (secured) and the user-level CTE name is separate.
+        _policies.Predicates[Orders] = TenantColumnPolicy("other");
         var rows = await RunAsync("WITH orders AS (SELECT id FROM dbo.orders) SELECT id FROM orders");
         Ids(rows).ShouldBe(new List<int> { 5 });
     }
@@ -389,14 +376,16 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
     public async Task ExplicitSchemaAndCatalogQualifiedNames_Resolve_ToTheSameSecuredTable()
     {
         if (!_db.IsAvailable) return;
+        _policies.Predicates[Orders] = TenantColumnPolicy("other");
         Ids(await RunAsync("SELECT id FROM dbo.Orders")).ShouldBe(new List<int> { 5 });
         Ids(await RunAsync("SELECT id FROM \"DBO\".\"ORDERS\"")).ShouldBe(new List<int> { 5 });
     }
 
     [Fact]
-    public async Task CountStarFilter_IsEmulatedAndExecutes_WithinTheTenant()
+    public async Task CountStarFilter_IsEmulatedAndExecutes_UnderRowPolicy()
     {
         if (!_db.IsAvailable) return;
+        _policies.Predicates[Orders] = TenantColumnPolicy("other");
         // CR-ADG-27: COUNT(*) FILTER is emulated with CASE WHEN ... THEN 1 END.
         var rows = await RunAsync("SELECT count(*) FILTER (WHERE id > 0) AS hit, count(*) FILTER (WHERE id > 1000) AS miss FROM orders");
         Convert.ToInt32(rows[0][0]).ShouldBe(1);
@@ -404,14 +393,15 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
     }
 
     [Fact]
-    public async Task RecursiveCte_ExecutesAndOnlyReadsTheTenantsRows()
+    public async Task RecursiveCte_ExecutesAndOnlyReadsPolicyRows()
     {
         if (!_db.IsAvailable) return;
+        _policies.Predicates[Orders] = RegionPolicy("US");
         // CR-ADG-29: the CTE name resolves to itself; the anchor reads the secured table.
         var rows = await RunAsync(
             "WITH RECURSIVE chain (id, n) AS (SELECT id, 1 FROM orders UNION ALL SELECT id, CASE WHEN n = 1 THEN 2 ELSE 3 END FROM chain WHERE n < 3) SELECT id, n FROM chain");
         rows.ShouldNotBeEmpty();
-        rows.Select(r => Convert.ToInt32(r[0])).ShouldAllBe(id => id == 1 || id == 2 || id == 6);
+        rows.Select(r => Convert.ToInt32(r[0])).ShouldAllBe(id => id == 2 || id == 4);
         rows.Max(r => Convert.ToInt32(r[1])).ShouldBe(3);
         (rows.Count % 3).ShouldBe(0);
         await Should.ThrowAsync<System.Security.SecurityException>(() => RunAsync(
@@ -424,6 +414,7 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
     public async Task RecursiveCte_HierarchyWalk_ReturnsSameRowsAsUnsecuredQuery()
     {
         if (!_db.IsAvailable) return;
+        _policies.Predicates[Org] = TenantColumnPolicy("acme");
         var secured = Ids(await RunAsync("WITH RECURSIVE w(id) AS (SELECT id FROM org WHERE parentid IS NULL UNION ALL SELECT o.id FROM org o JOIN w ON o.parentid = w.id) SELECT id FROM w"));
 
         await using var conn = new SqlConnection(_db.ConnectionString);
@@ -442,6 +433,7 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
 
         secured.ShouldBe(unsecured);
         secured.ShouldBe(new List<int> { 1, 2, 3, 4 });
+        _policies.Predicates[Org] = TenantColumnPolicy("other");
         Ids(await RunAsync("WITH RECURSIVE w(id) AS (SELECT id FROM org WHERE parentid IS NULL UNION ALL SELECT o.id FROM org o JOIN w ON o.parentid = w.id) SELECT id FROM w")).ShouldBe(new List<int> { 5, 6 });
     }
 
@@ -497,30 +489,33 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
     }
 
     [Fact]
-    public async Task OptionalFilter_WithNull_ReturnsAllTenantRows()
+    public async Task OptionalFilter_WithNull_ReturnsAllRows()
     {
         if (!_db.IsAvailable) return;
-        var rows = await RunAsync("SELECT id FROM orders WHERE (__param_r IS NULL OR region = __param_r)",             new Dictionary<string, object?> { ["r"] = null }, nulls: ClientNullShapes.Create(["r"]));
-        Ids(rows).ShouldBe(new List<int> { 1, 2, 6 });
+        var rows = await RunAsync("SELECT id FROM orders WHERE (__param_r IS NULL OR region = __param_r)",
+            new Dictionary<string, object?> { ["r"] = null }, nulls: ClientNullShapes.Create(["r"]));
+        Ids(rows).ShouldBe(new List<int> { 1, 2, 3, 4, 5, 6 });
     }
 
     [Fact]
     public async Task OptionalFilter_WithValue_Filters()
     {
         if (!_db.IsAvailable) return;
-        var rows = await RunAsync("SELECT id FROM orders WHERE (__param_r IS NULL OR region = __param_r)",             new Dictionary<string, object?> { ["r"] = "EU" });
-        Ids(rows).ShouldBe(new List<int> { 1, 6 });
+        var rows = await RunAsync("SELECT id FROM orders WHERE (__param_r IS NULL OR region = __param_r)",
+            new Dictionary<string, object?> { ["r"] = "EU" });
+        Ids(rows).ShouldBe(new List<int> { 1, 3, 5, 6 });
     }
 
     [Theory]
-    [InlineData("region", new[] { 1, 6, 2 })]
-    [InlineData("status", new[] { 6, 1, 2 })]
-    [InlineData("unknown", new[] { 1, 2, 6 })]
-    [InlineData(null, new[] { 1, 2, 6 })]
+    [InlineData("region", new[] { 1, 3, 5, 6, 2, 4 })]
+    [InlineData("status", new[] { 4, 6, 1, 2, 3, 5 })]
+    [InlineData("unknown", new[] { 1, 2, 3, 4, 5, 6 })]
+    [InlineData(null, new[] { 1, 2, 3, 4, 5, 6 })]
     public async Task SelectableSort_OrdersByChosenKey(string? sort, int[] expected)
     {
         if (!_db.IsAvailable) return;
-        var rows = await RunAsync("SELECT id FROM orders ORDER BY CASE __param_sort WHEN 'region' THEN region END, CASE __param_sort WHEN 'status' THEN status END, id",             new Dictionary<string, object?> { ["sort"] = sort }, nulls: sort is null ? ClientNullShapes.Create(["sort"]) : null);
+        var rows = await RunAsync("SELECT id FROM orders ORDER BY CASE __param_sort WHEN 'region' THEN region END, CASE __param_sort WHEN 'status' THEN status END, id",
+            new Dictionary<string, object?> { ["sort"] = sort }, nulls: sort is null ? ClientNullShapes.Create(["sort"]) : null);
         OrderedIds(rows).ShouldBe(expected.ToList());
     }
 
@@ -528,10 +523,12 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
     public async Task SelectableSort_UnderRowPolicy_OrdersOnlyPolicyRows()
     {
         if (!_db.IsAvailable) return;
-        // the sort runs over the rows the tenant predicate lets through; the other tenant's row 5 never appears
+        // the sort runs over the rows the row policy lets through; the US rows 2 and 4 never appear under the EU policy
         const string sql = "SELECT id FROM orders ORDER BY CASE __param_sort WHEN 'region' THEN region END, CASE __param_sort WHEN 'status' THEN status END, id";
-        OrderedIds(await RunAsync(sql, new Dictionary<string, object?> { ["sort"] = "status" })).ShouldBe(new List<int> { 6, 1, 2 });
-        OrderedIds(await RunAsync(sql, new Dictionary<string, object?> { ["sort"] = "status" })).ShouldBe(new List<int> { 5 });
+        _policies.Predicates[Orders] = RegionPolicy("EU");
+        OrderedIds(await RunAsync(sql, new Dictionary<string, object?> { ["sort"] = "status" })).ShouldBe(new List<int> { 6, 1, 3, 5 });
+        _policies.Predicates[Orders] = RegionPolicy("US");
+        OrderedIds(await RunAsync(sql, new Dictionary<string, object?> { ["sort"] = "status" })).ShouldBe(new List<int> { 4, 2 });
     }
 
     [Fact]
@@ -539,16 +536,19 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
     {
         if (!_db.IsAvailable) return;
         var rows = await RunAsync("SELECT id FROM orders WHERE status = __param_st", new Dictionary<string, object?> { ["st"] = "closed" });
-        Ids(rows).ShouldBe(new List<int> { 6 });
+        Ids(rows).ShouldBe(new List<int> { 4, 6 });
     }
 
     [Fact]
-    public async Task PlanCache_RebindsTheTenant_NeverServesTheOtherTenantsRows()
+    public async Task PlanCache_RebindsThePolicyValue_NeverServesTheOtherValuesRows()
     {
         if (!_db.IsAvailable) return;
-        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 2, 6 });
-        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 5 });
-        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 3, 4 });
+        _policies.Predicates[Orders] = RegionPolicy("EU");
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 3, 5, 6 });
+        _policies.Predicates[Orders] = RegionPolicy("US");
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 2, 4 });
+        _policies.Predicates[Orders] = RegionPolicy("APAC");
+        (await RunAsync("SELECT id FROM orders")).ShouldBeEmpty();
         _engine.CompileCache.Stats.Hits.ShouldBe(2);
     }
 
@@ -559,11 +559,13 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
     [InlineData("acme' OR '1'='1")]
     [InlineData("acme]; DROP TABLE dbo.Orders; --")]
     [InlineData("acme\u0000")]
-    public async Task HostileTenantValue_IsJustAValue_NoRows_TableIntact(string hostile)
+    public async Task HostileRowPolicyValue_IsJustAValue_NoRows_TableIntact(string hostile)
     {
         if (!_db.IsAvailable) return;
+        _policies.Predicates[Orders] = RegionPolicy(hostile);
         (await RunAsync("SELECT id FROM orders")).ShouldBeEmpty();
-        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 2, 6 });
+        _policies.Predicates[Orders] = RegionPolicy("EU");
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 3, 5, 6 });
     }
 
     [Theory]
@@ -668,7 +670,7 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
         ("email", "'alice.smith@acme.example'"), ("region", "'EU'"), ("status", "'open'"), ("amount", "10.5"), ("id", "1")
     };
 
-    /// <summary>Row values of order 1 as literals: a function mapping is checked on constants, since a tenant predicate refuses raising functions of columns.</summary>
+    /// <summary>Row values of order 1 as literals: a function mapping is checked on constants, since a row policy refuses raising functions of columns.</summary>
     private static string WithRowLiterals(string expression)
     {
         foreach (var (name, literal) in RowLiterals)
@@ -703,7 +705,7 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
     public async Task FunctionMapping_WithoutAnExactEquivalent_IsRejectedBeforeTheDatabase(string expression)
     {
         if (!_db.IsAvailable) return;
-        // Rejected at compile, before any command exists. On a tenant table the expression allowlist refuses the function first (a
+        // Rejected at compile, before any command exists. On a row policy table the expression allowlist refuses the function first (a
         // SecurityException); the precise "no equivalent" error of the function mapping is covered by the engine unit tests.
         var ex = await Should.ThrowAsync<Exception>(() => ScalarAsync(expression));
         (ex is SqlCompileNotSupportedException or System.Security.SecurityException).ShouldBeTrue();
@@ -725,12 +727,13 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
     }
 
     [Fact]
-    public async Task ScalarSubqueryInTheSelectList_IsExecutedWithTheTenantCondition()
+    public async Task ScalarSubqueryInTheSelectList_IsExecutedWithTheRowPolicy()
     {
         if (!_db.IsAvailable) return;
+        _policies.Predicates[Orders] = RegionPolicy("EU");
         var rows = await RunAsync("SELECT (SELECT count(*) FROM orders) AS n FROM orders WHERE id = 1");
         rows.Count.ShouldBe(1);
-        Convert.ToInt32(rows[0][0]).ShouldBe(3);   // the subquery sees the three rows of tenant acme only
+        Convert.ToInt32(rows[0][0]).ShouldBe(4);   // the subquery sees the four EU rows only
     }
 
     // ---- REQ-SQL-128: client lists on a real SQL Server (AC-128-1, AC-128-3, AC-128-8) ---------------------------------------------
@@ -758,13 +761,14 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
     private static ClientListValue Ints(params int[] values) => ClientListValue.Create(values.Select(v => (object)v).ToList(), SqlParameterType.Int32);
 
     [Fact]
-    public async Task ClientList_IntegerList_ReturnsOnlyTheTenantsRows_AndNotInIsItsComplement()
+    public async Task ClientList_IntegerList_ReturnsOnlyPolicyRows_AndNotInIsItsComplement()
     {
         if (!_db.IsAvailable) return;
+        _policies.Predicates[Orders] = RegionPolicy("EU");
         var ids = new Dictionary<string, ClientListValue> { ["ids"] = Ints(1, 2, 3, 5) };
-        Ids(await RunListAsync("SELECT id FROM orders WHERE id IN (__param_ids)", ids)).ShouldBe(new List<int> { 1, 2 });
-        Ids(await RunListAsync("SELECT id FROM orders WHERE id NOT IN (__param_ids)", new() { ["ids"] = Ints(1) })).ShouldBe(new List<int> { 2, 6 });
-        Ids(await RunListAsync("SELECT id FROM orders WHERE id NOT IN (__param_ids)", new() { ["ids"] = Ints() })).ShouldBe(new List<int> { 1, 2, 6 });
+        Ids(await RunListAsync("SELECT id FROM orders WHERE id IN (__param_ids)", ids)).ShouldBe(new List<int> { 1, 3, 5 });
+        Ids(await RunListAsync("SELECT id FROM orders WHERE id NOT IN (__param_ids)", new() { ["ids"] = Ints(1) })).ShouldBe(new List<int> { 3, 5, 6 });
+        Ids(await RunListAsync("SELECT id FROM orders WHERE id NOT IN (__param_ids)", new() { ["ids"] = Ints() })).ShouldBe(new List<int> { 1, 3, 5, 6 });
         Ids(await RunListAsync("SELECT id FROM orders WHERE id IN (__param_ids)", new() { ["ids"] = Ints() })).ShouldBeEmpty();
     }
 
@@ -772,11 +776,12 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
     public async Task ClientList_AtTheSqlServerCap_IsBound_AboveTheBudgetIsRefusedAtCompile()
     {
         if (!_db.IsAvailable) return;
-        // 1,999 values and the tenant bind stay below the 2,100-parameter limit of one RPC.
+        // 1,999 values and the row policy bind stay below the 2,100-parameter limit of one RPC.
+        _policies.Predicates[Orders] = RegionPolicy("EU");
         var many = new Dictionary<string, ClientListValue> { ["ids"] = Ints(Enumerable.Range(1, 1999).ToArray()) };
-        Ids(await RunListAsync("SELECT id FROM orders WHERE id IN (__param_ids)", many)).ShouldBe(new List<int> { 1, 2, 6 });
+        Ids(await RunListAsync("SELECT id FROM orders WHERE id IN (__param_ids)", many)).ShouldBe(new List<int> { 1, 3, 5, 6 });
 
-        // AC-128-3: a list that fits the maximum but not the budget together with literal and tenant binds is refused, never truncated.
+        // AC-128-3: a list that fits the maximum but not the budget together with literal and policy binds is refused, never truncated.
         string literals = string.Join(", ", Enumerable.Range(1000, 150));
         var ex = await Should.ThrowAsync<SqlLimitExceededException>(() =>
             RunListAsync($"SELECT id FROM orders WHERE id IN (__param_ids) AND amount IN ({literals})", many));

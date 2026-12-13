@@ -99,7 +99,6 @@ public sealed class WebSqlGuideExampleIntegrationTests : IClassFixture<WebSqlGui
     {
         var client = host.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-GUIDE1201");
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", "tenant_alpha");
         return client;
     }
 

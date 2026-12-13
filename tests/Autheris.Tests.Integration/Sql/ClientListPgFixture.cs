@@ -56,12 +56,17 @@ internal sealed class PgListCapturingLogger<T> : ILogger<T>
 
 /// <summary>
 /// PostgreSQL-backed governed pipeline fixture for list parameter and bulk keyset planned-read integration tests.
-/// Uses concrete in-memory collaborators (zero mocks).
+/// Uses concrete in-memory collaborators (zero mocks). The caller's read decision carries a typed consent row filter on the customer
+/// column <c>tenant_id</c> (by default <see cref="RowPolicyA"/>: ids 1 to 5 of the seven rows).
 /// </summary>
 internal sealed class ClientListPgFixture : IAsyncDisposable
 {
-    public const string TenantA = "tenant_a";
-    public const string TenantB = "tenant_b";
+    /// <summary>Row policy value <c>tenant_id = 'tenant_a'</c>: admits the rows 1 to 5.</summary>
+    public const string RowPolicyA = "tenant_a";
+
+    /// <summary>Row policy value <c>tenant_id = 'tenant_b'</c>: admits the rows 6 and 7.</summary>
+    public const string RowPolicyB = "tenant_b";
+
     public const string WriterRole = "WebSqlWriter";
 
     private readonly PostgreSqlTestDatabase _db;
@@ -85,7 +90,8 @@ internal sealed class ClientListPgFixture : IAsyncDisposable
         int? maxListValues = null,
         int? maxLists = null,
         PgListCapturingLogger<GovernedSqlExecutionService>? logger = null,
-        string[]? requiredFilterColumns = null)
+        string[]? requiredFilterColumns = null,
+        string? rowPolicy = RowPolicyA)
     {
         var db = await PostgreSqlTestDatabase.CreateAsync();
         if (!db.IsAvailable)
@@ -174,12 +180,13 @@ internal sealed class ClientListPgFixture : IAsyncDisposable
         var options = Options.Create(gatewayOptions);
         var tableRepo = new SingleTableRepo(orders);
         var consentRepo = new SingleConsentRepo([writeConsent]);
-        var consentResolution = new AllowAllConsentResolution();
+        var rowPolicyFactory = new RowPolicyFactory(new PolicyPredicateRenderer());
+        var consentResolution = new RowPolicyConsentResolution(rowPolicy, rowPolicyFactory);
         var auditRepo = new RecordingAuditRepo();
         var catalog = new OrdersCatalogProvider(orders, requiredFilterColumns is null ? default : [.. requiredFilterColumns]);
         var policyFactory = new GovernancePolicyFactory(catalog, tableRepo, options);
         var typedPolicies = new TypedPolicySources(
-            new RowPolicyFactory(new PolicyPredicateRenderer()),
+            rowPolicyFactory,
             new ColumnMaskPolicyFactory(new SqlDataMaskingProvider(options)));
 
         var pdp = new AccessDecisionPoint(
@@ -284,13 +291,28 @@ internal sealed class ClientListPgFixture : IAsyncDisposable
         public Task ReplaceConsentsAsync(IReadOnlyList<Guid> revoke, IReadOnlyList<Consent> create, Sid actor, string reason, ConsentRevocationAuthority auth, IReadOnlyList<AuditLogEntry>? audit = null, CancellationToken ct = default) => Task.CompletedTask;
     }
 
-    private sealed class AllowAllConsentResolution : IConsentResolutionService
+    /// <summary>
+    /// Allows every column; a non-null <paramref name="tenantValue"/> restricts the rows with the typed consent row filter
+    /// <c>tenant_id = tenantValue</c> (the compiler admits typed row policies only).
+    /// </summary>
+    private sealed class RowPolicyConsentResolution(string? tenantValue, RowPolicyFactory factory) : IConsentResolutionService
     {
         public TableAccessDecision ResolveAccess(
             Sid userSid, IReadOnlySet<Sid> subjectGroupSids, IReadOnlySet<string> userRoles, TableIdentifier table,
             IReadOnlyList<Consent> activeConsents, DatabaseDialect dialect = DatabaseDialect.SqlServer,
-            IReadOnlySet<Sid>? allUserSids = null, IReadOnlySet<string>? callerScopes = null) =>
-            TableAccessDecision.Allowed(table, new Dictionary<string, ColumnAccessLevel>(), null, hasUnconstrainedColumnAllow: true);
+            IReadOnlySet<Sid>? allUserSids = null, IReadOnlySet<string>? callerScopes = null)
+        {
+            var allowed = TableAccessDecision.Allowed(table, new Dictionary<string, ColumnAccessLevel>(), null, hasUnconstrainedColumnAllow: true);
+            if (tenantValue is null)
+            {
+                return allowed;
+            }
+
+            var filter = new ConsentRowFilter { ColumnName = "tenant_id", Operator = "EQ", ValueType = "string", ValueJson = JsonSerializer.Serialize(tenantValue) };
+            var policy = factory.FromConsentFilters(new ConsentRowFilterRecipe([[filter]], []), dialect)
+                ?? throw new InvalidOperationException("The row policy of the fixture restricts no rows.");
+            return allowed.WithAdditionalRowPolicy(policy);
+        }
     }
 
     private sealed class RecordingAuditRepo : IAuditLogRepository

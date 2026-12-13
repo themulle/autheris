@@ -57,7 +57,6 @@ public sealed class DatasetDefinitionSourceTypeSelfHealTests : IClassFixture<Dat
         var client = _fixture.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-ADMIN-SELFHEAL");
         client.DefaultRequestHeaders.Add("X-Test-Roles", "GovernanceAdmin,GOVERNANCE_ADMIN");
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", "default");
         return client;
     }
 

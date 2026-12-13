@@ -32,9 +32,10 @@ public sealed partial class AstCompilerSqlServerExecutionTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task Log_OnTenantScopedTable_IsRejectedByTheRowPolicyExpressionGuard()
+    public async Task Log_OnRowPolicyTable_IsRejectedByTheRowPolicyExpressionGuard()
     {
         if (!_db.IsAvailable) return;
+        _policies.Predicates[Orders] = RegionPolicy("EU");
         await Should.ThrowAsync<TrinoSqlEngine.Ast.Security.RowPolicyExpressionRejectedException>(
             () => RunAsync("SELECT log(2, 8) FROM orders"));
     }
@@ -44,7 +45,7 @@ public sealed partial class AstCompilerSqlServerExecutionTests
     public async Task RowFilter_Log_AdmitsCorrectRows()
     {
         if (!_db.IsAvailable) return;
-        // log(2, Amount) >= 5 admits Amount >= 32: of the acme rows only id 6 (60.00). A swapped argument order would admit none.
+        // log(2, Amount) >= 5 admits Amount >= 32: ids 4, 5 and 6 (40.00, 50.00, 60.00). A swapped argument order would admit none.
         _policies.Predicates[Orders] = PolicyPredicate.Create(
             new BinaryExpression(
                 new FunctionCallExpression(new SqlQualifiedName("log"), new Expression[] { new PolicyParameterExpression("__pol_b", SqlParameterType.Int32), Col("Amount") }),
@@ -55,6 +56,6 @@ public sealed partial class AstCompilerSqlServerExecutionTests
                 ["__pol_b"] = new("2", SqlParameterType.Int32),
                 ["__pol_min"] = new("5", SqlParameterType.Int32)
             });
-        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 6 });
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 4, 5, 6 });
     }
 }

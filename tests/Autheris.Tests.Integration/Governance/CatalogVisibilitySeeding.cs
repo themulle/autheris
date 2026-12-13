@@ -14,12 +14,12 @@ internal static class CatalogVisibilitySeeding
 {
     private static readonly DateTimeOffset Seeded = new(2026, 11, 22, 12, 0, 0, TimeSpan.Zero);
 
-    /// <summary>Creates an <c>Open</c> domain in <paramref name="tenant"/> and assigns <paramref name="tableIds"/> to it.</summary>
+    /// <summary>Creates an <c>Open</c> domain and assigns <paramref name="tableIds"/> to it.</summary>
     public static Task<GovernanceDomain> SeedOpenDomainAsync(
         IGovernanceDomainRepository domains, Sid actor, params Guid[] tableIds) =>
         SeedDomainAsync(domains, actor, CatalogVisibilityMode.Open, tableIds);
 
-    /// <summary>Creates an <c>OnRequest</c> domain in <paramref name="tenant"/> and assigns <paramref name="tableIds"/> to it.</summary>
+    /// <summary>Creates an <c>OnRequest</c> domain and assigns <paramref name="tableIds"/> to it.</summary>
     public static Task<GovernanceDomain> SeedOnRequestDomainAsync(
         IGovernanceDomainRepository domains, Sid actor, params Guid[] tableIds) =>
         SeedDomainAsync(domains, actor, CatalogVisibilityMode.OnRequest, tableIds);

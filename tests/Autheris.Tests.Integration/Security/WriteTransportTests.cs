@@ -98,7 +98,6 @@ public sealed class WriteTransportTests : IClassFixture<WriteTransportTests.Fixt
         var c = _fixture.Factory.CreateClient();
         c.DefaultRequestHeaders.Add("X-Test-User-Sid", CallerSid);
         c.DefaultRequestHeaders.Add("X-Test-Roles", "Reader");
-        c.DefaultRequestHeaders.Add("X-Test-Tenant", "default");
         c.DefaultRequestHeaders.Add("GraphQL-Preflight", "1");
         c.DefaultRequestHeaders.Add("X-Trino-User", CallerSid);
         return c;

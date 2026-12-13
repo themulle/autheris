@@ -45,7 +45,6 @@ public sealed class EntraOverageIntegrationTests : IClassFixture<EntraOverageInt
     private const string EntraTenant = "11111111-1111-1111-1111-111111111111";
     private const string EntraClient = "22222222-2222-2222-2222-222222222222";
     private const string Issuer = $"https://login.microsoftonline.com/{EntraTenant}/v2.0";
-    private const string RequestTenant = "overage-e2e-tenant";
 
     private static readonly SymmetricSecurityKey TestKey = new(Encoding.UTF8.GetBytes("overage-e2e-signing-key-at-least-256-bits-long-1234"));
     private static readonly TableIdentifier OpenTable = new("default", "public", "overage_e2e_open");
@@ -101,7 +100,8 @@ public sealed class EntraOverageIntegrationTests : IClassFixture<EntraOverageInt
                     Issuers = [Issuer],
                     Audiences = [EntraClient],
                     GroupSource = RealmGroupSource.Token,
-                    Provisioning = RealmProvisioningMode.None                };
+                    Provisioning = RealmProvisioningMode.None
+                };
             });
             services.RemoveAll<IGraphClientAdapter>();
             services.AddSingleton<IGraphClientAdapter>(GraphAdapter);

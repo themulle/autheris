@@ -14,8 +14,8 @@ using TrinoSqlEngine.Governance;
 using Xunit;
 
 /// <summary>
-/// Executes the governed compiler's DuckDB output in process: tenant isolation under a case-insensitive column collation,
-/// consent filters, policy subqueries, masks and hostile values. DuckDB staging for federation keeps using the legacy
+/// Executes the governed compiler's DuckDB output in process: row policies and consent filters, policy subqueries, plan cache
+/// rebinding, masks and hostile values. DuckDB staging for federation keeps using the legacy
 /// string generator; these tests only cover the governed Compile path.
 /// </summary>
 public sealed class AstCompilerDuckDbExecutionIntegrationTests : IDisposable
@@ -95,7 +95,8 @@ public sealed class AstCompilerDuckDbExecutionIntegrationTests : IDisposable
         {
             RowFilters = _policies,
             Masks = _policies,
-            Catalog = Catalog()        }
+            Catalog = Catalog()
+        }
     };
 
     private List<object?[]> Run(string sql, IReadOnlyDictionary<string, object?>? client = null)
@@ -118,31 +119,10 @@ public sealed class AstCompilerDuckDbExecutionIntegrationTests : IDisposable
     private static List<int> Ids(List<object?[]> rows) => rows.Select(r => Convert.ToInt32(r[0])).OrderBy(x => x).ToList();
 
     [Fact]
-    public void Tenant_SeesOnlyItsOwnRows()
-    {
-        Ids(Run("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 2, 6 });
-        Ids(Run("SELECT id FROM orders")).ShouldBe(new List<int> { 5 });
-    }
-
-    [Fact]
-    public void TenantCaseCollision_IsIsolated_UnderANocaseColumnCollation()
-    {
-        // Sanity: the column really is case-insensitive, so a plain equality would leak the ACME rows.
-        using (var probe = _conn.CreateCommand())
-        {
-            probe.CommandText = "SELECT count(*) FROM \"Orders\" WHERE \"TenantId\" = 'acme'";
-            Convert.ToInt32(probe.ExecuteScalar()).ShouldBe(5);
-        }
-
-        Ids(Run("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 2, 6 });
-        Ids(Run("SELECT id FROM orders")).ShouldBe(new List<int> { 3, 4 });
-    }
-
-    [Fact]
-    public void ConsentFilter_IsAppliedOnTopOfTheTenant()
+    public void ConsentFilter_IsApplied()
     {
         _policies.Predicates[Orders] = RegionPolicy("EU");
-        Ids(Run("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 6 });
+        Ids(Run("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 3, 5, 6 });
     }
 
     [Fact]
@@ -153,7 +133,7 @@ public sealed class AstCompilerDuckDbExecutionIntegrationTests : IDisposable
     }
 
     [Fact]
-    public void PolicySubquery_ForeignTenantRowsNeverDecideVisibility()
+    public void PolicySubquery_CorrelatedEntitlements_DecideVisibility()
     {
         var correlated = new ExistsExpression(new SelectStatement(null,
             new QuerySpecification(false,
@@ -163,7 +143,8 @@ public sealed class AstCompilerDuckDbExecutionIntegrationTests : IDisposable
                 null, null), null, null));
         _policies.Predicates[Orders] = PolicyPredicate.Create(correlated, new Dictionary<string, PolicyValue>());
 
-        Ids(Run("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 6 });
+        // Orders 4 and 5 have no entitlement row.
+        Ids(Run("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 2, 3, 6 });
     }
 
     [Fact]
@@ -172,11 +153,12 @@ public sealed class AstCompilerDuckDbExecutionIntegrationTests : IDisposable
         // CR-ADG-32: a CTE that references its own name without WITH RECURSIVE is rejected (fail-closed).
         Should.Throw<System.Security.SecurityException>(() => Run("WITH orders AS (SELECT id FROM orders) SELECT id FROM orders"));
         // A CTE named like the table is still secured when it does not reference itself.
+        _policies.Predicates[Orders] = RegionPolicy("US");
         Ids(Run("WITH orders AS (SELECT id FROM entitlements) SELECT id FROM orders")).ShouldNotBeNull();
         var rows = Run(
             "WITH o AS (SELECT id, status FROM orders) SELECT o.id FROM o JOIN orders p ON p.id = o.id WHERE o.id IN (SELECT id FROM orders) " +
             "UNION ALL SELECT id FROM orders WHERE id = (SELECT max(id) FROM orders)");
-        rows.Select(r => Convert.ToInt32(r[0])).ShouldAllBe(id => id == 1 || id == 2 || id == 6);
+        rows.Select(r => Convert.ToInt32(r[0])).ShouldAllBe(id => id == 2 || id == 4);
     }
 
     [Theory]
@@ -206,15 +188,18 @@ public sealed class AstCompilerDuckDbExecutionIntegrationTests : IDisposable
     [Fact]
     public void ClientNamedParameter_IsBoundByName()
     {
-        Ids(Run("SELECT id FROM orders WHERE status = __param_st", new Dictionary<string, object?> { ["st"] = "closed" })).ShouldBe(new List<int> { 6 });
+        Ids(Run("SELECT id FROM orders WHERE status = __param_st", new Dictionary<string, object?> { ["st"] = "closed" })).ShouldBe(new List<int> { 4, 6 });
     }
 
     [Fact]
-    public void PlanCache_RebindsTheTenant_NeverServesTheOtherTenantsRows()
+    public void PlanCache_RebindsThePolicyValue_NeverServesTheOtherValuesRows()
     {
-        Ids(Run("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 2, 6 });
-        Ids(Run("SELECT id FROM orders")).ShouldBe(new List<int> { 5 });
-        Ids(Run("SELECT id FROM orders")).ShouldBe(new List<int> { 3, 4 });
+        _policies.Predicates[Orders] = RegionPolicy("EU");
+        Ids(Run("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 3, 5, 6 });
+        _policies.Predicates[Orders] = RegionPolicy("US");
+        Ids(Run("SELECT id FROM orders")).ShouldBe(new List<int> { 2, 4 });
+        _policies.Predicates[Orders] = RegionPolicy("eu");
+        Run("SELECT id FROM orders").ShouldBeEmpty();
         _engine.CompileCache.Stats.Hits.ShouldBe(2);
     }
 
@@ -223,19 +208,22 @@ public sealed class AstCompilerDuckDbExecutionIntegrationTests : IDisposable
     [InlineData("acme' OR '1'='1")]
     [InlineData("acme\"; DROP TABLE \"Orders\"; --")]
     [InlineData("$$acme$$")]
-    public void HostileTenantValue_IsJustAValue_NoRows_TableIntact(string hostile)
+    public void HostileRowPolicyValue_IsJustAValue_NoRows_TableIntact(string hostile)
     {
+        _policies.Predicates[Orders] = RegionPolicy(hostile);
         Run("SELECT id FROM orders").ShouldBeEmpty();
-        Ids(Run("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 2, 6 });
+        _policies.Predicates[Orders] = RegionPolicy("EU");
+        Ids(Run("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 3, 5, 6 });
     }
 
     [Fact]
     public void EmbeddedNul_IsRejectedByTheBinder_NotSilentlyTruncated()
     {
-        // DuckDB.NET binds strings as C strings: 'acme' + NUL would become 'acme'. The binder fails closed.
-        Should.Throw<System.Security.SecurityException>(() => Run("SELECT id FROM orders"));
+        // DuckDB.NET binds strings as C strings: 'EU' + NUL would become 'EU'. The binder fails closed for policy and user values.
         Should.Throw<System.Security.SecurityException>(() =>
             Run("SELECT id FROM orders WHERE status = __param_s", new Dictionary<string, object?> { ["s"] = "x\u0000y" }));
+        _policies.Predicates[Orders] = RegionPolicy("EU\u0000");
+        Should.Throw<System.Security.SecurityException>(() => Run("SELECT id FROM orders"));
     }
 
     [Theory]

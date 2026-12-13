@@ -84,7 +84,6 @@ public sealed class AsyncJobEndpointClusterStateTests : IClassFixture<AsyncJobEn
         var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", "alice");
         client.DefaultRequestHeaders.Add("X-Test-Roles", "User");
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", "tenant-default");
         return client;
     }
 

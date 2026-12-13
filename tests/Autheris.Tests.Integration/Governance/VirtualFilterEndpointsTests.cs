@@ -26,7 +26,7 @@ using Xunit;
 
 /// <summary>
 /// Virtual filters, phase 2: administration API. FilterAdmin writes, FilterSync applies the file repository state,
-/// GovernanceAdmin and SecurityAuditor read; everybody stays within their tenant (decision 3).
+/// GovernanceAdmin and SecurityAuditor read.
 /// </summary>
 public sealed partial class VirtualFilterEndpointsTests : IDisposable
 {
@@ -49,7 +49,7 @@ public sealed partial class VirtualFilterEndpointsTests : IDisposable
         var services = new ServiceCollection().AddLogging().AddAuditWriterOver(Substitute.For<IAuditLogRepository>());
         if (roles.Contains("GovernanceAdmin"))
         {
-            // The tenant-bound Data Governance capacity of a GovernanceAdmin caller (decision D5: access profiles are DG only).
+            // The Data Governance capacity of a GovernanceAdmin caller (decision D5: access profiles are DG only).
             var capabilities = Substitute.For<IGovernanceCapabilities>();
             capabilities.IsGovernance(Arg.Any<System.Security.Claims.ClaimsPrincipal?>()).Returns(true);
             services.AddSingleton(capabilities);
@@ -60,8 +60,7 @@ public sealed partial class VirtualFilterEndpointsTests : IDisposable
         {
             UserSid = new Sid("S-1-5-21-CALLER"),
             GroupSids = new HashSet<Sid>(),
-            // ClusterAdmin and GovernanceAdmin are global roles; tenant-scoped roles never satisfy them.
-            Roles = new HashSet<string>(roles.Where(r => r is not ("ClusterAdmin" or "GovernanceAdmin"))),
+            Roles = new HashSet<string>(roles),
             AuthenticationScheme = "Test",
             GroupResolutionStatus = Autheris.Domain.Identity.GroupResolutionStatus.Complete
         };
@@ -105,7 +104,7 @@ public sealed partial class VirtualFilterEndpointsTests : IDisposable
 
     [Theory]
     [InlineData("Consumer")]
-    [InlineData("ClusterAdmin")]
+    [InlineData("GatewayAdmin")]
     [InlineData("GovernanceAdmin")]
     [InlineData("FilterSync")]
     public async Task PutFilter_WithoutFilterAdmin_Returns403(string role)
@@ -132,7 +131,7 @@ public sealed partial class VirtualFilterEndpointsTests : IDisposable
         var dgPut = Context(DavidProfileBody(), "GovernanceAdmin");
         (await StatusAsync(await VirtualFilterEndpoints.PutProfileAsync("david", dgPut, _service), dgPut)).ShouldBe(StatusCodes.Status200OK);
 
-        var deleteProfile = Context(null, "FilterAdmin", "ClusterAdmin");
+        var deleteProfile = Context(null, "FilterAdmin", "GatewayAdmin");
         (await StatusAsync(await VirtualFilterEndpoints.DeleteProfileAsync("david", deleteProfile, _service), deleteProfile)).ShouldBe(StatusCodes.Status403Forbidden);
         (await _repository.LoadSnapshotAsync()).Profiles.ShouldHaveSingleItem();
 
@@ -142,7 +141,7 @@ public sealed partial class VirtualFilterEndpointsTests : IDisposable
     }
 
     [Fact]
-    public async Task PutFilterAsFilterAdmin_AndProfileAsDataGovernance_AreStoredInTheCallersTenant()
+    public async Task PutFilterAsFilterAdmin_AndProfileAsDataGovernance_AreStored()
     {
         var putFilter = Context(DavidFilterBody(), "FilterAdmin");
         (await StatusAsync(await VirtualFilterEndpoints.PutFilterAsync("nicht_ausgelieferte_krane", putFilter, _service), putFilter)).ShouldBe(StatusCodes.Status200OK);
@@ -159,14 +158,6 @@ public sealed partial class VirtualFilterEndpointsTests : IDisposable
         profile.Uncovered.ShouldBe(UncoveredPolicy.Deny);
         profile.GranteeSid.ShouldBe(new Sid("S-1-5-21-LWE-DAVID"));
         profile.Bindings.ShouldHaveSingleItem().TargetPattern.ShouldBe("lwetem_prod.*.*.client_id");
-    }
-
-    [Fact]
-    public async Task PutFilter_OfAClusterAdminWithOverrideTenant_IsStoredInThatTenant()
-    {
-        // The request tenant is resolved before the handler (X-Tenant-ID of a canonical ClusterAdmin); the body carries no tenant.
-        var cluster = Context(DavidFilterBody(), "ClusterAdmin", "FilterAdmin");
-        (await StatusAsync(await VirtualFilterEndpoints.PutFilterAsync("nicht_ausgelieferte_krane", cluster, _service), cluster)).ShouldBe(StatusCodes.Status200OK);
     }
 
     [Fact]
@@ -203,20 +194,6 @@ public sealed partial class VirtualFilterEndpointsTests : IDisposable
         var context = Context(null, role);
 
         (await StatusAsync(await VirtualFilterEndpoints.ListAsync(context, _service), context)).ShouldBe(expected);
-    }
-
-    [Fact]
-    public async Task List_ShowsOnlyTheCallersTenant()
-    {
-        await _service.SaveFilterAsync(Autheris.Tests.Unit.VirtualFilters.VirtualFilterTestData.DavidFilter(), new VirtualFilterActor(new Sid("S-1-5-21-A"), false));
-        await _service.SaveFilterAsync(Autheris.Tests.Unit.VirtualFilters.VirtualFilterTestData.DavidFilter() with { }, new VirtualFilterActor(new Sid("S-1-5-21-A"), false));
-        var context = Context(null, "GovernanceAdmin");
-
-        await StatusAsync(await VirtualFilterEndpoints.ListAsync(context, _service), context);
-
-        context.Response.Body.Position = 0;
-        using var doc = await JsonDocument.ParseAsync(context.Response.Body);
-        doc.RootElement.GetProperty("items").GetArrayLength().ShouldBe(1);
     }
 
     private static object SyncBody(string commit) => new
@@ -295,7 +272,6 @@ public sealed partial class VirtualFilterEndpointsTests : IDisposable
         GatewayRoleExtensions.TryParseRole("FilterSync", out var sync).ShouldBeTrue();
         GatewayRole.GovernanceAdmin.Implies(admin).ShouldBeFalse();
         GatewayRole.GovernanceAdmin.Implies(sync).ShouldBeFalse();
-        GatewayRole.GatewayAdmin.Implies(admin).ShouldBeFalse();
         GatewayRole.GatewayAdmin.Implies(admin).ShouldBeFalse();
         GatewayRole.GatewayAdmin.Implies(sync).ShouldBeFalse();
         admin.Implies(sync).ShouldBeFalse();

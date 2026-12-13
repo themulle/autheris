@@ -167,7 +167,6 @@ public sealed partial class TransportEnforcementTests : IClassFixture<TransportE
         var c = _factory.CreateClient();
         c.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-ATR");
         c.DefaultRequestHeaders.Add("X-Test-Roles", "Reader");
-        c.DefaultRequestHeaders.Add("X-Test-Tenant", "default");
         c.DefaultRequestHeaders.Add("GraphQL-Preflight", "1");
         c.DefaultRequestHeaders.Add("X-Trino-User", "S-1-5-ATR");
         return c;

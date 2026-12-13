@@ -126,8 +126,8 @@ public sealed class SourceLeastPrivilegeContainerTests
 
         var result = await GovernedPipelineHarness.QueryAsync(service, "SELECT id, amount FROM core." + env.OrdersTable);
 
-        // Three rows belong to the caller's tenant; the fourth belongs to another tenant and is filtered by the governed query.
-        result.RowCount.ShouldBe(3);
+        // The harness grants the whole table without a row filter: every row of the source table is read through the source role.
+        result.RowCount.ShouldBe(4);
     }
 
     private static async Task RunProcedureCallAsync(TemplateRoleEnvironment env)
@@ -169,9 +169,10 @@ public sealed class SourceLeastPrivilegeContainerTests
         };
         var definition = ProcedureDefinitionParser.ParseYaml(
             "name: p\nprocedure: core.usp_Orders\nresult_table: core." + env.OrdersTable + "\nrow_scope_key: amount", "x", false, 60) with { DataSource = "erp" };
-        var decision = TableAccessDecision.Allowed(table.Identifier, new Dictionary<string, ColumnAccessLevel>(), rowFilterSql: null, hasUnconstrainedColumnAllow: true);
+        var decision = TableAccessDecision.Allowed(table.Identifier, new Dictionary<string, ColumnAccessLevel>(), rowFilterSql: "tenant_id = 'tenant_a'", hasUnconstrainedColumnAllow: true);
 
-        // amount is not unique: 10 spans two rows of the caller's tenant (closed), 20 also holds a row of another tenant (never admitted).
+        // The row filter admits the rows of customer tenant_a only. amount is not unique: 10 spans two admitted rows (closed), 20 also
+        // holds a row outside the filter (never admitted), 30 holds no row.
         var allowed = await resolver.GetAllowedKeysAsync(
             definition, table, decision, ["amount"], [[10L], [20L], [30L]],
             new ProcedureSecurityContext("S-1-5-21-1", null), CancellationToken.None);

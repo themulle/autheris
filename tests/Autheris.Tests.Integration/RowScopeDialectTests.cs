@@ -87,7 +87,7 @@ public sealed class RowScopeDialectTests
             [new GrantRowScopeEntry("ks_composite", new Dictionary<string, JsonElement>())]);
 
         var outcome = await compiler.CompileAsync(new RowScopeCompileRequest(
-UserSid, new HashSet<Sid>(), CompileTable(), [grant], TargetDialect: dialect));
+            UserSid, new HashSet<Sid>(), CompileTable(), [grant], TargetDialect: dialect));
 
         outcome.IsDenied.ShouldBeFalse();
         outcome.Predicate.ShouldNotBeNull();
@@ -107,7 +107,7 @@ UserSid, new HashSet<Sid>(), CompileTable(), [grant], TargetDialect: dialect));
             [new GrantRowScopeEntry("live_composite", new Dictionary<string, JsonElement>())]);
 
         var outcome = await compiler.CompileAsync(new RowScopeCompileRequest(
-UserSid, new HashSet<Sid>(), CompileTable(), [grant], TargetDialect: dialect));
+            UserSid, new HashSet<Sid>(), CompileTable(), [grant], TargetDialect: dialect));
 
         outcome.IsDenied.ShouldBeFalse();
         outcome.Predicate.ShouldNotBeNull();

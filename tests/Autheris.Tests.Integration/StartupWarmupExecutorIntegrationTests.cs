@@ -93,7 +93,7 @@ public sealed class StartupWarmupExecutorIntegrationTests
 
         await WaitForStartupAsync(factory);
 
-        // The only startup audit entries come from pre-existing hosted services (catalog governance ingestion, the default tenant,
+        // The only startup audit entries come from pre-existing hosted services (catalog governance ingestion,
         // the one-time D13 purge audit of step 0041 (#1009 SEC-1009-48) and the notification channel state written on every start
         // (#1009 SEC-1009-46)); the warm-up adds none (the chain length is that baseline).
         string[] startupBaseline =
@@ -126,7 +126,6 @@ public sealed class StartupWarmupExecutorIntegrationTests
         client.DefaultRequestHeaders.Add("GraphQL-Preflight", "1");
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-WARMUP-USER");
         client.DefaultRequestHeaders.Add("X-Test-Roles", "Reader");
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", "tenant_e2e");
         client.DefaultRequestHeaders.Add("X-Warmup-Request", "true");
         client.DefaultRequestHeaders.Add("IsWarmupRequest", "true");
         var bodies = new[]

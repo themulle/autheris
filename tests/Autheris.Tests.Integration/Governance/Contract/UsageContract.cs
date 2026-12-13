@@ -39,7 +39,7 @@ public abstract class UsageContract : GovernanceContractBase
         var groups = groupSids.Select(s => new Sid(s)).ToHashSet();
         var (gsId, _) = UsageAttribution.FilterAndComputeGroupSet(groups);
         var key = new UsageSeriesKey(
-day, userSid, gsId, "unassigned",
+            day, userSid, gsId, "unassigned",
             DataSourceTransportFlags.Rest, "bi-app", "c1", "pg-main", tableId);
         var grantKey = new UsageGrantSeriesKey(day, grantId, "pg-main", tableId);
 
@@ -61,16 +61,17 @@ day, userSid, gsId, "unassigned",
     [Trait("Category", "Security")]
     public override async Task Reads_never_return_other_tenant_rows()
     {
+        // Single governance domain: user and grant filters return only the rows of the addressed user and grant.
         if (!Store.IsAvailable) return;
 
         await Store.Usage.AccumulateAsync(BuildSnapshot(Day1, "S-1-5-21-1-1", ["S-1-5-21-9-1"], "sales.dbo.orders", "g-a"));
         await Store.Usage.AccumulateAsync(BuildSnapshot(Day1, "S-1-5-21-2-2", ["S-1-5-21-9-2"], "sales.dbo.orders", "g-b"));
 
-        var page = await Store.Usage.QueryAsync(new UsageReportQuery(Day1, Day2, UsageGroupBy.User));
+        var page = await Store.Usage.QueryAsync(new UsageReportQuery(Day1, Day2, UsageGroupBy.User, UserKey: "S-1-5-21-1-1"));
         page.Rows.Select(r => r.UserKey).Should().Contain("S-1-5-21-1-1");
         page.Rows.Select(r => r.UserKey).Should().NotContain("S-1-5-21-2-2");
 
-        var grants = await Store.Usage.QueryAsync(new UsageReportQuery(Day1, Day2, UsageGroupBy.Grant));
+        var grants = await Store.Usage.QueryAsync(new UsageReportQuery(Day1, Day2, UsageGroupBy.Grant, GrantId: "g-a"));
         grants.Rows.Select(r => r.GrantId).Should().Contain("g-a").And.NotContain("g-b");
     }
 
@@ -78,34 +79,32 @@ day, userSid, gsId, "unassigned",
     [Trait("Category", "Security")]
     public override async Task Writes_cannot_modify_other_tenant_rows()
     {
+        // Single governance domain: erasing one user never touches the usage rows of another user.
         if (!Store.IsAvailable) return;
 
         await Store.Usage.AccumulateAsync(BuildSnapshot(Day1, "S-1-5-21-1-1", [], "sales.dbo.orders", "g-a"));
-        await Store.Usage.AccumulateAsync(BuildSnapshot(Day1, "S-1-5-21-1-1", [], "sales.dbo.orders", "g-b"));
+        await Store.Usage.AccumulateAsync(BuildSnapshot(Day1, "S-1-5-21-2-2", [], "sales.dbo.orders", "g-b"));
 
         await Store.Usage.EraseUserAsync("S-1-5-21-1-1");
 
-        var pageA = await Store.Usage.QueryAsync(new UsageReportQuery(Day1, Day2, UsageGroupBy.User));
-        pageA.Rows.Select(r => r.UserKey).Should().Contain("erased").And.NotContain("S-1-5-21-1-1");
-
-        var pageB = await Store.Usage.QueryAsync(new UsageReportQuery(Day1, Day2, UsageGroupBy.User));
-        pageB.Rows.Select(r => r.UserKey).Should().Contain("S-1-5-21-1-1");
+        var page = await Store.Usage.QueryAsync(new UsageReportQuery(Day1, Day2, UsageGroupBy.User));
+        page.Rows.Select(r => r.UserKey).Should().Contain("erased").And.Contain("S-1-5-21-2-2").And.NotContain("S-1-5-21-1-1");
     }
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
     public override async Task Missing_or_unparseable_tenant_id_throws()
     {
+        // Single governance domain: there is no tenant key any more; a missing query or snapshot and a blank user key are refused instead.
         if (!Store.IsAvailable) return;
 
-        var badQuery = () => Store.Usage.QueryAsync(new UsageReportQuery(Day1, Day2, UsageGroupBy.Day));
+        var badQuery = () => Store.Usage.QueryAsync(null!);
         await badQuery.Should().ThrowAsync<ArgumentException>();
 
-        var badSnap = BuildSnapshot(Day1, "S-1-5-21-1-1", [], "sales.dbo.orders", "g1");
-        var badAcc = () => Store.Usage.AccumulateAsync(badSnap);
+        var badAcc = () => Store.Usage.AccumulateAsync(null!);
         await badAcc.Should().ThrowAsync<ArgumentException>();
 
-        var badErase = () => Store.Usage.EraseUserAsync("S-1-5-21-1-1");
+        var badErase = () => Store.Usage.EraseUserAsync(" ");
         await badErase.Should().ThrowAsync<ArgumentException>();
     }
 
@@ -129,7 +128,7 @@ day, userSid, gsId, "unassigned",
         if (!Store.IsAvailable) return;
 
         var tasks = Enumerable.Range(0, 4).Select(i => Store.Usage.AddTariffVersionAsync(new UsageTariffVersion(
-"pg-conc", 0, Day1.AddDays(i + 1), null,
+            "pg-conc", 0, Day1.AddDays(i + 1), null,
             0.01m, 0m, 0m, 0m, 0m, 0m, null, "credits", 0, "admin", DateTimeOffset.UtcNow, "concurrent-" + i), null));
 
         var versions = await Task.WhenAll(tasks);
@@ -194,10 +193,10 @@ day, userSid, gsId, "unassigned",
         var vu = new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero);
 
         await Store.Usage.AccumulateAsync(BuildSnapshot(
-Day1, "S-1-5-21-30-1", ["S-1-5-21-9-100", "S-1-5-21-9-101"],
+            Day1, "S-1-5-21-30-1", ["S-1-5-21-9-100", "S-1-5-21-9-101"],
             "sales.dbo.orders", "g-adv", rows: 5, grantValidFrom: vf, grantValidUntil: vu));
         await Store.Usage.AccumulateAsync(BuildSnapshot(
-Day2, "S-1-5-21-30-1", ["S-1-5-21-9-100", "S-1-5-21-9-101"],
+            Day2, "S-1-5-21-30-1", ["S-1-5-21-9-100", "S-1-5-21-9-101"],
             "sales.dbo.orders", "g-adv", rows: 5, grantValidFrom: vf.AddDays(1), grantValidUntil: vu));
 
         var groups = await Store.Usage.QueryAsync(new UsageReportQuery(Day1, Day2, UsageGroupBy.Group));
@@ -218,7 +217,7 @@ Day2, "S-1-5-21-30-1", ["S-1-5-21-9-100", "S-1-5-21-9-101"],
         if (!Store.IsAvailable) return;
 
         UsageTariffVersion Version(string reason) => new(
-"pg-cas", 0, Day1, null, 1m, 0m, 0m, 0m, 0m, 0m, null, "credits", 0, "admin", DateTimeOffset.UtcNow, reason);
+            "pg-cas", 0, Day1, null, 1m, 0m, 0m, 0m, 0m, 0m, null, "credits", 0, "admin", DateTimeOffset.UtcNow, reason);
 
         (await Store.Usage.AddTariffVersionAsync(Version("first"), 0)).Version.Should().Be(1);
         await ((Func<Task>)(() => Store.Usage.AddTariffVersionAsync(Version("second-first"), 0)))
@@ -236,9 +235,9 @@ Day2, "S-1-5-21-30-1", ["S-1-5-21-9-100", "S-1-5-21-9-101"],
         if (!Store.IsAvailable) return;
 
         var v1 = await Store.Usage.AddTariffVersionAsync(new UsageTariffVersion(
-"pg-main", 0, Day1, null, 1m, 0m, 0m, 0m, 0m, 0m, null, "credits", 0, "admin", DateTimeOffset.UtcNow, "init"), null);
+            "pg-main", 0, Day1, null, 1m, 0m, 0m, 0m, 0m, 0m, null, "credits", 0, "admin", DateTimeOffset.UtcNow, "init"), null);
         var v2 = await Store.Usage.AddTariffVersionAsync(new UsageTariffVersion(
-"pg-main", 0, Day2, null, 2m, 0m, 0m, 0m, 0m, 0m, null, "credits", 0, "admin", DateTimeOffset.UtcNow, "bump"), null);
+            "pg-main", 0, Day2, null, 2m, 0m, 0m, 0m, 0m, 0m, null, "credits", 0, "admin", DateTimeOffset.UtcNow, "bump"), null);
 
         v1.Version.Should().Be(1);
         v2.Version.Should().Be(2);
@@ -279,7 +278,7 @@ Day2, "S-1-5-21-30-1", ["S-1-5-21-9-100", "S-1-5-21-9-101"],
 
         await Store.Usage.AccumulateAsync(BuildSnapshot(Day1, "S-1-5-21-50-1", [], TableSales.ToString(), "g-hist", rows: 10));
         await Store.Usage.AddTariffVersionAsync(new UsageTariffVersion(
-"pg-main", 0, Day1, null,
+            "pg-main", 0, Day1, null,
             2m, 0.1m, 0m, 0m, 0m, 0m, null, "credits", 0, "admin", DateTimeOffset.UtcNow, "v1"), null);
 
         var day1TariffsBefore = await Store.Usage.GetTariffsAsync(Day1, Day1);
@@ -287,7 +286,7 @@ Day2, "S-1-5-21-30-1", ["S-1-5-21-9-100", "S-1-5-21-9-101"],
         var costBefore = UsageTariffCalculator.CalculateRow(UsageTariffRowInput.FromReportRow(Day1, rowsBefore.Rows.Single()), day1TariffsBefore);
 
         await Store.Usage.AddTariffVersionAsync(new UsageTariffVersion(
-"pg-main", 0, Day2, null,
+            "pg-main", 0, Day2, null,
             99m, 5m, 0m, 0m, 0m, 0m, null, "credits", 0, "admin", DateTimeOffset.UtcNow, "v2"), null);
 
         var day1TariffsAfter = await Store.Usage.GetTariffsAsync(Day1, Day1);
@@ -308,13 +307,13 @@ Day2, "S-1-5-21-30-1", ["S-1-5-21-9-100", "S-1-5-21-9-101"],
         await Store.Usage.AccumulateAsync(BuildSnapshot(Day1, "S-1-5-21-50-2", [], TableSales.ToString(), "g-b3", rows: 9));
 
         var page1 = await Store.Usage.QueryAsync(new UsageReportQuery(
-Day1, Day2, UsageGroupBy.User, IncludeTariffBreakdown: true, Limit: 1));
+            Day1, Day2, UsageGroupBy.User, IncludeTariffBreakdown: true, Limit: 1));
         page1.Rows.Should().HaveCount(2);
         page1.Rows.Select(r => r.UserKey).Distinct().Should().ContainSingle().Which.Should().Be("S-1-5-21-50-1");
         page1.NextCursor.Should().Be("S-1-5-21-50-1");
 
         var page2 = await Store.Usage.QueryAsync(new UsageReportQuery(
-Day1, Day2, UsageGroupBy.User, IncludeTariffBreakdown: true, Limit: 1, Cursor: page1.NextCursor));
+            Day1, Day2, UsageGroupBy.User, IncludeTariffBreakdown: true, Limit: 1, Cursor: page1.NextCursor));
         page2.Rows.Should().ContainSingle();
         page2.Rows[0].UserKey.Should().Be("S-1-5-21-50-2");
         page2.NextCursor.Should().BeNull();
@@ -333,11 +332,9 @@ Day1, Day2, UsageGroupBy.User, IncludeTariffBreakdown: true, Limit: 1, Cursor: p
 
         var matched = await groupStore.GetGroupDisplayNameBySidAsync(sid);
         var byExternalId = await groupStore.GetGroupDisplayNameBySidAsync(new Sid("S-1-5-21-100-200-300-888"));
-        var wrongTenant = await groupStore.GetGroupDisplayNameBySidAsync(sid);
 
         matched.Should().Be("Analysts Group");
         byExternalId.Should().BeNull();
-        wrongTenant.Should().BeNull();
     }
 }
 

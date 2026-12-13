@@ -98,13 +98,15 @@ INSERT INTO md.client VALUES (1, 'CH'), (2, 'DE'), (1, 'AT');";
     private static readonly ProcedureSecurityContext Caller = new("S-1-5-21-1", "analytics");
 
     [Fact]
-    public async Task PrimaryKey_FilterAndTenant_AreAppliedInAReadOnlyTransaction()
+    public async Task PrimaryKey_RowFilters_AreAppliedInAReadOnlyTransaction()
     {
         if (!_available) return;
 
         var allowed = await Resolver().GetAllowedKeysAsync(
-            Definition(), Crane(), Decision("\"autheris_target\".\"is_delivered\" IS NULL"), ["serial_number"],
+            Definition(), Crane(), Decision("\"autheris_target\".\"is_delivered\" IS NULL AND \"autheris_target\".\"tenant_id\" = 'tenant-a'"), ["serial_number"],
             [["100"], ["200"], ["300"]], Caller, CancellationToken.None);
+
+        // 100 is delivered and 300 fails the tenant_id row filter.
 
         allowed.ShouldBe(new[] { RowScopeKeys.Normalize(["200"])! });
     }

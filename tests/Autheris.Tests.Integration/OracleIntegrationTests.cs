@@ -140,19 +140,19 @@ public class OracleIntegrationTests : IDisposable
             await cmd.ExecuteNonQueryAsync();
         }
 
-        // 2. Typed governed compile (tenant binding over a one-table catalog) for Oracle
+        // 2. Typed governed compile (a row policy on the tenant data column over a one-table catalog) for Oracle
         string sourceSql = "SELECT id, customer_name, total_amount FROM x0z_legacy_orders ORDER BY id OFFSET 1 LIMIT 2";
         var compiled = SingleTableGovernedCompile.Compile(
             TargetSqlDialect.Oracle, AstCompilerOracleFixture.AppUser, "X0Z_LEGACY_ORDERS",
             [("ID", "NUMBER(10)"), ("TENANT_ID", "VARCHAR2(50)"), ("CUSTOMER_NAME", "VARCHAR2(100)"), ("TOTAL_AMOUNT", "NUMBER(18,2)")],
-            "TENANT_ID", sourceSql);
+            "TENANT_ID", "tenant-alpha", sourceSql);
 
-        // Oracle specifics: quoted upper-case names, no AS before a subquery alias, 12c pagination, the tenant value bound
+        // Oracle specifics: quoted upper-case names, no AS before a subquery alias, 12c pagination, the row policy value bound
         compiled.Sql.ShouldContain("\"X0Z_LEGACY_ORDERS\"");
         compiled.Sql.ShouldNotContain(") AS \"X0Z_LEGACY_ORDERS\"");
         compiled.Sql.ShouldContain("FETCH NEXT");
         compiled.Sql.ShouldNotContain("tenant-alpha");
-        compiled.Parameters.ShouldContain(p => Equals(p.Value, "tenant-alpha"));
+        compiled.Parameters.ShouldContain(p => p.Origin == TrinoSqlEngine.Ast.Emit.ParameterOrigin.Policy && Equals(p.Value, "tenant-alpha"));
 
         // 4. Den generierten Oracle-SQL-String direkt auf dem echten Container ausführen
         await using (var queryCmd = SingleTableGovernedCompile.BoundCommand(connection, compiled))

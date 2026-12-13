@@ -35,7 +35,7 @@ public sealed class FederationSecurityTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task Cross_source_join_applies_per_source_decision_masking_and_tenant_isolation_in_staging()
+    public async Task Cross_source_join_applies_per_source_decision_masking_and_row_policy_in_staging()
     {
         var ordersMeta = new TableMetadata
         {
@@ -162,8 +162,7 @@ public sealed class FederationSecurityTests
 
         var userA = new ClaimsPrincipal(new ClaimsIdentity(
         [
-            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ALICE"),
-            new Claim("tenant_id", "tenant-a")
+            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ALICE")
         ], "Bearer"));
 
         var planner = new CrossSourcePlanner(FastSqlEngine.Default);
@@ -188,7 +187,7 @@ public sealed class FederationSecurityTests
         var stagedSources = await stagingService.StageAsync(plan.StagingRequests, userA, budget);
         stagedSources.Count.ShouldBe(2);
 
-        // Verify Tenant B rows are excluded before DuckDB join and per-source masking is applied in staging.
+        // Verify rows outside the per-source row policy (tenant_id = 'tenant-a') are excluded before DuckDB join and per-source masking is applied in staging.
         stagedSources[0].GovernedRows.Count.ShouldBe(1);
         stagedSources[0].GovernedRows[0]["secret_note"]?.ToString().ShouldBe("***");
         stagedSources[1].GovernedRows.Count.ShouldBe(1);

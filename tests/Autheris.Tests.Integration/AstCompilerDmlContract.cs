@@ -21,10 +21,10 @@ using Xunit.Sdk;
 
 /// <summary>
 /// WP-A7 execution contract, run on every dialect that lists DML (SQL Server, PostgreSQL and Oracle containers, in-process
-/// DuckDB, the Spark/Delta proxy). The scenarios are the acceptance criteria of the track: tenant A can neither update, delete nor
-/// merge tenant B's rows, an inserted row carries the caller's tenant exactly (case variants are different tenants on a
-/// case-insensitive column, B-1), a policy-column change is rejected, masked columns stay protected, an unfiltered UPDATE or
-/// DELETE is rejected, and no MERGE source or target crosses a tenant. Every test starts from its own schema or database.
+/// DuckDB, the Spark/Delta proxy). The scenarios are the acceptance criteria of the track: an UPDATE or DELETE never reaches a row
+/// outside the row policy (of the target or of a subquery source), an INSERT into a policy table has check-option semantics, a
+/// policy-column change is rejected, masked columns stay protected, an unfiltered UPDATE or DELETE is rejected, and MERGE is refused.
+/// The <c>TenantId</c> column is ordinary customer data. Every test starts from its own schema or database.
 /// </summary>
 public abstract class AstCompilerDmlContract
 {
@@ -97,10 +97,10 @@ public abstract class AstCompilerDmlContract
         {
             int affected = await CompiledSqlBinders.CheckedExecutorFor(Dialect)
                 .ExecuteInTransactionAsync(transaction, compiled, new Dictionary<string, object?>(), new CheckedDmlLimits(30, 0));
-            affected.ShouldBe(3);
+            affected.ShouldBe(6);
         }
 
-        Convert.ToInt32((await QueryAsync($"SELECT count(*) FROM {RawTable("Orders")} WHERE {ReadExpr("Status")} = 'sess'"))[0][0]).ShouldBe(3);
+        Convert.ToInt32((await QueryAsync($"SELECT count(*) FROM {RawTable("Orders")} WHERE {ReadExpr("Status")} = 'sess'"))[0][0]).ShouldBe(6);
     }
 
     [Fact]
@@ -190,11 +190,22 @@ public abstract class AstCompilerDmlContract
 
     protected string E => UserTable("Entitlements");
 
-    protected void RegionEuPolicy() => Policy.Predicates[OrdersId] = PolicyPredicate.Create(
+    protected void RegionEuPolicy() => ColumnEqualsPolicy("Region", "EU");
+
+    /// <summary>A plain row policy on Orders: the column <paramref name="logical"/> equals the bound <paramref name="value"/>.</summary>
+    protected void ColumnEqualsPolicy(string logical, string value) => Policy.Predicates[OrdersId] = PolicyPredicate.Create(
         new BinaryExpression(
-            new ColumnReference(new SqlQualifiedName(new[] { new SqlIdentifier(Canon("Region"), true) })),
-            BinaryOperator.Equal, new PolicyParameterExpression("__pol_region", SqlParameterType.String)),
-        new Dictionary<string, PolicyValue> { ["__pol_region"] = new("EU", SqlParameterType.String) });
+            new ColumnReference(new SqlQualifiedName(new[] { new SqlIdentifier(Canon(logical), true) })),
+            BinaryOperator.Equal, new PolicyParameterExpression("__pol_value", SqlParameterType.String)),
+        new Dictionary<string, PolicyValue> { ["__pol_value"] = new(value, SqlParameterType.String) });
+
+    /// <summary>A row policy on Entitlements: only entitlements 1 and 3 (orders 1 and 6) are visible to the caller.</summary>
+    protected void EntitlementsPolicy() => Policy.Predicates[EntitlementsId] = PolicyPredicate.Create(
+        new InListExpression(
+            new ColumnReference(new SqlQualifiedName(new[] { new SqlIdentifier(Canon("Id"), true) })),
+            new Expression[] { new PolicyParameterExpression("__pol_ent_a", SqlParameterType.Int32), new PolicyParameterExpression("__pol_ent_b", SqlParameterType.Int32) },
+            false),
+        new Dictionary<string, PolicyValue> { ["__pol_ent_a"] = new(1, SqlParameterType.Int32), ["__pol_ent_b"] = new(3, SqlParameterType.Int32) });
 
     protected void MaskEmail() => Policy.Masks[(OrdersId, "email")] = new MaskSpec(
         MaskKind.Redact,
@@ -222,7 +233,8 @@ public abstract class AstCompilerDmlContract
         {
             RowFilters = Policy,
             Masks = Policy,
-            Catalog = Catalog()        }
+            Catalog = Catalog()
+        }
     };
 
     /// <summary>Compiles through the governed path and executes; returns the affected row count.</summary>
@@ -247,9 +259,9 @@ public abstract class AstCompilerDmlContract
         if (ReportsInsertCount) affected.ShouldBe(expected);
     }
 
-    protected async Task<List<(int Id, string Tenant, string Status)>> OrdersAsync() =>
-        (await QueryAsync($"SELECT {ReadExpr("Id")}, {ReadExpr("TenantId")}, {ReadExpr("Status")} FROM {RawTable("Orders")} ORDER BY {Quote(Canon("Id"))}"))
-        .Select(r => (Convert.ToInt32(r[0], CultureInfo.InvariantCulture), (string)r[1]!, (string)r[2]!)).ToList();
+    protected async Task<List<(int Id, string Status)>> OrdersAsync() =>
+        (await QueryAsync($"SELECT {ReadExpr("Id")}, {ReadExpr("Status")} FROM {RawTable("Orders")} ORDER BY {Quote(Canon("Id"))}"))
+        .Select(r => (Convert.ToInt32(r[0], CultureInfo.InvariantCulture), (string)r[1]!)).ToList();
 
     protected async Task<string> SnapshotAsync()
     {
@@ -266,56 +278,43 @@ public abstract class AstCompilerDmlContract
     // ---- UPDATE ----
 
     [DmlFact]
-    public async Task Update_AffectsOnlyTheCallersTenant_NotTheCaseVariantNorTheOtherTenant()
+    public async Task Update_OfARowOutsideTheRowPolicyById_ChangesNothing()
     {
         if (!Available()) return;
-        (await ExecAsync($"UPDATE {O} SET status = 'changed' WHERE id > 0")).ShouldBe(3);   // 1, 2, 6
-
-        var rows = await OrdersAsync();
-        rows.Where(r => r.Status == "changed").Select(r => r.Id).ShouldBe(new[] { 1, 2, 6 });
-        rows.Single(r => r.Id == 3).Status.ShouldBe("open");     // ACME is a different tenant (B-1)
-        rows.Single(r => r.Id == 4).Status.ShouldBe("closed");
-        rows.Single(r => r.Id == 5).Status.ShouldBe("open");     // other
-
-        (await ExecAsync($"UPDATE {O} SET status = 'upper' WHERE id > 0")).ShouldBe(2);   // 3, 4
-        (await OrdersAsync()).Where(r => r.Status == "upper").Select(r => r.Id).ShouldBe(new[] { 3, 4 });
-    }
-
-    [DmlFact]
-    public async Task Update_OfAnotherTenantsRowById_ChangesNothing()
-    {
-        if (!Available()) return;
+        RegionEuPolicy();
         var before = await SnapshotAsync();
-        (await ExecAsync($"UPDATE {O} SET status = 'hijacked' WHERE id = 5")).ShouldBe(0);
+        (await ExecAsync($"UPDATE {O} SET status = 'hijacked' WHERE id = 2")).ShouldBe(0);   // order 2 is US
         (await SnapshotAsync()).ShouldBe(before);
     }
 
     [DmlFact]
-    public async Task Update_WithAnOrTautology_StillOnlyAffectsTheCallersRows()
-    {
-        if (!Available()) return;
-        (await ExecAsync($"UPDATE {O} SET status = 'x' WHERE id = 5 OR status = 'open' OR status = 'closed'")).ShouldBe(3);
-        (await OrdersAsync()).Single(r => r.Id == 5).Status.ShouldBe("open");
-    }
-
-    [DmlFact]
-    public async Task Update_RowPolicy_IsAndedOntoTheTenant()
+    public async Task Update_WithAnOrTautology_StillOnlyAffectsRowsInsideTheRowPolicy()
     {
         if (!Available()) return;
         RegionEuPolicy();
-        (await ExecAsync($"UPDATE {O} SET status = 'eu' WHERE id > 0")).ShouldBe(2);   // 1 and 6 (EU), not 2 (US)
-        (await OrdersAsync()).Where(r => r.Status == "eu").Select(r => r.Id).ShouldBe(new[] { 1, 6 });
+        (await ExecAsync($"UPDATE {O} SET status = 'x' WHERE id = 2 OR status = 'open' OR status = 'closed'")).ShouldBe(4);   // 1, 3, 5, 6 (EU)
+        var rows = await OrdersAsync();
+        rows.Single(r => r.Id == 2).Status.ShouldBe("open");     // US
+        rows.Single(r => r.Id == 4).Status.ShouldBe("closed");   // US
     }
 
     [DmlFact]
-    public async Task Update_PolicyColumnAssignment_TenantAssignment_AndMaskedColumn_AreRejected_NothingChanges()
+    public async Task Update_RowPolicy_IsAndedOntoTheUserFilter()
+    {
+        if (!Available()) return;
+        RegionEuPolicy();
+        (await ExecAsync($"UPDATE {O} SET status = 'eu' WHERE id < 6")).ShouldBe(3);   // 1, 3 and 5 (EU and below 6), not 2 or 4 (US) nor 6
+        (await OrdersAsync()).Where(r => r.Status == "eu").Select(r => r.Id).ShouldBe(new[] { 1, 3, 5 });
+    }
+
+    [DmlFact]
+    public async Task Update_PolicyColumnAssignment_AndMaskedColumn_AreRejected_NothingChanges()
     {
         if (!Available()) return;
         RegionEuPolicy();
         MaskEmail();
         var before = await SnapshotAsync();
         await SecurityRejectedAsync(() => ExecAsync($"UPDATE {O} SET region = 'US' WHERE id = 1"));
-        await SecurityRejectedAsync(() => ExecAsync($"UPDATE {O} SET tenantid = 'other' WHERE id = 1"));
         await SecurityRejectedAsync(() => ExecAsync($"UPDATE {O} SET email = 'x' WHERE id = 1"));
         await SecurityRejectedAsync(() => ExecAsync($"UPDATE {O} SET status = email WHERE id = 1"));
         await SecurityRejectedAsync(() => ExecAsync($"UPDATE {O} SET status = 'x' WHERE email LIKE 'alice%'"));
@@ -334,9 +333,10 @@ public abstract class AstCompilerDmlContract
     }
 
     [DmlFact]
-    public async Task Update_SubqueryInWhere_NeverSeesTheOtherTenantsRows()
+    public async Task Update_SubqueryInWhere_NeverSeesRowsOutsideTheSourceRowPolicy()
     {
         if (!Available()) return;
+        EntitlementsPolicy();
         if (!SupportsSubqueryInDmlWhere)
         {
             // the compiler refuses the statement with a typed error (CR-ADG-39), before the backend; nothing is written
@@ -346,7 +346,7 @@ public abstract class AstCompilerDmlContract
             return;
         }
 
-        // entitlement 2 (tenant other) points at order 2 (tenant acme): acme must not be able to use it
+        // entitlements 2 and 4 (orders 2 and 3) are outside the Entitlements row policy: the subquery must not see them
         (await ExecAsync($"UPDATE {O} SET status = 'viaSub' WHERE id IN (SELECT orderid FROM {E})")).ShouldBe(2);   // orders 1 and 6
         (await OrdersAsync()).Where(r => r.Status == "viaSub").Select(r => r.Id).ShouldBe(new[] { 1, 6 });
     }
@@ -354,14 +354,14 @@ public abstract class AstCompilerDmlContract
     // ---- DELETE ----
 
     [DmlFact]
-    public async Task Delete_AffectsOnlyTheCallersTenant()
+    public async Task Delete_AffectsOnlyRowsInsideTheRowPolicy()
     {
         if (!Available()) return;
-        (await ExecAsync($"DELETE FROM {O} WHERE id > 0")).ShouldBe(3);
-        (await OrdersAsync()).Select(r => r.Id).ShouldBe(new[] { 3, 4, 5 });
-        (await ExecAsync($"DELETE FROM {O} WHERE id = 5")).ShouldBe(0);
-        (await ExecAsync($"DELETE FROM {O} WHERE id > 0")).ShouldBe(2);
-        (await OrdersAsync()).Select(r => r.Id).ShouldBe(new[] { 5 });
+        RegionEuPolicy();
+        (await ExecAsync($"DELETE FROM {O} WHERE id > 0")).ShouldBe(4);   // 1, 3, 5, 6 (EU)
+        (await OrdersAsync()).Select(r => r.Id).ShouldBe(new[] { 2, 4 });
+        (await ExecAsync($"DELETE FROM {O} WHERE id = 2")).ShouldBe(0);   // US
+        (await OrdersAsync()).Select(r => r.Id).ShouldBe(new[] { 2, 4 });
     }
 
     [DmlFact]
@@ -371,11 +371,11 @@ public abstract class AstCompilerDmlContract
         RegionEuPolicy();
         if (SupportsSubqueryInDmlWhere)
         {
-            (await ExecAsync($"DELETE FROM {O} WHERE id IN (SELECT orderid FROM {E})")).ShouldBe(2);   // 1 and 6, both EU
+            (await ExecAsync($"DELETE FROM {O} WHERE id IN (SELECT orderid FROM {E})")).ShouldBe(3);   // 1, 3 and 6 (EU); 2 is US
         }
         else
         {
-            (await ExecAsync($"DELETE FROM {O} WHERE id > 5")).ShouldBe(1);   // only order 6 is EU and acme's and above 5
+            (await ExecAsync($"DELETE FROM {O} WHERE id > 5")).ShouldBe(1);   // only order 6 is above 5 (and EU)
         }
 
         var before = await SnapshotAsync();
@@ -397,39 +397,13 @@ public abstract class AstCompilerDmlContract
     // ---- INSERT ----
 
     [DmlFact]
-    public async Task Insert_AlwaysWritesTheCallersTenant_Exactly()
-    {
-        if (!Available()) return;
-        await InsertedAsync($"INSERT INTO {O} (id, tenantid, region, status, amount) VALUES (10, 'acme', 'EU', 'new', 1.5), (11, 'acme', 'US', 'new', 2.5)", 2);
-        var rows = await OrdersAsync();
-        rows.Single(r => r.Id == 10).Tenant.ShouldBe("acme");
-        rows.Single(r => r.Id == 11).Tenant.ShouldBe("acme");
-
-        // the case variant is a different tenant: ACME can write ACME, and cannot write 'acme'
-        await InsertedAsync($"INSERT INTO {O} (id, tenantid, region, status, amount) VALUES (12, 'ACME', 'EU', 'new', 1.5)", 1);
-        (await OrdersAsync()).Single(r => r.Id == 12).Tenant.ShouldBe("ACME");
-        await SecurityRejectedAsync(() => ExecAsync($"INSERT INTO {O} (id, tenantid, region, status, amount) VALUES (13, 'acme', 'EU', 'new', 1.5)"));
-    }
-
-    [DmlFact]
-    public async Task Insert_ForeignTenantOrNonLiteralTenant_IsRejected_NothingIsWritten()
-    {
-        if (!Available()) return;
-        var before = await SnapshotAsync();
-        await SecurityRejectedAsync(() => ExecAsync($"INSERT INTO {O} (id, tenantid, region, status, amount) VALUES (20, 'other', 'EU', 'x', 1)"));
-        await SecurityRejectedAsync(() => ExecAsync($"INSERT INTO {O} (id, tenantid, region, status, amount) VALUES (21, 'acme', 'EU', 'x', 1), (22, 'other', 'EU', 'x', 1)"));
-        await SecurityRejectedAsync(() => ExecAsync($"INSERT INTO {O} (id, tenantid, region, status, amount) VALUES (23, upper('acme'), 'EU', 'x', 1)"));
-        await SecurityRejectedAsync(() => ExecAsync($"INSERT INTO {O} (id, region, status, amount) VALUES (24, 'EU', 'x', 1)"));
-        (await SnapshotAsync()).ShouldBe(before);
-    }
-
-    [DmlFact]
     public async Task WebSql_UserDivisionPredicate_DoesNotObserveRowsOutsideRowPolicy()
     {
         if (!Available()) return;
+        RegionEuPolicy();
         var before = await SnapshotAsync();
 
-        // The expression could raise on a row of another tenant; it is refused before any row is read or changed.
+        // The expression could raise on a row outside the row policy; it is refused before any row is read or changed.
         await SecurityRejectedAsync(() => ExecAsync($"UPDATE {O} SET status = 'x' WHERE 1 / (id - id + 1) = 1"));
         await SecurityRejectedAsync(() => ExecAsync($"DELETE FROM {O} WHERE 1 / (id - id + 1) = 1"));
         await SecurityRejectedAsync(() => ExecAsync($"UPDATE {O} SET status = 'x' WHERE id + 1 > 3"));
@@ -438,21 +412,20 @@ public abstract class AstCompilerDmlContract
     }
 
     [DmlFact]
-    public async Task InsertSelect_CopiesOnlyTheCallersSourceRows_AsTheCallersTenant()
+    public async Task InsertSelect_CopiesOnlySourceRowsInsideTheSourceRowPolicy()
     {
         if (!Available()) return;
+        EntitlementsPolicy();
         await InsertedAsync(
             $"INSERT INTO {O} (id, tenantid, region, status, amount) SELECT CASE WHEN id = 1 THEN 101 ELSE 103 END, 'acme', 'EU', 'copied', 1 FROM {E}", 2);   // entitlements 1 and 3
-        var rows = await OrdersAsync();
-        rows.Where(r => r.Status == "copied").Select(r => (r.Id, r.Tenant)).ShouldBe(new[] { (101, "acme"), (103, "acme") });
+        (await OrdersAsync()).Where(r => r.Status == "copied").Select(r => r.Id).ShouldBe(new[] { 101, 103 });
     }
 
     [DmlFact]
-    public async Task InsertSelect_SourceTenantColumnOrWildcard_IsRejected()
+    public async Task InsertSelect_Wildcard_IsRejected()
     {
         if (!Available()) return;
         var before = await SnapshotAsync();
-        await SecurityRejectedAsync(() => ExecAsync($"INSERT INTO {O} (id, tenantid, region, status, amount) SELECT id + 100, tenantid, 'EU', 'x', 1 FROM {E}"));
         await SecurityRejectedAsync(() => ExecAsync($"INSERT INTO {O} (id, tenantid) SELECT * FROM {O}"));
         (await SnapshotAsync()).ShouldBe(before);
     }
@@ -502,8 +475,7 @@ public abstract class AstCompilerDmlContract
         }
 
         (await ExecCheckedAsync($"INSERT INTO {O} {PolicyColumns} VALUES (10, 'acme', 'EU', 'new', 1), (11, 'acme', 'EU', 'new', 2)")).ShouldBe(2);
-        var rows = await OrdersAsync();
-        rows.Where(r => r.Id >= 10).Select(r => (r.Id, r.Tenant)).ShouldBe(new[] { (10, "acme"), (11, "acme") });
+        (await OrdersAsync()).Where(r => r.Id >= 10).Select(r => r.Id).ShouldBe(new[] { 10, 11 });
     }
 
     [DmlFact]
@@ -678,10 +650,10 @@ public abstract class AstCompilerDmlContract
     }
 
     [DmlFact]
-    public async Task Insert_DuplicateKeyOfAnotherTenant_IsADmlConstraintViolation_WithoutKeyValueOrConstraintName()
+    public async Task Insert_DuplicateKey_IsADmlConstraintViolation_WithoutKeyValueOrConstraintName()
     {
         if (!Available() || !HasUniqueKey) return;
-        // R-12: the key of tenant other's row is visible only as a constraint violation; the existing row is never changed.
+        // R-12: an existing key is visible only as a constraint violation; the existing row is never changed.
         var before = await SnapshotAsync();
         var raw = await Should.ThrowAsync<Exception>(() => ExecAsync($"INSERT INTO {O} (id, tenantid, region, status, amount) VALUES (5, 'acme', 'EU', 'x', 1)"));
         var mapped = DmlErrorSanitizer.TryMap(Dialect, raw);
@@ -719,10 +691,9 @@ public abstract class AstCompilerDmlContract
     }
 
     [DmlFact]
-    public async Task Merge_OtherTenantRowWithSameKey_IsRejected_MergeNotSupported()
+    public async Task Merge_MatchedOnASourceKey_IsRejected_MergeNotSupported()
     {
         if (!await MergeAvailableAsync()) return;
-        // entitlement 2 belongs to tenant other and points at order 2, which belongs to acme.
         await MergeRejectedAsync($"MERGE INTO {O} t USING {E} s ON t.id = s.orderid WHEN MATCHED THEN DELETE");
         await MergeRejectedAsync($"MERGE INTO {O} t USING {E} s ON t.id = s.orderid WHEN MATCHED THEN UPDATE SET status = 'merged'");
     }
@@ -758,13 +729,12 @@ public abstract class AstCompilerDmlContract
     }
 
     [DmlFact]
-    public async Task Merge_PolicyColumn_TenantColumn_MaskedColumn_AndTrivialOn_AreRejected_MergeNotSupported()
+    public async Task Merge_PolicyColumn_MaskedColumn_AndTrivialOn_AreRejected_MergeNotSupported()
     {
         if (!await MergeAvailableAsync()) return;
         RegionEuPolicy();
         MaskEmail();
         await MergeRejectedAsync($"MERGE INTO {O} t USING {E} s ON t.id = s.orderid WHEN MATCHED THEN UPDATE SET region = 'US'");
-        await MergeRejectedAsync($"MERGE INTO {O} t USING {E} s ON t.id = s.orderid WHEN MATCHED THEN UPDATE SET tenantid = 'other'");
         await MergeRejectedAsync($"MERGE INTO {O} t USING {E} s ON t.id = s.orderid WHEN MATCHED THEN UPDATE SET status = t.email");
         await MergeRejectedAsync($"MERGE INTO {O} t USING {E} s ON t.email = 'x' WHEN MATCHED THEN UPDATE SET status = 'x'");
         await MergeRejectedAsync($"MERGE INTO {O} t USING {E} s ON 1 = 1 WHEN MATCHED THEN UPDATE SET status = 'x'");
@@ -779,7 +749,7 @@ public abstract class AstCompilerDmlContract
     }
 
     [DmlFact]
-    public async Task Merge_NotMatchedBySource_CannotBeExpressed_SoOtherTenantsRowsSurvive()
+    public async Task Merge_NotMatchedBySource_CannotBeExpressed_SoUnmatchedRowsSurvive()
     {
         if (!Available()) return;
         var before = await SnapshotAsync();
@@ -788,11 +758,11 @@ public abstract class AstCompilerDmlContract
     }
 
     [DmlFact]
-    public async Task Merge_InsertOfAnotherTenantsKey_IsRejected_MergeNotSupported()
+    public async Task Merge_InsertOfAnExistingKey_IsRejected_MergeNotSupported()
     {
         if (!await MergeAvailableAsync() || !HasUniqueKey) return;
-        // as tenant other: entitlement 2 points at order 2 (tenant acme). The statement used to reach the primary key; it is now
-        // refused by the compiler, so no constraint is hit, no error is mapped and the existing row is never touched.
+        // every entitlement points at an existing order: the statement would reach the primary key; it is refused by the compiler,
+        // so no constraint is hit, no error is mapped and the existing row is never touched.
         await MergeRejectedAsync(
             $"MERGE INTO {O} t USING {E} s ON t.id = s.orderid " +
             "WHEN NOT MATCHED THEN INSERT (id, tenantid, region, status, amount) VALUES (s.orderid, 'other', 'EU', 'x', 1)");
@@ -812,11 +782,11 @@ public abstract class AstCompilerDmlContract
     }
 
     [Theory]
-    [InlineData()]
-    [InlineData()]
-    [InlineData()]
-    [InlineData()]
-    public async Task HostileTenantValues_AreBound_NeverInterpreted_AndMatchNoRow()
+    [InlineData("EU'; DELETE FROM x; --")]
+    [InlineData("E_")]
+    [InlineData("%")]
+    [InlineData("' OR 1=1 --")]
+    public async Task HostileRowPolicyValues_AreBound_NeverInterpreted_AndMatchNoRow(string value)
     {
         // a theory cannot report a run-time skip, so a locally missing Spark image is a quiet return here (CI fails in Available())
         try
@@ -828,6 +798,7 @@ public abstract class AstCompilerDmlContract
             return;
         }
 
+        ColumnEqualsPolicy("Region", value);
         var before = await SnapshotAsync();
         (await ExecAsync($"UPDATE {O} SET status = 'x' WHERE id > 0")).ShouldBe(0);
         (await ExecAsync($"DELETE FROM {O} WHERE id > 0")).ShouldBe(0);
@@ -837,16 +808,6 @@ public abstract class AstCompilerDmlContract
         }
 
         (await SnapshotAsync()).ShouldBe(before);
-    }
-
-    [DmlFact]
-    public async Task PlanCache_RebindsTheTenantOnADmlHit()
-    {
-        if (!Available()) return;
-        (await ExecAsync($"UPDATE {O} SET status = 'c' WHERE id > 0")).ShouldBe(3);
-        (await ExecAsync($"UPDATE {O} SET status = 'c' WHERE id > 0")).ShouldBe(1);
-        (await ExecAsync($"UPDATE {O} SET status = 'c' WHERE id > 0")).ShouldBe(2);
-        Engine.CompileCache.Stats.Hits.ShouldBe(2);
     }
 
     [DmlFact]

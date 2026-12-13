@@ -63,7 +63,12 @@ public sealed class GovernancePolicyEndToEndIntegrationTests
         Effect = ConsentEffect.Allow,
         ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
         ValidTo = DateTimeOffset.UtcNow.AddDays(1),
-        RowFilters = [new ConsentRowFilter { ColumnName = "region", Operator = "EQ", ValueType = "string", ValueJson = "\"EU\"" }],
+        // one filter group: both conditions are AND-combined
+        RowFilters =
+        [
+            new ConsentRowFilter { ColumnName = "region", Operator = "EQ", ValueType = "string", ValueJson = "\"EU\"" },
+            new ConsentRowFilter { ColumnName = "tenant_id", Operator = "EQ", ValueType = "string", ValueJson = "\"acme\"" }
+        ],
         ColumnRules =
         [
             new ConsentColumnRule { ColumnName = "id", AccessLevel = ColumnAccessLevel.Clear },
@@ -100,7 +105,7 @@ public sealed class GovernancePolicyEndToEndIntegrationTests
     }
 
     [RequiresContainerRuntimeFact]
-    public async Task ConsentRowFilter_TenantIsolation_MaskAndDeny_AreAllEnforcedFromOneAssembledPolicy()
+    public async Task ConsentRowFilters_MaskAndDeny_AreAllEnforcedFromOneAssembledPolicy()
     {
         await using var db = await PostgreSqlTestDatabase.CreateAsync();
         if (!db.IsAvailable)
@@ -135,7 +140,7 @@ public sealed class GovernancePolicyEndToEndIntegrationTests
             rows.Add(row.Select(v => v is DBNull ? null : v).ToArray());
         }
 
-        // Only the acme/EU row: the US row by the consent filter, 'other' and 'ACME' by the exact tenant comparison.
+        // Only the acme/EU row: the US row by the region filter, 'other' and 'ACME' by the exact tenant_id comparison of the same group.
         rows.Count.ShouldBe(1);
         Convert.ToInt32(rows[0][0], System.Globalization.CultureInfo.InvariantCulture).ShouldBe(1);
         rows[0][1].ShouldBe("***");

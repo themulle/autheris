@@ -26,7 +26,7 @@ public sealed class McpProvenanceEnricher(ILogger<McpProvenanceEnricher> logger)
             GitCommit: "HEAD",
             OpenMetadataUrn: $"urn:table:corp_dw.{targetTable.Domain}.{targetTable.TableName}",
             DataFreshness: DateTimeOffset.UtcNow,
-            ActivePolicies: ["RLS_TENANT_ISOLATION", "MASK_SENSITIVE_PII"]
+            ActivePolicies: ["ROW_LEVEL_SECURITY", "MASK_SENSITIVE_PII"]
         );
 
         return Task.FromResult(envelope);

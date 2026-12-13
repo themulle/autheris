@@ -227,8 +227,9 @@ public sealed class ConsentReplaceRepositoryTests : IDisposable
             _grantLimits.Inner = Autheris.Domain.Model.IndividualGrantLimits.Unbounded;
         }
     }
+
     [Fact]
-    public async Task SEC_SC_16_ConsentPage_WalksTheTenantOnceByKeyset_AndNeverCrossesTenants()
+    public async Task SEC_SC_16_ConsentPage_WalksTheTableOnceByKeyset_WithoutDuplicatesOrGaps()
     {
         await EnsureTableAsync();
         var created = new List<Consent>();
@@ -238,16 +239,15 @@ public sealed class ConsentReplaceRepositoryTests : IDisposable
         }
 
         created.Add(await _repo.CreateConsentAsync(GroupConsent("Analyst")));
-        await _repo.CreateConsentAsync(GroupConsent("Analyst"));
+        created.Add(await _repo.CreateConsentAsync(GroupConsent("Auditor")));
 
         var seen = new List<Guid>();
         Guid? after = null;
         var pages = 0;
         do
         {
-            var page = await _repo.GetConsentPageAsync(new Autheris.Application.Governance.Paging.ConsentPageQuery(AfterId: after, PageSize: 3));
+            var page = await _repo.GetConsentPageAsync(new Autheris.Application.Governance.Paging.ConsentPageQuery(Table: _table, AfterId: after, PageSize: 3));
             page.Items.Count.ShouldBeLessThanOrEqualTo(3);
-            page.Items.ShouldAllBe(c => true);
             seen.AddRange(page.Items.Select(c => c.Id));
             after = page.NextAfterId;
             pages++;
@@ -270,21 +270,12 @@ public sealed class ConsentReplaceRepositoryTests : IDisposable
             [
                 new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, "S-1-5-21-Alice")            ], "test")));
         await _repo.RevokeConsentAsync(alice.Id, new Sid("S-1-5-21-Alice"), "self", aliceAuth);
-        var tenant = new Autheris.Application.Governance.Paging.ConsentPageQuery(Table: _table);
+        var onTable = new Autheris.Application.Governance.Paging.ConsentPageQuery(Table: _table);
 
-        (await _repo.GetConsentPageAsync(tenant with { GranteeType = GranteeType.Group })).Items.Select(c => c.Id).ShouldBe([role.Id]);
-        (await _repo.GetConsentPageAsync(tenant with { Grantee = "s-1-5-21-alice" })).Items.ShouldBeEmpty();
-        (await _repo.GetConsentPageAsync(tenant with { Grantee = "s-1-5-21-alice", IncludeInactive = true })).Items.Single().RenewalCount.ShouldBe(0);
-        (await _repo.GetConsentPageAsync(tenant with { Grantee = "ANALYST" })).Items.Single().Id.ShouldBe(role.Id);
-        (await _repo.GetConsentPageAsync(tenant with { Table = new TableIdentifier("x", "y", "z") })).Items.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task SEC_SC_16_ConsentPage_WithoutTenant_FailsClosed()
-    {
-        await EnsureTableAsync();
-
-        await Should.ThrowAsync<ArgumentException>(() =>
-            _repo.GetConsentPageAsync(new Autheris.Application.Governance.Paging.ConsentPageQuery()));
+        (await _repo.GetConsentPageAsync(onTable with { GranteeType = GranteeType.Group })).Items.Select(c => c.Id).ShouldBe([role.Id]);
+        (await _repo.GetConsentPageAsync(onTable with { Grantee = "s-1-5-21-alice" })).Items.ShouldBeEmpty();
+        (await _repo.GetConsentPageAsync(onTable with { Grantee = "s-1-5-21-alice", IncludeInactive = true })).Items.Single().RenewalCount.ShouldBe(0);
+        (await _repo.GetConsentPageAsync(onTable with { Grantee = "ANALYST" })).Items.Single().Id.ShouldBe(role.Id);
+        (await _repo.GetConsentPageAsync(onTable with { Table = new TableIdentifier("x", "y", "z") })).Items.ShouldBeEmpty();
     }
 }

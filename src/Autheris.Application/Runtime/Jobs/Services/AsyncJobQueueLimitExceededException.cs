@@ -6,7 +6,7 @@ using System;
 public sealed class AsyncJobQueueLimitExceededException : Exception
 {
     public AsyncJobQueueLimitExceededException(int limit)
-        : base($"The tenant already has {limit} queued or running async jobs. Retry later.")
+        : base($"The gateway already has {limit} queued or running async jobs. Retry later.")
     {
         Limit = limit;
     }

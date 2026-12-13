@@ -12,7 +12,7 @@ using Xunit;
 namespace Autheris.Tests.Integration.Governance.Contract;
 
 /// <summary>
-/// Contract suite for <c>IDeputyRelationRepository</c> across PostgreSQL and SQL Server engines (issue #1126): tenant scoping, the
+/// Contract suite for <c>IDeputyRelationRepository</c> across PostgreSQL and SQL Server engines (issue #1126): source scoping, the
 /// filter semantics the deputy seam relies on, compare-and-set change sets and atomicity with the audit entries.
 /// </summary>
 public abstract class DeputyRelationContract : GovernanceContractBase
@@ -56,38 +56,43 @@ public abstract class DeputyRelationContract : GovernanceContractBase
     [Trait("Category", "Security")]
     public override async Task Reads_never_return_other_tenant_rows()
     {
+        // Single governance domain: a source-filtered read returns only the relations of that source.
         if (!Store.IsAvailable) return;
 
         var relation = NewRelation("r-" + Guid.NewGuid().ToString("N"));
         (await InsertAsync(relation)).ShouldBeTrue();
 
         (await Repo.ListAsync(new DeputyRelationFilter(Source: "hr"), 100)).ShouldContain(r => r.Id == relation.Id);
-        (await Repo.ListAsync(new DeputyRelationFilter(Source: "hr"), 100)).ShouldNotContain(r => r.Id == relation.Id);
+        (await Repo.ListAsync(new DeputyRelationFilter(Source: "other-source"), 100)).ShouldNotContain(r => r.Id == relation.Id);
     }
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
     public override async Task Writes_cannot_modify_other_tenant_rows()
     {
+        // Single governance domain: a delete with a stale "before" state and a re-insert of the same key change nothing.
         if (!Store.IsAvailable) return;
 
         var relation = NewRelation("w-" + Guid.NewGuid().ToString("N"));
         await InsertAsync(relation);
-        var foreign = relation with { };
+        var stale = relation with { ValidTo = Now.AddDays(99) };
 
-        (await Repo.ApplyAsync(new DeputyRelationChanges([], [], [foreign]), [])).ShouldBeFalse();
-        (await Repo.ListAsync(new DeputyRelationFilter(Source: "hr"), 100)).ShouldContain(r => r.Id == relation.Id);
-        await Should.ThrowAsync<ArgumentException>(() => Repo.ApplyAsync(new DeputyRelationChanges([foreign], [], []), []));
+        (await Repo.ApplyAsync(new DeputyRelationChanges([], [], [stale]), [])).ShouldBeFalse();
+        (await Repo.ApplyAsync(new DeputyRelationChanges([relation with { Id = Guid.NewGuid() }], [], []), [])).ShouldBeFalse();
+        (await Repo.ListAsync(new DeputyRelationFilter(Source: "hr"), 100)).ShouldHaveSingleItem().Id.ShouldBe(relation.Id);
     }
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
     public override async Task Missing_or_unparseable_tenant_id_throws()
     {
+        // Single governance domain: there is no tenant key any more; a missing filter, change set or audit list is refused instead.
         if (!Store.IsAvailable) return;
 
-        await Should.ThrowAsync<ArgumentException>(() => Repo.ListAsync(new DeputyRelationFilter(), 10));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.ListAsync(new DeputyRelationFilter(), 10));
+        await Should.ThrowAsync<ArgumentException>(() => Repo.ListAsync(null!, 10));
+        await Should.ThrowAsync<ArgumentException>(() => Repo.ApplyAsync(null!, []));
+        await Should.ThrowAsync<ArgumentException>(() => Repo.ApplyAsync(new DeputyRelationChanges([NewRelation("m-1")], [], []), null!));
+        (await Repo.ListAsync(new DeputyRelationFilter(Source: "hr"), 10)).ShouldBeEmpty();
     }
 
     [RequiresContainerRuntimeFact]
@@ -116,7 +121,7 @@ public abstract class DeputyRelationContract : GovernanceContractBase
         var externalId = "dup-" + Guid.NewGuid().ToString("N");
         (await InsertAsync(NewRelation(externalId))).ShouldBeTrue();
         (await InsertAsync(NewRelation(externalId, deputy: "carol"))).ShouldBeFalse();
-        (await InsertAsync(NewRelation(externalId))).ShouldBeTrue("the external id is unique per tenant and source");
+        (await InsertAsync(NewRelation(externalId, source: "crm"))).ShouldBeTrue("the external id is unique per source");
     }
 
     [RequiresContainerRuntimeFact]
@@ -187,7 +192,7 @@ public abstract class DeputyRelationContract : GovernanceContractBase
         // A NUL character (PostgreSQL) in an over-long trace id (SQL Server NVARCHAR(128)) makes the audit insert fail on both engines.
         var broken = Audit("deputy:broken", traceId: "\0" + new string('x', 300));
         await Should.ThrowAsync<Exception>(() => Repo.ApplyAsync(
-new DeputyRelationChanges([NewRelation("new", source: source)], [], [stored]), [broken]));
+            new DeputyRelationChanges([NewRelation("new", source: source)], [], [stored]), [broken]));
 
         (await Repo.ListAsync(new DeputyRelationFilter(Source: source), 10)).ShouldHaveSingleItem().ExternalId.ShouldBe("kept");
     }

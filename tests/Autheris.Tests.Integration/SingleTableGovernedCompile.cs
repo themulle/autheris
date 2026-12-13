@@ -4,19 +4,27 @@ using System.Collections.Immutable;
 using System.Data.Common;
 using TrinoSqlEngine;
 using TrinoSqlEngine.Ast.Emit;
+using TrinoSqlEngine.Ast.Nodes;
 using TrinoSqlEngine.Governance;
 
 /// <summary>
-/// The compile path of the integration tests that execute generated SQL directly on a container: a typed request with one tenant
-/// binding over a one-table catalog (the shape the governed pipeline produces), compiled by <see cref="FastSqlEngine.Compile"/> and
-/// bound by the dialect binder. The legacy string path that these tests used before the cutover no longer exists.
+/// The compile path of the integration tests that execute generated SQL directly on a container: a typed request with one row
+/// policy (<c>filterColumn = filterValue</c>, the value bound) over a one-table catalog (the shape the governed pipeline produces),
+/// compiled by <see cref="FastSqlEngine.Compile"/> and bound by the dialect binder. The legacy string path that these tests used
+/// before the cutover no longer exists.
 /// </summary>
 internal static class SingleTableGovernedCompile
 {
-    private sealed class NoRowPolicy : IPolicyPredicateProvider
+    private sealed class ColumnEqualsRowPolicy(string column, string value) : IPolicyPredicateProvider
     {
-        public bool ShouldApplyPolicy(TableIdentity table) => false;
-        public PolicyPredicate GetPredicate(TableIdentity table) => PolicyPredicate.DenyAll;
+        public bool ShouldApplyPolicy(TableIdentity table) => true;
+
+        public PolicyPredicate GetPredicate(TableIdentity table) => PolicyPredicate.Create(
+            new BinaryExpression(
+                new ColumnReference(new SqlQualifiedName(new[] { new SqlIdentifier(column, true) })),
+                BinaryOperator.Equal,
+                new PolicyParameterExpression("__pol_filter", SqlParameterType.String)),
+            new Dictionary<string, PolicyValue> { ["__pol_filter"] = new(value, SqlParameterType.String) });
     }
 
     private sealed class NoMasks : IColumnMaskProvider
@@ -26,7 +34,8 @@ internal static class SingleTableGovernedCompile
     }
 
     public static CompiledSql Compile(
-        TargetSqlDialect dialect, string schema, string table, (string Name, string Type)[] columns, string tenantColumn, string sql)
+        TargetSqlDialect dialect, string schema, string table, (string Name, string Type)[] columns,
+        string filterColumn, string filterValue, string sql)
     {
         var catalog = new InMemoryTableCatalog(
             [new TableCatalogEntry(new TableIdentity(schema, table), [.. columns.Select(c => new CatalogColumn(c.Name, c.Type))], 1)],
@@ -37,9 +46,10 @@ internal static class SingleTableGovernedCompile
             TokenGuards = SqlTokenSecurityOptions.ForDialect(dialect),
             Policy = new GovernancePolicy
             {
-                RowFilters = new NoRowPolicy(),
+                RowFilters = new ColumnEqualsRowPolicy(filterColumn, filterValue),
                 Masks = new NoMasks(),
-                Catalog = catalog            }
+                Catalog = catalog
+            }
         };
         return new FastSqlEngine().Compile(sql.AsMemory(), request, CancellationToken.None);
     }

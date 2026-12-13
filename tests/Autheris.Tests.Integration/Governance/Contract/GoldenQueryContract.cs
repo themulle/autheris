@@ -45,42 +45,51 @@ public abstract class GoldenQueryContract : GovernanceContractBase
     [Trait("Category", "Security")]
     public override async Task Reads_never_return_other_tenant_rows()
     {
+        // Single governance domain: the read returns the entries of every active dataset, each under its own table, and none of an inactive one.
         if (!Store.IsAvailable) return;
-        var table = await SeedTableAsync("tenant_reads");
-        await Golden.ReplaceForTableAsync(table.Table.Id.ToString(), GoldenQuerySource.Dbt, [Entry("a-1")]);
-        await Golden.ReplaceForTableAsync(table.Table.Id.ToString(), GoldenQuerySource.Dbt, [Entry("b-1")]);
+        var tableA = await SeedTableAsync("reads_a");
+        var tableB = await SeedTableAsync("reads_b");
+        var inactive = await SeedTableAsync("reads_inactive", active: false);
+        await Golden.ReplaceForTableAsync(tableA.Table.Id.ToString(), GoldenQuerySource.Dbt, [Entry("a-1")]);
+        await Golden.ReplaceForTableAsync(tableB.Table.Id.ToString(), GoldenQuerySource.Dbt, [Entry("b-1")]);
+        await Golden.ReplaceForTableAsync(inactive.Table.Id.ToString(), GoldenQuerySource.Dbt, [Entry("c-1")]);
 
-        (await Golden.GetForTenantAsync()).Select(r => r.SourceKey).Should().Equal("a-1");
-        (await Golden.GetForTenantAsync()).Select(r => r.SourceKey).Should().Equal("b-1");
+        var rows = await Golden.GetForTenantAsync();
+        rows.Select(r => r.SourceKey).Should().BeEquivalentTo(["a-1", "b-1"]);
+        rows.Single(r => r.SourceKey == "a-1").TableId.Should().Be(tableA.Table.Id.ToString());
+        rows.Single(r => r.SourceKey == "b-1").TableId.Should().Be(tableB.Table.Id.ToString());
     }
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
     public override async Task Writes_cannot_modify_other_tenant_rows()
     {
+        // Single governance domain: replacing the set of one table never touches the entries of another table with the same key.
         if (!Store.IsAvailable) return;
-        var table = await SeedTableAsync("tenant_writes");
-        var tableId = table.Table.Id.ToString();
-        await Golden.ReplaceForTableAsync(tableId, GoldenQuerySource.Dbt, [Entry("same-key", "Tenant A")]);
-        await Golden.ReplaceForTableAsync(tableId, GoldenQuerySource.Dbt, [Entry("same-key", "Tenant B")]);
+        var tableA = await SeedTableAsync("writes_a");
+        var tableB = await SeedTableAsync("writes_b");
+        await Golden.ReplaceForTableAsync(tableA.Table.Id.ToString(), GoldenQuerySource.Dbt, [Entry("same-key", "Table A")]);
+        await Golden.ReplaceForTableAsync(tableB.Table.Id.ToString(), GoldenQuerySource.Dbt, [Entry("same-key", "Table B")]);
 
-        await Golden.ReplaceForTableAsync(tableId, GoldenQuerySource.Dbt, []);
+        await Golden.ReplaceForTableAsync(tableB.Table.Id.ToString(), GoldenQuerySource.Dbt, []);
 
-        var remaining = await Golden.GetForTenantAsync();
-        remaining.Should().ContainSingle().Which.Title.Should().Be("Tenant A");
-        (await Golden.GetForTenantAsync()).Should().BeEmpty();
+        var remaining = (await Golden.GetForTenantAsync()).Should().ContainSingle().Which;
+        remaining.Title.Should().Be("Table A");
+        remaining.TableId.Should().Be(tableA.Table.Id.ToString());
     }
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
     public override async Task Missing_or_unparseable_tenant_id_throws()
     {
+        // Single governance domain: there is no tenant key any more; a blank table id or a missing entry list is refused instead.
         if (!Store.IsAvailable) return;
-        var replace = () => Golden.ReplaceForTableAsync("table-1", GoldenQuerySource.Dbt, [Entry("k")]);
-        var read = () => Golden.GetForTenantAsync();
+        var blankTable = () => Golden.ReplaceForTableAsync(" ", GoldenQuerySource.Dbt, [Entry("k")]);
+        var missingEntries = () => Golden.ReplaceForTableAsync("table-1", GoldenQuerySource.Dbt, null!);
 
-        await replace.Should().ThrowAsync<ArgumentException>();
-        await read.Should().ThrowAsync<ArgumentException>();
+        await blankTable.Should().ThrowAsync<ArgumentException>();
+        await missingEntries.Should().ThrowAsync<ArgumentException>();
+        (await Golden.GetForTenantAsync()).Should().BeEmpty();
     }
 
     [RequiresContainerRuntimeFact]

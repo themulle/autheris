@@ -22,19 +22,18 @@ using Shouldly;
 [Trait("Category", "Security")]
 public sealed class GovernedCrossSourceRowReaderIntegrationTests
 {
-
     private static TableMetadata Target() => new()
     {
         Identifier = new TableIdentifier("crm", "public", "Customers"),
         Table = new Table { SourceName = "crm", SchemaName = "public", TableName = "Customers", SourceType = "PostgreSql", DataSourceType = DataSourceType.Sql, IsActive = true },
-        Columns = [new TableColumn { ColumnName = "CustomerId" }, new TableColumn { ColumnName = "Name" }, new TableColumn { ColumnName = "tenant_id" }]
+        Columns = [new TableColumn { ColumnName = "CustomerId" }, new TableColumn { ColumnName = "Name" }]
     };
 
     private static CrossSourceKeyReadRequest Request(TableMetadata target) =>
         new(target, ["customerid"], ["name"], [new CompositeKey([7])], "S-1-5-1");
 
     [RequiresContainerRuntimeFact]
-    public async Task ReadByKeys_InitializesSessionWithTenantAndUser_AndReturnsOnlyOwnTenantRows()
+    public async Task ReadByKeys_InitializesSessionWithUser_AndReturnsOnlyTheRowsOfTheKeys()
     {
         await using var db = await PostgreSqlTestDatabase.CreateAsync();
         if (!db.IsAvailable)
@@ -47,8 +46,8 @@ public sealed class GovernedCrossSourceRowReaderIntegrationTests
             await conn.OpenAsync();
             await using var setup = conn.CreateCommand();
             setup.CommandText = """
-                CREATE TABLE public."Customers" ("CustomerId" integer, "Name" text, "tenant_id" text);
-                INSERT INTO public."Customers" VALUES (7, 'own', 'tenant-a'), (7, 'foreign', 'tenant-b'), (7, 'none', NULL);
+                CREATE TABLE public."Customers" ("CustomerId" integer, "Name" text);
+                INSERT INTO public."Customers" VALUES (7, 'first'), (7, 'second'), (8, 'other key');
                 """;
             await setup.ExecuteNonQueryAsync();
         }
@@ -65,8 +64,8 @@ public sealed class GovernedCrossSourceRowReaderIntegrationTests
 
         var rows = await reader.ReadRowsByKeysAsync(Request(Target()));
 
-        rows.Select(r => r["Name"]).ShouldBe(["own"]);
-        initializer.Calls.ShouldBe([]);
+        rows.Select(r => r["Name"]).ShouldBe(["first", "second"], ignoreOrder: true);
+        initializer.Calls.ShouldBe([(DatabaseDialect.PostgreSql, "S-1-5-1", null)]);
     }
 
     private sealed class NpgsqlConnectionFactory : ISqlConnectionFactory
@@ -84,15 +83,18 @@ public sealed class GovernedCrossSourceRowReaderIntegrationTests
         public List<(DatabaseDialect Dialect, string? UserSid, string? Purpose)> Calls { get; } = [];
 
         public Task<DbTransaction?> InitializeSessionAsync(
-            DbConnection connection, DatabaseDialect dialect,             string? userSid = null, string? purpose = null, bool requireTransaction = true, CancellationToken ct = default) =>
+            DbConnection connection, DatabaseDialect dialect,
+            string? userSid = null, string? purpose = null, bool requireTransaction = true, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
         public Task<DbTransaction?> InitializeSessionAsync(
-            DbConnection connection, string? provider,             string? userSid = null, string? purpose = null, bool requireTransaction = true, CancellationToken ct = default) =>
+            DbConnection connection, string? provider,
+            string? userSid = null, string? purpose = null, bool requireTransaction = true, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
         public Task InitializeSessionAsync(
-            DbConnection connection, DbTransaction? tx, DatabaseDialect dialect,             string? userSid = null, string? purpose = null, CancellationToken ct = default)
+            DbConnection connection, DbTransaction? tx, DatabaseDialect dialect,
+            string? userSid = null, string? purpose = null, CancellationToken ct = default)
         {
             Calls.Add((dialect, userSid, purpose));
             return Task.CompletedTask;

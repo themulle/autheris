@@ -14,46 +14,44 @@ using Xunit;
 
 /// <summary>
 /// Issue #1043: the set-based column classification and mask override reads return, per column, exactly the rows and order of the
-/// per-column reads they replace (global scope, and global plus one tenant), so the sensitivity lookup and the classification
+/// per-column reads they replace (global scope, and global plus the local scope), so the sensitivity lookup and the classification
 /// resolver keep their decisions.
 /// </summary>
 [Trait("Category", "Security")]
 public sealed class ColumnClassificationBatchReadTests : IClassFixture<ColumnClassificationBatchReadTests.HostFixture>
 {
-    private const string TenantA = "tenant-batch-a";
-    private const string TenantB = "tenant-batch-b";
     private readonly HostFixture _fixture;
 
     public ColumnClassificationBatchReadTests(HostFixture fixture) => _fixture = fixture;
 
     [Theory]
     [InlineData(null)]
-    [InlineData(TenantA)]
-    [InlineData(TenantB)]
-    public async Task BatchReads_EqualThePerColumnReads(string? tenantScope)
+    [InlineData(ClassificationScopes.Global)]
+    [InlineData(ClassificationScopes.Local)]
+    public async Task BatchReads_EqualThePerColumnReads(string? scope)
     {
         var (repo, columnIds) = await _fixture.SeedAsync();
 
-        var classifications = await repo.GetColumnClassificationsBatchAsync(columnIds, tenantScope);
-        var overrides = await repo.GetColumnMaskOverridesBatchAsync(columnIds, tenantScope);
+        var classifications = await repo.GetColumnClassificationsBatchAsync(columnIds, scope);
+        var overrides = await repo.GetColumnMaskOverridesBatchAsync(columnIds, scope);
 
         foreach (var id in columnIds)
         {
-            var single = await repo.GetColumnClassificationsAsync(id, tenantScope);
+            var single = await repo.GetColumnClassificationsAsync(id, scope);
             var batch = classifications.TryGetValue(id, out var c) ? c : [];
-            batch.Select(Key).ShouldBe(single.Select(Key), $"classifications of column {id} (scope {tenantScope ?? "*"})");
+            batch.Select(Key).ShouldBe(single.Select(Key), $"classifications of column {id} (scope {scope ?? "*"})");
 
-            var singleOverrides = await repo.GetColumnMaskOverridesAsync(id, tenantScope);
+            var singleOverrides = await repo.GetColumnMaskOverridesAsync(id, scope);
             var batchOverrides = overrides.TryGetValue(id, out var o) ? o : [];
-            batchOverrides.Select(Key).ShouldBe(singleOverrides.Select(Key), $"overrides of column {id} (scope {tenantScope ?? "*"})");
+            batchOverrides.Select(Key).ShouldBe(singleOverrides.Select(Key), $"overrides of column {id} (scope {scope ?? "*"})");
         }
 
-        // The seed has rows in both tenants: the tenant filter must not leak the other tenant's rows.
-        if (tenantScope is not null)
-        {
-            classifications.Values.SelectMany(static l => l).ShouldAllBe(r => r.Scope == ClassificationScopes.Global || r.Scope == tenantScope);
-            overrides.Values.SelectMany(static l => l).ShouldAllBe(r => r.Scope == ClassificationScopes.Global || r.Scope == tenantScope);
-        }
+        // The seed has global and local rows: a global read never returns local rows, a local read returns both.
+        var allowed = ClassificationScopes.IsLocal(scope) ? new[] { ClassificationScopes.Global, ClassificationScopes.Local } : new[] { ClassificationScopes.Global };
+        classifications.Values.SelectMany(static l => l).ShouldAllBe(r => allowed.Contains(r.Scope));
+        overrides.Values.SelectMany(static l => l).ShouldAllBe(r => allowed.Contains(r.Scope));
+        classifications.Values.SelectMany(static l => l).Any(static r => r.Scope == ClassificationScopes.Local).ShouldBe(ClassificationScopes.IsLocal(scope));
+        overrides.Values.SelectMany(static l => l).Any(static r => r.Scope == ClassificationScopes.Local).ShouldBe(ClassificationScopes.IsLocal(scope));
     }
 
     [Fact]
@@ -61,8 +59,8 @@ public sealed class ColumnClassificationBatchReadTests : IClassFixture<ColumnCla
     {
         var (repo, _) = await _fixture.SeedAsync();
 
-        (await repo.GetColumnClassificationsBatchAsync([], TenantA)).ShouldBeEmpty();
-        (await repo.GetColumnMaskOverridesBatchAsync([], TenantA)).ShouldBeEmpty();
+        (await repo.GetColumnClassificationsBatchAsync([], ClassificationScopes.Local)).ShouldBeEmpty();
+        (await repo.GetColumnMaskOverridesBatchAsync([], ClassificationScopes.Local)).ShouldBeEmpty();
     }
 
     private static string Key(ColumnClassification c) => $"{c.Scope}|{c.TableColumnId.ToLowerInvariant()}|{c.Code}|{c.Source}";
@@ -125,20 +123,20 @@ scope, columnId, ClassificationSource.Admin, "test", null, [code], [], null,
                     Scope = scope, TableColumnId = columnId, Code = code, MaskFunction = function, ParamsJson = "{\"constant\":\"***\"}", UpdatedBy = "test", UpdatedAt = now
                 });
 
-                // c0: global PII + PUBLIC; c1: tenant A only; c2: tenant B only; c3: global + both tenants; c4, c5: none.
+                // c0: global PII + PUBLIC; c1, c2: local only; c3: global + local; c4, c5: none.
                 await Classify(ids[0], ClassificationScopes.Global, ClassificationScopes.PiiCode);
                 await Classify(ids[0], ClassificationScopes.Global, ClassificationScopes.PublicCode);
-                await Classify(ids[1], TenantA, ClassificationScopes.ConfidentialCode);
-                await Classify(ids[2], TenantB, ClassificationScopes.FinancialCode);
+                await Classify(ids[1], ClassificationScopes.Local, ClassificationScopes.ConfidentialCode);
+                await Classify(ids[2], ClassificationScopes.Local, ClassificationScopes.FinancialCode);
                 await Classify(ids[3], ClassificationScopes.Global, ClassificationScopes.FinancialCode);
-                await Classify(ids[3], TenantA, ClassificationScopes.PiiCode);
-                await Classify(ids[3], TenantB, ClassificationScopes.CredentialsCode);
+                await Classify(ids[3], ClassificationScopes.Local, ClassificationScopes.PiiCode);
+                await Classify(ids[3], ClassificationScopes.Local, ClassificationScopes.CredentialsCode);
 
                 await Override(ids[0], ClassificationScopes.Global, null, MaskFunction.TypeSafeRedact);
-                await Override(ids[1], TenantA, ClassificationScopes.ConfidentialCode, MaskFunction.Redact);
-                await Override(ids[2], TenantB, null, MaskFunction.Nullify);
+                await Override(ids[1], ClassificationScopes.Local, ClassificationScopes.ConfidentialCode, MaskFunction.Redact);
+                await Override(ids[2], ClassificationScopes.Local, null, MaskFunction.Nullify);
                 await Override(ids[3], ClassificationScopes.Global, ClassificationScopes.FinancialCode, MaskFunction.Nullify);
-                await Override(ids[3], TenantA, ClassificationScopes.PiiCode, MaskFunction.TypeSafeRedact);
+                await Override(ids[3], ClassificationScopes.Local, ClassificationScopes.PiiCode, MaskFunction.TypeSafeRedact);
 
                 // Include an id twice and an id no row refers to.
                 var requested = new List<string>(ids) { ids[0], Guid.NewGuid().ToString() };

@@ -113,40 +113,46 @@ public abstract class CatalogGrantRevocationWriterContract : GovernanceContractB
     [Trait("Category", "Security")]
     public override async Task Reads_never_return_other_tenant_rows()
     {
+        // Single governance domain: the grant is looked up by its id only; an unknown id finds no row to revoke.
         if (!Store.IsAvailable) return;
 
         var grant = await SeedGrantAsync();
         var target = NewTarget();
 
-        // The grant is looked up only in the given tenant: another tenant sees no row to revoke.
-        (await Writer.RevokeWithAuditAsync(grant.Id, Owner, "Cross-tenant attempt", Now, Entry(target))).ShouldBeFalse();
+        (await Writer.RevokeWithAuditAsync(Guid.NewGuid(), Owner, "Unknown grant", Now, Entry(target))).ShouldBeFalse();
         (await AuditCountAsync(target)).ShouldBe(0);
+        (await IsRevokedAsync(grant.Id)).ShouldBeFalse();
     }
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
     public override async Task Writes_cannot_modify_other_tenant_rows()
     {
+        // Single governance domain: revoking one grant never touches another grant of the same subject.
         if (!Store.IsAvailable) return;
 
-        var grant = await SeedGrantAsync();
+        var revoked = await SeedGrantAsync();
+        var kept = await SeedGrantAsync();
 
-        (await Writer.RevokeWithAuditAsync(grant.Id, Owner, "Cross-tenant attempt", Now, Entry(NewTarget()))).ShouldBeFalse();
-        await Should.ThrowAsync<ArgumentException>(() =>
-            Writer.RevokeWithAuditAsync(grant.Id, Owner, "Audit of another tenant", Now, Entry(NewTarget())));
-        (await IsRevokedAsync(grant.Id)).ShouldBeFalse();
+        (await Writer.RevokeWithAuditAsync(revoked.Id, Owner, "No longer needed", Now, Entry(NewTarget()))).ShouldBeTrue();
+
+        (await IsRevokedAsync(revoked.Id)).ShouldBeTrue();
+        (await IsRevokedAsync(kept.Id)).ShouldBeFalse();
+        (await Grants.ListActiveForSubjectsAsync([Alice], Now)).Select(g => g.Id).ShouldBe([kept.Id]);
     }
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
     public override async Task Missing_or_unparseable_tenant_id_throws()
     {
+        // Single governance domain: there is no tenant key any more; a missing audit entry is refused and nothing is revoked.
         if (!Store.IsAvailable) return;
 
+        var grant = await SeedGrantAsync();
+
         await Should.ThrowAsync<ArgumentException>(() =>
-            Writer.RevokeWithAuditAsync(Guid.NewGuid(), Owner, "No tenant", Now, Entry(NewTarget())));
-        await Should.ThrowAsync<ArgumentException>(() =>
-            Writer.RevokeWithAuditAsync(Guid.NewGuid(), Owner, "Reserved tenant", Now, Entry(NewTarget())));
+            Writer.RevokeWithAuditAsync(grant.Id, Owner, "No audit entry", Now, null!));
+        (await IsRevokedAsync(grant.Id)).ShouldBeFalse();
     }
 
     [RequiresContainerRuntimeFact]

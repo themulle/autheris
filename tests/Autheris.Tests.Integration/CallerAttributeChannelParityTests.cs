@@ -53,8 +53,8 @@ public sealed class CallerAttributeChannelParityTests : IClassFixture<CallerAttr
         {
             using var cmd = connection.CreateCommand();
             cmd.CommandText = $@"
-CREATE TABLE person_attributes (person_sid TEXT, client_id INTEGER, tenant_id TEXT);
-INSERT INTO person_attributes VALUES ('{PersonA}', 1, ''), ('{PersonA}', 3, ''), ('{PersonA}', 2, 'another_tenant'), ('{PersonB}', 5, '');
+CREATE TABLE person_attributes (person_sid TEXT, client_id INTEGER);
+INSERT INTO person_attributes VALUES ('{PersonA}', 1), ('{PersonA}', 3), ('{PersonB}', 5);
 CREATE TABLE air_broken (id INTEGER PRIMARY KEY, client_id INTEGER, value REAL);
 INSERT INTO air_broken SELECT * FROM air1;";
             cmd.ExecuteNonQuery();
@@ -95,7 +95,7 @@ INSERT INTO air_broken SELECT * FROM air1;";
             Dictionary<string, string> Table(string table) => new()
             {
                 ["dataSource"] = "default", ["table"] = table, ["subjectKeyKind"] = "WindowsSid", ["subjectKeyColumn"] = "person_sid",
-                ["valueColumn"] = "client_id", ["tenantColumn"] = "tenant_id"
+                ["valueColumn"] = "client_id"
             };
 
             await Activate("client_ids", Table("person_attributes"));

@@ -124,7 +124,7 @@ public sealed class DbtGovernanceOwnerImportTests : IDisposable
 
         // The real container ownership is wired: the table belongs to a container whose owner group is the only owner.
         var stored = (await _repo.GetTableMetadataAsync(_table)).ShouldNotBeNull();
-        var ownerTables = new Autheris.Tests.Common.Fakes.InMemoryTableMetadataRepository(stored with { });
+        var ownerTables = new Autheris.Tests.Common.Fakes.InMemoryTableMetadataRepository(stored);
         var domains = new SingleContainerDomains(new ContainerDefaults(
             new ContainerRef(ContainerKind.Domain, Guid.NewGuid()), new Sid(ContainerOwnerGroup), Autheris.Domain.Security.ProtectionClass.Internal, CatalogVisibilityMode.OnRequest));
         var ownership = new Autheris.Application.Governance.Ownership.ContainerOwnership(ownerTables, domains);
@@ -189,7 +189,7 @@ public sealed class DbtGovernanceOwnerImportTests : IDisposable
         TableExists("DATA_OWNER_DELEGATIONS").ShouldBeFalse();
     }
 
-    /// <summary>Every table of the tenant belongs to one container.</summary>
+    /// <summary>Every table belongs to one container.</summary>
     private sealed class SingleContainerDomains(ContainerDefaults container) : IGovernanceDomainRepository
     {
         public Task<ContainerDefaults> GetContainerForTableAsync(Guid tableId, CancellationToken ct = default) => Task.FromResult(container);

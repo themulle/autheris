@@ -36,29 +36,31 @@ public abstract class ManifestProposalContract : GovernanceContractBase
     [Trait("Category", "Security")]
     public override async Task Reads_never_return_other_tenant_rows()
     {
+        // Single governance domain: a read returns only the proposal of its id.
         if (!Store.IsAvailable) return;
 
         var proposal = NewProposal();
         await Repo.CreateAsync(proposal);
 
         (await Repo.GetAsync(proposal.Id)).ShouldNotBeNull().ScopeName.ShouldBe("analytics");
-        (await Repo.GetAsync(proposal.Id)).ShouldBeNull();
+        (await Repo.GetAsync(Guid.NewGuid())).ShouldBeNull();
     }
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
     public override async Task Writes_cannot_modify_other_tenant_rows()
     {
+        // Single governance domain: decisions and diff updates of an unknown id change nothing, and a proposal of another scope never
+        // supersedes this one.
         if (!Store.IsAvailable) return;
 
         var proposal = NewProposal();
         await Repo.CreateAsync(proposal);
 
-        (await Repo.TryTransitionAsync(proposal.Id, ManifestProposalStatus.Pending, ManifestProposalStatus.Confirmed, DgAdmin, Now, null)).ShouldBeFalse();
-        (await Repo.UpdateDiffAsync(proposal.Id, "[1]", new string('b', 64))).ShouldBeFalse();
+        (await Repo.TryTransitionAsync(Guid.NewGuid(), ManifestProposalStatus.Pending, ManifestProposalStatus.Confirmed, DgAdmin, Now, null)).ShouldBeFalse();
+        (await Repo.UpdateDiffAsync(Guid.NewGuid(), "[1]", new string('b', 64))).ShouldBeFalse();
 
-        // A proposal of the same scope in another tenant never supersedes this one.
-        await Repo.CreateAsync(NewProposal());
+        (await Repo.CreateAsync(NewProposal("other-scope"))).ShouldBeEmpty();
         var stored = await Repo.GetAsync(proposal.Id);
         stored!.Status.ShouldBe(ManifestProposalStatus.Pending);
         stored.StateHash.ShouldBe(new string('a', 64));
@@ -68,11 +70,14 @@ public abstract class ManifestProposalContract : GovernanceContractBase
     [Trait("Category", "Security")]
     public override async Task Missing_or_unparseable_tenant_id_throws()
     {
+        // Single governance domain: there is no tenant key any more; a missing proposal, a blank scope or a blank state hash is refused instead.
         if (!Store.IsAvailable) return;
 
-        await Should.ThrowAsync<ArgumentException>(() => Repo.CreateAsync(NewProposal()));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.CreateAsync(NewProposal()));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.GetAsync(Guid.NewGuid()));
+        var blankScope = NewProposal(" ");
+        await Should.ThrowAsync<ArgumentException>(() => Repo.CreateAsync(null!));
+        await Should.ThrowAsync<ArgumentException>(() => Repo.CreateAsync(blankScope));
+        await Should.ThrowAsync<ArgumentException>(() => Repo.UpdateDiffAsync(Guid.NewGuid(), "[]", " "));
+        (await Repo.GetAsync(blankScope.Id)).ShouldBeNull();
     }
 
     [RequiresContainerRuntimeFact]

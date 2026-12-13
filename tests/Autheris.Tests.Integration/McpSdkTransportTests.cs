@@ -76,7 +76,6 @@ public sealed class McpSdkTransportTests : IClassFixture<McpSdkTransportTests.Fi
         var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-MCP-SDK-USER");
         client.DefaultRequestHeaders.Add("X-Test-Roles", "Reader");
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", "tenant_sdk");
         return client;
     }
 
@@ -506,7 +505,6 @@ public sealed class McpSdkTransportTests : IClassFixture<McpSdkTransportTests.Fi
                 var c = principalFactory.CreateClient();
                 c.DefaultRequestHeaders.Add("X-Test-User-Sid", sid);
                 c.DefaultRequestHeaders.Add("X-Test-Roles", "Reader");
-                c.DefaultRequestHeaders.Add("X-Test-Tenant", "tenant_sdk");
                 return c;
             }
 

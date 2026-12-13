@@ -4,7 +4,6 @@ using System;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using Autheris.Tests.Common;
@@ -12,7 +11,7 @@ using Autheris.Tests.Integration.Governance.Contract;
 using Shouldly;
 using Xunit;
 
-/// <summary>Profile items store on PostgreSQL and SQL Server: the table entries and the masking level live in item rows, tenant isolated, atomic and removed with the profile.</summary>
+/// <summary>Profile items store on PostgreSQL and SQL Server: the table entries and the masking level live in item rows, are replaced atomically and are removed with the profile.</summary>
 public abstract class AccessProfileItemsStoreIntegrationTests : IAsyncLifetime
 {
     protected GovernanceTestStore Store { get; private set; } = null!;
@@ -29,24 +28,6 @@ public abstract class AccessProfileItemsStoreIntegrationTests : IAsyncLifetime
         {
             await Store.DisposeAsync();
         }
-    }
-
-    [RequiresContainerRuntimeFact]
-    [Trait("Category", "Security")]
-    public async Task Items_TenantA_NeverVisibleToTenantB()
-    {
-        if (!Store.IsAvailable) return;
-        var id = Id("shared");
-        await Repo.UpsertProfileAsync(Profile(id, MaskingPolicyMode.Unmasked, "sales.*", "hr.people"));
-        await Repo.UpsertProfileAsync(Profile(id, MaskingPolicyMode.Strict, "ops.*"));
-
-        var a = (await Repo.GetProfileAsync(id))!;
-        var b = (await Repo.GetProfileAsync(id))!;
-
-        a.TargetTables.ShouldBe(["sales.*", "hr.people"]);
-        a.MaskingMode.ShouldBe(MaskingPolicyMode.Unmasked);
-        b.TargetTables.ShouldBe(["ops.*"]);
-        b.MaskingMode.ShouldBe(MaskingPolicyMode.Strict);
     }
 
     [RequiresContainerRuntimeFact]

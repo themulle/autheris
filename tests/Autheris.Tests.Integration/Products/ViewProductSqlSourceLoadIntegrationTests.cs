@@ -125,7 +125,6 @@ public sealed class ViewProductSqlSourceLoadIntegrationTests : IClassFixture<Vie
 
     public sealed class HostFixture : IAsyncLifetime
     {
-        public const string TenantValue = "tenant_vp";
         public const string ReaderSid = "S-1-5-21-VP-READER";
         private const string ProductSchema = "vp";
 
@@ -303,7 +302,6 @@ public sealed class ViewProductSqlSourceLoadIntegrationTests : IClassFixture<Vie
             var client = _factory!.CreateClient();
             client.DefaultRequestHeaders.Add("X-Test-User-Sid", ReaderSid);
             client.DefaultRequestHeaders.Add("X-Test-Roles", "Reader");
-            client.DefaultRequestHeaders.Add("X-Test-Tenant", TenantValue);
             return client;
         }
 

@@ -131,14 +131,16 @@ public sealed class AstCompilerOracleDmlExecutionTests : AstCompilerDmlContract,
     // ---- Oracle specifics ----
 
     [Fact]
-    public async Task TheRawSessionIsCaseInsensitive_ButTheGatewaySessionAndThePredicateAreExact()
+    public async Task TheRawSessionIsCaseInsensitive_ButTheGatewaySessionAndThePolicyPredicateAreExact()
     {
-        // The hostile logon trigger makes a raw session linguistic and case-insensitive; the pinned gateway session and the byte-exact
-        // tenant comparison keep acme and ACME apart even for DML.
+        // The hostile logon trigger makes a raw session linguistic and case-insensitive; the pinned gateway session keeps a plain row
+        // policy on TENANTID (customer data) exact, so acme and ACME stay apart even for DML.
         (await _fx.RawHostileSessionCountAsync($"SELECT COUNT(*) FROM {RawTable("Orders")} WHERE TENANTID = 'acme'")).ShouldBe(5);
 
-        (await ExecAsync($"UPDATE {O} SET status = 'z' WHERE id > 0")).ShouldBe(3);
-        (await ExecAsync($"DELETE FROM {O} WHERE id > 0")).ShouldBe(2);
+        ColumnEqualsPolicy("TenantId", "acme");
+        (await ExecAsync($"UPDATE {O} SET status = 'z' WHERE id > 0")).ShouldBe(3);   // 1, 2, 6
+        ColumnEqualsPolicy("TenantId", "ACME");
+        (await ExecAsync($"DELETE FROM {O} WHERE id > 0")).ShouldBe(2);   // 3, 4
     }
 
     [Fact]
@@ -164,9 +166,10 @@ public sealed class AstCompilerOracleDmlExecutionTests : AstCompilerDmlContract,
     }
 
     [Fact]
-    public async Task Insert_EmptyTenant_IsRejectedByTheBinder_NothingIsWritten()
+    public async Task Update_EmptyPolicyString_IsRejectedByTheBinder_NothingIsWritten()
     {
-        // Oracle treats '' as NULL (SEC-ADG-17): the binder refuses an empty tenant instead of letting NOT NULL or a predicate decide.
+        // Oracle treats '' as NULL (SEC-ADG-17): the binder refuses an empty policy string instead of letting a predicate decide.
+        ColumnEqualsPolicy("Region", string.Empty);
         var before = await SnapshotAsync();
         await RejectedAsync(() => ExecAsync($"UPDATE {O} SET status = 'x' WHERE id > 0"));
         (await SnapshotAsync()).ShouldBe(before);

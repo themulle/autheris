@@ -17,6 +17,7 @@ using Autheris.Application.Common.Interfaces;
 using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
+using Autheris.Tests.Common;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -182,29 +183,29 @@ public sealed class RowFilterChannelParityTests : IClassFixture<RowFilterChannel
                 jobId = accepted.RootElement.GetProperty("id").GetString()!;
             }
 
-            for (var attempt = 0; attempt < 120; attempt++)
+            string? finalState = null;
+            string? finalBody = null;
+            await WaitHelper.WaitUntil(async () =>
             {
                 var status = await client.GetAsync($"/api/v1/jobs/{jobId}");
                 var statusBody = await status.Content.ReadAsStringAsync();
                 status.StatusCode.ShouldBe(HttpStatusCode.OK, statusBody);
                 using var statusJson = JsonDocument.Parse(statusBody);
                 var state = statusJson.RootElement.GetProperty("state").ToString();
-                if (state is "COMPLETED")
-                {
-                    var result = await client.GetAsync($"/api/v1/jobs/{jobId}/result");
-                    using var rows = await JsonOrFailAsync(result);
-                    return IdsOf(rows.RootElement, columns: null);
-                }
+                if (state is not ("COMPLETED" or "FAILED" or "CANCELLED")) return false;
+                finalState = state;
+                finalBody = statusBody;
+                return true;
+            }, WaitHelper.HangGuard, "the async job did not complete in time", TimeSpan.FromMilliseconds(250));
 
-                if (state is "FAILED" or "CANCELLED")
-                {
-                    throw new ShouldAssertException($"the async job ended in state {state}: {statusBody}");
-                }
-
-                await Task.Delay(250);
+            if (finalState is not "COMPLETED")
+            {
+                throw new ShouldAssertException($"the async job ended in state {finalState}: {finalBody}");
             }
 
-            throw new ShouldAssertException("the async job did not complete in time");
+            var result = await client.GetAsync($"/api/v1/jobs/{jobId}/result");
+            using var rows = await JsonOrFailAsync(result);
+            return IdsOf(rows.RootElement, columns: null);
         }
 
         /// <summary>Governed bulk keyset stream (NDJSON): one row object per line; the trailing <c>_meta</c> line is not a row.</summary>
@@ -587,7 +588,7 @@ WHERE EXISTS (SELECT 1 FROM client c JOIN crane k ON k.serial_number = c.crane_s
                 {
                     Table = new Table { Id = Guid.NewGuid(), DisplayName = id.TableName, TableName = id.TableName, SchemaName = id.Schema, SourceType = "PostgreSql", SourceName = "default" },
                     Identifier = id,
-                    PrimaryKeyColumns = primaryKey is null ? Array.Empty<string>() : new[] { primaryKey },
+                    PrimaryKeyColumns = primaryKey is null ? System.Array.Empty<string>() : new[] { primaryKey },
                     ReplaceKeyDefinition = primaryKey is not null,
                     Columns = columns.Select(c => new TableColumn { ColumnName = c.Name, DataType = c.Type }).ToList()
                 });

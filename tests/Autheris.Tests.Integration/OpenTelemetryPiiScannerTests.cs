@@ -68,10 +68,14 @@ public class OpenTelemetryPiiScannerTests
 
         // 1. Whitelisted keys should be set
         GatewayDiagnostics.SetSafeTag(activity, "Governance.EvaluateConsent", "user.sid", "S-1-5-21-test");
-        GatewayDiagnostics.SetSafeTag(activity, "Governance.EvaluateConsent", "tenant.id", "tenant-eu-1");
+        GatewayDiagnostics.SetSafeTag(activity, "Governance.EvaluateConsent", "table.id", "crm.public.customers");
 
         activity.GetTagItem("user.sid").ShouldBe("S-1-5-21-test");
-        activity.GetTagItem("tenant.id").ShouldBe("tenant-eu-1");
+        activity.GetTagItem("table.id").ShouldBe("crm.public.customers");
+
+        // the retired tenant tag is no longer allow-listed
+        GatewayDiagnostics.SetSafeTag(activity, "Governance.EvaluateConsent", "tenant.id", "tenant-eu-1");
+        activity.GetTagItem("tenant.id").ShouldBeNull();
 
         // 2. Non-whitelisted or PII keys should be rejected/ignored
         GatewayDiagnostics.SetSafeTag(activity, "Governance.EvaluateConsent", "user.email", "admin@corp.local");
@@ -110,7 +114,6 @@ public class OpenTelemetryPiiScannerTests
         {
             act.ShouldNotBeNull();
             GatewayDiagnostics.SetSafeTag(act, "AuditLog.AppendHmacEntry", "audit.entry_id", "audit-entry-00000000-0000-0000-0000-000000000001");
-            GatewayDiagnostics.SetSafeTag(act, "AuditLog.AppendHmacEntry", "tenant.id", "tenant-100");
             GatewayDiagnostics.SetSafeTag(act, "AuditLog.AppendHmacEntry", "chain.height", 42L);
 
             // Attempt to inject PII through SetSafeTag - should be rejected by allow list
@@ -126,7 +129,7 @@ public class OpenTelemetryPiiScannerTests
 
         // Non-vacuous precondition: the listener must have observed the allow-listed tags, otherwise the scan below proves nothing.
         snapshot.Count.ShouldBeGreaterThan(0, "the activity listener captured no tags, so the PII scan would pass vacuously");
-        snapshot.ShouldContain(t => t.Key == "tenant.id");
+        snapshot.ShouldContain(t => t.Key == "audit.entry_id");
 
         foreach (var tag in snapshot)
         {

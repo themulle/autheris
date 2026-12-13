@@ -30,16 +30,6 @@ public sealed class GovernanceCoreSecurityTests
         }
     }
 
-    [Theory]
-    [InlineData("'; DROP TABLE CONSENTS; --")]
-    [InlineData("1 OR 1=1")]
-    [InlineData("\" UNION SELECT * FROM SENSITIVE_TABLE --")]
-    public void Injection_payloads_in_table_name_are_validated_or_fail_closed(string injectionPayload)
-    {
-        // Global table check fails closed
-        GovernanceGlobalTables.IsGlobal(injectionPayload).ShouldBeFalse();
-    }
-
     [Fact]
     public async Task Logging_never_records_parameters_or_inline_sql_queries()
     {

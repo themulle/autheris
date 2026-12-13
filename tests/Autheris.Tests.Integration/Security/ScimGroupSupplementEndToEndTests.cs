@@ -87,8 +87,6 @@ public sealed class ScimGroupSupplementEndToEndTests : IClassFixture<ScimGroupSu
                 builder.UseEnvironment("Development");
                 builder.UseSetting("Gateway:GovernanceDb:Provider", "PostgreSql");
                 builder.UseSetting("Gateway:GovernanceDb:ConnectionString", connectionString);
-                builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(
-                    new Dictionary<string, string?> { }));
                 builder.UseSetting("Gateway:RateLimiting:PreAuthIpRateLimit:PermitLimit", "1000");
 
                 builder.UseSetting("Gateway:Authentication:Mode", "Direct");

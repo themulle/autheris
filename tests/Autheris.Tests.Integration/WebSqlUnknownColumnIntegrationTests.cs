@@ -31,7 +31,6 @@ public sealed class WebSqlUnknownColumnIntegrationTests : IClassFixture<Governed
     {
         var client = (factory ?? _factory).CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-WEBSQL");
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", "tenant_alpha");
         var response = await client.PostAsJsonAsync("/api/v1/sql", new { sql });
         return (response.StatusCode, await response.Content.ReadAsStringAsync());
     }

@@ -70,9 +70,6 @@ public sealed class AuthModeEndToEndTests : IClassFixture<AuthModeEndToEndTests.
                 builder.UseEnvironment("Development");
                 builder.UseSetting("Gateway:GovernanceDb:Provider", "PostgreSql");
                 builder.UseSetting("Gateway:GovernanceDb:ConnectionString", GovernanceTestDatabase.Create(nameof(AuthModeEndToEndTests)));
-                // appsettings.Development.json sets the default tenant and wins over UseSetting; a later configuration source overrides it.
-                builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(
-                    new Dictionary<string, string?> { }));
                 builder.UseSetting("Gateway:RateLimiting:PreAuthIpRateLimit:PermitLimit", "1000");
 
                 builder.UseSetting("Gateway:Authentication:Mode", "Both");

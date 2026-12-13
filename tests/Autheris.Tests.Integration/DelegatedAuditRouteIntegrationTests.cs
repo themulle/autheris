@@ -54,7 +54,6 @@ public sealed class DelegatedAuditRouteIntegrationTests : IClassFixture<Delegate
         {
             client.DefaultRequestHeaders.Add("X-Test-User-Sid", sid);
             client.DefaultRequestHeaders.Add("X-Test-Roles", roles);
-            client.DefaultRequestHeaders.Add("X-Test-Tenant", "tenant-default");
         }
         return client;
     }
@@ -136,7 +135,6 @@ public sealed class DelegatedAuditRouteIntegrationTests : IClassFixture<Delegate
         var client = factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-PLAIN-USER");
         client.DefaultRequestHeaders.Add("X-Test-Roles", "User");
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", "tenant-default");
 
         var response = await client.PostAsJsonAsync("/api/v1/olap/query", new { sql = "SELECT 1", tableNames = new[] { "secret.main.payroll" } });
 

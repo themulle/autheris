@@ -13,8 +13,8 @@ using TrinoSqlEngine.Governance;
 using Xunit;
 
 /// <summary>
-/// WP-A7 execution evidence on a real PostgreSQL 16 (Testcontainers). The tenant column is <c>citext</c>, so a plain equality would
-/// match the case variant. The scenarios are the shared <see cref="AstCompilerDmlContract"/>; every test owns one schema.
+/// WP-A7 execution evidence on a real PostgreSQL 16 (Testcontainers). The scenarios are the shared <see cref="AstCompilerDmlContract"/>;
+/// every test owns one schema.
 /// </summary>
 public sealed class AstCompilerPostgreSqlDmlExecutionTests : AstCompilerDmlContract, IClassFixture<AstCompilerPostgreSqlFixture>, IAsyncLifetime
 {
@@ -34,7 +34,6 @@ public sealed class AstCompilerPostgreSqlDmlExecutionTests : AstCompilerDmlContr
     protected override string RawTable(string logical) => $"\"{_schema}\".\"{logical.ToLowerInvariant()}\"";
     protected override string UserTable(string logical) => $"{_schema}.{logical.ToLowerInvariant()}";
     protected override bool Available() => true;
-    protected override string ReadExpr(string logical) => logical == "TenantId" ? "CAST(\"tenantid\" AS text)" : Quote(Canon(logical));
 
     public async Task InitializeAsync()
     {
@@ -45,13 +44,13 @@ public sealed class AstCompilerPostgreSqlDmlExecutionTests : AstCompilerDmlContr
             CREATE SCHEMA {_schema};
             CREATE TABLE {_schema}.orders (
                 id integer PRIMARY KEY,
-                tenantid public.citext NOT NULL,
+                tenantid text NOT NULL,
                 region text NOT NULL,
                 status text NOT NULL,
                 amount numeric(18,2) NOT NULL,
                 email text,
                 due date);
-            CREATE TABLE {_schema}.entitlements (id integer PRIMARY KEY, tenantid public.citext NOT NULL, orderid integer NOT NULL);
+            CREATE TABLE {_schema}.entitlements (id integer PRIMARY KEY, tenantid text NOT NULL, orderid integer NOT NULL);
             """;
         await cmd.ExecuteNonQueryAsync();
         foreach (var seed in SeedStatements())
@@ -66,10 +65,10 @@ public sealed class AstCompilerPostgreSqlDmlExecutionTests : AstCompilerDmlContr
     protected override InMemoryTableCatalog Catalog() => new(new[]
     {
         new TableCatalogEntry(OrdersId, ImmutableArray.Create(
-            new CatalogColumn("id", "integer"), new CatalogColumn("tenantid", "citext"), new CatalogColumn("region", "text"),
+            new CatalogColumn("id", "integer"), new CatalogColumn("tenantid", "text"), new CatalogColumn("region", "text"),
             new CatalogColumn("status", "text"), new CatalogColumn("amount", "numeric(18,2)"), new CatalogColumn("email", "text"), new CatalogColumn("due", "date")), 1),
         new TableCatalogEntry(EntitlementsId, ImmutableArray.Create(
-            new CatalogColumn("id", "integer"), new CatalogColumn("tenantid", "citext"), new CatalogColumn("orderid", "integer")), 1)
+            new CatalogColumn("id", "integer"), new CatalogColumn("tenantid", "text"), new CatalogColumn("orderid", "integer")), 1)
     }, _schema);
 
     protected override async Task<int> ExecuteAsync(CompiledSql compiled)
@@ -110,14 +109,6 @@ public sealed class AstCompilerPostgreSqlDmlExecutionTests : AstCompilerDmlContr
     }
 
     [Fact]
-    public async Task TheTenantColumnIsReallyCaseInsensitive_SoThePlainEqualityWouldHaveLeaked()
-    {
-        var probe = await QueryAsync($"SELECT count(*) FROM {RawTable("Orders")} WHERE tenantid = 'acme'");
-        Convert.ToInt32(probe[0][0]).ShouldBe(5);
-        (await ExecAsync($"UPDATE {O} SET status = 'z' WHERE id > 0")).ShouldBe(3);
-    }
-
-    [Fact]
     public async Task HostileSearchPath_PgTempDecoy_DoesNotRedirectADmlTarget()
     {
         // The emitted target is schema-qualified (INV-11), so a pg_temp decoy table of the same name is never written.
@@ -133,7 +124,7 @@ public sealed class AstCompilerPostgreSqlDmlExecutionTests : AstCompilerDmlContr
         var compiled = Engine.Compile(realSql.AsMemory(), Request(realSql), default);
         await using var cmd = conn.CreateCommand();
         _binder.Bind(cmd, compiled, new Dictionary<string, object?>());
-        (await cmd.ExecuteNonQueryAsync()).ShouldBe(3);
+        (await cmd.ExecuteNonQueryAsync()).ShouldBe(6);
         await using var check = conn.CreateCommand();
         check.CommandText = "SELECT status FROM pg_temp.orders";
         ((string)(await check.ExecuteScalarAsync())!).ShouldBe("decoy");

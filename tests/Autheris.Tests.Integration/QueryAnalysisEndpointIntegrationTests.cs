@@ -38,7 +38,6 @@ public sealed class QueryAnalysisEndpointIntegrationTests : IClassFixture<Govern
     {
         var client = factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-WEBSQL");
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", "tenant_123");
         return client;
     }
 

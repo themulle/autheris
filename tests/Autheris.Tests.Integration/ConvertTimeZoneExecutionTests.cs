@@ -135,7 +135,8 @@ public sealed class ConvertTimeZoneExecutionTests : IClassFixture<ConvertTimeZon
                 RowFilters = none,
                 Masks = none,
                 Catalog = new InMemoryTableCatalog(
-                    [new TableCatalogEntry(table, ImmutableArray.Create(new CatalogColumn("id", i), new CatalogColumn("tenantid", t), new CatalogColumn("ts", ts)), 1)], schema)            }
+                    [new TableCatalogEntry(table, ImmutableArray.Create(new CatalogColumn("id", i), new CatalogColumn("tenantid", t), new CatalogColumn("ts", ts)), 1)], schema)
+            }
         }, CancellationToken.None);
     }
 

@@ -5,6 +5,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
+using Autheris.Application.Policy;
+using Autheris.Application.Sql.Policy;
 using Autheris.Application.Sql.Tree;
 using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
@@ -14,12 +16,17 @@ using Autheris.Tests.Unit.GraphQL;
 using Microsoft.Data.SqlClient;
 using Npgsql;
 using Shouldly;
+using TrinoSqlEngine;
+using TrinoSqlEngine.Ast.Emit;
+using TrinoSqlEngine.Ast.Nodes;
+using TrinoSqlEngine.Governance;
 using Xunit;
 using BinaryOperator = TrinoSqlEngine.Ast.Nodes.BinaryOperator;
 
 /// <summary>
 /// Issue #443 (WP-C): Real-database parity and security tests for set-based vs correlated nested
-/// "latest per parent" lists across SQL Server and PostgreSQL.
+/// "latest per parent" lists across SQL Server and PostgreSQL. Both tables carry an ordinary row policy on their tenant_id data
+/// column (<c>tenant_id = 't1'</c>); the 't2' rows are outside it.
 /// </summary>
 public sealed class Issue443LatestPerParentParityTests
 {
@@ -175,10 +182,10 @@ public sealed class Issue443LatestPerParentParityTests
     [Trait("Category", "Security")]
     [InlineData(DatabaseDialect.SqlServer)]
     [InlineData(DatabaseDialect.PostgreSql)]
-    public async Task TenantB_RowsNeverRankedForTenantA(DatabaseDialect dialect)
+    public async Task RowsOutsideTheRowPolicy_AreNeverRanked(DatabaseDialect dialect)
     {
         await using var harness = await ParityDbHarness.CreateAsync(dialect);
-        // Row 401 has device_id = 1, tenant_id = 't2', ts = 1000 (higher than any t1 row).
+        // Row 401 has device_id = 1, tenant_id = 't2' (outside the row policy), ts = 1000 (higher than any visible row).
         var root = BuildQuery(
             dialect,
             first: 1,
@@ -297,8 +304,8 @@ public sealed class Issue443LatestPerParentParityTests
     public async Task ConcurrentInsert_PageMismatch_ReturnsEmptyNotForeign(DatabaseDialect dialect)
     {
         await using var harness = await ParityDbHarness.CreateAsync(dialect);
-        // Device 2 has no readings in t1; a NULL-device_id reading and a t2 reading exist.
-        // Even if rows exist for other parents/tenants, device 2 receives [] and never foreign rows.
+        // Device 2 has no visible readings; a NULL-device_id reading and a reading outside the row policy exist.
+        // Even if rows exist for other parents or outside the row policy, device 2 receives [] and never foreign rows.
         var root = BuildQuery(
             dialect,
             first: 1,
@@ -433,17 +440,32 @@ public sealed class Issue443LatestPerParentParityTests
             var devicesDecision = TypedTreeRowPolicy.Allowed(
                 devicesId,
                 new Dictionary<string, ColumnAccessLevel>(StringComparer.OrdinalIgnoreCase) { ["tenant_id"] = ColumnAccessLevel.Deny },
-                policy: null);
+                TenantDataPolicy("t1"));
             var readingsDecision = TypedTreeRowPolicy.Allowed(
                 readingsId,
                 new Dictionary<string, ColumnAccessLevel>(StringComparer.OrdinalIgnoreCase) { ["tenant_id"] = ColumnAccessLevel.Deny },
-                readingsRowFilter);
+                TenantDataPolicy("t1"));
+            if (readingsRowFilter is not null)
+            {
+                readingsDecision = readingsDecision.WithAdditionalRowPolicy(readingsRowFilter);
+            }
 
             return new Dictionary<TableIdentifier, TreeTableAccess>
             {
-                [devicesId] = new(devicesMeta, devicesDecision, "tenant_id"),
-                [readingsId] = new(readingsMeta, readingsDecision, "tenant_id")
+                [devicesId] = new(devicesMeta, devicesDecision),
+                [readingsId] = new(readingsMeta, readingsDecision)
             };
+        }
+
+        /// <summary>An ordinary typed row policy <c>tenant_id = value</c>; its own parameter prefix keeps it mergeable with a second policy.</summary>
+        private static IRowPolicy TenantDataPolicy(string value)
+        {
+            var namer = new PolicyParameterNamer("__rft_");
+            var parameter = namer.Add(new PolicyValue(value, SqlParameterType.String));
+            return new PolicyPredicateRowPolicy(
+                PolicyPredicate.Create(new BinaryExpression(PolicyParameterNamer.Column("tenant_id"), BinaryOperator.Equal, parameter), namer.Values),
+                TargetSqlDialect.PostgreSql,
+                new PolicyPredicateRenderer());
         }
 
         public async Task<JsonElement> ExecuteAsync(CompiledTreeQuery compiled)

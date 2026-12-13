@@ -125,19 +125,19 @@ public class PostgreSqlIntegrationTests : IClassFixture<PostgreSqlContainerFixtu
             await setupCmd.ExecuteNonQueryAsync();
         }
 
-        // 2. Typed governed compile (tenant binding over a one-table catalog) for PostgreSQL
+        // 2. Typed governed compile (a row policy on the tenant data column over a one-table catalog) for PostgreSQL
         string sourceSql = "SELECT id, customer_name, total_amount FROM orders ORDER BY id OFFSET 1 LIMIT 2";
         var compiled = SingleTableGovernedCompile.Compile(
             TargetSqlDialect.PostgreSql, "public", "orders",
             [("id", "integer"), ("tenant_id", "character varying(50)"), ("customer_name", "character varying(100)"), ("total_amount", "numeric(18,2)")],
-            "tenant_id", sourceSql);
+            "tenant_id", "tenant-alpha", sourceSql);
 
-        // PostgreSQL specifics: quoted names, the tenant value is a bound parameter (never text), LIMIT/OFFSET
+        // PostgreSQL specifics: quoted names, the row policy value is a bound parameter (never text), LIMIT/OFFSET
         compiled.Sql.ShouldContain("\"orders\"");
         compiled.Sql.ShouldContain("\"tenant_id\" =");
         compiled.Sql.ShouldNotContain("tenant-alpha");
         compiled.Sql.ShouldContain("LIMIT");
-        compiled.Parameters.ShouldContain(p => Equals(p.Value, "tenant-alpha"));
+        compiled.Parameters.ShouldContain(p => p.Origin == TrinoSqlEngine.Ast.Emit.ParameterOrigin.Policy && Equals(p.Value, "tenant-alpha"));
 
         // 4. Den generierten PostgreSQL-SQL-String direkt auf dem echten Container ausführen
         await using (var queryCmd = SingleTableGovernedCompile.BoundCommand(connection, compiled))

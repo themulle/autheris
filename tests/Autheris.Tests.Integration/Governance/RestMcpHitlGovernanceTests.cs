@@ -30,7 +30,7 @@ namespace Autheris.Tests.Integration.Governance;
 public sealed class RestMcpHitlGovernanceTests
 {
     [Fact]
-    public async Task H06_PostgreSqlRepository_TicketLookupIsTenantBound_AndActivationOnlyFromPending()
+    public async Task H06_PostgreSqlRepository_TicketLookupIsSystemBound_AndActivationOnlyFromPending()
     {
         using var repo = GovernanceTestDatabase.CreateRepository(new FakeEpochValidationService());
         var tableId = new TableIdentifier("sales", "crm", "h06_contacts");
@@ -51,7 +51,7 @@ public sealed class RestMcpHitlGovernanceTests
             RequesterSid = new Sid("S-1-5-21-H06"),
             RequestedGranteeType = GranteeType.User,
             RequestedGranteeRef = "S-1-5-21-H06",
-            BusinessJustification = "H-06 tenant binding",
+            BusinessJustification = "H-06 ticket binding",
             RequestedValidTo = DateTimeOffset.UtcNow.AddDays(1),
             Status = "PENDING_EXTERNAL_APPROVAL",
             WorkflowMode = ConsentWorkflowMode.External,
@@ -59,7 +59,7 @@ public sealed class RestMcpHitlGovernanceTests
             ExternalReference = extRef
         });
 
-        (await repo.GetConsentRequestByExternalReferenceAsync(extSysId, extRef)).ShouldBeNull();
+        (await repo.GetConsentRequestByExternalReferenceAsync(Guid.NewGuid(), extRef)).ShouldBeNull();
         (await repo.GetConsentRequestByExternalReferenceAsync(extSysId, extRef)).ShouldNotBeNull();
 
         await repo.ActivateConsentForAutoApproveAsync(created.Id);

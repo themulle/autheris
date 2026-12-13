@@ -94,8 +94,8 @@ public sealed class CountingCrmApiHandler : HttpMessageHandler
             // E2E-4: ids arrive as numbers and as text, with a wrong tenant for some.
             rows =
             [
-                Row(101L, "A"), Row("102", "B"), Row(102L, "C"), Row(105L, "D"),
-                Row("105", "E"), Row(103L, "F"), Row("101", "G")
+                Row(101L, "A", "T1"), Row("102", "B", "T1"), Row(102L, "C", "T2"), Row(105L, "D", "T2"),
+                Row("105", "E", "T1"), Row(103L, "F", "T1"), Row("101", "G", "T1")
             ];
         }
         else if (path.StartsWith("/api/v1/customers/", StringComparison.Ordinal))
@@ -114,18 +114,18 @@ public sealed class CountingCrmApiHandler : HttpMessageHandler
             }
 
             rows = honor
-                ? All().Where(c => c.Id == id).Select(c => Row(c.Id, c.Name))
-                : All().Select(c => Row(c.Id, c.Name));
+                ? All().Where(c => c.Id == id).Select(c => Row(c.Id, c.Name, c.Tenant))
+                : All().Select(c => Row(c.Id, c.Name, c.Tenant));
         }
         else if (path == "/customers_huge")
         {
-            rows = [Row(101L, new string('x', (int)FederatedVirtualFilterWebApiFixture.HugeResponseCapBytes * 2))];
+            rows = [Row(101L, new string('x', (int)FederatedVirtualFilterWebApiFixture.HugeResponseCapBytes * 2), "T1")];
         }
         else if (path == "/customers_paged")
         {
             int page = int.Parse(query["page"] ?? "1");
             int size = int.Parse(query["size"] ?? "4");
-            rows = All().Skip((page - 1) * size).Take(size).Select(c => Row(c.Id, c.Name));
+            rows = All().Skip((page - 1) * size).Take(size).Select(c => Row(c.Id, c.Name, c.Tenant));
         }
         else if (path is "/customers_none" or "/customers_qpl" or "/customers_json/batch" or "/customers_odata")
         {
@@ -140,7 +140,7 @@ public sealed class CountingCrmApiHandler : HttpMessageHandler
                 wanted.AddRange(JsonSerializer.Deserialize<string[]>(body)!);
             }
 
-            rows = All().Where(c => wanted.Count == 0 || wanted.Contains(c.Id.ToString())).Select(c => Row(c.Id, c.Name));
+            rows = All().Where(c => wanted.Count == 0 || wanted.Contains(c.Id.ToString())).Select(c => Row(c.Id, c.Name, c.Tenant));
         }
         else
         {
@@ -155,7 +155,7 @@ public sealed class CountingCrmApiHandler : HttpMessageHandler
 
     private static (int Id, string Name, string Tenant)[] All() => Customers;
 
-    private static object Row(object id, string name) => new Dictionary<string, object> { ["id"] = id, ["name"] = name};
+    private static object Row(object id, string name, string tenant) => new Dictionary<string, object> { ["id"] = id, ["name"] = name, ["tenant_code"] = tenant };
 }
 
 [CollectionDefinition(Name, DisableParallelization = true)]
@@ -173,7 +173,6 @@ public sealed class FederatedVirtualFilterCollection : ICollectionFixture<Federa
 public sealed class FederatedVirtualFilterWebApiFixture : IAsyncLifetime
 {
     public const string AliceSid = "S-1-5-21-VF-ALICE";
-    public const string TenantValue = "tenant_vf";
     public const string ProfileName = "alice";
     public static readonly TableIdentifier ClientAuthorization = new("authz", "main", "client_authorization");
     public static readonly TableIdentifier ClientAuthorizationDown = new("authz_down", "main", "client_authorization");
@@ -265,7 +264,6 @@ public sealed class FederatedVirtualFilterWebApiFixture : IAsyncLifetime
         var client = _factory!.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", AliceSid);
         client.DefaultRequestHeaders.Add("X-Test-Roles", "Reader");
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", TenantValue);
         return client;
     }
 
@@ -334,7 +332,7 @@ public sealed class FederatedVirtualFilterWebApiFixture : IAsyncLifetime
         Crm.Reset();
         using var scope = Services.CreateScope();
         var repo = scope.ServiceProvider.GetRequiredService<IVirtualFilterRepository>();
-        await repo.ApplyAsync(new VirtualFilterChangeSet { DeleteProfiles = [] });
+        await repo.ApplyAsync(new VirtualFilterChangeSet { DeleteProfiles = [ProfileName] });
     }
 
     /// <summary>Replaces Alice's profile (scope <c>crm_api.public.*</c>, uncovered tables denied) with these bindings.</summary>
@@ -387,7 +385,7 @@ public sealed class FederatedVirtualFilterWebApiFixture : IAsyncLifetime
         MaxPushdownKeys = maxKeys
     };
 
-    /// <summary>The audit records written since <paramref name="since"/> for the tenant (newest first as stored).</summary>
+    /// <summary>The audit records written since <paramref name="since"/> (oldest first).</summary>
     public async Task<List<AuditLogEntry>> AuditSinceAsync(DateTimeOffset since)
     {
         using var scope = Services.CreateScope();

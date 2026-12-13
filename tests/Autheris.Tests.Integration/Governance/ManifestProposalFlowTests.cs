@@ -74,7 +74,7 @@ public sealed class ManifestProposalFlowTests : IDisposable
         await EnsureTableAsync();
         var sut = Sut();
 
-        var proposal = await sut.SubmitAsync(Principal(ItAdmin, "TenantAdmin"), Manifest());
+        var proposal = await sut.SubmitAsync(Principal(ItAdmin, "GatewayAdmin"), Manifest());
 
         // submit: stored, pending, no effect, Data Governance notified with a link to the diff
         var stored = await _store.GetAsync(proposal.Id);
@@ -108,7 +108,7 @@ public sealed class ManifestProposalFlowTests : IDisposable
     {
         await EnsureTableAsync();
         var sut = Sut();
-        var proposal = await sut.SubmitAsync(Principal(ItAdmin, "TenantAdmin"), Manifest());
+        var proposal = await sut.SubmitAsync(Principal(ItAdmin, "GatewayAdmin"), Manifest());
 
         await sut.RejectAsync(Principal(DgAdmin, "GovernanceAdmin"), proposal.Id, "not needed");
 

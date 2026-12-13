@@ -45,7 +45,6 @@ public sealed class LakehouseModuleAbsentSecurityTests : IClassFixture<Lakehouse
             using var request = new HttpRequestMessage(method, path);
             request.Headers.Add("X-Test-User-Sid", "S-1-5-21-LAKEHOUSE-CONTRACT");
             request.Headers.Add("X-Test-Roles", "GovernanceAdmin");
-            request.Headers.Add("X-Test-Tenant-Id", "tenant-1");
 
             using var response = await client.SendAsync(request);
             response.StatusCode.ShouldBe(HttpStatusCode.NotFound, $"Expected 404 when Lakehouse module is not enabled for {method} {path}.");

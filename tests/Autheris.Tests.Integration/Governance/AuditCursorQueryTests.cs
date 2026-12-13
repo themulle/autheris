@@ -8,7 +8,7 @@ using Shouldly;
 using Xunit;
 
 namespace Autheris.Tests.Integration.Governance;
-/// <summary>WP-SC-10 / SEC-SC-16: keyset cursor over the audit chain on the SQLite governance store.</summary>
+/// <summary>WP-SC-10 / SEC-SC-16: keyset cursor over the audit chain on the PostgreSQL governance store.</summary>
 [Trait("Category", "Security")]
 public sealed class AuditCursorQueryTests : IDisposable
 {
@@ -27,7 +27,7 @@ public sealed class AuditCursorQueryTests : IDisposable
     };
 
     [Fact]
-    public async Task SEC_SC_16_Pages_WalkTheTenantChainNewestFirst_WithoutDuplicatesOrGaps()
+    public async Task SEC_SC_16_Pages_WalkTheChainNewestFirst_AcrossBatches_WithoutDuplicatesOrGaps()
     {
         await _repo.RecordAuditEventsAsync(Enumerable.Range(0, 25).Select(i => E(i)).ToList());
         await _repo.RecordAuditEventsAsync(Enumerable.Range(100, 5).Select(i => E(i)).ToList());
@@ -45,20 +45,9 @@ public sealed class AuditCursorQueryTests : IDisposable
         while (before != null);
 
         pages.ShouldBe(3);
-        seen.Count.ShouldBe(25);
+        seen.Count.ShouldBe(30);
         seen.ShouldBe(seen.OrderByDescending(s => s).ToList());
-        seen.Distinct().Count().ShouldBe(25);
-    }
-
-    [Fact]
-    public async Task SEC_SC_16_Pages_NeverCrossTheTenant_UnlessNoTenantIsGiven()
-    {
-        await _repo.RecordAuditEventsAsync([E(1), E(2)]);
-
-        var t1 = await _repo.QueryAuditLogPageAsync(new AuditLogPageQuery());
-
-        var all = await _repo.QueryAuditLogPageAsync(new AuditLogPageQuery());
-        all.Items.Count.ShouldBe(2);
+        seen.Distinct().Count().ShouldBe(30);
     }
 
     [Fact]

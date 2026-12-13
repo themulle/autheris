@@ -94,7 +94,8 @@ internal sealed class PgGovernedSqlService(string connectionString, PgCompileEnv
     private readonly PostgreSqlCompiledSqlBinder _binder = new();
 
     public Task ExecuteGovernedQueryAsync(
-        GovernedSqlQueryRequest request, ClaimsPrincipal user,         Func<System.Data.Common.DbDataReader, CancellationToken, Task> rowWriter, CancellationToken ct = default) =>
+        GovernedSqlQueryRequest request, ClaimsPrincipal user,
+        Func<System.Data.Common.DbDataReader, CancellationToken, Task> rowWriter, CancellationToken ct = default) =>
         throw new NotSupportedException();
 
     public Task ValidateAsync(string rawSql, ClaimsPrincipal user, CancellationToken ct = default) =>

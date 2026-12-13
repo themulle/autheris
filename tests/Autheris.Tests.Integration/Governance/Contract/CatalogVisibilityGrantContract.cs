@@ -38,28 +38,31 @@ public abstract class CatalogVisibilityGrantContract : GovernanceContractBase
     [Trait("Category", "Security")]
     public override async Task Reads_never_return_other_tenant_rows()
     {
+        // Single governance domain: reads return only the grants their subject, container or id addresses.
         if (!Store.IsAvailable) return;
 
         var containerId = Guid.NewGuid();
         var created = await Repo.CreateAsync(NewGrant(containerId, Alice));
 
         (await Repo.GetByIdAsync(created.Id)).ShouldNotBeNull();
-        (await Repo.GetByIdAsync(created.Id)).ShouldBeNull();
-        (await Repo.ListActiveForSubjectsAsync([Alice], Now)).ShouldBeEmpty();
-        (await Repo.ListByContainerAsync(ContainerKind.Domain, containerId)).ShouldBeEmpty();
+        (await Repo.GetByIdAsync(Guid.NewGuid())).ShouldBeNull();
+        (await Repo.ListActiveForSubjectsAsync([Bob], Now)).ShouldBeEmpty();
+        (await Repo.ListByContainerAsync(ContainerKind.Domain, Guid.NewGuid())).ShouldBeEmpty();
+        (await Repo.ListActiveForSubjectsAsync([Alice], Now)).ShouldHaveSingleItem().Id.ShouldBe(created.Id);
     }
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
     public override async Task Writes_cannot_modify_other_tenant_rows()
     {
+        // Single governance domain: a revoke addressing another grant or subject leaves the stored grant active.
         if (!Store.IsAvailable) return;
 
         var containerId = Guid.NewGuid();
         var grantA = await Repo.CreateAsync(NewGrant(containerId, Alice));
 
-        (await Repo.RevokeAsync(grantA.Id, Admin, "Cross-tenant revoke must fail", Now)).ShouldBeFalse();
-        (await Repo.RevokeAllForSubjectAsync([Alice], Admin, "Cross-tenant revoke", Now)).ShouldBe(0);
+        (await Repo.RevokeAsync(Guid.NewGuid(), Admin, "Unknown grant", Now)).ShouldBeFalse();
+        (await Repo.RevokeAllForSubjectAsync([Bob], Admin, "Other subject", Now)).ShouldBe(0);
         (await Repo.GetByIdAsync(grantA.Id))!.IsRevoked.ShouldBeFalse();
     }
 
@@ -67,11 +70,15 @@ public abstract class CatalogVisibilityGrantContract : GovernanceContractBase
     [Trait("Category", "Security")]
     public override async Task Missing_or_unparseable_tenant_id_throws()
     {
+        // Single governance domain: there is no tenant key any more; a missing grant, subject list or reason is refused instead.
         if (!Store.IsAvailable) return;
 
-        await Should.ThrowAsync<ArgumentException>(() => Repo.CreateAsync(NewGrant(Guid.NewGuid(), Alice)));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.CreateAsync(NewGrant(Guid.NewGuid(), Alice)));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.ListActiveForSubjectsAsync([Alice], Now));
+        var grant = await Repo.CreateAsync(NewGrant(Guid.NewGuid(), Alice));
+
+        await Should.ThrowAsync<ArgumentException>(() => Repo.CreateAsync(null!));
+        await Should.ThrowAsync<ArgumentException>(() => Repo.ListActiveForSubjectsAsync(null!, Now));
+        await Should.ThrowAsync<ArgumentException>(() => Repo.RevokeAsync(grant.Id, Admin, " ", Now));
+        (await Repo.GetByIdAsync(grant.Id))!.IsRevoked.ShouldBeFalse();
     }
 
     [RequiresContainerRuntimeFact]

@@ -55,10 +55,11 @@ public sealed class DeclarativeConsentPruneSecurityTests : IDisposable
         GrantSource = source
     };
 
-    private static ClaimsPrincipal TenantAdminPrincipal() => new(new ClaimsIdentity(
+    private static ClaimsPrincipal GovernanceAdminPrincipal() => new(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, Admin.Value),
-            new Claim(ClaimTypes.Role, "GovernanceAdmin")        ],
+            new Claim(ClaimTypes.Role, "GovernanceAdmin")
+        ],
         "Bearer"));
 
     [Fact]
@@ -101,7 +102,7 @@ public sealed class DeclarativeConsentPruneSecurityTests : IDisposable
             new DeclarativeConsentPolicy(_tableKeep.Domain, _tableKeep.Schema, _tableKeep.TableName, "Group", GroupA.Value, "Allow", Description: "integration test grant", ValidUntil: DateTimeOffset.UtcNow.AddDays(30))
         ]);
 
-        var result = await svc.ApplyManifestAsync(TenantAdminPrincipal(), manifest, pruneMode: DeclarativePruneMode.True);
+        var result = await svc.ApplyManifestAsync(GovernanceAdminPrincipal(), manifest, pruneMode: DeclarativePruneMode.True);
 
         result.PrunedCount.ShouldBe(1);
         (await _repo.GetConsentByIdAsync(pruneConsent.Id))!.IsRevoked.ShouldBeTrue();
@@ -117,7 +118,7 @@ public sealed class DeclarativeConsentPruneSecurityTests : IDisposable
     {
         var reqId = await EnsureTableAsync(_tableReq);
         var reqConsent = await _repo.CreateConsentAsync(MakeConsent(reqId, _tableReq, ConsentGrantSource.ConsentRequest));
-        var authority = ConsentRevocationAuthority.FromPrincipal(TenantAdminPrincipal());
+        var authority = ConsentRevocationAuthority.FromPrincipal(GovernanceAdminPrincipal());
 
         await Should.ThrowAsync<InvalidOperationException>(() =>
             _repo.ReplaceConsentsAsync(

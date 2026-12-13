@@ -66,8 +66,8 @@ public sealed class SqlServerConsentQueryContractTests : ConsentQueryContractTes
     }
 
     [Theory]
-    [InlineData("ix_consents_tenant_table", "CONSENTS")]
-    [InlineData("ix_consents_tenant_grantee", "CONSENTS")]
+    [InlineData("ix_consents_table", "CONSENTS")]
+    [InlineData("ix_consents_grantee", "CONSENTS")]
     [InlineData("ix_consent_column_rules_consent", "CONSENT_COLUMN_RULES")]
     [InlineData("ix_consent_row_filters_consent", "CONSENT_ROW_FILTERS")]
     [InlineData("ux_tables_natural_ci", "TABLES")]

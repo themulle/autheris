@@ -41,13 +41,13 @@ public sealed class LegacyAuditRowSecurityPostgreSqlTests
         var id = Guid.NewGuid().ToString();
         var occurredAt = DateTimeOffset.UtcNow.ToString("O");
         var parsed = DateTimeOffset.Parse(occurredAt);
-        var payload = $"{id}|{Genesis}|{parsed:O}|LEGACY|S-1-5-21-LEGACY|hr.dbo.salaries||ALLOW|trace-legacy|{{}}|legacy-single-tenant";
+        var payload = $"{id}|{Genesis}|{parsed:O}|LEGACY|S-1-5-21-LEGACY|hr.dbo.salaries||ALLOW|trace-legacy|{{}}";
         var legacyHash = Convert.ToHexString(HMACSHA256.HashData("AutherisAuditLogHmacTamperEvidenceSecret2026!"u8.ToArray(), Encoding.UTF8.GetBytes(payload)));
 
         GovernanceTestDatabase.ExecuteRaw(
             connectionString,
-            @"INSERT INTO AUDIT_LOG_ENTRIES (id, occurred_at, event_type, actor_sid, target_table, target_column, decision, trace_id, details_json, prev_hash, entry_hash, tenant_id, seq)
-              VALUES (@id, @occ, 'LEGACY', 'S-1-5-21-LEGACY', 'hr.dbo.salaries', NULL, 'ALLOW', 'trace-legacy', '{}', @prev, @hash, 'legacy-single-tenant', 1)",
+            @"INSERT INTO AUDIT_LOG_ENTRIES (id, occurred_at, event_type, actor_sid, target_table, target_column, decision, trace_id, details_json, prev_hash, entry_hash, seq)
+              VALUES (@id, @occ, 'LEGACY', 'S-1-5-21-LEGACY', 'hr.dbo.salaries', NULL, 'ALLOW', 'trace-legacy', '{}', @prev, @hash, 1)",
             false,
             ("@id", id), ("@occ", occurredAt), ("@prev", Genesis), ("@hash", legacyHash));
     }
@@ -94,8 +94,8 @@ public sealed class LegacyAuditRowSecurityPostgreSqlTests
         {
             await Should.ThrowAsync<Npgsql.PostgresException>(() => Task.Run(() => GovernanceTestDatabase.ExecuteRaw(
                 cs,
-                @"INSERT INTO AUDIT_LOG_ENTRIES (id, occurred_at, event_type, actor_sid, target_table, decision, trace_id, details_json, prev_hash, entry_hash, tenant_id)
-                  VALUES ('x', 'now', 'LEGACY', 'S', 't', 'ALLOW', 'tr', '{}', 'p', 'h', 'legacy-single-tenant')")));
+                @"INSERT INTO AUDIT_LOG_ENTRIES (id, occurred_at, event_type, actor_sid, target_table, decision, trace_id, details_json, prev_hash, entry_hash)
+                  VALUES ('x', 'now', 'LEGACY', 'S', 't', 'ALLOW', 'tr', '{}', 'p', 'h')")));
         }
     }
 

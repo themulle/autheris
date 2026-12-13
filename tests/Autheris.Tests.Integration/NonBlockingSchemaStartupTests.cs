@@ -95,7 +95,6 @@ public sealed class NonBlockingSchemaStartupTests
             gqlClient.DefaultRequestHeaders.Add("GraphQL-Preflight", "1");
             gqlClient.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-WARMING-USER");
             gqlClient.DefaultRequestHeaders.Add("X-Test-Roles", "Reader");
-            gqlClient.DefaultRequestHeaders.Add("X-Test-Tenant", "tenant_e2e");
             var duringWarmup = gqlClient.PostAsync("/graphql", new StringContent("""{"query":"{ __typename }"}""", Encoding.UTF8, "application/json"));
             try
             {

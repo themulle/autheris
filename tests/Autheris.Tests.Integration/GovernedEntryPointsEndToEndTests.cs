@@ -26,18 +26,20 @@ using Autheris.Tests.Integration.Governance;
 
 /// <summary>
 /// WP-X1 (M-7, plan section 28.2): every governed SQL-text entry point reaches the compiler and the binder, proven through the real DI
-/// container against a real SQLite file with two tenants: the caller of tenant <c>acme</c> receives acme rows only, whichever door the
-/// statement came through (WebSQL JSON, declared SQL endpoint, REST dataset, Arrow export, async job). The text
-/// <c>other-row</c> belongs to another tenant and must never appear in any answer. The per-dialect proof is
-/// <see cref="GovernedDialectEndToEndBase"/>.
+/// container against a real PostgreSQL data source with a row policy: a virtual filter bound to the caller admits the rows whose
+/// customer column <c>tenant_id</c> is <c>acme</c> only, whichever door the statement came through (WebSQL JSON, declared SQL endpoint,
+/// REST dataset, Arrow export, async job, Trino statement, MCP). The text <c>other-row</c> is outside the row policy and must never
+/// appear in any answer. The per-dialect proof is <see cref="GovernedDialectEndToEndBase"/>.
 /// </summary>
 public sealed class GovernedEntryPointsEndToEndTests : IClassFixture<GovernedEntryPointsEndToEndTests.HostFixture>
 {
     private readonly WebApplicationFactory<Program> _factory;
+    private readonly HostFixture _host;
 
     public GovernedEntryPointsEndToEndTests(HostFixture factory)
     {
         _factory = factory;
+        _host = factory;
     }
 
     public sealed class HostFixture : IntegrationHost<HostFixture>
@@ -54,11 +56,19 @@ public sealed class GovernedEntryPointsEndToEndTests : IClassFixture<GovernedEnt
             _dbPath = PostgresDataSource.Create("x1ep", """
                 CREATE TABLE ep_orders (id INTEGER, tenant_id TEXT, name TEXT);
                 INSERT INTO ep_orders VALUES (1,'acme','acme-row-1'),(2,'acme','acme-row-2'),(3,'other','other-row-3');
+                CREATE TABLE ep_members (tenant_id TEXT, member TEXT);
+                INSERT INTO ep_members VALUES ('acme','x1-ep'),('other','someone-else');
                 """);
 
             File.WriteAllText(Path.Combine(_queries, "ep_orders_list.sql"),
                 "-- @name ep_orders_list\n-- @datasource default\n-- @summary orders\n-- @method GET\n\nSELECT id, name FROM main.ep_orders ORDER BY id");
         }
+
+        /// <summary>Serializes the one-time seeding of the row policy across the tests of the class.</summary>
+        internal SemaphoreSlim SeedLock { get; } = new(1, 1);
+
+        /// <summary>Whether the row policy was written (guarded by <see cref="SeedLock"/>).</summary>
+        internal bool RowPolicySeeded { get; set; }
 
         protected override void ConfigureHostConfiguration(IConfigurationBuilder config)
         {
@@ -87,10 +97,13 @@ public sealed class GovernedEntryPointsEndToEndTests : IClassFixture<GovernedEnt
         protected override void Dispose(bool disposing)
         {
             base.Dispose(disposing);
+            SeedLock.Dispose();
             NpgsqlConnection.ClearAllPools();
             try { Directory.Delete(_workDir, true); } catch { /* best effort */ }
         }
     }
+
+    private const string RowPolicyFilter = "ep_caller_tenants";
 
     private async Task RegisterAsync()
     {
@@ -107,6 +120,65 @@ public sealed class GovernedEntryPointsEndToEndTests : IClassFixture<GovernedEnt
                 new TableColumn { ColumnName = "name", DataType = "varchar" }
             ]
         });
+        await repo.UpsertTableMetadataAsync(new TableMetadata
+        {
+            Table = new Table { Id = Guid.NewGuid(), DisplayName = "ep_members", TableName = "ep_members", SchemaName = "main", SourceType = "PostgreSql", SourceName = "default" },
+            Identifier = new TableIdentifier("default", "main", "ep_members"),
+            Columns =
+            [
+                new TableColumn { ColumnName = "tenant_id", DataType = "varchar" },
+                new TableColumn { ColumnName = "member", DataType = "varchar" }
+            ]
+        });
+
+        await SeedRowPolicyAsync();
+    }
+
+    /// <summary>
+    /// The row policy of the caller: a virtual filter yields the <c>tenant_id</c> values the member <c>x1-ep</c> holds (only
+    /// <c>acme</c>), and an access profile binds it to <c>ep_orders.tenant_id</c> for the caller. Virtual filters apply with the
+    /// consent bypass of this host as well, so every door must narrow the rows to acme.
+    /// </summary>
+    private async Task SeedRowPolicyAsync()
+    {
+        await _host.SeedLock.WaitAsync();
+        try
+        {
+            if (_host.RowPolicySeeded)
+            {
+                return;
+            }
+
+            using var scope = _factory.Services.CreateScope();
+            var admin = scope.ServiceProvider.GetRequiredService<Autheris.Application.VirtualFilters.VirtualFilterAdministrationService>();
+            var actor = new Autheris.Application.VirtualFilters.VirtualFilterActor(new Sid("S-1-5-21-FILTER-ADMIN"), IsSync: false, IsDataGovernance: true);
+            await admin.SaveFilterAsync(new VirtualFilter
+            {
+                Name = RowPolicyFilter,
+                Source = DataSourceName,
+                KeyColumns = ["m.tenant_id"],
+                Structured = new StructuredFilterDefinition
+                {
+                    From = new TableIdentifier("default", "main", "ep_members"),
+                    FromAlias = "m",
+                    Where = [new FilterCondition("m.member", FilterConditionOperator.Eq, "x1-ep")]
+                }
+            }, actor);
+            await admin.SaveProfileAsync(new VirtualFilterAccessProfile
+            {
+                Name = "x1_ep_caller",
+                GranteeType = GranteeType.User,
+                GranteeSid = new Sid(CallerSid),
+                Scope = "default.main.ep_orders",
+                Uncovered = UncoveredPolicy.Skip,
+                Bindings = [new FilterBinding { FilterName = RowPolicyFilter, TargetPattern = "default.main.ep_orders.tenant_id" }]
+            }, actor);
+            _host.RowPolicySeeded = true;
+        }
+        finally
+        {
+            _host.SeedLock.Release();
+        }
     }
 
     private HttpClient Client()
@@ -114,7 +186,6 @@ public sealed class GovernedEntryPointsEndToEndTests : IClassFixture<GovernedEnt
         var c = _factory.CreateClient();
         c.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-X1-EP");
         c.DefaultRequestHeaders.Add("X-Test-Roles", "Reader");
-        c.DefaultRequestHeaders.Add("X-Test-Tenant", "acme");
         return c;
     }
 
@@ -189,7 +260,7 @@ public sealed class GovernedEntryPointsEndToEndTests : IClassFixture<GovernedEnt
     }
 
     [Fact]
-    public async Task WebSqlJson_ReturnsTheCallersTenantOnly()
+    public async Task WebSqlJson_ReturnsTheRowPolicyRowsOnly()
     {
         await RegisterAsync();
         int audited = await CompiledAuditCountAsync();
@@ -211,7 +282,7 @@ public sealed class GovernedEntryPointsEndToEndTests : IClassFixture<GovernedEnt
         var response = await Client().PostAsJsonAsync("/api/v1/sql", new
         {
             sql = "SELECT id, name FROM main.ep_orders WHERE name = @n",
-            parameters = new Dictionary<string, object?> { ["n"] = "other-row-3" }   // another tenant's row: still invisible
+            parameters = new Dictionary<string, object?> { ["n"] = "other-row-3" }   // a row outside the row policy: still invisible
         });
 
         var body = await response.Content.ReadAsStringAsync();
@@ -221,7 +292,7 @@ public sealed class GovernedEntryPointsEndToEndTests : IClassFixture<GovernedEnt
     }
 
     [Fact]
-    public async Task DeclaredSqlEndpoint_ReturnsTheCallersTenantOnly()
+    public async Task DeclaredSqlEndpoint_ReturnsTheRowPolicyRowsOnly()
     {
         await RegisterAsync();
         int audited = await CompiledAuditCountAsync();
@@ -235,7 +306,7 @@ public sealed class GovernedEntryPointsEndToEndTests : IClassFixture<GovernedEnt
     }
 
     [Fact]
-    public async Task RestDataset_ReturnsTheCallersTenantOnly()
+    public async Task RestDataset_ReturnsTheRowPolicyRowsOnly()
     {
         await RegisterAsync();
         int audited = await CompiledAuditCountAsync();
@@ -249,7 +320,7 @@ public sealed class GovernedEntryPointsEndToEndTests : IClassFixture<GovernedEnt
     }
 
     [Fact]
-    public async Task ArrowExport_ReturnsTheCallersTenantOnly()
+    public async Task ArrowExport_ReturnsTheRowPolicyRowsOnly()
     {
         await RegisterAsync();
         int audited = await CompiledAuditCountAsync();
@@ -264,7 +335,7 @@ public sealed class GovernedEntryPointsEndToEndTests : IClassFixture<GovernedEnt
     }
 
     [Fact]
-    public async Task AsyncQueryJob_ReturnsTheCallersTenantOnly()
+    public async Task AsyncQueryJob_ReturnsTheRowPolicyRowsOnly()
     {
         await RegisterAsync();
         int audited = await CompiledAuditCountAsync();
@@ -321,7 +392,7 @@ public sealed class GovernedEntryPointsEndToEndTests : IClassFixture<GovernedEnt
     }
 
     [Fact]
-    public async Task WebSqlAsyncStatement_ReturnsTheCallersTenantOnly()
+    public async Task WebSqlAsyncStatement_ReturnsTheRowPolicyRowsOnly()
     {
         await RegisterAsync();
         int audited = await CompiledAuditCountAsync();
@@ -359,7 +430,7 @@ public sealed class GovernedEntryPointsEndToEndTests : IClassFixture<GovernedEnt
     }
 
     [Fact]
-    public async Task McpSqlTool_ReturnsTheCallersTenantOnly()
+    public async Task McpSqlTool_ReturnsTheRowPolicyRowsOnly()
     {
         await RegisterAsync();
         int audited = await CompiledAuditCountAsync();
@@ -374,7 +445,7 @@ public sealed class GovernedEntryPointsEndToEndTests : IClassFixture<GovernedEnt
     }
 
     [Fact]
-    public async Task McpDatasetTool_ReturnsTheCallersTenantOnly()
+    public async Task McpDatasetTool_ReturnsTheRowPolicyRowsOnly()
     {
         await RegisterAsync();
         int audited = await CompiledAuditCountAsync();
@@ -530,13 +601,13 @@ public sealed class GovernedEntryPointsEndToEndTests : IClassFixture<GovernedEnt
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task McpSqlToolParameters_TenantScope_EqualWebSql()
+    public async Task McpSqlToolParameters_RowPolicy_EqualWebSql()
     {
         await RegisterAsync();
         await using var mcp = await McpTestClient.ConnectAsync(Client());
         var tool = Autheris.Application.Mcp.Services.McpDatasetTools.QuerySql;
 
-        // the other tenant's row (id 3) is never returned, by name or inside an IN list, and WebSQL answers the same
+        // the row outside the row policy (id 3) is never returned, by name or inside an IN list, and WebSQL answers the same
         var byName = new Dictionary<string, object?> { ["n"] = "other-row-3" };
         var byIds = new Dictionary<string, object?> { ["ids"] = new[] { 3 } };
         var cases = new (string Sql, Dictionary<string, object?> Parameters)[]

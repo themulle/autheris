@@ -181,41 +181,6 @@ public class QueryDefenseStressTests : IClassFixture<QueryDefenseStressTests.Hos
     }
 
     [Fact]
-    public async Task CrossTenantSpoofing_WhenHeaderDiffersFromClaim_Returns403Forbidden()
-    {
-        var client = CreateClient();
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", "tenant-alpha");
-        client.DefaultRequestHeaders.Add("X-Tenant-ID", "tenant-bravo");
-
-        var payload = new
-        {
-            query = "{ __typename }"
-        };
-
-        var response = await client.PostAsJsonAsync("/graphql", payload);
-        response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-
-        var content = await response.Content.ReadAsStringAsync();
-        content.ShouldContain("CROSS_TENANT_ACCESS_FORBIDDEN");
-    }
-
-    [Fact]
-    public async Task CrossTenantSpoofing_WhenHeaderMatchesClaim_Succeeds()
-    {
-        var client = CreateClient();
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", "tenant-alpha");
-        client.DefaultRequestHeaders.Add("X-Tenant-ID", "tenant-alpha");
-
-        var payload = new
-        {
-            query = "{ __typename }"
-        };
-
-        var response = await client.PostAsJsonAsync("/graphql", payload);
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-    }
-
-    [Fact]
     public async Task QueryCostAnalyzer_VariableDefaultBypassAttempt_WithExcessiveRuntimeVariable_IsBlocked()
     {
         var client = CreateClient();

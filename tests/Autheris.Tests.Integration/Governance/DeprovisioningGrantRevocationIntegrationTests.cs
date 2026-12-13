@@ -9,7 +9,7 @@ namespace Autheris.Tests.Integration.Governance;
 
 /// <summary>
 /// Real-store checks for deprovisioning grant revocation: the kind-complete enumeration sees UNMASK grants that the data-path read
-/// hides, and the by-id system revocation is tenant-scoped.
+/// hides, and the by-id system revocation revokes every kind.
 /// </summary>
 public sealed class DeprovisioningGrantRevocationIntegrationTests : IDisposable
 {
@@ -64,17 +64,5 @@ public sealed class DeprovisioningGrantRevocationIntegrationTests : IDisposable
 
         (await _repo.GetActiveGrantsForSubjectsAsync([Subject], now, 100)).ShouldBeEmpty();
         (await _repo.GetConsentByIdAsync(unmask.Id))!.IsRevoked.ShouldBeTrue();
-    }
-
-    [Trait("Category", "Security")]
-    [Fact]
-    public async Task System_revoke_by_id_is_tenant_scoped()
-    {
-        await EnsureTableAsync();
-        var data = await CreateAsync(PermissionGrantKind.Data);
-
-        (await _repo.RevokeSystemConsentByIdAsync(data.Id, SystemActor, "wrong tenant")).ShouldBeFalse();
-        (await _repo.GetConsentByIdAsync(data.Id))!.IsRevoked.ShouldBeFalse();
-        (await _repo.RevokeSystemConsentByIdAsync(data.Id, SystemActor, "right tenant")).ShouldBeTrue();
     }
 }

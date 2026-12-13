@@ -118,7 +118,7 @@ public sealed class VirtualFilterAdministrationServiceTests : IDisposable
 
         await Should.ThrowAsync<VirtualFilterConflictException>(() => _repository.ApplyAsync(new VirtualFilterChangeSet
         {
-            DeleteFilters = [],
+            DeleteFilters = ["conflict_filter"],
             AuditEntries = [entry],
             ExpectedGeneration = stale.Generation
         }));
@@ -137,14 +137,6 @@ public sealed class VirtualFilterAdministrationServiceTests : IDisposable
     [Fact]
     public async Task Profile_BindingAnUnknownFilter_IsRejected()
     {
-        await Should.ThrowAsync<ArgumentException>(() => _service.SaveProfileAsync(Autheris.Tests.Unit.VirtualFilters.VirtualFilterTestData.DavidProfile(), Admin));
-    }
-
-    [Fact]
-    public async Task Profile_BindingAFilterOfAnotherTenant_IsRejected()
-    {
-        await _service.SaveFilterAsync(Autheris.Tests.Unit.VirtualFilters.VirtualFilterTestData.DavidFilter() with { }, Admin);
-
         await Should.ThrowAsync<ArgumentException>(() => _service.SaveProfileAsync(Autheris.Tests.Unit.VirtualFilters.VirtualFilterTestData.DavidProfile(), Admin));
     }
 

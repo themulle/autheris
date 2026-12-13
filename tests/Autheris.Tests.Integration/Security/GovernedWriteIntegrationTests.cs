@@ -52,9 +52,9 @@ public sealed class GovernedWriteIntegrationTests
         await using var env = await WriteEnvironment.CreateAsync(engine);
         if (env is null) return;
 
-        var service = env.Service(new List<AuditLogEntry>());
+        var service = env.Service(new List<AuditLogEntry>(), ownRowsOnly: true);
 
-        // Row 4 belongs to another tenant: the governed statement carries the caller's tenant predicate, so nothing matches.
+        // Row 4 lies outside the grant's row filter (tenant_id = 'tenant_a'): the governed statement carries that predicate, so nothing matches.
         await GovernedPipelineHarness.ExecuteAsync(service, $"UPDATE {env.QualifiedTable} SET amount = 0 WHERE id = 4");
 
         (await env.ScalarAsync("SELECT amount FROM " + env.QualifiedTable + " WHERE id = 4")).ShouldBe(20);
@@ -149,13 +149,22 @@ public sealed class GovernedWriteIntegrationTests
             }
         }
 
-        public Autheris.Application.Sql.Services.GovernedSqlExecutionService Service(List<AuditLogEntry> audit)
+        /// <summary>
+        /// The governed write service. With <paramref name="ownRowsOnly"/> the UPDATE grant is scoped to its own rows and the grant
+        /// carries the row filter <c>tenant_id = 'tenant_a'</c> (an ordinary data column), so rows outside it are never written.
+        /// </summary>
+        public Autheris.Application.Sql.Services.GovernedSqlExecutionService Service(List<AuditLogEntry> audit, bool ownRowsOnly = false)
         {
             var orders = GovernedPipelineHarness.Orders(Provider, "core", Table);
             var consent = GovernedPipelineHarness.WriteConsent(
                 orders,
                 new WriteRule(Guid.NewGuid(), WriteOperation.Insert, ["id", "amount", "tenant_id"], WriteRowScope.AllRows),
-                new WriteRule(Guid.NewGuid(), WriteOperation.Update, ["amount"], WriteRowScope.AllRows));
+                new WriteRule(Guid.NewGuid(), WriteOperation.Update, ["amount"], ownRowsOnly ? WriteRowScope.OwnRows : WriteRowScope.AllRows));
+            if (ownRowsOnly)
+            {
+                consent.RowFilters = [new ConsentRowFilter { ColumnName = "tenant_id", Operator = "EQ", ValueType = "string", ValueJson = "\"tenant_a\"", ValueSource = "LITERAL" }];
+            }
+
             return GovernedPipelineHarness.Create(Provider, _admin, _write, "core", orders, [consent], audit, allowDml: true);
         }
 

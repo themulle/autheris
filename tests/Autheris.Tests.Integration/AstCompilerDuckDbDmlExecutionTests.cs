@@ -7,15 +7,14 @@ using System.Data.Common;
 using System.Linq;
 using System.Threading.Tasks;
 using DuckDB.NET.Data;
-using Shouldly;
 using TrinoSqlEngine;
 using TrinoSqlEngine.Ast.Emit;
 using TrinoSqlEngine.Governance;
 using Xunit;
 
 /// <summary>
-/// WP-A7 execution evidence on in-process DuckDB (tenant column <c>COLLATE NOCASE</c>, so a plain equality would leak the case
-/// variant). The scenarios are the shared <see cref="AstCompilerDmlContract"/>; every test owns one in-memory database.
+/// WP-A7 execution evidence on in-process DuckDB. The scenarios are the shared <see cref="AstCompilerDmlContract"/>; every test owns
+/// one in-memory database.
 /// </summary>
 public sealed class AstCompilerDuckDbDmlExecutionTests : AstCompilerDmlContract, IAsyncLifetime, IDisposable
 {
@@ -37,13 +36,13 @@ public sealed class AstCompilerDuckDbDmlExecutionTests : AstCompilerDmlContract,
         await ExecRaw("""
             CREATE TABLE "Orders" (
                 "Id" INTEGER PRIMARY KEY,
-                "TenantId" VARCHAR COLLATE NOCASE NOT NULL,
+                "TenantId" VARCHAR NOT NULL,
                 "Region" VARCHAR NOT NULL,
                 "Status" VARCHAR NOT NULL,
                 "Amount" DECIMAL(18,2) NOT NULL,
                 "Email" VARCHAR,
                 "Due" DATE);
-            CREATE TABLE "Entitlements" ("Id" INTEGER PRIMARY KEY, "TenantId" VARCHAR COLLATE NOCASE NOT NULL, "OrderId" INTEGER NOT NULL);
+            CREATE TABLE "Entitlements" ("Id" INTEGER PRIMARY KEY, "TenantId" VARCHAR NOT NULL, "OrderId" INTEGER NOT NULL);
             """);
         foreach (var seed in SeedStatements()) await ExecRaw(seed);
     }
@@ -93,14 +92,5 @@ public sealed class AstCompilerDuckDbDmlExecutionTests : AstCompilerDmlContract,
         }
 
         return Task.FromResult(rows);
-    }
-
-    [Fact]
-    public async Task TheTenantColumnIsReallyCaseInsensitive_SoThePlainEqualityWouldHaveLeaked()
-    {
-        using var probe = _conn.CreateCommand();
-        probe.CommandText = "SELECT count(*) FROM \"Orders\" WHERE \"TenantId\" = 'acme'";
-        Convert.ToInt32(probe.ExecuteScalar()).ShouldBe(5);
-        (await ExecAsync("UPDATE orders SET status = 'z' WHERE id > 0")).ShouldBe(3);
     }
 }

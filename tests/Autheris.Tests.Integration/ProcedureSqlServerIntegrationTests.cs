@@ -44,13 +44,13 @@ public sealed class ProcedureSqlServerIntegrationTests : IAsyncLifetime
 
         await Exec(
             "CREATE SCHEMA sec; ",
-            "CREATE TABLE dbo.orders (id int NOT NULL, tenant_id nvarchar(64) NOT NULL, total int NOT NULL); " +
-            "INSERT INTO dbo.orders VALUES (1, 'tenant-a', 10), (2, 'tenant-b', 20), (3, 'tenant-a', 30);",
-            "CREATE FUNCTION sec.fn_tenant(@t nvarchar(64)) RETURNS TABLE WITH SCHEMABINDING AS " +
-            "RETURN SELECT 1 AS ok WHERE @t = CAST(SESSION_CONTEXT(N'autheris.tenant_id') AS nvarchar(64));",
-            "CREATE SECURITY POLICY sec.tenant_policy ADD FILTER PREDICATE sec.fn_tenant(tenant_id) ON dbo.orders WITH (STATE = ON);",
+            "CREATE TABLE dbo.orders (id int NOT NULL, owner_sid nvarchar(64) NOT NULL, total int NOT NULL); " +
+            "INSERT INTO dbo.orders VALUES (1, 'S-1-5-21-1', 10), (2, 'S-1-5-21-2', 20), (3, 'S-1-5-21-1', 30);",
+            "CREATE FUNCTION sec.fn_owner(@sid nvarchar(64)) RETURNS TABLE WITH SCHEMABINDING AS " +
+            "RETURN SELECT 1 AS ok WHERE @sid = CAST(SESSION_CONTEXT(N'autheris.user_sid') AS nvarchar(64));",
+            "CREATE SECURITY POLICY sec.owner_policy ADD FILTER PREDICATE sec.fn_owner(owner_sid) ON dbo.orders WITH (STATE = ON);",
             "CREATE PROCEDURE dbo.usp_Orders AS SELECT id, total FROM dbo.orders ORDER BY id;",
-            "CREATE PROCEDURE dbo.usp_Overwrite AS EXEC sys.sp_set_session_context @key = N'autheris.tenant_id', @value = N'tenant-b'; SELECT id FROM dbo.orders;",
+            "CREATE PROCEDURE dbo.usp_Overwrite AS EXEC sys.sp_set_session_context @key = N'autheris.user_sid', @value = N'S-1-5-21-2'; SELECT id FROM dbo.orders;",
             "CREATE TABLE dbo.audit_log (id int IDENTITY, note nvarchar(20));",
             "CREATE PROCEDURE dbo.usp_Commit AS BEGIN TRAN; INSERT INTO dbo.audit_log (note) VALUES (N'c'); COMMIT; SELECT 1 AS done;",
             "CREATE PROCEDURE dbo.usp_Write AS INSERT INTO dbo.audit_log (note) VALUES (N'x'); SELECT 1 AS done;");
@@ -105,7 +105,7 @@ public sealed class ProcedureSqlServerIntegrationTests : IAsyncLifetime
 
         var result = await Run(Definition("usp_Orders", "  - id\n  - total\n"));
 
-        result.Rows.Count.ShouldBe(2); // tenant-a only; tenant-b's row is filtered by the policy
+        result.Rows.Count.ShouldBe(2); // the caller's rows only; the row of S-1-5-21-2 is filtered by the policy
     }
 
     [Fact]

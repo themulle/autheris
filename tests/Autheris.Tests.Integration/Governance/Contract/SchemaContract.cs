@@ -25,36 +25,78 @@ public abstract class SchemaContract : GovernanceContractBase
     [Trait("Category", "Security")]
     public override async Task Reads_never_return_other_tenant_rows()
     {
+        // Single governance domain: a filtered audit read on the migrated schema returns only the entries of the addressed table.
         if (!Store.IsAvailable) return;
 
-        await Store.Repository.RecordAuditEventAsync(new AuditLogEntry
+        var entryA = new AuditLogEntry
         {
             Id = Guid.NewGuid(),
             OccurredAt = DateTimeOffset.UtcNow,
             EventType = "SchemaReadIsoA",
             ActorSid = SchemaActor,
-            TargetTable = "schema.dbo.iso",
-            Decision = "ALLOW"        });
-        await Store.Repository.RecordAuditEventAsync(new AuditLogEntry
+            TargetTable = "schema.dbo.iso_a",
+            Decision = "ALLOW"
+        };
+        var entryB = new AuditLogEntry
         {
             Id = Guid.NewGuid(),
             OccurredAt = DateTimeOffset.UtcNow,
             EventType = "SchemaReadIsoB",
             ActorSid = SchemaActor,
-            TargetTable = "schema.dbo.iso",
-            Decision = "ALLOW"        });
+            TargetTable = "schema.dbo.iso_b",
+            Decision = "ALLOW"
+        };
+        await Store.Repository.RecordAuditEventAsync(entryA);
+        await Store.Repository.RecordAuditEventAsync(entryB);
 
-        var logsA = await Store.Repository.GetAuditLogEntriesAsync(limit: 50);
-        logsA.Should().OnlyContain(e => true);
+        var all = await Store.Repository.GetAuditLogEntriesAsync(limit: 50);
+        all.Select(e => e.Id).Should().Contain(entryA.Id).And.Contain(entryB.Id);
+        var logsA = await Store.Repository.QueryAuditLogsAsync(targetTable: "schema.dbo.iso_a", limit: 50);
+        logsA.Select(e => e.Id).Should().ContainSingle().Which.Should().Be(entryA.Id);
     }
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
     public override async Task Writes_cannot_modify_other_tenant_rows()
     {
+        // Single governance domain: a consent written for one table is bound to that table and never appears under another one.
         if (!Store.IsAvailable) return;
 
-        var id = new TableIdentifier("schema", "dbo", "write_iso_" + Guid.NewGuid().ToString("N")[..8]);
+        var id = await SeedSchemaTableAsync("write_iso_");
+        var otherId = await SeedSchemaTableAsync("write_other_");
+
+        var consentA = await Store.Repository.CreateConsentAsync(new Consent
+        {
+            Id = Guid.NewGuid(),
+            TableIdentifier = id,
+            Effect = ConsentEffect.Allow,
+            GranteeType = GranteeType.User,
+            GranteeSid = SchemaActor,
+            ValidFrom = DateTimeOffset.UtcNow.AddMinutes(-5),
+            ValidTo = DateTimeOffset.UtcNow.AddDays(5)
+        });
+
+        (await Store.Repository.GetConsentPageAsync(new ConsentPageQuery(Table: otherId))).Items.Should().BeEmpty();
+        (await Store.Repository.GetConsentPageAsync(new ConsentPageQuery(Table: id))).Items.Select(c => c.Id).Should().Equal(consentA.Id);
+    }
+
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
+    public override async Task Missing_or_unparseable_tenant_id_throws()
+    {
+        // Single governance domain: there is no tenant key any more; a missing audit batch or page query is refused instead.
+        if (!Store.IsAvailable) return;
+
+        var missingBatch = () => Store.Repository.RecordAuditEventsAsync(null!);
+        await missingBatch.Should().ThrowAsync<ArgumentException>();
+
+        var missingQuery = () => Store.Repository.QueryAuditLogPageAsync(null!);
+        await missingQuery.Should().ThrowAsync<ArgumentException>();
+    }
+
+    private async Task<TableIdentifier> SeedSchemaTableAsync(string prefix)
+    {
+        var id = new TableIdentifier("schema", "dbo", prefix + Guid.NewGuid().ToString("N")[..8]);
         _ = await Store.Repository.UpsertTableMetadataAsync(new TableMetadata
         {
             Identifier = id,
@@ -76,36 +118,7 @@ public abstract class SchemaContract : GovernanceContractBase
                 }
             ]
         });
-
-        var consentA = await Store.Repository.CreateConsentAsync(new Consent
-        {
-            Id = Guid.NewGuid(),
-            TableIdentifier = id,
-            Effect = ConsentEffect.Allow,
-            GranteeType = GranteeType.User,
-            GranteeSid = SchemaActor,
-            ValidFrom = DateTimeOffset.UtcNow.AddMinutes(-5),
-            ValidTo = DateTimeOffset.UtcNow.AddDays(5)        });
-
-        var pageB = await Store.Repository.GetConsentPageAsync(new ConsentPageQuery(Table: id));
-        pageB.Items.Should().BeEmpty();
-    }
-
-    [RequiresContainerRuntimeFact]
-    [Trait("Category", "Security")]
-    public override async Task Missing_or_unparseable_tenant_id_throws()
-    {
-        if (!Store.IsAvailable) return;
-
-        var act = () => Store.Repository.RecordAuditEventAsync(new AuditLogEntry
-        {
-            Id = Guid.NewGuid(),
-            OccurredAt = DateTimeOffset.UtcNow,
-            EventType = "MissingTenant",
-            ActorSid = SchemaActor,
-            TargetTable = "schema.dbo.t",
-            Decision = "DENY"        });
-        await act.Should().ThrowAsync<ArgumentException>();
+        return id;
     }
 
     [RequiresContainerRuntimeFact]
@@ -205,7 +218,8 @@ public abstract class SchemaContract : GovernanceContractBase
             EventType = "BeforeInit",
             ActorSid = SchemaActor,
             TargetTable = "schema.dbo.uninit",
-            Decision = "DENY"        });
+            Decision = "DENY"
+        });
         await act.Should().ThrowAsync<GovernanceStoreNotReadyException>();
     }
 

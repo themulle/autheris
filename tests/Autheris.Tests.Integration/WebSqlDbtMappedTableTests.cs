@@ -141,7 +141,6 @@ public sealed class WebSqlDbtMappedTableTests : IAsyncLifetime
         var user = new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, "S-1-5-21-668"),
-            new Claim("tenant_id", "acme"),
             Autheris.Domain.Identity.GroupResolutionClaims.CreateMarker(),
             Autheris.Domain.Identity.GroupResolutionClaims.CreateStatus(Autheris.Domain.Identity.GroupResolutionStatus.Complete)
         ], "Test"));
@@ -155,7 +154,7 @@ public sealed class WebSqlDbtMappedTableTests : IAsyncLifetime
 
         var result = await QueryAsync(host, "SELECT id FROM salesdb.public.orders ORDER BY id");
 
-        result.Rows.Select(r => Convert.ToInt64(r.First(kv => kv.Key.Equals("id", StringComparison.OrdinalIgnoreCase)).Value)).ShouldBe([1L, 2L]);
+        result.Rows.Select(r => Convert.ToInt64(r.First(kv => kv.Key.Equals("id", StringComparison.OrdinalIgnoreCase)).Value)).ShouldBe([1L, 2L, 5L]);
     }
 
     [Fact]
@@ -178,7 +177,7 @@ public sealed class WebSqlDbtMappedTableTests : IAsyncLifetime
 
         var result = await QueryAsync(host, "SELECT id FROM salesdb.public.orders ORDER BY id");
 
-        result.Rows.Select(r => Convert.ToInt64(r.First(kv => kv.Key.Equals("id", StringComparison.OrdinalIgnoreCase)).Value)).ShouldBe([1L, 2L]);
+        result.Rows.Select(r => Convert.ToInt64(r.First(kv => kv.Key.Equals("id", StringComparison.OrdinalIgnoreCase)).Value)).ShouldBe([1L, 2L, 5L]);
     }
 
     [Fact]

@@ -93,7 +93,7 @@ public sealed class TreeSqlCompilerIntegrationTests
             articlesRowFilter);
         return new Dictionary<TableIdentifier, TreeTableAccess>
         {
-            [Authors] = new(AuthorsMeta(), authorsDecision, false ? null : "tenant_id"),
+            [Authors] = new(AuthorsMeta(), authorsDecision),
             [Articles] = new(ArticlesMeta(), articlesDecision)
         };
     }
@@ -256,14 +256,15 @@ public sealed class TreeSqlCompilerIntegrationTests
     }
 
     [RequiresContainerRuntimeFact]
-    public async Task TenantColumn_IsEnforcedAsParameter()
+    public async Task TenantDataColumnRowFilter_IsEnforcedAsParameter()
     {
         await using var db = await PostgreSqlTestDatabase.CreateAsync();
         if (!db.IsAvailable) return;
         await SeedAsync(db.ConnectionString);
 
         var root = new TreeQueryNode(Authors, ["id"]) { OrderBy = [new TreeOrder("id")] };
-        var compiled = TreeSqlCompiler.Compile(root, Access(), DatabaseDialect.PostgreSql);
+        var compiled = TreeSqlCompiler.Compile(
+            root, Access(authorsRowFilter: TypedTreeRowPolicy.Text("tenant_id", BinaryOperator.Equal, "t2")), DatabaseDialect.PostgreSql);
         var result = await ExecuteAsync(db.ConnectionString, compiled);
 
         compiled.Sql.ShouldNotContain("'t2'");

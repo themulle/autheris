@@ -3,14 +3,13 @@ using System.Linq;
 using System.Threading.Tasks;
 using Autheris.Application.Catalog.External;
 using Autheris.Application.Governance.Retention;
-using Autheris.Domain.Common;
 using Autheris.Tests.Common;
 using FluentAssertions;
 using Xunit;
 
 namespace Autheris.Tests.Integration.Governance.Contract;
 
-/// <summary>Issue #1789: retention of the catalog change feed keeps the newest change per tenant and expires cursors before the retained range.</summary>
+/// <summary>Issue #1789: retention of the catalog change feed keeps the newest change and expires cursors before the retained range.</summary>
 public abstract partial class CatalogContract
 {
     private static readonly DateTimeOffset LongAgo = new(2020, 1, 1, 0, 0, 0, TimeSpan.Zero);
@@ -20,7 +19,7 @@ public abstract partial class CatalogContract
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public async Task ChangeFeed_Purge_keeps_the_newest_change_per_tenant()
+    public async Task ChangeFeed_Purge_keeps_the_newest_change()
     {
         if (!Store.IsAvailable) return;
 
@@ -28,7 +27,6 @@ public abstract partial class CatalogContract
         var retention = (IGovernanceRetentionStore)Store.PolicyEpochs;
         await changeStore.ApplyVersionChangesAsync([Upsert("src.dbo.a"), Upsert("src.dbo.b"), Upsert("src.dbo.gone", removed: true)], LongAgo);
         await changeStore.ApplyVersionChangesAsync([Upsert("src.dbo.c")], LongAgo.AddDays(1));
-        await changeStore.ApplyVersionChangesAsync([Upsert("src.dbo.only")], LongAgo);
 
         while (await retention.PurgeCatalogChangesAsync(RetentionCutoff, 100) > 0)
         {
@@ -36,7 +34,6 @@ public abstract partial class CatalogContract
 
         var feed = await changeStore.ReadCatalogChangesAsync(0, 100);
         feed.Changes.Select(c => c.Seq).Should().Equal(4L);
-        (await changeStore.ReadCatalogChangesAsync(0, 100)).Changes.Should().ContainSingle().Which.Seq.Should().Be(1);
 
         // The tombstone of the purged removal is gone; live objects keep their version rows.
         var versions = await changeStore.GetObjectVersionsAsync();
@@ -71,7 +68,5 @@ public abstract partial class CatalogContract
         var beyond = await changeStore.ReadCatalogChangesAsync(99, 100);
         beyond.CursorExpired.Should().BeFalse("a cursor beyond the head never reveals anything");
         beyond.Changes.Should().BeEmpty();
-        await changeStore.ApplyVersionChangesAsync([Upsert("src.dbo.x"), Upsert("src.dbo.y")], DateTimeOffset.UtcNow);
-        (await changeStore.ReadCatalogChangesAsync(1, 100)).CursorExpired.Should().BeFalse();
     }
 }

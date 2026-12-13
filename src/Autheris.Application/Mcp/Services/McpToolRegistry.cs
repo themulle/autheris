@@ -93,7 +93,7 @@ public sealed class McpToolRegistry : IMcpToolRegistry
         {
         RegisterBuiltIn(new McpToolDefinition(
             Name: "query_customers",
-            Description: "Queries customer records with automatic PII masking and tenant isolation.",
+            Description: "Queries customer records with automatic PII masking and row-level security.",
             InputJsonSchema: """
             {
               "type": "object",

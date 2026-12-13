@@ -83,7 +83,7 @@ public sealed class TreeVsCompilePolicyParityTests
             rowFilter);
         var access = new Dictionary<TableIdentifier, TreeTableAccess>
         {
-            [Orders] = new(OrdersMeta(masked), decision, "tenant_id")
+            [Orders] = new(OrdersMeta(masked), decision)
         };
         var root = new TreeQueryNode(Orders, ["id", "email"]) { OrderBy = [new TreeOrder("id")], Limit = 100 };
         var compiled = TreeSqlCompiler.Compile(root, access, DatabaseDialect.PostgreSql);
@@ -105,7 +105,7 @@ public sealed class TreeVsCompilePolicyParityTests
     private static async Task<List<(long Id, string? Email)>> ViaCompileAsync(string connectionString, PolicyPredicate? policy, bool masked)
     {
         var env = new ParityCompileEnv("public")
-            .Table("orders", "tenant_id", "id:integer", "email", "amount:integer", "tenant_id");
+            .Table("orders", "id:integer", "email", "amount:integer", "tenant_id");
         if (policy != null) env.Policy("orders", policy);
         if (masked) env.Mask("orders", "email", RedactSpec());
 
@@ -128,10 +128,8 @@ public sealed class TreeVsCompilePolicyParityTests
 
     [RequiresContainerRuntimeTheory]
     [InlineData(false)]
-    [InlineData(false)]
     [InlineData(true)]
-    [InlineData(true)]
-    public async Task TenantOnly_TreeAndCompileExposeTheSameRows(bool masked)
+    public async Task NoRowFilter_TreeAndCompileExposeTheSameRows(bool masked)
     {
         await using var db = await PostgreSqlTestDatabase.CreateAsync();
         if (!db.IsAvailable) return;
@@ -140,7 +138,7 @@ public sealed class TreeVsCompilePolicyParityTests
         var tree = await ViaTreeAsync(db.ConnectionString, rowFilter: null, masked);
         var compiled = await ViaCompileAsync(db.ConnectionString, policy: null, masked);
 
-        tree.ShouldNotBeEmpty();
+        tree.Select(r => r.Id).ShouldBe([1L, 2L, 3L, 4L, 5L]);
         tree.ShouldBe(compiled);
     }
 
@@ -148,7 +146,7 @@ public sealed class TreeVsCompilePolicyParityTests
     [InlineData(10, false)]
     [InlineData(10, true)]
     [InlineData(40, true)]
-    public async Task TenantRowFilterAndMask_TreeAndCompileExposeTheSameRows(long minimum, bool masked)
+    public async Task RowFilterAndMask_TreeAndCompileExposeTheSameRows(long minimum, bool masked)
     {
         await using var db = await PostgreSqlTestDatabase.CreateAsync();
         if (!db.IsAvailable) return;
@@ -163,17 +161,6 @@ public sealed class TreeVsCompilePolicyParityTests
         {
             tree.ShouldAllBe(r => r.Email == "***");
         }
-    }
-
-    [RequiresContainerRuntimeFact]
-    public async Task TenantIsolation_NeitherPathReturnsAForeignTenantRow()
-    {
-        await using var db = await PostgreSqlTestDatabase.CreateAsync();
-        if (!db.IsAvailable) return;
-        await SeedAsync(db.ConnectionString);
-
-        (await ViaTreeAsync(db.ConnectionString, null, masked: false)).Select(r => r.Id).ShouldBe([1L, 2L, 3L]);
-        (await ViaCompileAsync(db.ConnectionString, null, masked: false)).Select(r => r.Id).ShouldBe([1L, 2L, 3L]);
     }
 
     [RequiresContainerRuntimeFact]
@@ -193,7 +180,7 @@ public sealed class TreeVsCompilePolicyParityTests
         private readonly Policies _policies = new();
         private readonly FastSqlEngine _engine = new();
 
-        public ParityCompileEnv Table(string name, string? tenantColumn, params string[] columns)
+        public ParityCompileEnv Table(string name, params string[] columns)
         {
             var cols = columns.Select(c =>
             {

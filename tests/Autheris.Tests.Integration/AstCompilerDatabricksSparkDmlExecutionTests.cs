@@ -121,9 +121,7 @@ public sealed class AstCompilerDatabricksSparkDmlExecutionTests : AstCompilerDml
             new CatalogColumn("id", "INT"), new CatalogColumn("tenantid", "STRING", "UTF8_BINARY"), new CatalogColumn("region", "STRING"),
             new CatalogColumn("status", "STRING"), new CatalogColumn("amount", "DECIMAL(18,2)"), new CatalogColumn("email", "STRING")), 1),
         new TableCatalogEntry(EntitlementsId, ImmutableArray.Create(
-            new CatalogColumn("id", "INT"), new CatalogColumn("tenantid", "STRING", "UTF8_BINARY"), new CatalogColumn("orderid", "INT")), 1),
-        new TableCatalogEntry(new TableIdentity(_schema, "ordersci", CatalogName), ImmutableArray.Create(
-            new CatalogColumn("id", "INT"), new CatalogColumn("tenantid", "STRING", "UTF8_LCASE"), new CatalogColumn("status", "STRING")), 1)
+            new CatalogColumn("id", "INT"), new CatalogColumn("tenantid", "STRING", "UTF8_BINARY"), new CatalogColumn("orderid", "INT")), 1)
     }, _schema);
 
     // Delta reports no INSERT row count, so the compiler never produces a check-option statement for it (CR-ADG-35).
@@ -175,25 +173,10 @@ public sealed class AstCompilerDatabricksSparkDmlExecutionTests : AstCompilerDml
     // ---- Delta specifics ----
 
     [Fact]
-    public async Task CaseInsensitiveCollatedTenantColumn_DmlStaysExact()
-    {
-        if (!Available()) return;
-        // B-1 on Delta: the catalog says UTF8_LCASE, so the compiler keeps the binary comparison (no plain equality).
-        await DdlAsync($"CREATE TABLE {_schema}.ordersci (id INT, tenantid STRING COLLATE UTF8_LCASE, status STRING) USING delta");
-        await DdlAsync($"INSERT INTO {_schema}.ordersci VALUES (1, 'acme', 'o'), (2, 'ACME', 'o'), (3, 'other', 'o')");
-        var probe = await QueryAsync($"SELECT count(*) FROM {_schema}.ordersci WHERE tenantid = 'acme'");
-        Convert.ToInt32(probe[0][0]).ShouldBe(2);   // the plain equality would have matched the case variant
-        (await ExecAsync($"UPDATE {_schema}.ordersci SET status = 'x' WHERE id > 0")).ShouldBe(1);
-        (await ExecAsync($"DELETE FROM {_schema}.ordersci WHERE id > 0")).ShouldBe(1);
-        var rows = await QueryAsync($"SELECT id, status FROM {_schema}.ordersci ORDER BY id");
-        rows.Select(r => $"{r[0]}:{r[1]}").ShouldBe(new[] { "1:x", "3:o" });
-    }
-
-    [Fact]
     public async Task Merge_WithTwoSourceRowsForOneTargetRow_IsRejected_MergeNotSupported()
     {
         if (!Available()) return;
-        // two acme entitlements point at order 1: Delta used to refuse the ambiguous MERGE at run time; the compiler now refuses it first
+        // two entitlements point at order 1: Delta used to refuse the ambiguous MERGE at run time; the compiler now refuses it first
         await DdlAsync($"INSERT INTO {_schema}.entitlements VALUES (9, 'acme', 1)");
         await MergeRejectedAsync($"MERGE INTO {O} t USING {E} s ON t.id = s.orderid WHEN MATCHED THEN UPDATE SET status = 'dup'");
     }

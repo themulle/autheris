@@ -45,7 +45,6 @@ public sealed class SelfGrantApiIntegrationTests : IClassFixture<SelfGrantApiInt
         var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-SELF");
         client.DefaultRequestHeaders.Add("X-Test-Roles", roles);
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", "tenant-default");
         return client;
     }
 
@@ -64,7 +63,7 @@ public sealed class SelfGrantApiIntegrationTests : IClassFixture<SelfGrantApiInt
         response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
 
         // The flag is not part of the contract: an IT administrator is judged on identity and ownership facts only.
-        using var it = CreateClient("TenantAdmin");
+        using var it = CreateClient("GatewayAdmin");
         var withFlag = await it.PostAsync("/api/v1/consents/self-grants", Body(selfGrantFlag: true));
         var withoutFlag = await it.PostAsync("/api/v1/consents/self-grants", Body(selfGrantFlag: false));
         withFlag.StatusCode.ShouldBe(withoutFlag.StatusCode);

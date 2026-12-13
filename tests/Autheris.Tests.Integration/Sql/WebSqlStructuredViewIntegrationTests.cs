@@ -102,14 +102,16 @@ public sealed class WebSqlStructuredViewIntegrationTests
         await using var f = await CreateAsync();
         if (f is null) return;
 
-        // tenant_b rows exist (ids 6 and 7) but tenant_a never sees them, whatever the filter asks for
+        // rows 6 and 7 exist but the row policy of the caller never admits them, whatever the filter asks for
         Ids(await RunAsync(f, """{ "filter": { "column": "id", "op": "in", "values": [6, 7] } }""")).ShouldBeEmpty();
         Ids(await RunAsync(f, """{ "filter": { "not": { "column": "id", "op": "in", "values": [1, 2, 3, 4, 5] } } }""")).ShouldBeEmpty();
         Ids(await RunAsync(f, """{ "filter": { "or": [ { "column": "status", "op": "eq", "value": "paid" }, { "column": "id", "op": "isNotNull" } ] }, "orderBy": [ { "column": "id" } ] }"""))
             .ShouldBe([1, 2, 3, 4, 5]);
 
-        // counter-check: the other tenant reads its own rows with the same view
-        Ids(await RunAsync(f, """{ "filter": { "column": "id", "op": "in", "values": [6, 7] }, "orderBy": [ { "column": "id" } ] }""")).ShouldBe([6, 7]);
+        // counter-check: a caller whose row policy admits rows 6 and 7 reads them with the same view
+        await using var g = await CreateAsync(rowPolicy: RowPolicyB);
+        if (g is null) return;
+        Ids(await RunAsync(g, """{ "filter": { "column": "id", "op": "in", "values": [6, 7] }, "orderBy": [ { "column": "id" } ] }""")).ShouldBe([6, 7]);
     }
 
     [RequiresContainerRuntimeFact]
@@ -125,8 +127,10 @@ public sealed class WebSqlStructuredViewIntegrationTests
 
         Convert.ToInt64(count.Rows.Single().Values.Single(), CultureInfo.InvariantCulture).ShouldBe(4);
 
-        // the tenant rule applies to the count as well
-        var other = await f.Service.ExecuteQueryBufferedAsync(countRequest, User());
+        // the row policy applies to the count as well
+        await using var g = await CreateAsync(rowPolicy: RowPolicyB);
+        if (g is null) return;
+        var other = await g.Service.ExecuteQueryBufferedAsync(countRequest, User());
         Convert.ToInt64(other.Rows.Single().Values.Single(), CultureInfo.InvariantCulture).ShouldBe(2);
     }
 

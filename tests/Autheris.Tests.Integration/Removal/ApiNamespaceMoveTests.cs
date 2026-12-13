@@ -57,7 +57,6 @@ public sealed class ApiNamespaceMoveTests : IClassFixture<ApiNamespaceMoveTests.
         ("POST", "/api/auth/logout", "/api/v1/auth/logout"),
         ("GET", "/api/auth/session", "/api/v1/me/session"),
         ("POST", "/api/admin/tokens/revoke", "/api/v1/admin/tokens/revoke"),
-        ("POST", "/api/admin/tenant-registry/tenant-a/resolve-collision", "/api/v1/admin/tenant-registry/{tenantId}/resolve-collision"),
         ("GET", "/api/admin/trusted-documents/", "/api/v1/admin/trusted-documents/"),
         ("GET", "/api/admin/trusted-documents/app-1", "/api/v1/admin/trusted-documents/{appId}"),
         ("PUT", "/api/admin/trusted-documents/app-1/1.0", "/api/v1/admin/trusted-documents/{appId}/{version}"),
@@ -118,7 +117,6 @@ public sealed class ApiNamespaceMoveTests : IClassFixture<ApiNamespaceMoveTests.
         {
             client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-ADMIN");
             client.DefaultRequestHeaders.Add("X-Test-Roles", roles);
-            client.DefaultRequestHeaders.Add("X-Test-Tenant", "tenant-default");
         }
 
         return client;
@@ -177,10 +175,10 @@ public sealed class ApiNamespaceMoveTests : IClassFixture<ApiNamespaceMoveTests.
     public async Task OldPath_Returns404_Authenticated(string method, string path)
     {
         // SEC-1624-11
-        using var tenantAdmin = CreateClient("TenantAdmin");
-        using var admin = CreateClient("ClusterAdmin,GovernanceAdmin");
+        using var reader = CreateClient("Reader");
+        using var admin = CreateClient("GatewayAdmin,GovernanceAdmin");
 
-        await AssertOldPathIs404Async(tenantAdmin, method, path);
+        await AssertOldPathIs404Async(reader, method, path);
         await AssertOldPathIs404Async(admin, method, path);
     }
 

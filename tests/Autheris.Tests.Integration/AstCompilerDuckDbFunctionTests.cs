@@ -50,7 +50,8 @@ public sealed class AstCompilerDuckDbFunctionTests : IDisposable
                 {
                     new TableCatalogEntry(Orders, ImmutableArray.Create(
                         new CatalogColumn("Id", "INTEGER"), new CatalogColumn("TenantId", "VARCHAR"), new CatalogColumn("Email", "VARCHAR")), 1)
-                }, "main")            }
+                }, "main")
+            }
         }, CancellationToken.None);
         using var cmd = _conn.CreateCommand();
         _binder.Bind(cmd, compiled, new Dictionary<string, object?>());

@@ -20,7 +20,7 @@ namespace Autheris.Tests.Integration.Governance.Contract;
 /// </summary>
 public abstract partial class ConsentWorkflowEventsContract
 {
-    // Far-future window that no other test writes into, so the cross-tenant sweep queries see only this test's rows.
+    // Far-future window that no other test writes into, so the store-wide sweep queries see only this test's rows.
     private static readonly DateTimeOffset SweepNow = new(2090, 1, 1, 12, 0, 0, TimeSpan.Zero);
 
     [RequiresContainerRuntimeFact]
@@ -35,7 +35,7 @@ public abstract partial class ConsentWorkflowEventsContract
         {
             expected.Add(await Store.Consents.CreateConsentAsync(new Consent
             {
-                TableId = tableId, TableIdentifier = table,                 GranteeType = GranteeType.User, GranteeSid = new Sid("S-1-5-21-SWEEP-" + days), Effect = ConsentEffect.Allow,
+                TableId = tableId, TableIdentifier = table, GranteeType = GranteeType.User, GranteeSid = new Sid("S-1-5-21-SWEEP-" + days), Effect = ConsentEffect.Allow,
                 ValidFrom = DateTimeOffset.UtcNow.AddDays(-1), ValidTo = SweepNow.AddDays(days)
             }));
         }
@@ -152,7 +152,8 @@ public abstract partial class ConsentWorkflowEventsContract
             RequestedAt = requestedAt,
             RequestedValidTo = requestedAt.AddDays(14),
             Status = "PENDING",
-            WorkflowMode = ConsentWorkflowMode.Internal        });
+            WorkflowMode = ConsentWorkflowMode.Internal
+        });
         return request.Id;
     }
 }

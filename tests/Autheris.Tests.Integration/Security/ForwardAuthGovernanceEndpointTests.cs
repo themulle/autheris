@@ -19,7 +19,6 @@ using Xunit;
 public sealed class ForwardAuthGovernanceEndpointTests : IClassFixture<ForwardAuthGovernanceEndpointTests.HostFixture>
 {
     private const string ForwardSecret = "forward-gov-endpoint-shared-secret-0123456789";
-    private const string TenantA = "forward-gov-tenant";
 
     private readonly HostFixture _fixture;
 
@@ -47,7 +46,7 @@ public sealed class ForwardAuthGovernanceEndpointTests : IClassFixture<ForwardAu
                 builder.UseSetting("Gateway:Authentication:ForwardAuth:AllowedRoles:0", "Consumer");
                 builder.UseSetting("Gateway:Authentication:ForwardAuth:AllowedRoles:1", "ClusterAdmin");
                 builder.UseSetting("Gateway:Authentication:ForwardAuth:AllowedRoles:2", "GovernanceAdmin");
-                builder.UseSetting("Gateway:Authentication:ForwardAuth:AllowedRoles:3", "TenantAdmin");
+                builder.UseSetting("Gateway:Authentication:ForwardAuth:AllowedRoles:3", "GatewayAdmin");
                 builder.ConfigureServices(services => services.PostConfigure<IdentityRealmsOptions>(options =>
                 {
                     options.Realms["forward-gov"] = new IdentityRealmConfigOptions
@@ -55,7 +54,7 @@ public sealed class ForwardAuthGovernanceEndpointTests : IClassFixture<ForwardAu
                         Kind = IdentityRealmKind.ForwardAuth,
                         GroupSource = RealmGroupSource.None,
                         Provisioning = RealmProvisioningMode.None,
-                        AllowedGatewayRoles = ["Consumer", "ClusterAdmin", "GovernanceAdmin", "TenantAdmin"]
+                        AllowedGatewayRoles = ["Consumer", "ClusterAdmin", "GovernanceAdmin", "GatewayAdmin"]
                     };
                 }));
             });
@@ -75,7 +74,7 @@ public sealed class ForwardAuthGovernanceEndpointTests : IClassFixture<ForwardAu
         using var client = _fixture.Factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Forwarded-User", "proxy-header-attacker");
         client.DefaultRequestHeaders.Add("X-Forwarded-Secret", ForwardSecret);
-        client.DefaultRequestHeaders.Add("X-Forwarded-Roles", "Consumer,ClusterAdmin,GovernanceAdmin,TenantAdmin");
+        client.DefaultRequestHeaders.Add("X-Forwarded-Roles", "Consumer,ClusterAdmin,GovernanceAdmin,GatewayAdmin");
 
         var login = await client.GetAsync("/api/v1/auth/login");
         login.StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -84,7 +83,7 @@ public sealed class ForwardAuthGovernanceEndpointTests : IClassFixture<ForwardAu
         roles.ShouldContain("Consumer");
         roles.ShouldNotContain("ClusterAdmin");
         roles.ShouldNotContain("GovernanceAdmin");
-        roles.ShouldNotContain("TenantAdmin");
+        roles.ShouldNotContain("GatewayAdmin");
 
         var clusterAdminResp = await client.GetAsync("/api/v1/admin/authz/migration-report");
         clusterAdminResp.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
@@ -106,19 +105,22 @@ public sealed class ForwardAuthGovernanceEndpointTests : IClassFixture<ForwardAu
     }
 
     [Fact]
-    public async Task CrossTenantHeader_RefusedForForwardAuthClusterAdminRole()
+    public async Task TenantHeader_RefusedForForwardAuthAdminRoles()
     {
-        // The role asserted by the proxy header is not a canonical ClusterAdmin, so the tenant header never selects a foreign tenant.
+        // The administrative roles asserted by the proxy header are dropped, and the retired tenant header is refused before authentication.
         using var client = _fixture.Factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Forwarded-User", "proxy-header-attacker");
         client.DefaultRequestHeaders.Add("X-Forwarded-Secret", ForwardSecret);
-        client.DefaultRequestHeaders.Add("X-Forwarded-Roles", "Consumer,ClusterAdmin,GovernanceAdmin,TenantAdmin");
-        client.DefaultRequestHeaders.Add("X-Tenant-ID", "tenant-other");
+        client.DefaultRequestHeaders.Add("X-Forwarded-Roles", "Consumer,ClusterAdmin,GovernanceAdmin,GatewayAdmin");
 
-        var response = await client.GetAsync("/api/v1/governance/audit");
+        (await client.GetAsync("/api/v1/governance/audit")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
 
-        response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        using var withTenantHeader = new HttpRequestMessage(HttpMethod.Get, "/api/v1/governance/audit");
+        withTenantHeader.Headers.Add("X-Tenant-ID", "tenant-other");
+        var response = await client.SendAsync(withTenantHeader);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
-        body.GetProperty("code").GetString().ShouldBe("CROSS_TENANT_ACCESS_FORBIDDEN");
+        body.GetProperty("code").GetString().ShouldBe("TENANT_HEADER_NOT_SUPPORTED");
     }
 }

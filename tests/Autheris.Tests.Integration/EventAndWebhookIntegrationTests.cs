@@ -76,7 +76,7 @@ public sealed class EventAndWebhookIntegrationTests : IClassFixture<EventAndWebh
 
         using var content = new StringContent(payload, Encoding.UTF8, "application/json");
 
-        // A tenant administrator may add but never replace a document; the store directory survives test runs, so use a fresh id.
+        // A governance administrator may add but never replace a document; the store directory survives test runs, so use a fresh id.
         var docId = $"overview-{Guid.NewGuid():N}";
 
         // Act
@@ -138,9 +138,8 @@ public sealed class EventAndWebhookIntegrationTests : IClassFixture<EventAndWebh
         [
             new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, "S-1-5-21-ADMIN-1"),
             new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.NameIdentifier, "S-1-5-21-ADMIN-1"),
-            new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, "ClusterAdmin"),
-            new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, "GovernanceAdmin"),
-            new System.Security.Claims.Claim("tenant_id", "tenant-default")
+            new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, "GatewayAdmin"),
+            new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, "GovernanceAdmin")
         ], "TestAuth"));
         var stateResult = await catalog.ApplyAsync(
             admin,

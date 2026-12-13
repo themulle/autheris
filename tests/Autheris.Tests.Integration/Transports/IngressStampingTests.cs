@@ -126,7 +126,6 @@ public sealed class IngressStampingTests : IClassFixture<IngressStampingTests.Fi
         var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", "alice");
         client.DefaultRequestHeaders.Add("X-Test-Roles", "User");
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", "tenant-default");
         client.DefaultRequestHeaders.Add("GraphQL-Preflight", "1");
         return client;
     }

@@ -58,7 +58,6 @@ public sealed class InternalAudienceTokenTests : IClassFixture<InternalAudienceT
                 ["Authentication:Realms:Realms:entra-workforce:Kind"] = "EntraWorkforce",
                 ["Authentication:Realms:Realms:entra-workforce:Issuers:0"] = Issuer,
                 ["Authentication:Realms:Realms:entra-workforce:Audiences:0"] = ClientAudience,
-                ["Authentication:Realms:Realms:entra-workforce:FixedTenantId"] = "t1",
                 ["Authentication:Realms:Realms:entra-workforce:GroupSource"] = "Token",
                 ["Authentication:Realms:Realms:entra-workforce:Provisioning"] = "None"
             });

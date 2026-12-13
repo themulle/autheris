@@ -131,12 +131,12 @@ public sealed partial class AstCompilerSqlServerExecutionTests
     public async Task RowFilter_GreatestWithNullArgument_ExcludesRow()
     {
         if (!_db.IsAvailable) return;
-        // Counter-assertion: without the policy, tenant acme sees rows 1, 2 and 6 (rows 3 and 4 belong to tenant ACME).
-        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 2, 6 });
+        // Counter-assertion: without the policy, every row is visible.
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 2, 3, 4, 5, 6 });
 
         // Row 6 has a NULL email, so greatest(length(email), id) is NULL and NULL propagation excludes it.
         _policies.Predicates[Orders] = GreatestLeastPolicy("greatest");
-        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 2 });
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 2, 3, 4, 5 });
     }
 
     [Fact]
@@ -144,12 +144,12 @@ public sealed partial class AstCompilerSqlServerExecutionTests
     public async Task RowFilter_LeastWithNullArgument_ExcludesRow()
     {
         if (!_db.IsAvailable) return;
-        // Counter-assertion: without the policy, tenant acme sees rows 1, 2 and 6 (rows 3 and 4 belong to tenant ACME).
-        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 2, 6 });
+        // Counter-assertion: without the policy, every row is visible.
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 2, 3, 4, 5, 6 });
 
         // Row 6 has a NULL email, so least(length(email), id) is NULL and NULL propagation excludes it.
         _policies.Predicates[Orders] = GreatestLeastPolicy("least");
-        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 2 });
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 2, 3, 4, 5 });
     }
 
     [Theory]
