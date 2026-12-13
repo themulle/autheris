@@ -23,6 +23,9 @@ public sealed partial class CatalogGraphQlTypeModule
     private long _rebuildRequestedTimestamp = NoTimestamp;
     private long _buildStartTimestamp = NoTimestamp;
     private int _rebuildRequested;
+    private int _rebuildAfterBuild;
+    private int _buildCompletionReported;
+    private volatile bool _disposed;
     private int _coalescedSinceBuild;
     private int _lastCheckSawChange;
     private int _everBuilt;
@@ -81,13 +84,22 @@ public sealed partial class CatalogGraphQlTypeModule
     internal Task<bool> CheckForCatalogChangesAsync(CancellationToken ct = default) =>
         CheckForCatalogChangesAsync(fromTimer: false, forceFull: false, ct);
 
-    private bool ElapsedAtLeast(long since, TimeSpan span) =>
-        since != NoTimestamp && _timeProvider.GetElapsedTime(since, _timeProvider.GetTimestamp()) >= span;
-
     /// <param name="fromTimer">True for the refresh timer: the tick is skipped while a check still runs.</param>
     /// <param name="forceFull">Reads the catalog version from the store instead of the provider's cache (which may predate a write). The unchanged-version early exit still applies to that fresh read.</param>
     /// <param name="ct">Cancels the wait for the check gate and the check.</param>
-    internal async Task<bool> CheckForCatalogChangesAsync(bool fromTimer, bool forceFull, CancellationToken ct = default)
+    internal Task<bool> CheckForCatalogChangesAsync(bool fromTimer, bool forceFull, CancellationToken ct = default) =>
+        _catalogSchemaEnabled
+            ? CheckForCatalogChangesCoreAsync(fromTimer, forceFull, rebuildOnChange: false, ct)
+            : Task.FromResult(false);
+
+    private bool ElapsedAtLeast(long since, TimeSpan span) =>
+        since != NoTimestamp && _timeProvider.GetElapsedTime(since, _timeProvider.GetTimestamp()) >= span;
+
+    /// <param name="rebuildOnChange">
+    /// Issue #1872: the follow-up check after a build that a request had to wait for. A change it still finds is rebuilt at
+    /// once; that request already waited for one build and is not deferred again.
+    /// </param>
+    private async Task<bool> CheckForCatalogChangesCoreAsync(bool fromTimer, bool forceFull, bool rebuildOnChange, CancellationToken ct)
     {
         // Serialize instead of dropping: a caller that starts after a completed catalog write always runs its own
         // check and so observes that write. The wait is cancellable; a cancelled wait never took the semaphore.
@@ -106,7 +118,6 @@ public sealed partial class CatalogGraphQlTypeModule
 
         var changed = false;
         var raise = false;
-        var forceRaise = false;
         var checkStart = _timeProvider.GetTimestamp();
         try
         {
@@ -250,9 +261,8 @@ public sealed partial class CatalogGraphQlTypeModule
             // changes of a burst wait until one check sees nothing new, or until MaxRebuildDeferral has passed. The newest
             // model always wins, so the trailing rebuild never serves an older catalog.
             var deferralStart = Volatile.Read(ref _deferralStartTimestamp);
-            if (transportChanged)
+            if (transportChanged || rebuildOnChange)
             {
-                forceRaise = true;
                 raise = true;
             }
             else if (DropsBuiltSchemaElements(_currentSchemaModel, candidateModel))
@@ -306,7 +316,7 @@ public sealed partial class CatalogGraphQlTypeModule
         {
             if (raise)
             {
-                RequestRebuild(forceRaise);
+                RequestRebuild();
             }
             else
             {
@@ -373,8 +383,12 @@ public sealed partial class CatalogGraphQlTypeModule
     /// <summary>
     /// Issue #786: at most one rebuild request is outstanding. A request is outstanding from the moment it is raised until
     /// <see cref="CreateTypesAsync"/> starts; later changes only replace the pending model, which that build then takes.
+    /// Issue #1872: at most one build runs at a time. While a build is in flight (from <see cref="CreateTypesAsync"/> until
+    /// Hot Chocolate reports the executor), a request of any kind, restrictive and transport changes included, only marks
+    /// one follow-up check that runs as soon as the build has finished. A build is never cancelled: it already serves
+    /// newer state than the executor it replaces, and the follow-up applies a restrictive change right after it.
     /// </summary>
-    private void RequestRebuild(bool force)
+    private void RequestRebuild()
     {
         var handler = TypesChanged;
         if (handler is null)
@@ -384,15 +398,25 @@ public sealed partial class CatalogGraphQlTypeModule
             return;
         }
 
-        if (Interlocked.CompareExchange(ref _rebuildRequested, 1, 0) != 0)
+        if (IsBuildRunning())
         {
-            var stale = ElapsedAtLeast(Volatile.Read(ref _rebuildRequestedTimestamp), RebuildRequestTimeout);
-            if (!stale && !force)
+            Volatile.Write(ref _rebuildAfterBuild, 1);
+            // The build may have finished between the two reads: whoever takes the mark back (here or EndBuild) acts on it.
+            if (IsBuildRunning() || Interlocked.Exchange(ref _rebuildAfterBuild, 0) == 0)
             {
                 Interlocked.Increment(ref _coalescedSinceBuild);
-                _logger?.LogDebug("GraphQL catalog changed; rebuild request coalesced with the one already queued.");
+                _logger?.LogInformation("GraphQL catalog changed while a schema build is running; one follow-up check runs after it.");
                 return;
             }
+        }
+
+        if (Interlocked.CompareExchange(ref _rebuildRequested, 1, 0) != 0 &&
+            !ElapsedAtLeast(Volatile.Read(ref _rebuildRequestedTimestamp), RebuildRequestTimeout))
+        {
+            // The queued build has not started yet and reads the newest pending model (or the catalog) when it does.
+            Interlocked.Increment(ref _coalescedSinceBuild);
+            _logger?.LogDebug("GraphQL catalog changed; rebuild request coalesced with the one already queued.");
+            return;
         }
 
         Volatile.Write(ref _rebuildRequestedTimestamp, _timeProvider.GetTimestamp());
@@ -408,9 +432,48 @@ public sealed partial class CatalogGraphQlTypeModule
         }
     }
 
+    /// <summary>
+    /// Issue #1872: true while a build is in flight. Only with the build diagnostic listener attached (it reports the end of
+    /// every build); a build that never reports its end stops counting after <see cref="RebuildRequestTimeout"/>.
+    /// </summary>
+    private bool IsBuildRunning() =>
+        Volatile.Read(ref _buildCompletionReported) != 0 &&
+        Volatile.Read(ref _buildInFlight) != 0 &&
+        !ElapsedAtLeast(Volatile.Read(ref _buildStartTimestamp), RebuildRequestTimeout);
+
+    /// <summary>Called by <see cref="CatalogSchemaBuildDiagnosticListener"/>: the end of each build is reported from now on.</summary>
+    internal void AttachBuildCompletionReporting() => Interlocked.Exchange(ref _buildCompletionReported, 1);
+
+    /// <summary>True while a change waits for the running build to finish (tests).</summary>
+    internal bool HasRebuildAfterBuild => Volatile.Read(ref _rebuildAfterBuild) != 0;
+
+    private void EndBuild()
+    {
+        Interlocked.Exchange(ref _buildInFlight, 0);
+        if (Interlocked.Exchange(ref _rebuildAfterBuild, 0) != 0 && !_disposed)
+        {
+            // The check raises the follow-up build if the catalog still differs from what was just built.
+            _ = RunFollowUpCheckAsync();
+        }
+    }
+
+    private async Task RunFollowUpCheckAsync()
+    {
+        try
+        {
+            // Off the Hot Chocolate thread that reports the executor.
+            await Task.Yield();
+            await CheckForCatalogChangesCoreAsync(fromTimer: false, forceFull: true, rebuildOnChange: true, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogDebug(ex, "GraphQL catalog follow-up check failed; the next check retries.");
+        }
+    }
+
     private void EnsureRefreshTimer()
     {
-        if (_refreshInterval <= TimeSpan.Zero || _refreshTimer != null)
+        if (!_catalogSchemaEnabled || _refreshInterval <= TimeSpan.Zero || _refreshTimer != null)
         {
             return;
         }
@@ -450,13 +513,12 @@ public sealed partial class CatalogGraphQlTypeModule
         var start = Volatile.Read(ref _buildStartTimestamp);
         if (start == NoTimestamp)
         {
-            Interlocked.Exchange(ref _buildInFlight, 0);
+            EndBuild();
             return;
         }
 
         var elapsed = _timeProvider.GetElapsedTime(start, _timeProvider.GetTimestamp());
-        Volatile.Write(ref _lastBuildDurationTicks, elapsed.Ticks);
-        Interlocked.Exchange(ref _buildInFlight, 0);
+        EndBuild();
         var elapsedMs = (long)elapsed.TotalMilliseconds;
         _logger?.LogInformation(
             "GraphQL catalog schema build finished: tables={Tables} omitted={Omitted} elapsedMs={ElapsedMs} phase=rebuild",

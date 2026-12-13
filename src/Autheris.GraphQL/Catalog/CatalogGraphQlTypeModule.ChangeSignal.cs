@@ -5,17 +5,12 @@ using Microsoft.Extensions.Logging;
 namespace Autheris.GraphQL.Catalog;
 
 // Issue #802: committed catalog writes (catalog:changed) start a debounced catalog check instead of waiting for the periodic
-// tick, and the module reports whether the served schema is behind the catalog. Rebuilds still go through the #786 latch.
+// tick, and the module reports whether the served schema is behind the catalog. Rebuilds still go through the #786 latch
+// and the #1872 single-flight rule.
 public sealed partial class CatalogGraphQlTypeModule : ICatalogSchemaFreshness
 {
-    /// <summary>Issue #802: delay of the check after the first change signal of a burst, so one request's writes land in one check.</summary>
-    internal static readonly TimeSpan ChangeSignalDebounce = TimeSpan.FromSeconds(1);
-
-    /// <summary>Issue #802: lower bound of the quiet period that ends a burst of change signals.</summary>
-    internal static readonly TimeSpan MinQuietPeriod = TimeSpan.FromSeconds(2);
-
-    /// <summary>Issue #802: upper bound of the quiet period (the default periodic refresh interval).</summary>
-    internal static readonly TimeSpan MaxQuietPeriod = TimeSpan.FromSeconds(60);
+    /// <summary>Issue #1872: quiet period that ends a burst of change signals (a dbt sync); bounded by <see cref="MaxRebuildDeferral"/>.</summary>
+    internal static readonly TimeSpan DefaultQuietPeriod = TimeSpan.FromSeconds(5);
 
     /// <summary>Issue #802: minimum spacing of the status endpoint's catalog version reads (caps store load per instance).</summary>
     internal static readonly TimeSpan StatusReadSpacing = TimeSpan.FromMilliseconds(250);
@@ -28,32 +23,16 @@ public sealed partial class CatalogGraphQlTypeModule : ICatalogSchemaFreshness
     private readonly IDisposable? _changeSubscription;
     private ITimer? _signalTimer;
     private DateTimeOffset? _signalDue;
-    private bool _signalDueIsLeading;
-    private DateTimeOffset? _lastSignalAt;
     private DateTimeOffset _burstStart;
     private bool _signalDisposed;
     private long _signalSeq;
     private long _checkedSignalSeq;
-    private long _lastBuildDurationTicks;
     private long _nextTickDueUtcTicks = long.MaxValue;
     private int _buildInFlight;
 
     private readonly Lock _statusReadLock = new();
     private TaskCompletionSource<CatalogVersion>? _queuedStatusRead;
     private long _lastStatusReadStart = NoTimestamp;
-
-    /// <summary>
-    /// Quiet period that ends a burst: the duration of the last executor build, clamped to [2 s, 60 s]. A large catalog
-    /// (one build takes minutes) therefore settles no faster than the periodic tick did before, a small one within seconds.
-    /// </summary>
-    private TimeSpan QuietPeriod
-    {
-        get
-        {
-            var build = TimeSpan.FromTicks(Volatile.Read(ref _lastBuildDurationTicks));
-            return build < MinQuietPeriod ? MinQuietPeriod : build > MaxQuietPeriod ? MaxQuietPeriod : build;
-        }
-    }
 
     /// <summary>True while an event-driven check is scheduled (tests).</summary>
     internal bool HasScheduledSignalCheck
@@ -78,12 +57,17 @@ public sealed partial class CatalogGraphQlTypeModule : ICatalogSchemaFreshness
             });
 
     /// <summary>
-    /// Records a committed catalog change. The first signal after a quiet period schedules a check after
-    /// <see cref="ChangeSignalDebounce"/>; later signals of the same burst move the check to the end of the burst (quiet
-    /// period after the last signal, at the latest <see cref="MaxRebuildDeferral"/> after the burst started).
+    /// Records a committed catalog change. Issue #1872: trailing edge only. Every signal moves the check to the end of the
+    /// quiet period after it, so a burst of writes (a dbt sync) is checked, and rebuilt, once after it settled; a continuous
+    /// stream is checked at the latest <see cref="MaxRebuildDeferral"/> after its first signal.
     /// </summary>
     internal void SignalCatalogChanged()
     {
+        if (!_catalogSchemaEnabled)
+        {
+            return;
+        }
+
         Interlocked.Increment(ref _signalSeq);
         lock (_signalLock)
         {
@@ -93,23 +77,12 @@ public sealed partial class CatalogGraphQlTypeModule : ICatalogSchemaFreshness
             }
 
             var now = _timeProvider.GetUtcNow();
-            var quiet = QuietPeriod;
-            var leading = _lastSignalAt is not { } last || now - last >= quiet;
-            _lastSignalAt = now;
-            if (leading)
+            if (!_signalDue.HasValue)
             {
                 _burstStart = now;
-                var due = now + ChangeSignalDebounce;
-                if (_signalDue is not { } armed || due < armed)
-                {
-                    ArmSignalTimerLocked(due, leading: true, now);
-                }
             }
-            else if (!(_signalDue.HasValue && _signalDueIsLeading))
-            {
-                // A pending leading-edge check is never pushed out; it runs after these writes anyway.
-                ArmSignalTimerLocked(TrailingDueLocked(now, quiet), leading: false, now);
-            }
+
+            ArmSignalTimerLocked(TrailingDueLocked(now, DefaultQuietPeriod), now);
         }
     }
 
@@ -138,13 +111,13 @@ public sealed partial class CatalogGraphQlTypeModule : ICatalogSchemaFreshness
                 _burstStart = now;
             }
 
-            var due = TrailingDueLocked(now, QuietPeriod);
+            var due = TrailingDueLocked(now, DefaultQuietPeriod);
             if (Volatile.Read(ref _nextTickDueUtcTicks) <= due.UtcTicks)
             {
                 return;
             }
 
-            ArmSignalTimerLocked(due, leading: false, now);
+            ArmSignalTimerLocked(due, now);
         }
     }
 
@@ -158,10 +131,9 @@ public sealed partial class CatalogGraphQlTypeModule : ICatalogSchemaFreshness
         return due <= cap ? due : cap < now ? now : cap;
     }
 
-    private void ArmSignalTimerLocked(DateTimeOffset due, bool leading, DateTimeOffset now)
+    private void ArmSignalTimerLocked(DateTimeOffset due, DateTimeOffset now)
     {
         _signalDue = due;
-        _signalDueIsLeading = leading;
         _signalTimer ??= _timeProvider.CreateTimer(_ => OnSignalTimer(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         _signalTimer.Change(due - now, Timeout.InfiniteTimeSpan);
         _logger?.LogDebug("GraphQL catalog change signalled; check scheduled in {DelayMs} ms.", (long)(due - now).TotalMilliseconds);
@@ -225,11 +197,18 @@ public sealed partial class CatalogGraphQlTypeModule : ICatalogSchemaFreshness
     /// <inheritdoc />
     public async ValueTask<bool> IsSchemaCurrentAsync(CancellationToken ct = default)
     {
+        if (!_catalogSchemaEnabled)
+        {
+            // Issue #1872: the schema has no catalog part, so it can never be behind the catalog.
+            return true;
+        }
+
         // Read in pipeline order (signal, pending model, request, build): every hand-over sets the next stage before it
         // clears the previous one, so a change in transit is always seen in at least one stage.
         if (Volatile.Read(ref _signalSeq) != Volatile.Read(ref _checkedSignalSeq) ||
             Volatile.Read(ref _pendingBuild) is not null ||
             Volatile.Read(ref _rebuildRequested) != 0 ||
+            Volatile.Read(ref _rebuildAfterBuild) != 0 ||
             Volatile.Read(ref _everBuilt) == 0 ||
             Volatile.Read(ref _buildInFlight) != 0 ||
             _built.Fingerprint is null)

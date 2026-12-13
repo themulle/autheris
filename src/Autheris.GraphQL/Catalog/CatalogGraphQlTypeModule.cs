@@ -134,6 +134,7 @@ public sealed partial class CatalogGraphQlTypeModule : ITypeModule, IDisposable,
     }
 
     private readonly GraphQLOptions _graphQlOptions;
+    private readonly bool _catalogSchemaEnabled;
     private readonly Autheris.Application.DataSources.IDataSourceOptionsResolver? _transportResolver;
     private readonly IEpochValidationService? _epochService;
     private readonly TimeProvider _timeProvider;
@@ -180,7 +181,9 @@ public sealed partial class CatalogGraphQlTypeModule : ITypeModule, IDisposable,
         _refreshInterval = refreshInterval ?? TimeSpan.Zero;
         _versionProvider = versionProvider;
         _graphQlOptions = graphQlOptions ?? new GraphQLOptions();
-        _changeSubscription = SubscribeToCatalogChanges(eventBus); // last: a signal may arrive at once (issue #802)
+        _catalogSchemaEnabled = _graphQlOptions.SchemaPartitioning != GraphQlSchemaPartitioningMode.NoCatalogTables;
+        // Issue #1872: a disabled catalog schema never listens for catalog changes.
+        _changeSubscription = _catalogSchemaEnabled ? SubscribeToCatalogChanges(eventBus) : null; // last: a signal may arrive at once (issue #802)
     }
 
     internal static string BuildOffsetDescription(int maxAllowedOffset) =>
@@ -238,41 +241,6 @@ public sealed partial class CatalogGraphQlTypeModule : ITypeModule, IDisposable,
         return false;
     }
 
-    private Func<TableMetadata, bool>? GetPartitionFilter()
-    {
-        if (_graphQlOptions.SchemaPartitioning == GraphQlSchemaPartitioningMode.None)
-        {
-            return null;
-        }
-
-        if (_graphQlOptions.SchemaPartitioning == GraphQlSchemaPartitioningMode.ByConsentScope)
-        {
-            var allowedDomains = new HashSet<string>(_graphQlOptions.PartitionAllowedDomains, StringComparer.OrdinalIgnoreCase);
-            var allowedScopes = new HashSet<string>(_graphQlOptions.PartitionAllowedConsentScopes, StringComparer.OrdinalIgnoreCase);
-
-            return meta =>
-            {
-                if (allowedDomains.Count > 0 && allowedDomains.Contains(meta.Identifier.Domain))
-                {
-                    return true;
-                }
-                if (allowedScopes.Count > 0 && meta.Table?.Tags != null && meta.Table.Tags.Any(s => allowedScopes.Contains(s)))
-                {
-                    return true;
-                }
-                return false;
-            };
-        }
-
-        if (_graphQlOptions.SchemaPartitioning == GraphQlSchemaPartitioningMode.ByPermissionTier)
-        {
-            var allowedDomains = new HashSet<string>(_graphQlOptions.PartitionAllowedDomains, StringComparer.OrdinalIgnoreCase);
-            return meta => allowedDomains.Count == 0 || allowedDomains.Contains(meta.Identifier.Domain);
-        }
-
-        return null;
-    }
-
     public event EventHandler<EventArgs>? TypesChanged;
 
     internal string? BuiltFingerprint => _built.Fingerprint;
@@ -282,6 +250,7 @@ public sealed partial class CatalogGraphQlTypeModule : ITypeModule, IDisposable,
 
     public void Dispose()
     {
+        _disposed = true;
         lock (_timerLock)
         {
             _refreshTimer?.Dispose();
@@ -303,6 +272,7 @@ public sealed partial class CatalogGraphQlTypeModule : ITypeModule, IDisposable,
         // The latch is released before the pending model is taken: a change that lands afterwards is either taken by
         // this build or raises the next (trailing) request.
         // Issue #802: the build is marked in flight before the request is released, so the schema status never has a gap.
+        // Issue #1872: while the build is in flight (until Hot Chocolate reports the executor), no further rebuild is raised.
         Interlocked.Exchange(ref _buildInFlight, 1);
         Interlocked.Exchange(ref _rebuildRequested, 0);
         Volatile.Write(ref _deferralStartTimestamp, NoTimestamp);
@@ -314,6 +284,13 @@ public sealed partial class CatalogGraphQlTypeModule : ITypeModule, IDisposable,
         _logger?.LogInformation("GraphQL catalog schema build started: trigger={Trigger}", trigger);
         try
         {
+            if (!_catalogSchemaEnabled)
+            {
+                // Issue #1872: switched off; no catalog read, no tables, no procedure fields, no refresh timer.
+                _logger?.LogInformation("GraphQL catalog schema is switched off (Gateway:GraphQL:SchemaPartitioning=NoCatalogTables); the schema has no catalog tables.");
+                return CreateDisabledTypes();
+            }
+
             Autheris.Application.Catalog.CatalogVersion? publishedVersion = null;
             var pending = Interlocked.Exchange(ref _pendingBuild, null);
             if (pending != null && !TransportVisibilityChanged(pending.TransportSeen))
@@ -344,7 +321,7 @@ public sealed partial class CatalogGraphQlTypeModule : ITypeModule, IDisposable,
         catch (OperationCanceledException)
         {
             // Issue #802: a cancelled build never completes; it must not leave the schema status "building" forever.
-            Interlocked.Exchange(ref _buildInFlight, 0);
+            EndBuild();
             throw;
         }
         catch (Exception ex)
@@ -364,6 +341,15 @@ public sealed partial class CatalogGraphQlTypeModule : ITypeModule, IDisposable,
         _builtProceduresFingerprint = ProcedureGraphQlTypes.ComputeFingerprint(activeProcedures);
         EnsureRefreshTimer();
 
+        return CreateTypes(schemaModel, activeProcedures, buildStartTimestamp, lastProgressTimestamp);
+    }
+
+    private List<ITypeSystemMember> CreateTypes(
+        CatalogSchemaModel schemaModel,
+        IReadOnlyList<Autheris.Domain.Model.RegisteredProcedure> activeProcedures,
+        long buildStartTimestamp,
+        long lastProgressTimestamp)
+    {
         var types = new List<ITypeSystemMember>();
 
         types.Add(new EnumType(d =>

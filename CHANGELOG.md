@@ -21,6 +21,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- GraphQL catalog schema: at most one schema build runs at a time. A change found while a build runs (refresh timer, change event, restrictive or transport change) no longer raises a second build behind it; one follow-up check runs right after the build and rebuilds only if the change is still pending. Before, a catalog sync on a large catalog could queue a second full build (about 100 s and several GB each) and the pod lost its liveness probe (#1872).
+- GraphQL catalog schema: catalog change events are debounced on the trailing edge only. A burst of writes (a dbt sync) is checked and rebuilt once after it has been quiet for 5 s (at the latest five minutes after it started), instead of once at its start and again at its end (#1872).
+
+### Added
+- `Gateway:GraphQL:SchemaPartitioning=NoCatalogTables`: switches the catalog-driven GraphQL schema off for deployments that do not use GraphQL; no catalog read and no catalog schema build at startup, on changes or by the timer. `/graphql` keeps its static root fields only (#1872).
+
 ## [2.9.3] - 2026-12-13
 
 ### Fixed
