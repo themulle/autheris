@@ -1,4 +1,4 @@
-﻿namespace Autheris.Tests.Unit.Analytics;
+namespace Autheris.Tests.Unit.Analytics;
 
 using System;
 using System.Collections.Generic;

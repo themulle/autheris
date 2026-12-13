@@ -103,18 +103,6 @@ public sealed partial class OlapStagingServiceTests
     }
 
     [Fact]
-    public async Task MissingTenant_IsForbidden()
-    {
-        var f = Create(TableAccessDecision.Denied(Orders));
-        var caller = Caller() with { };
-
-        var outcome = await f.Sut.ExecuteAsync(User(), caller, Command(), isDevelopment: false, "trace-1", CancellationToken.None);
-
-        outcome.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
-        outcome.Error.ShouldBe("Forbidden: Missing tenant identity.");
-    }
-
-    [Fact]
     public async Task Success_AuditsQueryWithTraceId_BeforeReturningTheResult()
     {
         var f = Create(TableAccessDecision.Allowed(Orders, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true));

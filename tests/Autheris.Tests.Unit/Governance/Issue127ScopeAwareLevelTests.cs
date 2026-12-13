@@ -91,17 +91,6 @@ public sealed class Issue127ScopeAwareLevelTests
         result.ValidationReport.Diagnostics.ShouldNotContain(d => d.Code == QueryDiagnosticCodes.TargetScopesUnknown);
     }
 
-    [Fact]
-    public async Task QueryAnalysis_ForeignTenantConsent_DoesNotGrant()
-    {
-        var consents = new List<Consent> { Allow() };
-
-        var result = await AnalyzeAsync(consents, WithScopes());
-
-        result.ValidationReport.OutputColumns.ShouldNotContain(c => c.Column == "grade");
-        result.ValidationReport.OutputColumns.ShouldBeEmpty();
-    }
-
     // T-8 / ST-15: CatalogVisibility is scope-aware; null scopes behave like a token without scopes.
     private static IReadOnlyList<string> VisibleColumns(IReadOnlyList<Consent> consents, IReadOnlySet<string>? scopes)
     {

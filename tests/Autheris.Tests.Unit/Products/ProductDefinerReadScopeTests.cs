@@ -54,15 +54,6 @@ public sealed class ProductDefinerReadScopeTests
     }
 
     [Fact]
-    public void TryGetDecision_OtherTenant_ReturnsFalse()
-    {
-        var definer = NewDefiner();
-        using var scope = ProductDefinerReadScope.Enter(definer, Decisions(DefinerDecision(Customers)));
-
-        ProductDefinerReadScope.TryGetDecision(definer.Principal, Customers, out _).ShouldBeFalse();
-    }
-
-    [Fact]
     public void TryGetDecision_UndeclaredTable_ReturnsFalse()
     {
         var definer = new ProductDefiner(Product(Join, baseObjects: [Customers.Identifier]), ProductLimits.Default);
@@ -70,16 +61,6 @@ public sealed class ProductDefinerReadScopeTests
 
         ProductDefinerReadScope.TryGetDecision(definer.Principal, Orders, out _).ShouldBeFalse();
         ProductDefinerReadScope.TryGetDecision(definer.Principal, Customers, out _).ShouldBeTrue();
-    }
-
-    [Fact]
-    public void TryGetDecision_ForeignOwnerTenant_ReturnsFalse()
-    {
-        var definer = NewDefiner();
-        using var scope = ProductDefinerReadScope.Enter(definer, Decisions(DefinerDecision(Customers)));
-        var foreign = Customers with { };
-
-        ProductDefinerReadScope.TryGetDecision(definer.Principal, foreign, out _).ShouldBeFalse();
     }
 
     [Fact]

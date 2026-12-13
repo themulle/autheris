@@ -267,7 +267,7 @@ if command -v helm >/dev/null 2>&1; then
     fi
 
     # Admin deny rules (SEC-281-6, moved under /api/v1/admin): one Prefix rule per moved admin area; other admin routes stay exposed.
-    ADMIN_DENY_PATHS=(/api/v1/admin/trusted-documents /api/v1/admin/tokens /api/v1/admin/tenant-registry)
+    ADMIN_DENY_PATHS=(/api/v1/admin/trusted-documents /api/v1/admin/tokens)
     has_all_admin_deny_paths() {
         local rendered="$1" denied
         for denied in "${ADMIN_DENY_PATHS[@]}"; do
@@ -281,7 +281,7 @@ if command -v helm >/dev/null 2>&1; then
         done
         return 1
     }
-    # Admin API exposure (issue #281, SEC-281-6): the default ingress must deny the three /api/v1/admin prefixes (trusted-documents, tokens, tenant-registry); exposeAdmin=true must remove the rule.
+    # Admin API exposure (issue #281, SEC-281-6): the default ingress must deny the /api/v1/admin prefixes trusted-documents and tokens; exposeAdmin=true must remove the rule.
     if ! DEFOUT="$(render)"; then
         echo "ERROR: default Helm render failed: ${DEFOUT}" >&2
         FAILURES=$((FAILURES + 1))

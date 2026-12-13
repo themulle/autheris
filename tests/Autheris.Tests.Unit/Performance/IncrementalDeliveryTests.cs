@@ -119,7 +119,7 @@ public sealed class IncrementalDeliveryTests
     {
         // Arrange
         var manager = new IncrementalDeliveryManager(Options.Create(_options), NullLogger<IncrementalDeliveryManager>.Instance);
-        var clientKey = "tenant-blocked";
+        var clientKey = "subject-blocked";
 
         // Saturate active stream slots
         manager.TryAcquireStreamSlot(clientKey).ShouldBeTrue();
@@ -133,7 +133,7 @@ public sealed class IncrementalDeliveryTests
         context.Request.Headers.Accept = "multipart/mixed; boundary=\"-\"";
         context.Response.Body = new MemoryStream();
 
-        var claims = new[] { new Claim("tenant_id", clientKey) };
+        var claims = new[] { new Claim("sub", clientKey) };
         context.User = new ClaimsPrincipal(new ClaimsIdentity(claims, "test"));
 
         // Act

@@ -29,7 +29,6 @@ public sealed class DbtModuleSecurityTests : IClassFixture<DbtModuleSecurityTest
             builder.UseEnvironment("Development");
             builder.UseSetting("Gateway:Authentication:EnableTestAuthHandler", "true");
             GovernanceTestDatabase.Apply(builder, "DbtModuleSecurity");
-            builder.UseSetting("Gateway:Tenancy:DefaultTenantId", "tenant-1");
             builder.UseSetting("Gateway:Dbt:WebhookSecret", Secret);
             DbtWorkspaceTestSettings.Apply((k, v) => builder.UseSetting(k, v));
         }

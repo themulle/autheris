@@ -227,7 +227,7 @@ public sealed class SecurityReviewMcpHighTests
         var data = new TheoryData<string, string>();
         foreach (var tool in AdminToolNames)
         {
-            foreach (var role in new[] { "TenantAdmin", "Admin", "GovernanceAdmin", "GatewayAdmin", "tenant-a:ClusterAdmin" })
+            foreach (var role in new[] { "Admin", "GovernanceAdmin", "tenant-a:ClusterAdmin", "tenant-a:GatewayAdmin" })
             {
                 data.Add(tool, role);
             }
@@ -238,7 +238,7 @@ public sealed class SecurityReviewMcpHighTests
 
     [Theory]
     [MemberData(nameof(AdminToolsAndRoles))]
-    public async Task SR_H_02_NonClusterAdminRoles_AreDeniedAdminTools(string tool, string role)
+    public async Task SR_H_02_NonGatewayAdminRoles_AreDeniedAdminTools(string tool, string role)
     {
         var planning = Substitute.For<IAccessPlanningService>();
         var result = await Guardrail(Executor(), planning).ExecuteToolWithGuardrailAsync(
@@ -280,12 +280,13 @@ public sealed class SecurityReviewMcpHighTests
     }
 
     [Theory]
-    [InlineData("TenantAdmin", false, false)]
     [InlineData("Admin", false, false)]
     [InlineData("GovernanceAdmin", false, false)]
+    [InlineData("GatewayAdmin", false, true)]
+    [InlineData("TenantAdmin", false, true)]
     [InlineData("ClusterAdmin", false, true)]
     [InlineData("ClusterAdmin", true, false)]
-    public void SR_H_02_AdminToolVisibility_IsClusterAdminOnly(string role, bool readOnly, bool visible)
+    public void SR_H_02_AdminToolVisibility_IsGatewayAdminOnly(string role, bool readOnly, bool visible)
     {
         McpAdminTools.CanUseAdminTools(Session([role], readOnly), authBypassed: false).ShouldBe(visible);
     }

@@ -11,7 +11,7 @@ using Xunit;
 /// <summary>
 /// DML guardrails of the governed compile path (typed policy), ported from the string-path visitor tests. Covered elsewhere and
 /// therefore not repeated here: consent-filtered INSERT (<c>AstSecurityRegressionTests.SQ07_*</c>), the WITH CHECK OPTION for INSERT
-/// and UPDATE (<c>DmlCompileTests.InsertValues_*</c>, <c>Update_TenantColumnAssignment_IsRejected</c>), subqueries in UPDATE/DELETE
+/// and UPDATE (<c>DmlCompileTests.Insert_IntoATableWithARowPolicy_*</c>, <c>Update_PolicyReferencedColumnAssignment_IsRejected_SecAdg06</c>), subqueries in UPDATE/DELETE
 /// (<c>Update_SubqueriesInWhereAndSet_AreSecuredOnEverySource</c>, <c>Delete_SubqueryInWhere_IsSecured</c>).
 /// </summary>
 [Trait("Category", "SqlGate")]

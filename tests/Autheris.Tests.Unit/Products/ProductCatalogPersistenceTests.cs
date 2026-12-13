@@ -31,17 +31,7 @@ public sealed class ProductCatalogPersistenceTests
     }
 
     [Fact]
-    public async Task CatalogImport_ProductsSource_StillRejected()
-    {
-        var product = await CreateAsync();
-        var projected = ProductCatalogProjector.Project(product, null, DateTimeOffset.UnixEpoch);
-
-        Should.Throw<Autheris.Application.Catalog.Services.CatalogReservedSourceNameException>(
-            () => Autheris.Application.Catalog.Services.CatalogSourceNameValidator.Validate(projected));
-    }
-
-    [Fact]
-    public async Task ProductCatalogPath_RejectsForeignTenantHash()
+    public async Task ProductCatalogPath_RejectsANonProductIdentifier()
     {
         var product = await CreateAsync();
         var projected = ProductCatalogProjector.Project(product, null, DateTimeOffset.UnixEpoch);
@@ -51,21 +41,18 @@ public sealed class ProductCatalogPersistenceTests
             Identifier = new TableIdentifier("crm", projected.Identifier.Schema, projected.Identifier.TableName),
         };
 
-        await Should.ThrowAsync<ArgumentException>(() => writer.UpsertAsync(projected));
         await Should.ThrowAsync<ArgumentException>(() => writer.UpsertAsync(regular));
         writer.Written.ShouldBeEmpty();
     }
 
     [Fact]
-    public async Task ProductCatalogWriter_ForeignOwnerTenant_IsRejected()
+    public async Task CatalogImport_ProductsSource_StillRejected()
     {
         var product = await CreateAsync();
         var projected = ProductCatalogProjector.Project(product, null, DateTimeOffset.UnixEpoch);
-        var writer = new RecordingCatalogObjectWriter();
 
-        await Should.ThrowAsync<ArgumentException>(() => writer.UpsertAsync(projected with { }));
-        await Should.ThrowAsync<ArgumentException>(() => writer.UpsertAsync(projected with { }));
-        writer.Written.ShouldBeEmpty();
+        Should.Throw<Autheris.Application.Catalog.Services.CatalogReservedSourceNameException>(
+            () => Autheris.Application.Catalog.Services.CatalogSourceNameValidator.Validate(projected));
     }
 
     [Fact]

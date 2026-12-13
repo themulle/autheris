@@ -90,7 +90,7 @@ public sealed class ProcedureCatalogTests
     }
 
     [Fact]
-    public async Task ListVisible_PreFiltersTenantDomainNameAndMode_BeforeEvaluation()
+    public async Task ListVisible_PreFiltersDomainNameAndMode_BeforeEvaluation()
     {
         var registry = new InMemoryProcedureRegistry();
         registry.Register(Definition("sales_read") with { DataSource = "sales", Mode = ProcedureMode.Read });
@@ -99,7 +99,6 @@ public sealed class ProcedureCatalogTests
         registry.MarkActive("sales_write", Validation());
         registry.Register(Definition("hr_read") with { DataSource = "hr", Mode = ProcedureMode.Read });
         registry.MarkActive("hr_read", Validation());
-        registry.Register(Definition("foreign_read") with { DataSource = "sales", Mode = ProcedureMode.Read });
 
         var evaluated = new System.Collections.Concurrent.ConcurrentBag<string>();
         var execution = new VisibilityStub(p =>
@@ -115,7 +114,7 @@ public sealed class ProcedureCatalogTests
             CancellationToken.None);
 
         filtered.Select(p => p.Definition.Name).ShouldBe(["sales_read"]);
-        evaluated.ToArray().ShouldBe([]);
+        evaluated.ToArray().ShouldBe(["sales_read"]);
 
         evaluated.Clear();
         var byName = await catalog.ListVisibleAsync(
@@ -123,7 +122,7 @@ public sealed class ProcedureCatalogTests
             new ProcedureVisibilityQuery(Name: "sales_read"),
             CancellationToken.None);
         byName.Select(p => p.Definition.Name).ShouldBe(["sales_read"]);
-        evaluated.ToArray().ShouldBe([]);
+        evaluated.ToArray().ShouldBe(["sales_read"]);
     }
 
     [Fact]

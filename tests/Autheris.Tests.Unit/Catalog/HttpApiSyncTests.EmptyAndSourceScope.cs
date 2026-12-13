@@ -33,7 +33,7 @@ public sealed partial class HttpApiSyncTests
         auth:
           type: apiKey
           headerName: X-Api-Key
-          secretRef: datasource:acme:_gitsync:billing:api_key
+          secretRef: datasource:default:_gitsync:billing:api_key
         """;
 
     [Fact]
@@ -196,15 +196,15 @@ public sealed partial class HttpApiSyncTests
             Repository: "org/repo-b"));
 
         // Verify ownership metadata persisted cleanly
-        var customerMeta = repo.Tables[new TableIdentifier("acme", "crm", "customer")];
+        var customerMeta = repo.Tables[new TableIdentifier("default", "crm", "customer")];
         customerMeta.Table.SourceMeta![HttpApiSyncService.ApiSourceMetaKey].ShouldBe("crm");
         customerMeta.Table.SourceMeta![HttpApiSyncService.GitRepositoryMetaKey].ShouldBe("org/repo-a");
-        var invoiceMeta = repo.Tables[new TableIdentifier("acme", "billing", "invoice")];
+        var invoiceMeta = repo.Tables[new TableIdentifier("default", "billing", "invoice")];
         invoiceMeta.Table.SourceMeta![HttpApiSyncService.ApiSourceMetaKey].ShouldBe("billing");
         invoiceMeta.Table.SourceMeta![HttpApiSyncService.GitRepositoryMetaKey].ShouldBe("org/repo-b");
 
         // Seed a legacy Git-managed HTTP table without api_source/git_repository metadata
-        var legacyId = new TableIdentifier("acme", "legacy", "legacy_endpoint");
+        var legacyId = new TableIdentifier("default", "legacy", "legacy_endpoint");
         await repo.UpsertTableMetadataAsync(new TableMetadata
         {
             Identifier = legacyId,
@@ -212,7 +212,7 @@ public sealed partial class HttpApiSyncTests
             {
                 Id = Guid.NewGuid(),
                 SourceType = "http",
-                SourceName = "acme",
+                SourceName = "default",
                 SchemaName = "legacy",
                 TableName = "legacy_endpoint",
                 DisplayName = "Legacy Endpoint",
@@ -263,9 +263,9 @@ public sealed partial class HttpApiSyncTests
             Repository: "org/repo-a",
             PlanHash: planA.PlanHash));
 
-        repo.Tables[new TableIdentifier("acme", "crm", "order")].Table.IsActive.ShouldBeFalse();
-        repo.Tables[new TableIdentifier("acme", "crm", "customer")].Table.IsActive.ShouldBeTrue();
-        repo.Tables[new TableIdentifier("acme", "billing", "invoice")].Table.IsActive.ShouldBeTrue();
+        repo.Tables[new TableIdentifier("default", "crm", "order")].Table.IsActive.ShouldBeFalse();
+        repo.Tables[new TableIdentifier("default", "crm", "customer")].Table.IsActive.ShouldBeTrue();
+        repo.Tables[new TableIdentifier("default", "billing", "invoice")].Table.IsActive.ShouldBeTrue();
         repo.Tables[legacyId].Table.IsActive.ShouldBeTrue();
 
         // Attempting to push Source A ("billing") from wrong repository ("org/repo-a") reports Drift REPOSITORY_DIFFERS
@@ -292,7 +292,7 @@ public sealed partial class HttpApiSyncTests
                 ],
                 Repository: "org/repo-a")));
         foreignRemoveEx.Reason.ShouldBe(HttpApiSyncReasons.RepositoryMismatch);
-        repo.Tables[new TableIdentifier("acme", "billing", "invoice")].Table.IsActive.ShouldBeTrue();
+        repo.Tables[new TableIdentifier("default", "billing", "invoice")].Table.IsActive.ShouldBeTrue();
     }
 
     [Fact]
@@ -360,8 +360,8 @@ public sealed partial class HttpApiSyncTests
                 Retire: ["crm"],
                 PlanHash: new string('a', 64))));
         mismatchHashEx.Reason.ShouldBe(HttpApiSyncReasons.PlanHashMismatch);
-        repo.Tables[new TableIdentifier("acme", "crm", "customer")].Table.IsActive.ShouldBeTrue();
-        repo.Tables[new TableIdentifier("acme", "crm", "order")].Table.IsActive.ShouldBeTrue();
+        repo.Tables[new TableIdentifier("default", "crm", "customer")].Table.IsActive.ShouldBeTrue();
+        repo.Tables[new TableIdentifier("default", "crm", "order")].Table.IsActive.ShouldBeTrue();
         audit.Entries.ShouldContain(e =>
             e.EventType == AuditEventTypes.HttpApiSyncRejected &&
             e.DetailsJson != null &&
@@ -378,8 +378,8 @@ public sealed partial class HttpApiSyncTests
         retireApplied.Applied.ShouldBeTrue();
         retireApplied.Count(HttpApiSyncAction.Deactivate).ShouldBe(2);
         retireApplied.PlanHash.ShouldBe(retirePlan.PlanHash);
-        repo.Tables[new TableIdentifier("acme", "crm", "customer")].Table.IsActive.ShouldBeFalse();
-        repo.Tables[new TableIdentifier("acme", "crm", "order")].Table.IsActive.ShouldBeFalse();
-        repo.Tables[new TableIdentifier("acme", "billing", "invoice")].Table.IsActive.ShouldBeTrue();
+        repo.Tables[new TableIdentifier("default", "crm", "customer")].Table.IsActive.ShouldBeFalse();
+        repo.Tables[new TableIdentifier("default", "crm", "order")].Table.IsActive.ShouldBeFalse();
+        repo.Tables[new TableIdentifier("default", "billing", "invoice")].Table.IsActive.ShouldBeTrue();
     }
 }

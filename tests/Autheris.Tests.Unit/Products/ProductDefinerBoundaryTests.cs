@@ -37,22 +37,6 @@ public sealed class ProductDefinerBoundaryTests
     }
 
     [Fact]
-    public async Task Definer_rejects_foreign_tenant_base_table()
-    {
-        var foreign = Orders with { };
-        var foreignPipeline = FederatedServiceHarness.Build(
-            [
-                (Customers, new StubTableConnector("crm", [Row(("id", "1"), ("name", "Alpha"))])),
-                (foreign, new StubTableConnector("erp", [Row(("id", "1"), ("total", "10"))]))
-            ],
-            consents: new Autheris.Tests.Common.Fakes.InMemoryConsentRepository());
-
-        await Should.ThrowAsync<WebSqlTableDeniedException>(() =>
-            ((IProductDefinerExecutor)foreignPipeline.Service).ExecuteAsync(
-                new ProductDefiner(Product(Join), ProductLimits.Default), Request(Join), default));
-    }
-
-    [Fact]
     public async Task Definer_rejects_sql_different_from_definition()
     {
         var pipeline = Pipeline();

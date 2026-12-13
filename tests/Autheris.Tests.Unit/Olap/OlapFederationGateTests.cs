@@ -617,26 +617,24 @@ public sealed partial class OlapFederationGateTests
     }
 
     [Fact]
-    public async Task TenantAtItsConcurrencyCap_IsRefusedWith429()
+    public async Task AtTheConcurrencyCap_ALeaseIsRefused()
     {
-        var olap = new DuckDbOlapOptions { Enabled = true, MaxConcurrentQueries = 4, MaxMemory = "256MB", MaxThreads = 1 };
+        var olap = new DuckDbOlapOptions { Enabled = true, MaxConcurrentQueries = 1, MaxMemory = "256MB", MaxThreads = 1 };
         var h = Build([new TableDef("sales", "orders")], null, olap);
         var limiter = new OlapRequestLimiter(Options.Create(new GatewayOptions { DuckDbOlap = olap }));
 
         using var held = await limiter.TryAcquireAsync(CancellationToken.None);
         var refused = await limiter.TryAcquireAsync(CancellationToken.None);
-        using var otherTenant = await limiter.TryAcquireAsync(CancellationToken.None);
 
         held.ShouldNotBeNull();
         refused.ShouldBeNull();
-        otherTenant.ShouldNotBeNull();
         (await Run(h, "SELECT id FROM orders", "sales.public.orders")).StatusCode.ShouldBe(200);
     }
 
     [Fact]
     public async Task Lease_IsReleased_AfterDispose()
     {
-        var olap = new DuckDbOlapOptions { MaxConcurrentQueries = 2 };
+        var olap = new DuckDbOlapOptions { MaxConcurrentQueries = 1 };
         var limiter = new OlapRequestLimiter(Options.Create(new GatewayOptions { DuckDbOlap = olap }));
 
         var first = await limiter.TryAcquireAsync(CancellationToken.None);
@@ -661,7 +659,7 @@ public sealed partial class OlapFederationGateTests
     [Fact]
     public async Task RequestWithoutTableNames_AlsoTakesTheLease()
     {
-        var olap = new DuckDbOlapOptions { Enabled = true, MaxConcurrentQueries = 2, MaxMemory = "256MB", MaxThreads = 1 };
+        var olap = new DuckDbOlapOptions { Enabled = true, MaxConcurrentQueries = 1, MaxMemory = "256MB", MaxThreads = 1 };
         var options = Options.Create(new GatewayOptions { DuckDbOlap = olap, WebSql = new WebSqlOptions() });
         var limiter = new OlapRequestLimiter(options);
         var sut = new OlapStagingService(

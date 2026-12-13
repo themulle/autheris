@@ -150,26 +150,6 @@ public sealed class SemanticMcpDispatchAndTrinoMetadataTests
     }
 
     [Fact]
-    public async Task InMemorySemanticCatalog_ShouldIsolateManifests_BetweenTenants()
-    {
-        var catalog = new InMemorySemanticCatalog();
-
-        var metricA = SampleMetric with { Name = "tenant_a_mrr" };
-        var metricB = SampleMetric with { Name = "tenant_b_arr" };
-
-        await catalog.RegisterManifestAsync(new DbtSemanticManifest([SampleModel], [metricA], "1.0"));
-        await catalog.RegisterManifestAsync(new DbtSemanticManifest([SampleModel], [metricB], "2.0"));
-
-        var listA = await catalog.ListMetricsAsync(null);
-        var listB = await catalog.ListMetricsAsync(null);
-
-        listA.Select(m => m.Name).Should().ContainSingle().Which.Should().Be("tenant_a_mrr");
-        listB.Select(m => m.Name).Should().ContainSingle().Which.Should().Be("tenant_b_arr");
-        (await catalog.GetMetricAsync("tenant_b_arr")).Should().BeNull();
-        (await catalog.GetMetricAsync("tenant_a_mrr")).Should().BeNull();
-    }
-
-    [Fact]
     public async Task DbtSemanticManifestIngestionService_ShouldRegister_SemanticCatalogView_WhenRepositoryProvided()
     {
         var catalog = new InMemorySemanticCatalog(SingleMode);

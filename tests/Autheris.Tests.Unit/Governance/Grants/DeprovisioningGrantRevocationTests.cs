@@ -51,7 +51,6 @@ public sealed class DeprovisioningGrantRevocationTests
 
         result.Complete.ShouldBeTrue();
         f.Revoked.ShouldBe([unmask.Id]);
-        f.WrongTenantCalls.ShouldBe(0);
     }
 
     [Fact]
@@ -186,7 +185,6 @@ public sealed class DeprovisioningGrantRevocationTests
         public List<Guid> Withdrawn { get; } = [];
         public InMemoryAuditWriter Audit { get; } = new();
         public int EnumerationCalls { get; private set; }
-        public int WrongTenantCalls { get; private set; }
 
         public GrantRevocationService Build(int maxItemsPerRun = GrantRevocationService.DefaultMaxItemsPerRun, int maxActiveGrantsScanned = GrantRevocationService.MaxActiveGrantsScanned)
         {
@@ -203,12 +201,11 @@ public sealed class DeprovisioningGrantRevocationTests
                     {
                         // Like the real store: a positive bound means Allow-only rows, bounded in the query.
                         var rows = Active.Where(c => !Revoked.Contains(c.Id));
-                        var cap = (int)args![3]!;
+                        var cap = (int)args![2]!;
                         return Task.FromResult<IReadOnlyList<Consent>>((cap > 0 ? rows.Where(c => c.Effect == ConsentEffect.Allow).Take(cap) : rows).ToList());
                     }
                     case nameof(IConsentRepository.RevokeSystemConsentByIdAsync):
-                        var id = (Guid)args![1]!;
-                        WrongTenantCalls += true ? 0 : 1;
+                        var id = (Guid)args![0]!;
                         if (FailRevoke.Contains(id)) throw new InvalidOperationException("db down");
                         Revoked.Add(id);
                         return Task.FromResult(true);
@@ -224,7 +221,7 @@ public sealed class DeprovisioningGrantRevocationTests
                     case nameof(ICatalogVisibilityGrantRepository.ListForDeprovisioningAsync):
                         return Task.FromResult<IReadOnlyList<CatalogVisibilityGrant>>(ActiveCatalog.Where(c => !CatalogRevoked.Contains(c.Id)).ToList());
                     case nameof(ICatalogVisibilityGrantRepository.RevokeAsync):
-                        CatalogRevoked.Add((Guid)args![1]!);
+                        CatalogRevoked.Add((Guid)args![0]!);
                         return Task.FromResult(true);
                     default:
                         return NullFake.UseDefault;
@@ -238,7 +235,7 @@ public sealed class DeprovisioningGrantRevocationTests
                     case nameof(IConsentApprovalRepository.GetPendingRequestsForSubjectAsync):
                         return Task.FromResult<IReadOnlyList<ConsentRequest>>(Pending.Where(r => !Withdrawn.Contains(r.Id)).ToList());
                     case nameof(IConsentApprovalRepository.WithdrawConsentRequestAsync):
-                        Withdrawn.Add(args![0] is Guid g ? g : (Guid)args[1]!);
+                        Withdrawn.Add((Guid)args![0]!);
                         return Task.FromResult(true);
                     default:
                         return NullFake.UseDefault;

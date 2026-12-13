@@ -162,23 +162,4 @@ public class TrinoParserComplianceTests
             env.Engine.Compile("SELECT * FROM TABLE(my_ptf(TABLE(orders)))".AsMemory(), request, System.Threading.CancellationToken.None));
         Assert.True(ex is System.Security.SecurityException or NotSupportedException, ex?.GetType().Name ?? "compiled");
     }
-
-    [Theory]
-    [InlineData("UPDATE orders SET status = 'shipped', tenantid = 'other' WHERE id = 10")]
-    [InlineData("UPDATE orders SET status = 'shipped', \"TenantId\" = 'other' WHERE id = 10")]
-    public void Compile_UpdateOfTheTenantColumn_IsRejected(string sql)
-    {
-        Assert.ThrowsAny<System.Security.SecurityException>(() =>
-            new TrinoSqlEngine.Tests.Security.ProbeEnv(TargetSqlDialect.SqlServer).Compile(sql));
-    }
-
-    [Theory]
-    [InlineData("INSERT INTO orders (id, tenantid) VALUES (1, 'other')")]
-    [InlineData("INSERT INTO orders (id, \"TenantId\") VALUES (1, 'acme'), (2, 'other')")]
-    [InlineData("INSERT INTO orders (id, tenantid) SELECT 1, 'other'")]
-    public void Compile_InsertWithAForeignTenantValue_IsRejected(string sql)
-    {
-        Assert.ThrowsAny<System.Security.SecurityException>(() =>
-            new TrinoSqlEngine.Tests.Security.ProbeEnv(TargetSqlDialect.SqlServer).Compile(sql));
-    }
 }

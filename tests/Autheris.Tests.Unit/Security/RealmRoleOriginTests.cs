@@ -161,7 +161,7 @@ public sealed class RealmRoleOriginTests
             new Claim("oid", "user-1"),
             new Claim(ClaimTypes.Role, "Consumer"),
             new Claim(ClaimTypes.Role, "GovernanceAdmin"),
-            new Claim(ClaimTypes.Role, "tenant-a:TenantAdmin"),
+            new Claim(ClaimTypes.Role, "TenantAdmin"),
             new Claim(ClaimTypes.Role, "ClusterAdmin")
         ], "Bearer"));
 

@@ -182,19 +182,6 @@ public sealed class ProductAuthorityTests
     }
 
     [Fact]
-    public async Task Products_are_tenant_scoped()
-    {
-        _h.Owned[ProductHarness.Alice.Value] = [ProductHarness.Orders, ProductHarness.Customers];
-        await _h.Service.PutAsync(_h.Put(_h.Caller(ProductHarness.Alice), ProductHarness.CustomerOrders));
-
-        var otherTenant = new ProductCaller(ProductHarness.Alice, false, false, true);
-        var ex = await Should.ThrowAsync<ProductException>(() => _h.Service.GetAsync(otherTenant, "sales", "orders_view"));
-
-        ex.Failure.ShouldBe(ProductFailure.NotFound);
-        (await _h.Service.ListAsync(otherTenant, null, 50)).Items.ShouldBeEmpty();
-    }
-
-    [Fact]
     public async Task Unknown_catalog_objects_and_non_catalog_ids_are_invalid_definitions()
     {
         var admin = _h.Caller(ProductHarness.Admin, admin: true);

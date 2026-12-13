@@ -226,14 +226,6 @@ public sealed partial class ProductExposureTests
     }
 
     [Fact]
-    public async Task ProcedureProduct_OtherTenantsProduct_NotFound()
-    {
-        var service = await CreateAsync(ClearGrant());
-
-        await Should.ThrowAsync<KeyNotFoundException>(() => service.ExecuteAsync("get_orders", Inputs(), Caller()));
-    }
-
-    [Fact]
     public async Task Procedure_product_clear_only_with_cleared_column_and_clear_rule()
     {
         var withClear = await (await CreateAsync(ClearGrant())).ExecuteAsync("get_orders", Inputs(), Caller());
@@ -258,16 +250,13 @@ public sealed partial class ProductExposureTests
     }
 
     [Fact]
-    public async Task Unknown_foreign_hidden_product_same_404()
+    public async Task Unknown_and_hidden_product_same_404()
     {
         var hidden = await Should.ThrowAsync<KeyNotFoundException>(async () =>
             await (await CreateAsync(grant: null)).ExecuteAsync("get_orders", Inputs(), Caller()));
-        var foreign = await Should.ThrowAsync<KeyNotFoundException>(async () =>
-            await (await CreateAsync(ClearGrant())).ExecuteAsync("get_orders", Inputs(), Caller()));
         var unknown = await Should.ThrowAsync<KeyNotFoundException>(async () =>
             await (await CreateAsync(ClearGrant())).ExecuteAsync("no_such_procedure", Inputs(), Caller()));
 
         hidden.Message.ShouldBe(unknown.Message);
-        foreign.Message.ShouldBe(unknown.Message);
     }
 }

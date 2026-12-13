@@ -8,7 +8,7 @@ using Xunit;
 
 /// <summary>
 /// Issue #1765: MCP <c>query_sql</c> with <c>FROM semantic.&lt;model&gt;</c>. The SQL target resolver qualifies the two-part name with the default data
-/// source; the guardrail maps exactly that form to the session tenant's semantic model and nothing else.
+/// source; the guardrail maps exactly that form to the semantic model of the governance domain and nothing else.
 /// </summary>
 public sealed class SemanticSqlReferenceTests
 {
@@ -17,14 +17,13 @@ public sealed class SemanticSqlReferenceTests
     [Trait("Category", "Security")]
     [InlineData("pg")]
     [InlineData(null)]
-    public void ShortSemanticReference_ResolvesInTheSessionTenantOnly(string? defaultDataSource)
+    public void ShortSemanticReference_ResolvesToTheDomainModel(string? defaultDataSource)
     {
         var qualifier = defaultDataSource ?? "default";
 
         var resolved = CatalogObjectNames.ExpandSemanticSqlReference(new TableIdentifier(qualifier, "semantic", "sales"), defaultDataSource);
 
         resolved.ShouldBe(SemanticVirtualTables.IdentifierFor("sales"));
-        resolved.ShouldNotBe(SemanticVirtualTables.IdentifierFor("sales"));
     }
 
     [Fact]
@@ -45,15 +44,6 @@ public sealed class SemanticSqlReferenceTests
     public void OtherReferences_PassUnchanged(string domain, string schema, string table)
     {
         var id = new TableIdentifier(domain, schema, table);
-
-        CatalogObjectNames.ExpandSemanticSqlReference(id, "pg").ShouldBe(id);
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public void WithoutTenant_NothingIsMapped()
-    {
-        var id = new TableIdentifier("pg", "semantic", "sales");
 
         CatalogObjectNames.ExpandSemanticSqlReference(id, "pg").ShouldBe(id);
     }

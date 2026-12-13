@@ -385,14 +385,13 @@ public sealed class DeclarativeConsentApplyPruneSecurityTests
     }
 
     [Fact]
-    public async Task Prune_NeverTouches_OtherTenant_Or_GranteeNotInManifest()
+    public async Task Prune_NeverTouches_GranteeNotInManifest()
     {
         var repo = new InMemoryPruneConsentRepository();
-        var otherTenant = SeedConsent("obsolete", ConsentGrantSource.Declarative, GroupAlpha);
         var otherGrantee = SeedConsent("obsolete", ConsentGrantSource.Declarative, GroupBeta);
         var target = SeedConsent("obsolete", ConsentGrantSource.Declarative, GroupAlpha);
         var kept = SeedConsent("orders", ConsentGrantSource.Declarative, GroupAlpha);
-        repo.Consents.AddRange([otherTenant, otherGrantee, target, kept]);
+        repo.Consents.AddRange([otherGrantee, target, kept]);
         var svc = CreateService(repo);
 
         var result = await svc.ApplyManifestAsync(AdminPrincipal(), ManifestFor(("orders", GroupAlpha)), pruneMode: DeclarativePruneMode.True);
@@ -400,7 +399,6 @@ public sealed class DeclarativeConsentApplyPruneSecurityTests
         result.PrunedCount.ShouldBe(1);
         result.Pruned.ShouldHaveSingleItem().ConsentId.ShouldBe(target.Id);
         repo.Consents.Single(c => c.Id == target.Id).IsRevoked.ShouldBeTrue();
-        repo.Consents.Single(c => c.Id == otherTenant.Id).IsRevoked.ShouldBeFalse();
         repo.Consents.Single(c => c.Id == otherGrantee.Id).IsRevoked.ShouldBeFalse();
     }
 
@@ -512,8 +510,7 @@ public sealed class DeclarativeConsentApplyPruneSecurityTests
         var repo = new InMemoryPruneConsentRepository();
         var keep = SeedConsent("orders", ConsentGrantSource.Declarative);
         var pruneCandidate = SeedConsent("obsolete", ConsentGrantSource.Declarative);
-        var foreignTenant = SeedConsent("foreign_tbl", ConsentGrantSource.Declarative, GroupAlpha);
-        repo.Consents.AddRange([keep, pruneCandidate, foreignTenant]);
+        repo.Consents.AddRange([keep, pruneCandidate]);
         repo.TableEpochs[pruneCandidate.TableIdentifier] = 5;
         var svc = CreateService(repo);
 
@@ -525,7 +522,6 @@ public sealed class DeclarativeConsentApplyPruneSecurityTests
         dto.ConsentId.ShouldBe(pruneCandidate.Id);
         dto.Grantee.ShouldBe(GroupAlpha);
         dto.Table.ShouldBe("obsolete");
-        result.Pruned.ShouldNotContain(p => p.ConsentId == foreignTenant.Id);
 
         repo.ReplaceCalls.ShouldBe(0);
         repo.Consents.Single(c => c.Id == pruneCandidate.Id).IsRevoked.ShouldBeFalse();

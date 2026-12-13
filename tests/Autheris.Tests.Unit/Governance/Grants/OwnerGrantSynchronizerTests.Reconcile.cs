@@ -171,18 +171,15 @@ public sealed partial class OwnerGrantSynchronizerTests
 
         [Fact]
         [Trait("Category", "Security")]
-        public async Task Reconcile_OtherTableAndOtherTenantGrants_AreNeverRevoked()
+        public async Task Reconcile_OtherTableGrants_AreNeverRevoked()
         {
             var (sync, consents) = BuildSyncHarness();
             var otherTable = OwnerConsent(GroupC, table: ProductSource.ObjectOf("sales", "other_view"));
-            var otherTenant = OwnerConsent(GroupC);
             consents.Seed(otherTable);
-            consents.Seed(otherTenant);
 
             (await sync.RevokeStaleOwnerGrantsAsync(SalesView, GroupA, GovAdminSid, Reason)).ShouldBe(0);
 
             IsActive(consents, otherTable).ShouldBeTrue();
-            IsActive(consents, otherTenant).ShouldBeTrue();
         }
 
         [Fact]

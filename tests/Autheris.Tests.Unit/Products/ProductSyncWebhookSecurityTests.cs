@@ -77,21 +77,6 @@ public sealed class ProductSyncWebhookSecurityTests
     }
 
     [Fact]
-    public async Task InvalidTenantRoute_Is401BeforeSecretLookup()
-    {
-        // SEC-1625-11: the route tenant is validated through TenantId before any secret name is built. An invalid route answers the same 401 as
-        // a bad signature (stricter than a distinguishable 400: it leaks nothing about tenant syntax).
-        var bad = "sha256=" + new string('0', 64);
-
-        foreach (var route in new[] { "_platform", "bad tenant!", "../x", new string('a', 65) })
-        {
-            Status(await ProductEndpoints.WebhookAsync(Delivery(bad), _service)).ShouldBe(StatusCodes.Status401Unauthorized);
-        }
-
-        _secrets.Requested.ShouldBeEmpty();
-    }
-
-    [Fact]
     public async Task HeaderTenant_IsIgnored()
     {
         // SEC-1625-11: the webhook is anonymous; a tenant header never selects the secret or the tenant

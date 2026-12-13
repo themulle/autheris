@@ -167,7 +167,6 @@ public sealed class SqlOperatorChainDepthTests
         {
             var compiled = env.Compile(sql);
             Assert.NotEmpty(compiled.Sql);
-            Assert.Contains(compiled.AppliedPredicates, p => p.Ordinal == 0);
             Assert.Contains(compiled.AppliedPredicates, p => p.Ordinal == 1);
 
             var (tree, _) = env.Engine.Parse(sql.AsMemory(), SqlTokenSecurityOptions.Strict);
@@ -226,7 +225,6 @@ public sealed class SqlOperatorChainDepthTests
 
         var compiled = env.Compile("SELECT Id FROM dbo.Orders WHERE Id = 1 OR Id = 2 OR Id = 3 OR Id = 4 OR Id = 5");
         Assert.Contains("[Region] =", compiled.Sql, StringComparison.Ordinal);
-        Assert.Contains("[TenantId] =", compiled.Sql, StringComparison.Ordinal);
 
         Assert.Throws<MaskedColumnPredicateException>(() =>
             env.Compile("SELECT Id FROM dbo.Orders WHERE Id = 1 OR Id = 2 OR Id = 3 OR Id = 4 OR Email = 'a@b.c'"));
@@ -371,7 +369,6 @@ public sealed class SqlOperatorChainDepthTests
                 {
                     var compiled = env.Engine.Compile(sql.AsMemory(), req, CancellationToken.None);
                     Assert.NotEmpty(compiled.Sql);
-                    Assert.Contains(compiled.AppliedPredicates, p => p.Ordinal == 0);
                     Assert.Contains(compiled.AppliedPredicates, p => p.Ordinal == 1);
                 }
             }

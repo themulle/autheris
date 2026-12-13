@@ -271,26 +271,26 @@ public sealed class OpenApiEntryPointParityTests
         syncResult.Warnings.ShouldContain(w => w.Contains("DeviceStatus", StringComparison.Ordinal));
         syncResult.Warnings.ShouldContain(w => w.Contains("TaskDto", StringComparison.Ordinal));
 
-        repo3.Peek(new TableIdentifier("acme", "devices", "devicedto"))!.Table.HttpEndpoint!.PathTemplate.ShouldBe("/api/devices");
-        repo3.Peek(new TableIdentifier("acme", "devices", "devicetagdto"))!.Table.HttpEndpoint!.PathTemplate.ShouldBe("/devices/tags");
-        repo3.Peek(new TableIdentifier("acme", "devices", "devicescopedtagdto"))!.Table.HttpEndpoint!.PathTemplate.ShouldBe("/devices/{id}/tags");
+        repo3.Peek(new TableIdentifier("default", "devices", "devicedto"))!.Table.HttpEndpoint!.PathTemplate.ShouldBe("/api/devices");
+        repo3.Peek(new TableIdentifier("default", "devices", "devicetagdto"))!.Table.HttpEndpoint!.PathTemplate.ShouldBe("/devices/tags");
+        repo3.Peek(new TableIdentifier("default", "devices", "devicescopedtagdto"))!.Table.HttpEndpoint!.PathTemplate.ShouldBe("/devices/{id}/tags");
         // Nested DTOs and enums never become IsActive=true tables in Git sync.
-        repo3.Peek(new TableIdentifier("acme", "devices", "addressdto")).ShouldBeNull();
-        repo3.Peek(new TableIdentifier("acme", "devices", "devicestatus")).ShouldBeNull();
-        repo3.Peek(new TableIdentifier("acme", "devices", "taskdto")).ShouldBeNull();
+        repo3.Peek(new TableIdentifier("default", "devices", "addressdto")).ShouldBeNull();
+        repo3.Peek(new TableIdentifier("default", "devices", "devicestatus")).ShouldBeNull();
+        repo3.Peek(new TableIdentifier("default", "devices", "taskdto")).ShouldBeNull();
     }
 
     [Fact]
     public async Task HttpApiSync_PreviouslySyncedNestedDto_IsSoftDeactivated()
     {
         var repo = new InMemoryTableMetadataRepository();
-        var existingNestedId = new TableIdentifier("acme", "devices", "addressdto");
+        var existingNestedId = new TableIdentifier("default", "devices", "addressdto");
         repo.Add(new TableMetadata
         {
             Identifier = existingNestedId,
             Table = new Table
             {
-                SourceName = "acme",
+                SourceName = "default",
                 SchemaName = "devices",
                 TableName = "addressdto",
                 DataSourceType = DataSourceType.HttpDeclarative,
@@ -521,10 +521,10 @@ public sealed class OpenApiEntryPointParityTests
             ]));
 
         result.Items.Select(i => i.Name).ShouldBe(["devicedto"]);
-        repo.Peek(new TableIdentifier("acme", "fleet", "devicedto"))!.Table.HttpEndpoint!.PathTemplate.ShouldBe("/api/devices");
-        repo.Peek(new TableIdentifier("acme", "fleet", "devicedto"))!.Table.IsActive.ShouldBeTrue();
-        repo.Peek(new TableIdentifier("acme", "fleet", "addressdto")).ShouldBeNull();
-        repo.Peek(new TableIdentifier("acme", "fleet", "devicestatus")).ShouldBeNull();
+        repo.Peek(new TableIdentifier("default", "fleet", "devicedto"))!.Table.HttpEndpoint!.PathTemplate.ShouldBe("/api/devices");
+        repo.Peek(new TableIdentifier("default", "fleet", "devicedto"))!.Table.IsActive.ShouldBeTrue();
+        repo.Peek(new TableIdentifier("default", "fleet", "addressdto")).ShouldBeNull();
+        repo.Peek(new TableIdentifier("default", "fleet", "devicestatus")).ShouldBeNull();
         result.Warnings.ShouldContain(w => w.Contains("AddressDto", StringComparison.Ordinal));
         result.Warnings.ShouldContain(w => w.Contains("DeviceStatus", StringComparison.Ordinal));
     }

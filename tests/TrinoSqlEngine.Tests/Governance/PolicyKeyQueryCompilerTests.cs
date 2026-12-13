@@ -321,7 +321,7 @@ public sealed class PolicyKeyQueryCompilerTests
 
         var sql = Compile(Request(exists, TargetSqlDialect.PostgreSql, target: EngineEntry())).Sql;
 
-        Assert.Contains("WHERE \"cr\".\"id\" IS NOT NULL AND (\"cr\".\"kind\" = $2 OR \"cr\".\"client_id\" = \"cr\".\"id\")", sql);
+        Assert.Contains("WHERE \"cr\".\"id\" IS NOT NULL AND (\"cr\".\"kind\" = $1 OR \"cr\".\"client_id\" = \"cr\".\"id\")", sql);
     }
 
     [Fact]
@@ -332,7 +332,7 @@ public sealed class PolicyKeyQueryCompilerTests
 
         var sql = Compile(Request(exists, TargetSqlDialect.PostgreSql, target: EngineEntry())).Sql;
 
-        Assert.EndsWith("WHERE \"cr\".\"id\" IS NOT NULL AND \"cr\".\"kind\" = $2 ORDER BY \"cr\".\"id\" ASC LIMIT 2001", sql);
+        Assert.EndsWith("WHERE \"cr\".\"id\" IS NOT NULL AND \"cr\".\"kind\" = $1 ORDER BY \"cr\".\"id\" ASC LIMIT 2001", sql);
     }
 
     [Fact]

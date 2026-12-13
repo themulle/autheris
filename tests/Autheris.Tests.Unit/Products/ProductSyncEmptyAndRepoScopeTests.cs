@@ -235,7 +235,7 @@ public sealed class ProductSyncEmptyAndRepoScopeTests
             auth:
               type: apiKey
               headerName: X-Api-Key
-              secretRef: datasource:tenant-a:_gitsync:crm:api_key
+              secretRef: datasource:default:_gitsync:crm:api_key
             """;
 
         var files = new[]
@@ -272,7 +272,7 @@ public sealed class ProductSyncEmptyAndRepoScopeTests
         var okApply = await ProductEndpoints.SyncAsync(CreateEndpointContext(exactBody), _sync, httpApiSync: httpApiSync);
         StatusOf(okApply).ShouldBe(StatusCodes.Status200OK);
         (await _h.Store.GetProductAsync("sales", "orders_view")).ShouldNotBeNull();
-        tableRepo.Tables.ShouldContainKey(new TableIdentifier("tenant-a", "crm", "customer"));
+        tableRepo.Tables.ShouldContainKey(new TableIdentifier("default", "crm", "customer"));
 
         // Empty commit on mixed endpoint without allowEmpty -> 422
         var emptyBody = JsonSerializer.Serialize(new { commit = Commit2, files = Array.Empty<object>() });

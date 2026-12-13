@@ -16,7 +16,6 @@ using Xunit;
 /// <summary>WP-ARC-B-07: role and domain authorization and the success audit of the OpenAPI ingestion live in the use case.</summary>
 public sealed class OpenApiIngestionUseCaseTests
 {
-
     private static ClaimsPrincipal User(string role) =>
         new(new ClaimsIdentity([new Claim("user_sid", "S-1-5-21-PUB"), new Claim(ClaimTypes.Role, role)], "Test", ClaimTypes.Name, ClaimTypes.Role));
 
@@ -36,7 +35,7 @@ public sealed class OpenApiIngestionUseCaseTests
     {
         var (sut, ingestion, audit) = Create();
 
-        var outcome = await sut.IngestAsync(User("StandardUser"), false, null, null, "{}", "t", CancellationToken.None);
+        var outcome = await sut.IngestAsync(User("StandardUser"), null, null, "{}", "t", CancellationToken.None);
 
         outcome.Kind.ShouldBe(OpenApiIngestionOutcomeKind.Forbidden);
         await ingestion.DidNotReceiveWithAnyArgs().IngestOpenApiJsonAsync(default!, default!, default, default);
@@ -44,26 +43,14 @@ public sealed class OpenApiIngestionUseCaseTests
     }
 
     [Fact]
-    public async Task ForeignDomain_ForNonClusterAdmin_IsForbidden()
+    public async Task Without_domain_both_admin_and_publisher_default_to_the_external_domain()
     {
         var (sut, ingestion, _) = Create();
 
-        var outcome = await sut.IngestAsync(User("SchemaPublisher"), false, "tenant-bravo", null, "{}", "t", CancellationToken.None);
+        await sut.IngestAsync(User("GovernanceAdmin"), null, null, "{}", "t", CancellationToken.None);
+        await sut.IngestAsync(User("SchemaPublisher"), null, null, "{}", "t", CancellationToken.None);
 
-        outcome.Kind.ShouldBe(OpenApiIngestionOutcomeKind.Forbidden);
-        await ingestion.DidNotReceiveWithAnyArgs().IngestOpenApiJsonAsync(default!, default!, default, default);
-    }
-
-    [Fact]
-    public async Task ClusterAdmin_DefaultsToExternalDomain_AndOwnTenantOtherwise()
-    {
-        var (sut, ingestion, _) = Create();
-
-        await sut.IngestAsync(User("GovernanceAdmin"), true, null, null, "{}", "t", CancellationToken.None);
-        await sut.IngestAsync(User("SchemaPublisher"), false, null, null, "{}", "t", CancellationToken.None);
-
-        await ingestion.Received(1).IngestOpenApiJsonAsync("{}", "external", null, Arg.Any<CancellationToken>());
-        await ingestion.Received(1).IngestOpenApiJsonAsync("{}", "tenant-alpha", null, Arg.Any<CancellationToken>());
+        await ingestion.Received(2).IngestOpenApiJsonAsync("{}", "external", null, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -72,11 +59,11 @@ public sealed class OpenApiIngestionUseCaseTests
         var (sut, _, audit) = Create();
         using var cts = new CancellationTokenSource();
 
-        var outcome = await sut.IngestAsync(User("SchemaPublisher"), false, "tenant-alpha", "https://x", "{}", "trace-1", cts.Token);
+        var outcome = await sut.IngestAsync(User("SchemaPublisher"), "external", "https://x", "{}", "trace-1", cts.Token);
 
         outcome.Kind.ShouldBe(OpenApiIngestionOutcomeKind.Ingested);
         await audit.Received(1).RecordRequiredAsync(
-            Arg.Is<AuditLogEntry>(e => e.EventType == "OPENAPI_CATALOG_INGESTED" && e.TraceId == "trace-1" && e.TargetTable == "tenant-alpha" && e.Decision == "ALLOW"),
+            Arg.Is<AuditLogEntry>(e => e.EventType == "OPENAPI_CATALOG_INGESTED" && e.TraceId == "trace-1" && e.TargetTable == "external" && e.Decision == "ALLOW"),
             Arg.Is<CancellationToken>(t => !t.CanBeCanceled));
     }
 
@@ -85,7 +72,7 @@ public sealed class OpenApiIngestionUseCaseTests
     {
         var (sut, _, audit) = Create(new OpenApiIngestionResult(false, "", 0, 0, [], [], "bad"));
 
-        var outcome = await sut.IngestAsync(User("SchemaPublisher"), false, null, null, "{}", "t", CancellationToken.None);
+        var outcome = await sut.IngestAsync(User("SchemaPublisher"), null, null, "{}", "t", CancellationToken.None);
 
         outcome.Kind.ShouldBe(OpenApiIngestionOutcomeKind.Rejected);
         outcome.Result!.ErrorMessage.ShouldBe("bad");
@@ -93,15 +80,14 @@ public sealed class OpenApiIngestionUseCaseTests
     }
 
     [Fact]
-    public void IsAuthorized_RejectsForeignDomain_ButAcceptsTrimmedOwnDomain()
+    public void IsAuthorized_AcceptsAnyDomainForAPublisher_AndRefusesOtherRoles()
     {
         var (sut, _, _) = Create();
         var publisher = User("SchemaPublisher");
 
-        sut.IsAuthorized(publisher, false, "tenant-bravo").ShouldBeFalse();
-        sut.IsAuthorized(publisher, false, "  TENANT-ALPHA ").ShouldBeTrue();
-        sut.IsAuthorized(publisher, true, "tenant-bravo").ShouldBeTrue();
-        sut.IsAuthorized(User("StandardUser"), true, null).ShouldBeFalse();
+        sut.IsAuthorized(publisher, "  EXTERNAL ").ShouldBeTrue();
+        sut.IsAuthorized(publisher, "sales").ShouldBeTrue();
+        sut.IsAuthorized(User("StandardUser"), null).ShouldBeFalse();
         sut.HasPublishRole(User("StandardUser")).ShouldBeFalse();
         sut.HasPublishRole(publisher).ShouldBeTrue();
     }

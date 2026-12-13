@@ -47,6 +47,7 @@ public sealed class RowLevelSecurityAfterTenantRemovalTests
         Identifier = Orders,
         Table = new Table
         {
+            SourceName = DataSource,
             TableName = "orders",
             SchemaName = "public",
             SourceType = "PostgreSql",
@@ -104,7 +105,8 @@ public sealed class RowLevelSecurityAfterTenantRemovalTests
             Metadata = new InMemoryTableMetadataRepository(OrdersMeta());
             Consents = new InMemoryConsentRepository(RegionConsent());
             Resolution = new ConsentResolutionService();
-            DecisionPoint = new AccessDecisionPoint(Options, Resolution, Consents, new InMemoryConsentCacheService());
+            DecisionPoint = new AccessDecisionPoint(
+                Options, Resolution, Consents, new InMemoryConsentCacheService(), typedPolicies: global::Autheris.Tests.Unit.GovernedTestSupport.TypedPolicies(Options));
         }
 
         public IOptions<GatewayOptions> Options { get; }
@@ -209,9 +211,7 @@ public sealed class RowLevelSecurityAfterTenantRemovalTests
     [InlineData("mcp-query-dataset")]
     public async Task RowLevelSecurity_PerTableRowFilter_StillEnforcedAfterTenantRemoval(string channel)
     {
-        CompiledSql compiled;
-        try { compiled = await CompileThroughChannelAsync(channel); }
-        catch (Autheris.Application.Sql.WebSqlPolicyException ex) { throw new InvalidOperationException("DBG deny=" + ex.AuditDenyCode + " reason=" + ex.AuditPolicyReason, ex); }
+        var compiled = await CompileThroughChannelAsync(channel);
 
         // The consent row filter is part of the compiled statement exactly once, with its value bound as a policy parameter.
         compiled.Parameters.Count(p => p.Origin == ParameterOrigin.Policy && Equals(p.Value, AllowedRegion))

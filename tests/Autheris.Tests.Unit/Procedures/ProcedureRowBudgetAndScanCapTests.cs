@@ -674,7 +674,6 @@ public class ProcedureRowBudgetAndScanCapTests
     [InlineData("parameters:\n  - name: limit\n    type: int\n    required: false")]
     [InlineData("parameters:\n  - name: Limit\n    type: int")]
     [InlineData("parameters:\n  - name: LIMIT\n    type: nvarchar(10)\n    required: false")]
-    [InlineData("context:\n  tenant_id: limit")]
     [InlineData("context:\n  user_sid: Limit")]
     [InlineData("context:\n  purpose: LIMIT")]
     [Trait("Category", "Security")]
@@ -690,8 +689,8 @@ public class ProcedureRowBudgetAndScanCapTests
     [Theory]
     [InlineData("parameters:\n  - name: limit\n    type: int")]
     [InlineData("parameters:\n  - name: '@Limit'\n    type: int")]
-    [InlineData("parameters:\n  - name: LIMIT\n    context: tenant_id")]
-    [InlineData("context:\n  tenant_id: '@limit'")]
+    [InlineData("parameters:\n  - name: LIMIT\n    context: user_sid")]
+    [InlineData("context:\n  user_sid: '@limit'")]
     [Trait("Category", "Security")]
     public void T_PROC152I2_10_Parser_Yaml_ParameterNamedLimit_Rejected(string fragment)
     {

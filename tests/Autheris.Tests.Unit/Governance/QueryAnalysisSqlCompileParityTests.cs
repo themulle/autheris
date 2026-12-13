@@ -270,20 +270,6 @@ public sealed class QueryAnalysisSqlCompileParityTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task Simulation_TargetInOtherTenant_Rejected()
-    {
-        var check = new FakeCompileParityCheck();
-        var h = new SqlCompileParityHarness(check, SqlCompileParityHarness.AllowConsent());
-        var caller = SqlCompileParityHarness.Caller(roles: "governance:simulate");
-        var target = QueryAnalysisService.CreateSimulatedTargetPrincipal("S-1-TARGET", null);
-
-        await Should.ThrowAsync<UnauthorizedAccessException>(() => h.AnalyzeAsync("SELECT id FROM demo.main.t", caller, target));
-
-        check.Calls.ShouldBe(0);
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
     public async Task CompileRejection_WritesOnlyQueryAnalysisEvaluatedAudit()
     {
         var h = Create();

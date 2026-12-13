@@ -170,7 +170,7 @@ public sealed class ProductDecisionTests
     }
 
     [Fact]
-    public async Task Product_catalog_object_uses_tenant_scoped_identity()
+    public async Task Product_catalog_object_uses_the_domain_scoped_identity()
     {
         var product = await CreateProductAsync();
         var schema = Autheris.Application.Catalog.Semantic.SemanticVirtualTables.DomainSchema();
@@ -180,15 +180,9 @@ public sealed class ProductDecisionTests
         ProductSource.TryParse(product.Identifier, out var parsedSchema, out var parsedName).ShouldBeTrue();
         (parsedSchema, parsedName).ShouldBe(("sales", "orders_view"));
 
-        // another tenant, the bare legacy form and a wrong domain name no product
-        ProductSource.TryParse(product.Identifier, out _, out _).ShouldBeFalse();
+        // the bare legacy form and a wrong domain name no product
         ProductSource.TryParse(new TableIdentifier("products", "sales", "orders_view"), out _, out _).ShouldBeFalse();
         ProductSource.TryParse(product.Identifier with { Domain = "erp" }, out _, out _).ShouldBeFalse();
-
-        // a grant addressed at another tenant's product identity never opens this product
-        var foreign = ProductSource.ObjectOf("sales", "orders_view");
-        var pdp = Pdp(Grant(foreign, ConsentEffect.Allow, Rule("id", ColumnAccessLevel.Clear)));
-        (await Decide(pdp, product with { Identifier = foreign })).IsAllowed.ShouldBeFalse();
     }
 
     [Fact]

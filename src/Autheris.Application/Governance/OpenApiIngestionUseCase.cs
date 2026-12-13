@@ -29,12 +29,11 @@ public sealed class OpenApiIngestionUseCase(IOpenApiIngestionService ingestionSe
         Roles.HasGovernanceAdminRole(user) ||
         Roles.HasAnyRole(user, new[] { GatewayRole.GovernanceAdmin, GatewayRole.SchemaPublisher });
 
-    public bool IsAuthorized(ClaimsPrincipal user, bool isClusterAdmin, string? domain) =>
-        TryResolveDomain(user, isClusterAdmin, domain, out _);
+    public bool IsAuthorized(ClaimsPrincipal user, string? domain) =>
+        TryResolveDomain(user, domain, out _);
 
     public async Task<OpenApiIngestionOutcome> IngestAsync(
         ClaimsPrincipal user,
-        bool isClusterAdmin,
         string? domain,
         string? baseUrl,
         string json,
@@ -44,7 +43,7 @@ public sealed class OpenApiIngestionUseCase(IOpenApiIngestionService ingestionSe
         ArgumentNullException.ThrowIfNull(user);
         ArgumentNullException.ThrowIfNull(json);
 
-        if (!TryResolveDomain(user, isClusterAdmin, domain, out var resolvedDomain))
+        if (!TryResolveDomain(user, domain, out var resolvedDomain))
         {
             return new OpenApiIngestionOutcome(OpenApiIngestionOutcomeKind.Forbidden);
         }
@@ -77,7 +76,7 @@ public sealed class OpenApiIngestionUseCase(IOpenApiIngestionService ingestionSe
         return new OpenApiIngestionOutcome(OpenApiIngestionOutcomeKind.Ingested, result);
     }
 
-    private static bool TryResolveDomain(ClaimsPrincipal user, bool isClusterAdmin, string? domain, out string resolved)
+    private static bool TryResolveDomain(ClaimsPrincipal user, string? domain, out string resolved)
     {
         resolved = string.Empty;
         if (!HasRole(user))
@@ -87,13 +86,7 @@ public sealed class OpenApiIngestionUseCase(IOpenApiIngestionService ingestionSe
 
         if (!string.IsNullOrWhiteSpace(domain))
         {
-            var requestedDomain = domain.Trim();
-            if (!isClusterAdmin && !string.Equals(requestedDomain, DefaultDomain, StringComparison.OrdinalIgnoreCase))
-            {
-                return false;
-            }
-
-            resolved = requestedDomain;
+            resolved = domain.Trim();
             return true;
         }
 

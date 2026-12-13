@@ -108,21 +108,6 @@ public sealed class QueryAnalysisHiddenEqualsUnknownTests
     }
 
     [Fact]
-    public async Task ForeignFullProductName_StaysUnknown()
-    {
-        var foreign = Product();
-        var service = new QueryAnalysisService(Wp0.Tables(foreign), Wp0.Consents(Wp0.Allow(foreign.Identifier, Caller, "id")));
-        var user = Wp0.User(Caller);
-
-        var full = await service.AnalyzeQueriesAsync([QueryAnalysisItem.FromSql($"SELECT id FROM {foreign.Identifier}", name: "q")], user);
-        var shortForm = await service.AnalyzeQueriesAsync([QueryAnalysisItem.FromSql("SELECT id FROM products.sales.orders", name: "q")], user);
-
-        full.ValidationReport.Diagnostics.ShouldContain(d => d.Code == QueryDiagnosticCodes.UnknownTable);
-        shortForm.ValidationReport.Diagnostics.ShouldContain(d => d.Code == QueryDiagnosticCodes.UnknownTable);
-        full.AccessRequirements.MissingConsents.ShouldBeEmpty();
-    }
-
-    [Fact]
     public async Task AnalyzeQuery_HiddenAndMissing_AnswerByteIdentical()
     {
         const string args = """{"sql":"SELECT id, salary FROM hr.dbo.payroll WHERE id = 1"}""";

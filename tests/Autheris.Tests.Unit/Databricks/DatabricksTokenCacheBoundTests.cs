@@ -83,37 +83,39 @@ public sealed class DatabricksTokenCacheBoundTests
     }
 
     [Fact]
-    public void CacheKey_IncludesTenantModeAndPrincipal()
+    public void CacheKey_IncludesModeAndPrincipal()
     {
         var key1 = DatabricksTokenCache.BuildKey("adb.corp.net", DatabricksAuthMode.Pat, "pat-1", null);
-        var key2 = DatabricksTokenCache.BuildKey("adb.corp.net", DatabricksAuthMode.Pat, "pat-1", null);
-        var key3 = DatabricksTokenCache.BuildKey("adb.corp.net", DatabricksAuthMode.OAuthM2M, "pat-1", null);
-        var key4 = DatabricksTokenCache.BuildKey("adb.corp.net", DatabricksAuthMode.Pat, "pat-2", null);
+        var key2 = DatabricksTokenCache.BuildKey("adb.corp.net", DatabricksAuthMode.OAuthM2M, "pat-1", null);
+        var key3 = DatabricksTokenCache.BuildKey("adb.corp.net", DatabricksAuthMode.Pat, "pat-2", null);
 
         key1.ShouldNotBe(key2);
         key1.ShouldNotBe(key3);
-        key1.ShouldNotBe(key4);
-        key1.ShouldContain("tenant-a");
         key1.ShouldContain("Pat");
         key1.ShouldContain("pat-1");
     }
 
     [Fact]
-    public void Evict_PerDataSourceAndTenant_OnlyEvictsMatchingGroup()
+    public void Evict_PerDataSourceAndPrincipal_OnlyEvictsMatchingEntries()
     {
         using var cache = new DatabricksTokenCache(maxEntries: 100);
         var exp = DateTimeOffset.UtcNow.AddHours(1);
         cache.Set("dbx1", DatabricksAuthMode.Pat, "p1", null, "tok-a", exp);
-        cache.Set("dbx1", DatabricksAuthMode.Pat, "p1", null, "tok-b", exp);
+        cache.Set("dbx1", DatabricksAuthMode.Pat, "p2", null, "tok-b", exp);
         cache.Set("dbx2", DatabricksAuthMode.Pat, "p1", null, "tok-c", exp);
 
-        cache.Evict("dbx1", "tenant-a");
+        cache.Evict("dbx1", "p1");
 
         cache.TryGet("dbx1", DatabricksAuthMode.Pat, "p1", null, DateTimeOffset.UtcNow, out _).ShouldBeFalse();
-        cache.TryGet("dbx1", DatabricksAuthMode.Pat, "p1", null, DateTimeOffset.UtcNow, out var tokB).ShouldBeTrue();
+        cache.TryGet("dbx1", DatabricksAuthMode.Pat, "p2", null, DateTimeOffset.UtcNow, out var tokB).ShouldBeTrue();
         tokB.ShouldBe("tok-b");
         cache.TryGet("dbx2", DatabricksAuthMode.Pat, "p1", null, DateTimeOffset.UtcNow, out var tokC).ShouldBeTrue();
         tokC.ShouldBe("tok-c");
+
+        cache.Evict("dbx1");
+
+        cache.TryGet("dbx1", DatabricksAuthMode.Pat, "p2", null, DateTimeOffset.UtcNow, out _).ShouldBeFalse();
+        cache.TryGet("dbx2", DatabricksAuthMode.Pat, "p1", null, DateTimeOffset.UtcNow, out _).ShouldBeTrue();
     }
 
     [Fact]
@@ -135,7 +137,7 @@ public sealed class DatabricksTokenCacheBoundTests
         cache.TryGet("adb.corp.net", DatabricksAuthMode.OAuthM2M, "client-1", "hash-1", fakeTime.GetUtcNow(), out var liveToken).ShouldBeTrue();
         liveToken.ShouldBe("token-v2");
 
-        cache.Evict("adb.corp.net", "tenant-a");
+        cache.Evict("adb.corp.net");
 
         cache.TryGet("adb.corp.net", DatabricksAuthMode.OAuthM2M, "client-1", "hash-1", fakeTime.GetUtcNow(), out _).ShouldBeFalse();
         cache.EntryCount.ShouldBe(0);

@@ -91,10 +91,9 @@ internal static class SecurityRegressionCatalog
             Array.Empty<string>(), new[] { "Autheris.Tests.Unit/Sql/WebSqlParserGatewaySecurityTests.cs" }),
 
         // ---- SQL: the SQL review series -----------------------------------------------------------------------------------------
-        new("SQL-1", LegacyIdKind.Compiler, "bracket lexer differential (SQL Server, SQLite) and DML on the tenant column",
-            T(nameof(AstSecurityRegressionTests.SQL1_BracketsAndBracketLiterals_AreRejected),
-              nameof(AstSecurityRegressionTests.SQL1_TenantColumnOfTheCatalog_CannotBeUpdated_AndAnInsertMustCarryTheBoundTenant)),
-            new[] { "TrinoSqlEngine.Tests/Sql1BracketLexerDifferentialTests.cs", "Autheris.Tests.Unit/Security/SecurityReviewRemediationCoverageTests.cs" }),
+        new("SQL-1", LegacyIdKind.Compiler, "bracket lexer differential (SQL Server, SQLite)",
+            T(nameof(AstSecurityRegressionTests.SQL1_BracketsAndBracketLiterals_AreRejected)),
+            new[] { "TrinoSqlEngine.Tests/Sql1BracketLexerDifferentialTests.cs" }),
         new("SQL-2", LegacyIdKind.Compiler, "two spellings of one table must not share or overwrite a policy",
             T(nameof(AstSecurityRegressionTests.SQL2_TwoSpellingsOfOneTable_AreBothSecured_NeverOnePolicyForTwoRelations)),
             new[] { "Autheris.Tests.Unit/Security/WebSqlCaseCollisionSql2Tests.cs" }),
@@ -211,13 +210,13 @@ internal static class SecurityRegressionCatalog
     /// <summary>The Phase 3 findings: which work packages own them and what already guards them on this branch.</summary>
     public static IReadOnlyList<Phase3Entry> Phase3 { get; } = new Phase3Entry[]
     {
-        new("SEC-ADG-01", "plan cache key, tenant/policy values rebound", new[] { "WP-A8", "WP-X1", "WP-B5" },
-            new[] { "TrinoSqlEngine.Tests/Compiler/CompileApiTests.cs::SEC-ADG-01", "TrinoSqlEngine.Tests/Security/SecurityProbes.cs::Cache_Rebinds_TenantValueOfTheCurrentRequest" }),
+        new("SEC-ADG-01", "plan cache key, policy values rebound", new[] { "WP-A8", "WP-X1", "WP-B5" },
+            new[] { "TrinoSqlEngine.Tests/Compiler/CompileApiTests.cs::SEC-ADG-01", "TrinoSqlEngine.Tests/Compiler/CompiledSqlTemplateRuleTests.cs::Rebind_UsesTheCurrentPolicyValues_NotTheOnesOfTheCreatingRequest" }),
         new("SEC-ADG-02", "consumers of the string producers (G10)", new[] { "WP-D1", "WP-D2", "WP-B5", "WP-E2", "WP-X1" }, new[] { "Autheris.Tests.SqlCompilerGate/Parity/ConsumerParityTests.cs::SEC-ADG-02", "Autheris.Tests.SqlCompilerGate/Parity/DuplicateParameterTests.cs::SEC-ADG-02", "Autheris.Tests.SqlCompilerGate/Parity/RendererInvariantTests.cs::SEC-ADG-02", "Autheris.Tests.Architecture/GovernancePolicyArchitectureTests.cs::SEC-ADG-02" }),
         new("SEC-ADG-03", "Oracle BindByName", new[] { "WP-F1", "WP-F3", "WP-F4" },
             new[] { "TrinoSqlEngine.Tests/Compiler/OracleGeneratorTests.cs::SEC-ADG-03", "TrinoSqlEngine.Tests/Security/SecurityProbes.cs::Binder_Oracle_EnablesAndVerifiesBindByName" }),
-        new("SEC-ADG-04", "byte-exact tenant comparison", new[] { "WP-A1", "WP-D1", "WP-F2", "WP-C1", "WP-B5" },
-            new[] { "TrinoSqlEngine.Tests/Compiler/TenantPredicateStructureTests.cs::TenantPredicateFactory", "TrinoSqlEngine.Tests/Security/SecurityProbes.cs::TenantComparison_IsByteExact" }),
+        new("SEC-ADG-04", "byte-exact string comparison (the INSERT check option of a row policy)", new[] { "WP-A1", "WP-D1", "WP-F2", "WP-C1", "WP-B5" },
+            new[] { "TrinoSqlEngine.Tests/Compiler/InsertCheckPolicyAndAnnotatorTests.cs::Rewrite_StringEquality_BecomesTheByteExactComparison_InParentheses", "TrinoSqlEngine.Tests/Compiler/DmlCoverageTests.cs::Insert_CheckOption_WithAStringComparedOtherwiseThanByteExact_IsRejectedByTheVerifier" }),
         new("SEC-ADG-05", "compile DoS: depth, stack, time", new[] { "WP-A2", "WP-A4", "WP-A8" },
             new[] { "TrinoSqlEngine.Tests/Compiler/CompileApiTests.cs::SEC-ADG-05", "TrinoSqlEngine.Tests/Security/SecurityProbes.cs::ExecutionStack_Exhaustion_FailsClosed" }),
         new("SEC-ADG-06", "check option for policy-referenced columns", new[] { "WP-A7" },
@@ -229,8 +228,8 @@ internal static class SecurityRegressionCatalog
         new("SEC-ADG-09", "Databricks REST client SSRF controls", new[] { "WP-C3", "WP-C5" }, new[] { "Autheris.Tests.Unit/Databricks/DatabricksStartupValidationTests.cs::SEC-ADG-09", "Autheris.Tests.SqlCompilerGate/WorkflowPolicyTests.cs::SEC-ADG-09" }),
         new("SEC-ADG-10", "${...} variable substitution", new[] { "WP-C1", "WP-C4" },
             new[] { "TrinoSqlEngine.Tests/Compiler/DatabricksGeneratorTests.cs::Databricks_IdentifierWithDollarOrBrace_Rejected", "TrinoSqlEngine.Tests/Compiler/CompileLimitsTests.cs::Databricks_VariableSubstitutionGuard_IsForcedEvenWhenTheCallerPassesNone" }),
-        new("SEC-ADG-11", "policy subqueries are tenant-scoped", new[] { "WP-A5", "WP-D3" },
-            new[] { "TrinoSqlEngine.Tests/Compiler/PolicyExpressionParserTests.cs::SEC-ADG-11", "TrinoSqlEngine.Tests/Security/SecurityProbes.cs::PolicySubquery" }),
+        new("SEC-ADG-11", "policy subqueries are one level deep", new[] { "WP-A5", "WP-D3" },
+            new[] { "TrinoSqlEngine.Tests/Compiler/PolicyExpressionParserTests.cs::SEC-ADG-11", "TrinoSqlEngine.Tests/Compiler/SecurityCoverageVerifierMutationTests.cs::PolicySubqueryPredicate_ContainingASelect_IsRejectedAsNested" }),
         new("SEC-ADG-12", "policy value producers (inline consent values)", new[] { "WP-D1" }, new[] { "Autheris.Tests.Architecture/RowPolicyArchitectureTests.cs::SEC-ADG-12" }),
         new("SEC-ADG-13", "CI gate sufficiency (mutants per PR, flake policy, cache poisoning)", new[] { "WP-B3", "WP-B4", "WP-B5", "WP-E2", "WP-E3", "WP-X1" },
             new[] { "TrinoSqlEngine.Tests/Security/SecurityMutantGateTests.cs::Mutant_IsKilled", "TrinoSqlEngine.Tests/Security/SecurityTestPolicyTests.cs::SecurityTests_AreNeverRetried" }),

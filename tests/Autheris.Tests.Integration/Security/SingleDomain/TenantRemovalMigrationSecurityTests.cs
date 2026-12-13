@@ -1,4 +1,4 @@
-namespace Autheris.Tests.Unit.Security.SingleDomain;
+namespace Autheris.Tests.Integration.Security.SingleDomain;
 
 using System;
 using System.Threading;

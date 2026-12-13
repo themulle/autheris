@@ -472,12 +472,6 @@ public sealed class ViewLoadTests
     }
 
     [Fact]
-    public void The_cache_key_is_tenant_scoped()
-    {
-        ProductSource.CacheKey("sales", "v").ShouldNotBe(ProductSource.CacheKey("sales", "v"));
-    }
-
-    [Fact]
     public async Task A_procedure_or_retired_product_is_never_loaded()
     {
         var product = await CreateAsync();

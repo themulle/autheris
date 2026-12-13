@@ -99,11 +99,9 @@ public sealed class ProductProcedureTableSetTests
 
         var withProduct = DiscoveryProcedureResolver.FilterEligible([registered!], [Meta(productObject)]);
         var baseOnly = DiscoveryProcedureResolver.FilterEligible([registered!], [Meta(Plain)]);
-        var noTenant = DiscoveryProcedureResolver.FilterEligible([registered!], [Meta(productObject)]);
 
         withProduct.ShouldHaveSingleItem().GovernedTables.Select(t => t.Identifier).ShouldBe([productObject]);
         baseOnly.ShouldBeEmpty("the base table is not the governed object of a product procedure");
-        noTenant.ShouldBeEmpty("an unresolved tenant fails closed");
     }
 
     [Fact]

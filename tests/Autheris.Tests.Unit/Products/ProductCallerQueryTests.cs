@@ -235,19 +235,7 @@ public sealed class ProductCallerQueryTests : IDisposable
     }
 
     [Fact]
-    public async Task A_product_of_another_tenant_is_never_staged()
-    {
-        var (product, loader) = await LoadedProductAsync();
-        var table = ProductCatalogProjector.Project(product, _time.GetUtcNow(), _time.GetUtcNow());
-        var decision = TableAccessDecision.Allowed(ProductObject, new Dictionary<string, ColumnAccessLevel> { ["id"] = ColumnAccessLevel.Clear }, hasUnconstrainedColumnAllow: true);
-        var (service, _) = Staging(loader);
-
-        await Should.ThrowAsync<ProductLoadException>(() =>
-            service.StageAsync([Request(table, decision)], new System.Security.Claims.ClaimsPrincipal(), Budget));
-    }
-
-    [Fact]
-    public async Task Router_stages_a_single_product_table_and_denies_a_foreign_one()
+    public async Task Router_stages_a_single_product_table_and_denies_dml()
     {
         var (product, _) = await LoadedProductAsync();
         var table = ProductCatalogProjector.Project(product, _time.GetUtcNow(), _time.GetUtcNow());
@@ -262,7 +250,6 @@ public sealed class ProductCallerQueryTests : IDisposable
 
         decision.SourceClass.ShouldBe(QuerySourceClass.CrossSource);
         decision.Tables.Single().EffectiveDataSource.ShouldBe(ProductSource.Name);
-        await Should.ThrowAsync<WebSqlTableDeniedException>(() => router.RouteAsync(query, null, isDml: false));
         await Should.ThrowAsync<WebSqlPolicyException>(() => router.RouteAsync(query, null, isDml: true));
     }
 

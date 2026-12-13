@@ -231,19 +231,6 @@ public sealed class SqlTableReadExecutorTests
     }
 
     [Fact]
-    public async Task Execute_InvalidTenantClaim_ThrowsForbidden()
-    {
-        var (executor, _) = Create();
-        var context = new DataSourceExecutionContext(
-            "shop", Metadata(), new ClaimsPrincipal(new ClaimsIdentity([new Claim("tenant_id", "bad tenant; --")], "Test")),
-            Decision(), new Dictionary<string, object?>(), ["id"]);
-
-        var ex = await Should.ThrowAsync<GatewayForbiddenException>(() => executor.ExecuteAsync(context));
-
-        ex.Message.ShouldBe("Invalid tenant identity.");
-    }
-
-    [Fact]
     public void NormalizeReadValue_BinaryDatesAndTimes_UseInvariantRepresentations()
     {
         SqlTableReadExecutor.NormalizeReadValue(new byte[] { 1, 2, 3 }, "data").ShouldBe(Convert.ToBase64String([1, 2, 3]));

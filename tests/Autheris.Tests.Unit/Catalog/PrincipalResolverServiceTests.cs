@@ -119,31 +119,4 @@ public sealed class PrincipalResolverServiceTests
         results[0].DisplayName.ShouldBe("philipp");
         results[0].ExactMatch.ShouldBeFalse();
     }
-
-    [Fact]
-    public async Task ResolvePrincipalAsync_CrossTenantIsolation_OnlyReturnsPrincipalsInCallerTenant()
-    {
-        var users = new List<BasicAuthUserConfig>
-        {
-            new()
-            {
-                Username = "david",
-                Sid = "S-1-5-21-david-a"            },
-            new()
-            {
-                Username = "david",
-                Sid = "S-1-5-21-david-b"            }
-        };
-
-        var service = CreateService(users);
-        var context = new RequestContext(new Sid("user:admin"));
-
-        // Act
-        var results = await service.ResolvePrincipalAsync("david", context);
-
-        // Assert
-        results.ShouldNotBeNull();
-        results.Count.ShouldBe(1);
-        results[0].Sid.ShouldBe("S-1-5-21-david-a");
-    }
 }

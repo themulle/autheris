@@ -28,7 +28,6 @@ public sealed class DbtModuleAbsentTests : IClassFixture<DbtModuleAbsentTests.Ho
             builder.UseEnvironment("Development");
             builder.UseSetting("Gateway:Authentication:EnableTestAuthHandler", "true");
             GovernanceTestDatabase.Apply(builder, "DbtAbsent");
-            builder.UseSetting("Gateway:Tenancy:DefaultTenantId", "tenant-1");
         }
     }
 

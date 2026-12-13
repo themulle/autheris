@@ -42,7 +42,6 @@ public sealed class DatasetDefinitionSourceTypeSelfHealTests : IClassFixture<Dat
                 ["Gateway:Authentication:EnableTestAuthHandler"] = "true",
                 ["Gateway:GovernanceDb:Provider"] = "PostgreSql",
                 ["Gateway:GovernanceDb:ConnectionString"] = GovernanceConnectionString,
-                ["Gateway:Tenancy:DefaultTenantId"] = "default",
                 ["Gateway:DataSources:Connections:kostentransparenz_dbx:Provider"] = "Databricks",
                 ["Gateway:DataSources:Allowlist:0"] = "kostentransparenz_dbx",
                 ["Gateway:DataSources:Connections:kostentransparenz_dbx:Databricks:Host"] = "adb-123.azuredatabricks.net",

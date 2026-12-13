@@ -53,7 +53,6 @@ public sealed class InternalAudienceTokenTests : IClassFixture<InternalAudienceT
             {
                 ["Gateway:GovernanceDb:Provider"] = "PostgreSql",
                 ["Gateway:GovernanceDb:ConnectionString"] = GovernanceTestDatabase.Create("InternalAudienceTokenTests"),
-                ["Gateway:Tenancy:DefaultTenantId"] = "t1",
                 ["Gateway:Governance:AccessPolicy:Internal:TrustedIssuerTenantIds:0"] = EntraTenantId,
                 ["Gateway:Governance:AccessPolicy:Internal:RequireMemberIndicator"] = "true",
                 ["Authentication:Realms:Realms:entra-workforce:Kind"] = "EntraWorkforce",

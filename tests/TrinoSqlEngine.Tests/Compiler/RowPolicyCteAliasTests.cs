@@ -18,8 +18,9 @@ public class RowPolicyCteAliasTests
 
     private static CompileRequest Request(TargetSqlDialect dialect)
     {
+        // Orders carries the row policy "Region = 'EU'", so the row-policy guards judge every statement over it
         var rowFilters = new DictPolicyProvider();
-        rowFilters.NoPolicy.Add(Orders);
+        rowFilters.Predicates[Orders] = ClientListHarness.OrdersRegionPolicy();
         rowFilters.NoPolicy.Add(Lookup);
         return new CompileRequest
         {

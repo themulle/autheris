@@ -291,7 +291,7 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
 
         // Sample rows are stored rows of the whole table and cannot be row filtered: a caller who reads only part of the rows, or whose
         // row scope cannot be determined, gets the same answer as for a table without samples.
-        if (decision is not null && DiscoveryAccessMapper.IsRowRestrictedOrUndetermined(table, decision))
+        if (decision is not null && DiscoveryAccessMapper.IsRowRestrictedOrUndetermined(decision))
         {
             return new DiscoverySamplesReadResult(DiscoveryArtifactOutcome.Ok, unavailablePayload);
         }
@@ -340,7 +340,7 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
             }
 
             var serveImport = (policy?.ServeImportSamples ?? true) &&
-                !(policy?.QuarantineSuspectedPiiSamples == CatalogPiiDetector.JsonHasSuspectedPii(importArtifact.SamplesJson));
+                !(policy?.QuarantineSuspectedPiiSamples == true && CatalogPiiDetector.JsonHasSuspectedPii(importArtifact.SamplesJson));
 
             // A caller without an allowed decision carries no row state, so the import preview (unfiltered rows of the whole table) is
             // offered only when the table's configuration restricts no reader's rows; otherwise, or when that cannot be determined, none.

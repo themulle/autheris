@@ -34,20 +34,8 @@ public sealed class GrantListServiceViewResolutionTests
         (await ResolveAsync(new GrantListHarness(), Caller(Context(role: "TenantAdmin")))).View.ShouldBe(GrantListView.Admin);
 
     [Fact]
-    public async Task Canonical_cluster_admin_resolves_admin_view() =>
-        (await ResolveAsync(new GrantListHarness(), Caller(clusterAdmin: true))).View.ShouldBe(GrantListView.Admin);
-
-    [Fact]
-    public async Task Admin_view_requires_canonical_role_not_claim_header()
-    {
-        // A tenant selected by header and a "ClusterAdmin" tenant-scope role string confer nothing without the canonical flag or a real role.
-        var context = Context() with
-        {
-            Roles = new HashSet<string>(["ClusterAdmin"], StringComparer.OrdinalIgnoreCase)
-        };
-
-        (await ResolveAsync(new GrantListHarness(), Caller(context))).View.ShouldBe(GrantListView.Self);
-    }
+    public async Task Gateway_admin_resolves_admin_view() =>
+        (await ResolveAsync(new GrantListHarness(), Caller(Context(role: "GatewayAdmin")))).View.ShouldBe(GrantListView.Admin);
 
     [Fact]
     public async Task Auditor_resolves_auditor_view() =>

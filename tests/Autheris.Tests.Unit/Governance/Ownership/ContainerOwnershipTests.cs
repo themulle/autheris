@@ -413,18 +413,6 @@ Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, 
     }
 
     [Fact]
-    public async Task GroupNameLookup_UsesOwnerTenant()
-    {
-        var groups = GroupsOf();
-        var (sut, _) = await ProductSetupAsync(ProductGroup, groups, new StubDomains());
-
-        await sut.GetDataOwnersForTableAsync(Orders);
-
-        await groups.Received(1).GetGroupDisplayNameBySidAsync(ProductGroup, Arg.Any<CancellationToken>());
-        await groups.DidNotReceive().GetGroupDisplayNameBySidAsync(Arg.Any<Sid>(), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
     public async Task ProductWithoutOwnerGroup_DoesNotFallBackToDomainOwner()
     {
         var (sut, _) = await ProductSetupAsync(null, GroupsOf(), new StubDomains { Container = Assigned(OwnerGroup) });

@@ -39,7 +39,6 @@ public sealed class ForwardAuthGovernanceEndpointTests : IClassFixture<ForwardAu
                 builder.UseSetting("Gateway:GovernanceDb:Provider", "PostgreSql");
                 builder.UseSetting("Gateway:GovernanceDb:ConnectionString", connectionString);
                 builder.UseSetting("Gateway:RateLimiting:PreAuthIpRateLimit:PermitLimit", "1000");
-                builder.UseSetting("Gateway:Tenancy:DefaultTenantId", TenantA);
                 builder.UseSetting("Gateway:Authentication:Mode", "Upstream");
                 builder.UseSetting("Gateway:Authentication:ForwardAuth:Enabled", "true");
                 builder.UseSetting("Gateway:Authentication:ForwardAuth:RequireTrustedProxy", "true");

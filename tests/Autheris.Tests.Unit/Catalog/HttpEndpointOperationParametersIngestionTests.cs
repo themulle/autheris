@@ -209,7 +209,7 @@ public sealed class HttpEndpointOperationParametersIngestionTests
             [new HttpApiSyncFile("apis/jobs.api.yaml", yaml), new HttpApiSyncFile("apis/jobs.openapi.json", openApi)]));
         create.Count(HttpApiSyncAction.Create).ShouldBe(1);
 
-        var stored = await repo.GetTableMetadataAsync(new TableIdentifier("acme", "jobs", "task"));
+        var stored = await repo.GetTableMetadataAsync(new TableIdentifier("default", "jobs", "task"));
         stored!.Table.HttpEndpoint!.Parameters.Select(static p => p.Name).ShouldBe(["jobId", "status"]);
 
         var updatedSpec = openApi.Replace("\"status\", \"in\": \"query\"", "\"priority\", \"in\": \"query\"", StringComparison.Ordinal);
@@ -217,7 +217,7 @@ public sealed class HttpEndpointOperationParametersIngestionTests
             [new HttpApiSyncFile("apis/jobs.api.yaml", yaml), new HttpApiSyncFile("apis/jobs.openapi.json", updatedSpec)]));
         update.Items.Single().Action.ShouldBe(HttpApiSyncAction.Update);
 
-        var updatedStored = await repo.GetTableMetadataAsync(new TableIdentifier("acme", "jobs", "task"));
+        var updatedStored = await repo.GetTableMetadataAsync(new TableIdentifier("default", "jobs", "task"));
         updatedStored!.Table.HttpEndpoint!.Parameters.Select(static p => p.Name).ShouldBe(["jobId", "priority"]);
     }
 

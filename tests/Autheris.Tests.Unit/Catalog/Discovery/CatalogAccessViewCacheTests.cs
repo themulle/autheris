@@ -1,4 +1,4 @@
-﻿namespace Autheris.Tests.Unit.Catalog.Discovery;
+namespace Autheris.Tests.Unit.Catalog.Discovery;
 
 using System.Collections.Frozen;
 using System.Runtime.CompilerServices;

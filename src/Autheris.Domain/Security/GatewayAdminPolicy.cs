@@ -37,7 +37,12 @@ public static class GatewayAdminPolicy
             .Any(c => IsGatewayAdminRole(c.Value));
     }
 
-    /// <summary>True for the unprefixed role name GatewayAdmin or one of its alias names; a prefixed value is never an admin role.</summary>
-    public static bool IsGatewayAdminRole(string? role) =>
-        GatewayRoleExtensions.TryParseGlobalRole(role, out var parsed) && parsed == GatewayRole.GatewayAdmin;
+    /// <summary>True for the unprefixed role name GatewayAdmin or one of its alias names (case-insensitive); a prefixed value is never an admin role.</summary>
+    public static bool IsGatewayAdminRole(string? role)
+    {
+        var name = role?.Trim();
+        return !string.IsNullOrEmpty(name) && !name.Contains(':', StringComparison.Ordinal)
+            && (string.Equals(name, nameof(GatewayRole.GatewayAdmin), StringComparison.OrdinalIgnoreCase)
+                || GatewayRoleExtensions.GatewayAdminAliases.Contains(name, StringComparer.OrdinalIgnoreCase));
+    }
 }

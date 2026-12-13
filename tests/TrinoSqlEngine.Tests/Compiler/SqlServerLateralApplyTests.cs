@@ -279,7 +279,7 @@ public sealed class SqlServerLateralApplyTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public void GovernedLeftJoinLateral_EnforcesTenantRlsFenceAndCoverageOnBothTables()
+    public void GovernedLeftJoinLateral_EnforcesRlsFenceAndCoverageOnBothTables()
     {
         const string sql =
             "SELECT e.Id, latest.Amount " +
@@ -293,15 +293,13 @@ public sealed class SqlServerLateralApplyTests
         Assert.Contains("OUTER APPLY (SELECT TOP (1) [o].[Amount]", compiled.Sql);
         Assert.DoesNotContain("LATERAL", compiled.Sql, StringComparison.OrdinalIgnoreCase);
 
-        // Both outer (Entitlements) and inner lateral (Orders) tables receive tenant + RLS predicates and evaluation fences.
+        // Both outer (Entitlements) and inner lateral (Orders) tables receive RLS predicates and evaluation fences.
         Assert.Contains("[dbo].[Entitlements]", compiled.Sql);
         Assert.Contains("[dbo].[Orders]", compiled.Sql);
         Assert.Contains("ORDER BY (SELECT NULL) OFFSET 0 ROWS", compiled.Sql);
 
-        // Coverage verifier proved predicates for both tables (tenant + row policy each = 4 predicates).
-        Assert.Contains(compiled.AppliedPredicates, p => p.TableIdentity == Orders.ToString() && p.Ordinal == 0);
+        // Coverage verifier proved the row-policy predicate of both tables.
         Assert.Contains(compiled.AppliedPredicates, p => p.TableIdentity == Orders.ToString() && p.Ordinal == 1);
-        Assert.Contains(compiled.AppliedPredicates, p => p.TableIdentity == Entitlements.ToString() && p.Ordinal == 0);
         Assert.Contains(compiled.AppliedPredicates, p => p.TableIdentity == Entitlements.ToString() && p.Ordinal == 1);
     }
 

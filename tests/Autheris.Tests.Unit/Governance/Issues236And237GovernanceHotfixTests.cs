@@ -200,11 +200,6 @@ public sealed class Issues236And237GovernanceHotfixTests
         decoded.ShouldNotBeNull();
         Convert.ToInt64(decoded["id"]).ShouldBe(42L);
 
-        // Tampering TenantId fails closed
-        var wrongTenant = context with { };
-        var exTenant = Should.Throw<InvalidCursorException>(() => encoder.DecodeCursor(cursor, metadata, wrongTenant));
-        exTenant.Message.ShouldContain("INVALID_CURSOR");
-
         // Tampering TableName fails closed
         var wrongTable = context with { TableName = "orders" };
         var exTable = Should.Throw<InvalidCursorException>(() => encoder.DecodeCursor(cursor, metadata, wrongTable));

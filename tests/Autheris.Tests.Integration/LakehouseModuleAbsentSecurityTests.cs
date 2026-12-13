@@ -24,7 +24,6 @@ public sealed class LakehouseModuleAbsentSecurityTests : IClassFixture<Lakehouse
             builder.UseEnvironment("Development");
             builder.UseSetting("Gateway:Authentication:EnableTestAuthHandler", "true");
             GovernanceTestDatabase.Apply(builder, "LakehouseAbsent");
-            builder.UseSetting("Gateway:Tenancy:DefaultTenantId", "tenant-1");
         }
     }
 

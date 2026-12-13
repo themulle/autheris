@@ -75,7 +75,6 @@ public sealed class EntraOverageIntegrationTests : IClassFixture<EntraOverageInt
             {
                 ["Gateway:GovernanceDb:Provider"] = "PostgreSql",
                 ["Gateway:GovernanceDb:ConnectionString"] = GovernanceTestDatabase.Create(nameof(EntraOverageIntegrationTests)),
-                ["Gateway:Tenancy:DefaultTenantId"] = RequestTenant,
                 ["Gateway:RateLimiting:PreAuthIpRateLimit:PermitLimit"] = "1000",
                 ["Gateway:Authentication:Mode"] = "Direct",
                 ["Gateway:Authentication:EntraId:Enabled"] = "true",

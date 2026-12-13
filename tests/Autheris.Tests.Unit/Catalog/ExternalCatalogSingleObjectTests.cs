@@ -1,4 +1,4 @@
-﻿namespace Autheris.Tests.Unit.Catalog;
+namespace Autheris.Tests.Unit.Catalog;
 
 using Autheris.Domain.Model;
 using Microsoft.AspNetCore.Http;

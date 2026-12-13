@@ -27,6 +27,15 @@ public class AstSecurityRegressionTests
 
     public static IEnumerable<object[]> AllDialects() => Dialects.Select(d => new object[] { d });
 
+    /// <summary>Orders and entitlements carry an owner row policy ("TenantId = 'acme'"); lookup has none.</summary>
+    private static ProbeEnv Secured(TargetSqlDialect dialect)
+    {
+        var env = new ProbeEnv(dialect);
+        env.ColumnPolicy(Orders, "TenantId", "acme");
+        env.ColumnPolicy(Entitlements, "TenantId", "acme");
+        return env;
+    }
+
     // ---- SQ-01: string literal lexer differential (E'...' and backslashes) ------------------------------------------------
 
     [Theory]
@@ -115,13 +124,13 @@ public class AstSecurityRegressionTests
     [MemberData(nameof(AllDialects))]
     public void SQ04_ATableInAnotherSchema_NeverResolvesToTheCatalogTableOfTheSameShortName(TargetSqlDialect dialect)
     {
-        var env = new ProbeEnv(dialect);
+        var env = Secured(dialect);
         Assert.ThrowsAny<Exception>(() => env.Compile("SELECT id FROM schema_b.orders"));
         Assert.ThrowsAny<Exception>(() => env.Compile("SELECT id FROM \"schema_b\".\"Orders\""));
 
         // the short name resolves to the default schema of the catalog only, and is secured there
         var compiled = env.Compile("SELECT id FROM orders");
-        ProbeAsserts.TenantPredicates(compiled, 1);
+        ProbeAsserts.PolicyPredicates(compiled, 1);
     }
 
     // ---- SQ-05: dialect rewriting: aliases and the row cap -----------------------------------------------------------------
@@ -225,9 +234,9 @@ public class AstSecurityRegressionTests
     [MemberData(nameof(AllDialects))]
     public void SQ09_ThreePartName_NeverEmitsTheForeignCatalog_AndIsSecuredAsTheCatalogTable(TargetSqlDialect dialect)
     {
-        var compiled = new ProbeEnv(dialect).Compile("SELECT id FROM othercatalog.dbo.orders");
+        var compiled = Secured(dialect).Compile("SELECT id FROM othercatalog.dbo.orders");
         Assert.DoesNotContain("othercatalog", compiled.Sql, StringComparison.OrdinalIgnoreCase);
-        ProbeAsserts.TenantPredicates(compiled, 1);
+        ProbeAsserts.PolicyPredicates(compiled, 1);
     }
 
     // ---- SQ-10: non-ASCII case insensitivity is not folded ----------------------------------------------------------------
@@ -236,12 +245,12 @@ public class AstSecurityRegressionTests
     [MemberData(nameof(AllDialects))]
     public void SQ10_NonAsciiLookalikes_DoNotResolveToACatalogTable(TargetSqlDialect dialect)
     {
-        var env = new ProbeEnv(dialect);
+        var env = Secured(dialect);
         // U+0131 (dotless i) upper-cases to I in the invariant culture, U+212A (Kelvin sign) lower-cases to k
         Assert.ThrowsAny<Exception>(() => env.Compile("SELECT id FROM entıtlements"));
         Assert.ThrowsAny<Exception>(() => env.Compile("SELECT id FROM ENTITLEMENTS_ß"));
         // ASCII folding still works
-        ProbeAsserts.TenantPredicates(env.Compile("SELECT id FROM EnTiTlEmEnTs"), 1);
+        ProbeAsserts.PolicyPredicates(env.Compile("SELECT id FROM EnTiTlEmEnTs"), 1);
     }
 
     // ---- SQ-11: dots in quoted identifiers --------------------------------------------------------------------------------
@@ -318,7 +327,7 @@ public class AstSecurityRegressionTests
     [MemberData(nameof(AllDialects))]
     public void SQL7_DmlSubquery_HasNoRowCap_AndTheRootSelectKeepsIt(TargetSqlDialect dialect)
     {
-        var env = new ProbeEnv(dialect);
+        var env = Secured(dialect);
         const string delete = "DELETE FROM orders WHERE id IN (SELECT id FROM orders o WHERE o.amount > 3)";
         if (dialect == TargetSqlDialect.Databricks)
         {
@@ -332,7 +341,7 @@ public class AstSecurityRegressionTests
             Assert.DoesNotContain("LIMIT", dml.Sql, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("FETCH", dml.Sql, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("ROWNUM", dml.Sql, StringComparison.OrdinalIgnoreCase);
-            ProbeAsserts.TenantPredicates(dml, 2);
+            ProbeAsserts.PolicyPredicates(dml, 2);
         }
 
         var select = env.Engine.Compile("SELECT id FROM orders".AsMemory(), env.Request(enforcedMaxRows: 100), CancellationToken.None);
@@ -366,7 +375,7 @@ public class AstSecurityRegressionTests
         var env = new ProbeEnv(dialect);
         env.RegionPolicy("EU");
         var compiled = env.Compile("SELECT a.id FROM dbo.Orders a JOIN dbo.orders b ON a.id = b.id");
-        ProbeAsserts.TenantPredicates(compiled, 2);   // both references carry the tenant predicate
+        ProbeAsserts.PolicyPredicates(compiled, 2);   // both references carry the policy predicate
         Assert.Equal(1, compiled.Parameters.Count(p => p.Origin == ParameterOrigin.Policy));
     }
 
@@ -375,9 +384,9 @@ public class AstSecurityRegressionTests
     [MemberData(nameof(AllDialects))]
     public void SQL5_ACatalogPart_IsNeverEmitted_AndEveryTableReferenceIsSecured(TargetSqlDialect dialect)
     {
-        var compiled = new ProbeEnv(dialect).Compile("SELECT a.id FROM orders a JOIN otherdb.dbo.entitlements b ON a.id = b.orderid");
+        var compiled = Secured(dialect).Compile("SELECT a.id FROM orders a JOIN otherdb.dbo.entitlements b ON a.id = b.orderid");
         Assert.DoesNotContain("otherdb", compiled.Sql, StringComparison.OrdinalIgnoreCase);
-        ProbeAsserts.TenantPredicates(compiled, 2);
+        ProbeAsserts.PolicyPredicates(compiled, 2);
     }
 
     // ---- SQL-6: the join guardrail (no false positive, no masked join) ---------------------------------------------------
@@ -386,25 +395,13 @@ public class AstSecurityRegressionTests
     [MemberData(nameof(AllDialects))]
     public void SQL6_MaskedColumnInAJoin_IsRejected_ButAnUnrelatedJoinIsNotAFalsePositive(TargetSqlDialect dialect)
     {
-        var env = new ProbeEnv(dialect);
+        var env = Secured(dialect);
         env.MaskEmail();
         Assert.ThrowsAny<SecurityException>(() => env.Compile("SELECT a.id FROM orders a JOIN orders b ON a.email = b.email"));
 
         // orders (with a masked column) is referenced, but the join is on clear columns of other tables
         var compiled = env.Compile("SELECT b.id FROM entitlements b JOIN entitlements c ON b.orderid = c.orderid, orders a WHERE a.id = 1");
-        ProbeAsserts.TenantPredicates(compiled, 3);
-    }
-
-    // ---- SQL-1 (custom tenant column in DML): the tenant column of the catalog can never be written ------------------------
-
-    [Theory]
-    [MemberData(nameof(AllDialects))]
-    public void SQL1_TenantColumnOfTheCatalog_CannotBeUpdated_AndAnInsertMustCarryTheBoundTenant(TargetSqlDialect dialect)
-    {
-        var env = new ProbeEnv(dialect);
-        Assert.ThrowsAny<SecurityException>(() => env.Compile("UPDATE orders SET status = 'x', TenantId = 'hacked' WHERE id = 1"));
-        Assert.ThrowsAny<SecurityException>(() => env.Compile("INSERT INTO orders (id, status, tenantid) VALUES (1, 'x', 'tenant-hacked')"));
-        Assert.ThrowsAny<SecurityException>(() => env.Compile("INSERT INTO orders (id, status) VALUES (1, 'x')"));
+        ProbeAsserts.PolicyPredicates(compiled, 3);
     }
 }
 

@@ -14,7 +14,7 @@ public class GovernedSqlErrorCodesTests
     public static IEnumerable<object[]> CodesAndMessages() =>
     [
         [GovernedSqlErrorCodes.MethodNotAllowed, "This SQL endpoint cannot be executed via HTTP GET."],
-        [GovernedSqlErrorCodes.WriteBudgetExhausted, "Write budget exhausted for this tenant and identity. Retry after the budget window resets."],
+        [GovernedSqlErrorCodes.WriteBudgetExhausted, "Write budget exhausted for this identity. Retry after the budget window resets."],
         [GovernedSqlErrorCodes.DmlWriteConnectionMissing, "DML execution is not enabled for this data source because no dedicated write connection string is configured."],
         [GovernedSqlErrorCodes.DmlNotSupportedForSource, "DML is not supported on this data source: it has no transactional affected-row check."],
         [GovernedSqlErrorCodes.QueryCostExceeded, "The statement cost exceeds the allowed limit. Lower the LIMIT or page with page.size, add a filter or use fewer joins."],

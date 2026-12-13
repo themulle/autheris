@@ -112,7 +112,7 @@ public sealed class PolicyAuditTests
         await Should.ThrowAsync<InvalidOperationException>(() =>
             provider.UpdateAsync(new AccessPolicyUpdate(MaxSelfGrantDays: 60), 0, GovActor));
 
-        repo.Deletes.ShouldBe([]);
+        repo.Deletes.ShouldBe([1]);
         repo.Stored.ShouldBeNull();
     }
 }

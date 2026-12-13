@@ -226,7 +226,6 @@ public sealed class WriteTransportTests : IClassFixture<WriteTransportTests.Fixt
             var connections = Connections;
             Factory = _root.WithWebHostBuilder(b =>
             {
-                b.UseSetting("Gateway:Tenancy:DefaultTenantId", "default");
                 b.UseSetting("Gateway:Authentication:EnableTestAuthHandler", "true");
                 b.UseSetting("Gateway:RateLimiting:ClientTiers:TierLimits:Standard:MaxTokensCapacity", "1000000");
                 b.UseSetting("Gateway:RateLimiting:ClientTiers:TierLimits:Standard:TokenRefillRatePerSecond", "100000");
@@ -240,7 +239,6 @@ public sealed class WriteTransportTests : IClassFixture<WriteTransportTests.Fixt
                 b.UseSetting("Gateway:DataSources:Connections:" + Source + ":WriteConnectionString", SourceConnection);
                 b.UseSetting("Gateway:WebSql:Enabled", "true");
                 b.UseSetting("Gateway:WebSql:AllowDml", "true");
-                b.UseSetting("Gateway:DataSources:RequireTenantColumn", "true");
                 b.UseSetting("Gateway:WebSql:DefaultDataSourceName", Source);
                 b.UseSetting("Gateway:DataSources:Allowlist:0", Source);
                 b.UseSetting("Gateway:OData:Enabled", "true");

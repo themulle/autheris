@@ -63,19 +63,6 @@ public sealed class ProcedureExistenceTimingOracleTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task Foreign_tenant_procedure_runs_the_visibility_evaluator_against_the_placeholder()
-    {
-        var env = new Env();
-        env.Registry.Register(OrdersProcedure("tenant_b_orders") with { });
-
-        await Should.ThrowAsync<KeyNotFoundException>(() => env.Service.ExecuteAsync("tenant_b_orders", Inputs(), User()));
-
-        env.Decisions.Decided.ShouldBe([GovernedProcedureExecutionService.PlaceholderTable]);
-        env.Invoker.Calls.ShouldBe(0);
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
     public async Task Write_guard_denial_runs_the_visibility_evaluator()
     {
         var env = new Env();

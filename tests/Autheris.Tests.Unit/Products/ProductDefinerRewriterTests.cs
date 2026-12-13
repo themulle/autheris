@@ -23,7 +23,6 @@ public sealed class ProductDefinerRewriterTests
 {
     private static readonly TableMetadata OrdersTable = Table("orders", "id", "total");
     private static readonly TableMetadata SecretsTable = Table("secrets", "id", "value");
-    private static readonly TableMetadata TenantTable = Table("tenant_orders", "id", "tenant_id");
 
     private static TableMetadata Table(string name, params string[] columns) => SqlTable("default", "public", name, columns);
 
@@ -118,20 +117,6 @@ public sealed class ProductDefinerRewriterTests
         await Should.ThrowAsync<Exception>(() => Rewrite(rewriter, "SELECT id FROM orders", definer.Principal, plannedTableRead: false));
 
         pdp.Calls.ShouldBe(1);
-    }
-
-    [Fact]
-    public async Task InDefinerScope_TenantColumnPredicateStillApplied()
-    {
-        var (rewriter, pdp) = Build(TenantTable);
-        var definer = Definer(TenantTable);
-        using var scope = ProductDefinerReadScope.Enter(definer, new Dictionary<TableIdentifier, TableAccessDecision> { [TenantTable.Identifier] = DefinerDecision(TenantTable) });
-
-        var rewrite = await Rewrite(rewriter, "SELECT id FROM tenant_orders", definer.Principal);
-
-        pdp.Calls.ShouldBe(0);
-        rewrite.Compiled.Sql.ShouldContain("tenant_id");
-        rewrite.Compiled.Parameters.ShouldNotBeEmpty();
     }
 
     [Fact]

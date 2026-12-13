@@ -121,7 +121,7 @@ public sealed class TreeSecuredSourceTests
             [SecuredTreeHarness.ItemsId] = new TreeTableAccess(
                 SecuredTreeHarness.Meta(SecuredTreeHarness.ItemsId),
                 SecuredTreeHarness.Decision(SecuredTreeHarness.ItemsId, SecuredTreeHarness.ItemPolicy()),
-                "tenant_id",
+                null,
                 b)
         };
 
@@ -129,7 +129,7 @@ public sealed class TreeSecuredSourceTests
 
         compiled.Sql.ShouldNotContain("@p0");
         compiled.Parameters.Values.Count(v => Equals(v, "other")).ShouldBe(1);
-        compiled.Parameters.Values.Count(v => Equals(v, "t1")).ShouldBeGreaterThanOrEqualTo(2);
+        compiled.Parameters.Values.Count(v => Equals(v, "t1")).ShouldBe(1);
         compiled.Parameters.Keys.Distinct().Count().ShouldBe(compiled.Parameters.Count);
     }
 
@@ -303,17 +303,6 @@ public sealed class TreeSecuredSourceTests
     public async Task SQLA06F_UncatalogedSubqueryTable_DeniesRequest()
     {
         var h = new SecuredTreeHarness(catalogTables: ["orders"]);
-
-        await Should.ThrowAsync<GatewaySecurityException>(() => h.TreeAccessAsync(SecuredTreeHarness.OrdersId, SecuredTreeHarness.ExistsPolicy()));
-    }
-
-    [Trait("Category", "Security")]
-    [Fact]
-    public async Task SQLA06F_DependentWithoutTenantColumn_DeniesRequest()
-    {
-        var h = new SecuredTreeHarness(
-            new GatewayOptions { DataSources = new SqlDataSourceOptions { } },
-            id => SecuredTreeHarness.DependentMetadata(id, withTenant: false));
 
         await Should.ThrowAsync<GatewaySecurityException>(() => h.TreeAccessAsync(SecuredTreeHarness.OrdersId, SecuredTreeHarness.ExistsPolicy()));
     }

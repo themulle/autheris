@@ -174,13 +174,12 @@ public sealed class ProductDiscoveryTests
         (await discovery.ListAsync(Context(ProductHarness.Bob), bob, issued, 1)).Items.ShouldHaveSingleItem("the issued caller can continue");
 
         var otherPrincipal = _h.Caller(ProductHarness.Carol);
-        var otherTenant = new ProductCaller(ProductHarness.Bob, false, false, true);
         var tampered = issued[..^2] + (issued[^2] == 'A' ? "B" : "A") + issued[^1];
         var truncated = issued[..(issued.Length / 2)];
         var bad = new List<InvalidCursorException>();
         foreach (var (who, cursor) in new[]
                  {
-                     (otherPrincipal, issued), (otherTenant, issued), (bob, tampered), (bob, truncated), (bob, "sales/a_visible"),
+                     (otherPrincipal, issued), (bob, tampered), (bob, truncated), (bob, "sales/a_visible"),
                      (bob, "!!not-a-cursor!!"), (bob, "CfDJ8abc"), (bob, "AAAAA"), (bob, Convert.ToBase64String(Encoding.UTF8.GetBytes("sales/a_visible")))
                  })
         {
@@ -286,16 +285,6 @@ public sealed class ProductDiscoveryTests
         (hidden.Failure, hidden.Code).ShouldBe((unknown.Failure, unknown.Code));
         (usageHidden.Failure, usageHidden.Code).ShouldBe((unknown.Failure, unknown.Code));
         unknown.Code.ShouldBe(ProductErrorCodes.NotFound);
-    }
-
-    [Fact]
-    public async Task Foreign_tenant_product_is_not_listed_or_explained()
-    {
-        await CreateAsync();
-        var foreign = new ProductCaller(ProductHarness.Alice, false);
-
-        (await Discovery(ProductHarness.Alice).ListAsync(Context(ProductHarness.Alice), foreign, null, 50)).Items.ShouldBeEmpty();
-        await Should.ThrowAsync<ProductException>(() => Discovery(ProductHarness.Alice).ExplainAsync(Context(ProductHarness.Alice), foreign, "sales", "orders_view"));
     }
 
     [Fact]

@@ -89,34 +89,14 @@ public sealed class McpSemanticToolsTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task McpListMetrics_TenantScoped()
-    {
-        var catalog = new InMemorySemanticCatalog();
-        var tenancy = SemanticCatalogScope.Instance;
-        await catalog.RegisterManifestAsync(new DbtSemanticManifest([InternalModel()], [MetricWithFilter("a_metric")], "1.0"));
-        await catalog.RegisterManifestAsync(new DbtSemanticManifest([InternalModel()], [MetricWithFilter("b_metric")], "1.0"));
-
-        var listA = await McpSemanticTools.ExecuteListMetricsAsync(catalog, Analyst(), tenancy, null, AllDiscoverable);
-        var listB = await McpSemanticTools.ExecuteListMetricsAsync(catalog, Analyst(), tenancy, null, AllDiscoverable);
-
-        listA.ShouldContain("a_metric");
-        listA.ShouldNotContain("b_metric");
-        listB.ShouldContain("b_metric");
-        listB.ShouldNotContain("a_metric");
-        var describeForeign = await McpSemanticTools.ExecuteDescribeMetricAsync(catalog, Analyst(), tenancy, """{ "metric": "b_metric" }""", AllDiscoverable);
-        describeForeign.ShouldContain("not found");
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public async Task McpListMetrics_NoSid_IsEmpty_InBothModes()
+    public async Task McpListMetrics_NoSid_IsEmpty()
     {
         var catalog = new InMemorySemanticCatalog();
         await catalog.RegisterManifestAsync(new DbtSemanticManifest([InternalModel()], [MetricWithFilter("a_metric")], "1.0"));
-        var noSid = new ClaimsPrincipal(new ClaimsIdentity([new Claim("tenant_id", "tenant-a"), new Claim(ClaimTypes.Name, "x")], "TestAuth"));
+        var noSid = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Name, "x")], "TestAuth"));
 
         (await McpSemanticTools.ExecuteListMetricsAsync(catalog, noSid, SemanticCatalogScope.Instance, null, AllDiscoverable)).ShouldNotContain("a_metric");
-        (await McpSemanticTools.ExecuteListMetricsAsync(catalog, noSid, SemanticCatalogScope.Instance, null, AllDiscoverable)).ShouldNotContain("a_metric");
+        (await McpSemanticTools.ExecuteDescribeMetricAsync(catalog, noSid, SemanticCatalogScope.Instance, """{ "metric": "a_metric" }""", AllDiscoverable)).ShouldNotContain("secret_filter");
     }
 
     [Fact]

@@ -366,21 +366,21 @@ public sealed class HttpEndpointPerTableConfigAndOpenApiTests
         applied.Warnings.ShouldContain(w => w.Contains("unknown_table", StringComparison.Ordinal));
         applied.Count(HttpApiSyncAction.Create).ShouldBe(3);
 
-        var customer = await repo.GetTableMetadataAsync(new TableIdentifier("acme", "billing", "customer"));
+        var customer = await repo.GetTableMetadataAsync(new TableIdentifier("default", "billing", "customer"));
         customer!.Table.HttpEndpoint!.JsonRootPath.ShouldBe("data.customers");
         customer.Table.HttpEndpoint.Pagination!.Strategy.ShouldBe(HttpPaginationStrategy.OffsetLimit);
         customer.Table.HttpEndpoint.Pagination.PageParamName.ShouldBe("resultOffset");
         customer.Table.HttpEndpoint.Pagination.SizeParamName.ShouldBe("resultLimit");
         customer.Table.HttpEndpoint.Pagination.ZeroIndexedPage.ShouldBeTrue();
 
-        var order = await repo.GetTableMetadataAsync(new TableIdentifier("acme", "billing", "order"));
+        var order = await repo.GetTableMetadataAsync(new TableIdentifier("default", "billing", "order"));
         order!.Table.HttpEndpoint!.JsonRootPath.ShouldBe("data.orders");
         order.Table.HttpEndpoint.Pagination!.Strategy.ShouldBe(HttpPaginationStrategy.PageNumber);
         order.Table.HttpEndpoint.Pagination.PageParamName.ShouldBe("page");
         order.Table.HttpEndpoint.Pagination.SizeParamName.ShouldBe("pageSize");
 
         // strategy: none overrides source defaultPagination so Event is unpaged.
-        var evt = await repo.GetTableMetadataAsync(new TableIdentifier("acme", "billing", "event"));
+        var evt = await repo.GetTableMetadataAsync(new TableIdentifier("default", "billing", "event"));
         evt!.Table.HttpEndpoint!.Pagination.ShouldBeNull();
 
         // Changing jsonRootPath must trigger an Update (EndpointsEqual covers JsonRootPath).
@@ -395,7 +395,7 @@ public sealed class HttpEndpointPerTableConfigAndOpenApiTests
 
         diff.Items.Single(i => i.Name == "order").Action.ShouldBe(HttpApiSyncAction.Update);
         diff.Items.Single(i => i.Name == "customer").Action.ShouldBe(HttpApiSyncAction.Unchanged);
-        (await repo.GetTableMetadataAsync(new TableIdentifier("acme", "billing", "order")))!
+        (await repo.GetTableMetadataAsync(new TableIdentifier("default", "billing", "order")))!
             .Table.HttpEndpoint!.JsonRootPath.ShouldBe("payload.orders");
     }
 
@@ -519,7 +519,7 @@ public sealed class HttpEndpointPerTableConfigAndOpenApiTests
         var invalidReq = validReq with { JsonRootPath = "$.bad[*]" };
         var httpContext = new DefaultHttpContext
         {
-            User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-ADMIN"), new Claim(ClaimTypes.Role, "GovernanceAdmin"), new Claim("tenant_id", "acme")], "Test"))
+            User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-ADMIN"), new Claim(ClaimTypes.Role, "GovernanceAdmin")], "Test"))
         };
         var handlerResult = await CatalogApiEndpoints.RegisterDatasourceHandler(invalidReq, discovery, httpContext, CancellationToken.None);
         ((IStatusCodeHttpResult)handlerResult).StatusCode.ShouldBe(StatusCodes.Status400BadRequest);

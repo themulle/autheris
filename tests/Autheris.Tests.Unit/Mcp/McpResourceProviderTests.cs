@@ -118,7 +118,6 @@ public sealed class McpResourceProviderTests
         Normalize(result.Text).ShouldBe(
             "# Autheris Governance - Current Session Access Profile\n\n" +
             "- **Principal:** `S-1-5-21-1`\n" +
-            "- **Tenant:** `tenant-1`\n" +
             "- **Roles:** Analyst, GovernanceAdmin\n" +
             "- **Groups:** S-1-5-32-1\n" +
             "- **Read-Only:** True\n");

@@ -50,7 +50,7 @@ public static class DiscoveryAccessMapper
 
         // Value-bearing statistics describe every row of the table (of every tenant): a row-restricted caller gets format and empty share only, and a
         // table with fewer rows than the threshold (or an unknown row count) publishes no min, max or top values.
-        var rowRestricted = colStatsByName is not null && IsRowRestrictedOrUndetermined(table, decision);
+        var rowRestricted = colStatsByName is not null && IsRowRestrictedOrUndetermined(decision);
         var valuesReleasable = !rowRestricted && tableStats?.ApproxRowCount is >= MinRowsForValueStatistics;
 
         var defs = classificationDefinitions
@@ -132,7 +132,7 @@ public static class DiscoveryAccessMapper
 
         // The uploaded row count and size describe the whole table: a caller who reads only part of its rows does not get them.
         tableStats = FilterPartitionColumns(tableStats, mappedCols);
-        var callerRowRestricted = IsRowRestrictedOrUndetermined(table, decision);
+        var callerRowRestricted = IsRowRestrictedOrUndetermined(decision);
         if (tableStats is not null && callerRowRestricted)
         {
             tableStats = tableStats with { ApproxRowCount = null, SizeBytes = null };
@@ -435,16 +435,6 @@ public static class DiscoveryAccessMapper
 
     /// <summary>Uploaded tables with fewer rows than this publish no min, max or top values: on a small table they name single records.</summary>
     internal const long MinRowsForValueStatistics = 20;
-
-    /// <summary>
-    /// The table-aware form of <see cref="IsRowRestrictedOrUndetermined(TableAccessDecision)"/>. A table with a tenant column is read
-    /// through SQL with only the caller's tenant rows, a predicate the access decision does not carry, so it always counts as row-restricted.
-    /// </summary>
-    internal static bool IsRowRestrictedOrUndetermined(TableMetadata table, TableAccessDecision decision) =>
-        HasTenantColumn(table) || IsRowRestrictedOrUndetermined(decision);
-
-    /// <summary>True when governed reads of the table are scoped to the caller's tenant by a tenant column (stored artifacts are not).</summary>
-    internal static bool HasTenantColumn(TableMetadata table) => true;
 
     /// <summary>
     /// True when the caller reads only part of the table's rows, or when that cannot be ruled out: any row predicate, an applied

@@ -232,19 +232,6 @@ public sealed class AstSecurityVisitorWritePermitTests
     }
 
     [Fact]
-    public void TenantColumn_Update_StillRejected()
-    {
-        var permit = new DmlWritePermit(
-            DmlWriteOperation.Update,
-            new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "tenantid", "status" },
-            new HashSet<string>(StringComparer.OrdinalIgnoreCase));
-
-        var ex = Assert.Throws<SecurityException>(() =>
-            Compile("UPDATE orders SET tenantid = 'acme' WHERE id = 1", write: permit));
-        Assert.Contains("The tenant column must not be modified by an UPDATE statement.", ex.Message);
-    }
-
-    [Fact]
     public void Merge_IsRejected()
     {
         var permit = new DmlWritePermit(

@@ -1,4 +1,4 @@
-﻿namespace Autheris.Tests.Unit.Catalog;
+namespace Autheris.Tests.Unit.Catalog;
 
 using System.Security.Claims;
 using System.Text.Json;

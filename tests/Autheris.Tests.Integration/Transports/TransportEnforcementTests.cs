@@ -72,7 +72,6 @@ public sealed partial class TransportEnforcementTests : IClassFixture<TransportE
 
             Factory = _root.WithWebHostBuilder(b =>
             {
-                b.UseSetting("Gateway:Tenancy:DefaultTenantId", "default");
                 b.UseSetting("Gateway:Authentication:EnableTestAuthHandler", "true");
                 // WP-SIMPL-51: the shared per-principal cost bucket meters every WebSQL/Trino statement; these tests run many statements
                 // (or a recursive CTE priced above the default Standard capacity) as one principal, so the Standard tier gets ample capacity.

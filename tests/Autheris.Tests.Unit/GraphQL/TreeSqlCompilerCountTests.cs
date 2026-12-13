@@ -13,7 +13,7 @@ public sealed class TreeSqlCompilerCountTests
 {
     private static readonly TableIdentifier Logs = new("analytics", "main", "audit_logs");
 
-    private static Dictionary<TableIdentifier, TreeTableAccess> Access(string? tenantColumn = "tenant_id", ColumnAccessLevel? emailLevel = null)
+    private static Dictionary<TableIdentifier, TreeTableAccess> Access(ColumnAccessLevel? emailLevel = null)
     {
         var levels = new Dictionary<string, ColumnAccessLevel>(StringComparer.OrdinalIgnoreCase);
         if (emailLevel is { } level)
@@ -34,11 +34,10 @@ public sealed class TreeSqlCompilerCountTests
                         new TableColumn { ColumnName = "id", DataType = "integer" },
                         new TableColumn { ColumnName = "status", DataType = "text" },
                         new TableColumn { ColumnName = "email", DataType = "text" },
-                        new TableColumn { ColumnName = "tenant_id", DataType = "text" }
+                        new TableColumn { ColumnName = "region", DataType = "text" }
                     ]
                 },
-                TableAccessDecision.Allowed(Logs, levels, null, hasUnconstrainedColumnAllow: true),
-                tenantColumn)
+                TypedTreeRowPolicy.Allowed(Logs, levels, TypedTreeRowPolicy.Text("region", TrinoSqlEngine.Ast.Nodes.BinaryOperator.Equal, "EU")))
         };
     }
 
@@ -69,17 +68,16 @@ public sealed class TreeSqlCompilerCountTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public void CompileCount_Databricks_CountsAsStringAndCastsTenantToBinary()
+    public void CompileCount_Databricks_CountsAsString()
     {
         var sql = TreeSqlCompiler.CompileCount(Node(), Access(), DatabaseDialect.Databricks).Sql;
 
         sql.ShouldStartWith("SELECT CAST(COUNT(*) AS STRING) FROM ");
-        sql.ShouldContain("AS BINARY");
     }
 
     [Fact]
     [Trait("Category", "Security")]
-    public void CompileCount_TenantAndWhere_AreBoundAsParametersNeverSqlText()
+    public void CompileCount_RowPolicyAndWhere_AreBoundAsParametersNeverSqlText()
     {
         var where = new TreeComparison("status", TreeFilterOperator.Eq, "x' OR 1=1 --");
 
@@ -87,20 +85,20 @@ public sealed class TreeSqlCompilerCountTests
 
         compiled.Sql.ShouldContain(" WHERE ");
         compiled.Sql.ShouldContain("\"status\"");
-        compiled.Sql.ShouldNotContain("tenant-1");
+        compiled.Sql.ShouldNotContain("'EU'");
         compiled.Sql.ShouldNotContain("OR 1=1");
-        compiled.Parameters.Values.ShouldContain("tenant-1");
+        compiled.Parameters.Values.ShouldContain("EU");
         compiled.Parameters.Values.ShouldContain("x' OR 1=1 --");
     }
 
     [Fact]
     [Trait("Category", "Security")]
-    public void CompileCount_NeverEmitsUnfilteredCount_WhenTenantColumnExists()
+    public void CompileCount_NeverEmitsUnfilteredCount_WhenRowPolicyExists()
     {
         var sql = TreeSqlCompiler.CompileCount(Node(), Access(), DatabaseDialect.PostgreSql).Sql;
 
         sql.ShouldContain(" WHERE ");
-        sql.ShouldContain("\"tenant_id\"");
+        sql.ShouldContain("\"region\"");
     }
 
     [Theory]

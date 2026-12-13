@@ -29,22 +29,22 @@ public sealed class SemanticMetricSearchTests
         Measures: [new DbtMeasure("order_amount", "sum", "amount", "Order amount"), new DbtMeasure("profit_amount", "sum", "profit", "Profit")],
         Dimensions: [new DbtDimension("region", "categorical", "Sales region")]);
 
-    internal static IReadOnlyList<DbtMetric> OrdersMetrics(string prefix = "") =>
+    internal static IReadOnlyList<DbtMetric> OrdersMetrics() =>
     [
-        Simple(prefix + "gross_revenue", "Gross Revenue", "order_amount"),
-        Simple(prefix + "profit", "Profit", "profit_amount"),
+        Simple("gross_revenue", "Gross Revenue", "order_amount"),
+        Simple("profit", "Profit", "profit_amount"),
         new DbtMetric(
-            Name: prefix + "return_on_sales",
+            Name: "return_on_sales",
             Type: "ratio",
             Description: "Profit relative to revenue; password=hunter2xyz",
-            Label: prefix.Length == 0 ? "Return on Sales" : "Tenant B Covert Ratio",
+            Label: "Return on Sales",
             Filter: null,
             TypeParams: null,
             Dimensions: [],
             Measures: [],
             Meta: new Dictionary<string, string>(),
-            Numerator: new DbtMetricInput(prefix + "profit"),
-            Denominator: new DbtMetricInput(prefix + "gross_revenue"),
+            Numerator: new DbtMetricInput("profit"),
+            Denominator: new DbtMetricInput("gross_revenue"),
             ShortLabel: "RoS",
             Group: ["Finance", "Profitability"],
             Synonyms: ["umsatzrendite"])
@@ -83,7 +83,6 @@ public sealed class SemanticMetricSearchTests
     {
         var catalog = new InMemorySemanticCatalog(Options.Create(new GatewayOptions { }));
         await catalog.RegisterManifestAsync(new DbtSemanticManifest([OrdersModel()], OrdersMetrics()));
-        await catalog.RegisterManifestAsync(new DbtSemanticManifest([OrdersModel()], OrdersMetrics("b_")));
         return catalog;
     }
 
@@ -187,32 +186,23 @@ public sealed class SemanticMetricSearchTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task Metric_name_search_does_not_reveal_a_hidden_or_foreign_model()
+    public async Task Metric_name_search_does_not_reveal_a_hidden_model()
     {
         var catalog = await CatalogAsync();
         var own = VirtualTable();
-        var foreign = VirtualTable();
 
-        // A caller-scoped enrichment never attaches another tenant's metrics, even when the foreign table reached the list.
-        var scoped = await SemanticMetricSearch.EnrichAsync([own, foreign], catalog, CancellationToken.None);
-        scoped[0].SemanticMetrics.ShouldNotBeEmpty();
-        scoped[1].SemanticMetrics.ShouldBeEmpty();
-        Autheris.Application.Catalog.Discovery.DiscoveryVisibleTextMatcher.MatchesDirectNonHiddenTextTerms(scoped[1], "Tenant B Covert Ratio").ShouldBeFalse();
-
-        // The index holds every tenant's metrics, but a hit only exists for a model the caller may see.
+        // The index holds every model's metrics, but a hit only exists for a model the caller may see.
         var engine = new CatalogSearchEngine(
             new LocalDeterministicEmbeddingGenerator(),
             Options.Create(new CatalogSearchOptions()),
             NullLogger<CatalogSearchEngine>.Instance,
             semanticCatalog: catalog);
         var hidden = VirtualTable("hidden_orders", hidden: true);
-        await engine.RebuildIndexAsync([own, foreign, hidden]);
+        await engine.RebuildIndexAsync([own, hidden]);
 
-        var visibleToA = new HashSet<TableIdentifier> { own.Identifier };
-        var foreignHits = await engine.SearchAsync(new CatalogSearchQuery("covert ratio", Mode: CatalogSearchMode.KeywordBm25), visibleToA.Contains);
-        foreignHits.ShouldBeEmpty();
-        var hiddenHits = await engine.SearchAsync(new CatalogSearchQuery("return on sales", Mode: CatalogSearchMode.KeywordBm25), visibleToA.Contains);
-        hiddenHits.Select(static h => h.TableIdentifier).ShouldBe([own.Identifier]);
+        var visible = new HashSet<TableIdentifier> { own.Identifier };
+        var hits = await engine.SearchAsync(new CatalogSearchQuery("return on sales", Mode: CatalogSearchMode.KeywordBm25), visible.Contains);
+        hits.Select(static h => h.TableIdentifier).ShouldBe([own.Identifier]);
     }
 
     [Fact]
