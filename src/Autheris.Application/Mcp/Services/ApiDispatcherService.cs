@@ -38,7 +38,6 @@ public sealed class ApiDispatcherService : IApiDispatcherService
     private readonly IGovernedSqlExecutionService? _sqlExecutionService;
     private readonly IDynamicOpenApiGenerator? _openApiGenerator;
     private readonly ILogger<ApiDispatcherService>? _logger;
-    private readonly TenantId? _catalogOwner;
     private readonly IReadPathSwitches? _switches;
     private readonly GraphQLOptions _graphQlOptions;
     private readonly AggregationOptions? _aggregationOptions;
@@ -77,7 +76,6 @@ public sealed class ApiDispatcherService : IApiDispatcherService
         _graphQlOptions = gatewayOptions?.Value.GraphQL ?? new GraphQLOptions();
         _mcpOptions = gatewayOptions?.Value.Mcp;
         _webSqlOptions = gatewayOptions?.Value.WebSql;
-        _catalogOwner = TenantResolver.EffectiveDefaultOf(gatewayOptions?.Value.Tenancy);
         _dataQueryService = dataQueryService;
         _catalogDiscoveryService = catalogDiscoveryService;
         _sqlExecutionService = sqlExecutionService;
@@ -203,7 +201,7 @@ public sealed class ApiDispatcherService : IApiDispatcherService
 
             // Data sources disclose endpoint URLs and authentication state: administrator view only. The class comes from the
             // principal through the canonical resolver; the anonymous default context resolves to "no caller".
-            var scope = CallerScopeResolver.Resolve(effectiveContext.User, _catalogOwner);
+            var scope = CallerScopeResolver.Resolve(effectiveContext.User);
             if (!CallerScopeResolver.IsAdminView(scope))
             {
                 return SerializeError("Forbidden", 403, CallerScopeResolver.DatasourceListingDenial(effectiveContext.User, scope));
@@ -233,7 +231,6 @@ public sealed class ApiDispatcherService : IApiDispatcherService
             var sqlResult = await _sqlExecutionService.ExecuteQueryBufferedAsync(
                 new GovernedSqlQueryRequest(sql, RowLimit: boundedRowLimit, Transport: SqlTransports.Mcp),
                 effectiveContext.User,
-                effectiveContext.TenantId,
                 ct).ConfigureAwait(false);
 
             McpResultMasking.Report(sqlResult?.HasPolicyMaskedValues == true);
@@ -248,7 +245,6 @@ public sealed class ApiDispatcherService : IApiDispatcherService
             var accessInfo = new
             {
                 subjectId = effectiveContext.SubjectId.Value,
-                tenantId = effectiveContext.TenantId.Value,
                 roles = effectiveContext.Roles ?? [],
                 correlationId = effectiveContext.CorrelationId,
                 clientIp = effectiveContext.ClientIp

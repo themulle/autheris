@@ -141,7 +141,6 @@ public sealed class LegacyDataSourceExecutorAdapter : IAutherisConnector
                 RequestHeaders: session.RequestHeaders,
                 Limit: session.Limit ?? 1000,
                 Offset: session.Offset ?? 0,
-                Tenant: session.Tenant,
                 Items: session.Items)
             {
                 Attestation = session.Attestation

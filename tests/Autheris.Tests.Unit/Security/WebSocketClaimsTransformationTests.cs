@@ -64,7 +64,6 @@ public sealed class WebSocketClaimsTransformationTests
 
     private string GenerateToken(
         string sub,
-        string? tenantId = "tenant-test",
         string? issuer = null,
         IEnumerable<Claim>? additionalClaims = null)
     {
@@ -102,7 +101,6 @@ public sealed class WebSocketClaimsTransformationTests
         const string issuer = "https://sts.corp.example.com/";
         var token = GenerateToken(
             sub: "user-1",
-            tenantId: "tenant-a",
             issuer: issuer,
             additionalClaims: new[]
             {
@@ -113,7 +111,7 @@ public sealed class WebSocketClaimsTransformationTests
         var corpRealm = new IdentityRealm(
             "corp-realm",
             IdentityRealmKind.EntraWorkforce,
-            new TenantBindingSpecification(TenantBindingKind.Fixed, FixedTenantId: new TenantId("tenant-a")),
+            new TenantBindingSpecification(TenantBindingKind.Fixed),
             groupSource: RealmGroupSource.Token,
             issuers: new[] { issuer });
         var realmRegistry = new FakeIdentityRealmRegistry(corpRealm);
@@ -140,7 +138,6 @@ public sealed class WebSocketClaimsTransformationTests
         const string issuer = "https://sts.resolver.example.com/";
         var token = GenerateToken(
             sub: "analyst-1",
-            tenantId: "tenant-a",
             issuer: issuer,
             additionalClaims: new[]
             {
@@ -150,7 +147,7 @@ public sealed class WebSocketClaimsTransformationTests
         var resolverRealm = new IdentityRealm(
             "resolver-realm",
             IdentityRealmKind.EntraWorkforce,
-            new TenantBindingSpecification(TenantBindingKind.Fixed, FixedTenantId: new TenantId("tenant-a")),
+            new TenantBindingSpecification(TenantBindingKind.Fixed),
             groupSource: RealmGroupSource.Resolver,
             issuers: new[] { issuer });
         var realmRegistry = new FakeIdentityRealmRegistry(resolverRealm);

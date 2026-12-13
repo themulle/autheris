@@ -24,7 +24,6 @@ public sealed class InMemoryCloudEventSubscriptionStore : ICloudEventSubscriptio
     public ValueTask RegisterSubscriptionAsync(CloudEventWebhookSubscription subscription, int maxSubscriptionsPerTenant, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(subscription);
-        ArgumentException.ThrowIfNullOrWhiteSpace(subscription.TenantId);
         ArgumentException.ThrowIfNullOrWhiteSpace(subscription.Id);
 
         var tenantStore = _subscriptions.GetOrAdd(subscription.TenantId, _ => new ConcurrentDictionary<string, CloudEventWebhookSubscription>(StringComparer.Ordinal));
@@ -43,9 +42,8 @@ public sealed class InMemoryCloudEventSubscriptionStore : ICloudEventSubscriptio
         return ValueTask.CompletedTask;
     }
 
-    public ValueTask<bool> RemoveSubscriptionAsync(string tenantId, string subscriptionId, CancellationToken ct = default)
+    public ValueTask<bool> RemoveSubscriptionAsync(string subscriptionId, CancellationToken ct = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
         ArgumentException.ThrowIfNullOrWhiteSpace(subscriptionId);
 
         if (_subscriptions.TryGetValue(tenantId, out var tenantStore))
@@ -58,17 +56,14 @@ public sealed class InMemoryCloudEventSubscriptionStore : ICloudEventSubscriptio
     }
 
     public ValueTask<IReadOnlyList<CloudEventWebhookSubscription>> GetSubscriptionsAsync(
-        string tenantId,
         string tableName,
         CdcOperation operation,
         CancellationToken ct = default)
     {
         if (TableIdentifier.TryParse(tableName, out var tid))
         {
-            return GetSubscriptionsAsync(tenantId, tid, operation, ct);
+            return GetSubscriptionsAsync(tid, operation, ct);
         }
-
-        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
 
         if (!_subscriptions.TryGetValue(tenantId, out var tenantStore))
         {
@@ -81,12 +76,10 @@ public sealed class InMemoryCloudEventSubscriptionStore : ICloudEventSubscriptio
     }
 
     public ValueTask<IReadOnlyList<CloudEventWebhookSubscription>> GetSubscriptionsAsync(
-        string tenantId,
         TableIdentifier table,
         CdcOperation operation,
         CancellationToken ct = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
 
         if (!_subscriptions.TryGetValue(tenantId, out var tenantStore))
         {
@@ -98,9 +91,8 @@ public sealed class InMemoryCloudEventSubscriptionStore : ICloudEventSubscriptio
         return ValueTask.FromResult<IReadOnlyList<CloudEventWebhookSubscription>>(matched);
     }
 
-    public ValueTask<CloudEventWebhookSubscription?> GetSubscriptionAsync(string tenantId, string subscriptionId, CancellationToken ct = default)
+    public ValueTask<CloudEventWebhookSubscription?> GetSubscriptionAsync(string subscriptionId, CancellationToken ct = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
         ArgumentException.ThrowIfNullOrWhiteSpace(subscriptionId);
 
         // Tenant isolation: the lookup is always scoped to the owning tenant's dictionary.
@@ -109,9 +101,8 @@ public sealed class InMemoryCloudEventSubscriptionStore : ICloudEventSubscriptio
             : ValueTask.FromResult<CloudEventWebhookSubscription?>(null);
     }
 
-    public ValueTask<IReadOnlyList<CloudEventWebhookSubscription>> ListSubscriptionsAsync(string tenantId, CancellationToken ct = default)
+    public ValueTask<IReadOnlyList<CloudEventWebhookSubscription>> ListSubscriptionsAsync(CancellationToken ct = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
 
         if (!_subscriptions.TryGetValue(tenantId, out var tenantStore))
         {

@@ -31,7 +31,7 @@ public sealed class ServiceAttributeProvider : ICallerAttributeProvider
         }
 
         var snapshot = await _registry.GetAsync(ct).ConfigureAwait(false);
-        if (!snapshot.TryGetServiceSet(subject.Tenant, subject.ApplicationId, definition.Name, out var values) || values.Count == 0)
+        if (!snapshot.TryGetServiceSet(subject.ApplicationId, definition.Name, out var values) || values.Count == 0)
         {
             return CallerAttributeResult.Missing();
         }

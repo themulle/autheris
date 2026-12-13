@@ -153,8 +153,8 @@ public sealed class Gql08ReloadSchemaTests
         }
 
         public Task RecordAuditEventAsync(AuditLogEntry entry, DbTransaction existingTx, CancellationToken ct = default) => RecordAuditEventAsync(entry, ct);
-        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, Autheris.Domain.Common.TenantId? tenantId = null, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>([]);
-        public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(string? targetTable = null, Autheris.Domain.Common.Sid? actorSid = null, DateTimeOffset? since = null, int limit = 1000, Autheris.Domain.Common.TenantId? tenantId = null, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>([]);
+        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>([]);
+        public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(string? targetTable = null, Autheris.Domain.Common.Sid? actorSid = null, DateTimeOffset? since = null, int limit = 1000, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>([]);
         public Task<bool> VerifyAuditHashChainAsync(CancellationToken ct = default) => Task.FromResult(true);
     }
 }

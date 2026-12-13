@@ -102,8 +102,7 @@ public sealed class DatabricksBoundedDmlTests
     private static CompileRequest CreateDatabricksRequest(
         DmlWritePermit permit,
         PolicyPredicate? rowPolicy,
-        StatementPermissions statements,
-        string tenantValue = "tenant-a")
+        StatementPermissions statements)
     {
         var entry = BuildCatalogEntry(withTenant: true);
         return new CompileRequest

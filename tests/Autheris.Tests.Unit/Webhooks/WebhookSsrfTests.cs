@@ -58,7 +58,7 @@ public sealed class WebhookSsrfTests
             audit);
 
         var ok = await dispatcher.TryDispatchAsync(new GovernanceNotificationMessage(
-            "SELF_GRANT", "tenant-a", "entra", "user:it", "Test redirect rejection.", DateTimeOffset.UtcNow));
+            "SELF_GRANT", "entra", "user:it", "Test redirect rejection.", DateTimeOffset.UtcNow));
 
         ok.ShouldBeFalse();
         redirectHandler.CallCount.ShouldBe(1);
@@ -84,7 +84,7 @@ public sealed class WebhookSsrfTests
             audit);
 
         var ok = await dispatcher.TryDispatchAsync(new GovernanceNotificationMessage(
-            "SELF_GRANT", "tenant-a", "entra", "user:it", "HTTP must fail.", DateTimeOffset.UtcNow));
+            "SELF_GRANT", "entra", "user:it", "HTTP must fail.", DateTimeOffset.UtcNow));
 
         ok.ShouldBeFalse();
         calls.ShouldBe(0);

@@ -28,7 +28,6 @@ public sealed record CdcActivation(
     IReadOnlyList<string> PrimaryKey,
     IReadOnlyList<string> Columns,
     string? TenantColumn,
-    string? OwnerTenantId,
     DataSourceConnectionOptions Source);
 
 /// <summary>Outcome of an activation attempt: an <see cref="Activation"/> or the stable <see cref="CdcActivationCodes"/> code of the first failed check.</summary>
@@ -282,13 +281,13 @@ public sealed class CdcTableActivator : ICdcTableActivator
         }
 
         _logger.LogInformation("CDC stream of table {Table} activated.", table);
-        return CdcActivationResult.Ok(new CdcActivation(settings, descriptor, primaryKey.ToList(), columns, tenantColumn, metadata.OwnerTenantId, source));
+        return CdcActivationResult.Ok(new CdcActivation(settings, descriptor, primaryKey.ToList(), columns, tenantColumn, source));
     }
 
     private async Task ProbeKeysAsync(CdcStreamId id, CancellationToken ct)
     {
         var fingerprint = await _crypto.FingerprintAsync(id, ["activation-probe"], ct).ConfigureAwait(false);
-        await _crypto.ProtectEventAsync(id, 0, CdcStreamEventKind.Resync, CdcTenantScope.Shared, null, null, ReadOnlyMemory<byte>.Empty, ct).ConfigureAwait(false);
+        await _crypto.ProtectEventAsync(id, 0, CdcStreamEventKind.Resync, CdcTenantScope.Shared, null, ReadOnlyMemory<byte>.Empty, ct).ConfigureAwait(false);
         await _crypto.ProtectImageAsync(id, fingerprint, ReadOnlyMemory<byte>.Empty, ct).ConfigureAwait(false);
     }
 

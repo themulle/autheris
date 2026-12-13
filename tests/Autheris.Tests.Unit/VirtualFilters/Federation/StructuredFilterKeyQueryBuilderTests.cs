@@ -21,7 +21,6 @@ public sealed class StructuredFilterKeyQueryBuilderTests
 
     private static VirtualFilter AllOperators() => new()
     {
-        TenantId = new TenantId("tenant_a"),
         Name = "all_ops",
         Source = "erp",
         KeyColumns = ["a.client_id", "a.region"],
@@ -44,7 +43,7 @@ public sealed class StructuredFilterKeyQueryBuilderTests
     [Fact]
     public void SqlServer_DavidCase_UsesTopAndBrackets()
     {
-        var query = StructuredFilterKeyQueryBuilder.Build(David(), DatabaseDialect.SqlServer, NoTenantColumns, "tenant_lwe", maxRows: 50_001);
+        var query = StructuredFilterKeyQueryBuilder.Build(David(), DatabaseDialect.SqlServer, NoTenantColumns, maxRows: 50_001);
 
         query.Sql.ShouldBe(
             "SELECT DISTINCT TOP (50001) [client].[client_id] AS [client_id] FROM [conf].[client] AS [client] " +
@@ -57,7 +56,7 @@ public sealed class StructuredFilterKeyQueryBuilderTests
     {
         var tenantColumns = new Dictionary<string, string> { ["a"] = "tenant_id", ["c"] = "TenantId" };
 
-        var query = StructuredFilterKeyQueryBuilder.Build(AllOperators(), DatabaseDialect.PostgreSql, tenantColumns, "tenant_a", maxRows: 101);
+        var query = StructuredFilterKeyQueryBuilder.Build(AllOperators(), DatabaseDialect.PostgreSql, tenantColumns, maxRows: 101);
 
         query.Sql.ShouldBe(
             "SELECT DISTINCT \"a\".\"client_id\" AS \"client_id\", \"a\".\"region\" AS \"region\" " +
@@ -85,7 +84,7 @@ public sealed class StructuredFilterKeyQueryBuilderTests
 
         foreach (var dialect in new[] { DatabaseDialect.SqlServer, DatabaseDialect.PostgreSql })
         {
-            var query = StructuredFilterKeyQueryBuilder.Build(filter, dialect, new Dictionary<string, string> { ["a"] = "tenant_id" }, "tenant_secret_value", 10);
+            var query = StructuredFilterKeyQueryBuilder.Build(filter, dialect, new Dictionary<string, string> { ["a"] = "tenant_id" }, 10);
 
             query.Sql.ShouldNotContain("tenant_secret_value");
             query.Sql.ShouldNotContain("OR '1'");
@@ -97,6 +96,6 @@ public sealed class StructuredFilterKeyQueryBuilderTests
     public void UnsupportedDialect_Throws()
     {
         Should.Throw<System.NotSupportedException>(() =>
-            StructuredFilterKeyQueryBuilder.Build(David(), DatabaseDialect.Oracle, NoTenantColumns, "t", 10));
+            StructuredFilterKeyQueryBuilder.Build(David(), DatabaseDialect.Oracle, NoTenantColumns, 10));
     }
 }

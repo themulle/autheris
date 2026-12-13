@@ -56,7 +56,6 @@ public sealed class CustomQueryPollerReadOnlyTests
         [
             new() { Name = "id", Type = WatermarkDimensionType.Int64, ParameterName = "p_wm_id", Column = "id", InitialValue = "0" }
         ],
-        OwnerTenantId = "tenant-a",
         BatchSize = 50,
         PollingIntervalMilliseconds = 500
     };
@@ -323,9 +322,7 @@ public sealed class CustomQueryPollerReadOnlyTests
 
         var metadataRepo = new InMemoryTableMetadataRepository(new TableMetadata
         {
-            Identifier = new TableIdentifier("crm", "dbo", "customers"),
-            OwnerTenantId = "tenant-a"
-        });
+            Identifier = new TableIdentifier("crm", "dbo", "customers")        });
         services.AddSingleton<ITableMetadataRepository>(metadataRepo);
 
         var gateway = new GatewayOptions();
@@ -348,7 +345,6 @@ public sealed class CustomQueryPollerReadOnlyTests
 
         // 2. OwnerTenantId mismatch against catalog TableMetadata.OwnerTenantId rejected
         var tenantMismatchPoller = ValidPoller("pg_ok");
-        tenantMismatchPoller.OwnerTenantId = "tenant-b";
         var mismatchResult = optionsValidator.Validate(
             Options.DefaultName,
             new CustomQueryPollerOptions { Enabled = true, Pollers = [tenantMismatchPoller] });

@@ -224,7 +224,7 @@ public sealed class FederatedVirtualFilterPointLookupTests
         var (tables, statement) = Parse(sql, table);
         var decision = Unrestricted(table).WithMandatoryPredicate("EXISTS (SELECT 1 FROM vf)", [pair.Filter.Name], [pair]);
         var planner = new VirtualFilterFederationPlanner(keys, Options.Create(new GatewayOptions { VirtualFilters = new VirtualFilterOptions { Federation = options ?? new() } }));
-        var plans = await planner.PlanAsync(statement, tables, new Dictionary<TableIdentifier, TableAccessDecision> { [table.Identifier] = decision }, Tenant, CancellationToken.None);
+        var plans = await planner.PlanAsync(statement, tables, new Dictionary<TableIdentifier, TableAccessDecision> { [table.Identifier] = decision }, CancellationToken.None);
         return plans.ShouldHaveSingleItem().Value;
     }
 

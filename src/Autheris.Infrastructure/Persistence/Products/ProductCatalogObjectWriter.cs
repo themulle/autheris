@@ -16,10 +16,10 @@ public sealed class ProductCatalogObjectWriter(GovernanceRepository repository) 
 {
     private readonly GovernanceRepository _repo = repository ?? throw new ArgumentNullException(nameof(repository));
 
-    public async Task<TableMetadata> UpsertAsync(TenantId tenant, TableMetadata metadata, CancellationToken ct = default)
+    public async Task<TableMetadata> UpsertAsync(TableMetadata metadata, CancellationToken ct = default)
     {
-        TenantScope.RequireTenant(tenant, GovernanceTable.Tables.ToSqlName());
-        ProductSource.EnsureProductObject(tenant, metadata);
+        TenantScope.RequireTenant(GovernanceTable.Tables.ToSqlName());
+        ProductSource.EnsureProductObject(metadata);
         metadata.ValidateRequiredFilterColumns();
         var results = await _repo.UpsertValidatedBatchAsync([metadata], ct).ConfigureAwait(false);
         return results[0].Metadata;

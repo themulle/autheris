@@ -37,15 +37,14 @@ public sealed class InMemoryAuditLogRepository : IAuditLogRepository
     public Task RecordAuditEventAsync(AuditLogEntry entry, System.Data.Common.DbTransaction existingTx, CancellationToken ct = default)
         => RecordAuditEventAsync(entry, ct);
 
-    public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, TenantId? tenantId = null, CancellationToken ct = default)
-        => QueryAuditLogsAsync(null, null, null, limit, tenantId, ct);
+    public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, CancellationToken ct = default)
+        => QueryAuditLogsAsync(null, null, null, limit, ct);
 
     public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(
         string? targetTable = null,
         Sid? actorSid = null,
         DateTimeOffset? since = null,
         int limit = 1000,
-        TenantId? tenantId = null,
         CancellationToken ct = default)
     {
         IEnumerable<AuditLogEntry> q = Entries.Reverse(); // newest insertion first, like rowid DESC

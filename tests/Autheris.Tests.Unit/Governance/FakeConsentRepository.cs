@@ -38,7 +38,7 @@ internal sealed class FakeConsentRepository : IConsentRepository, IConsentDescri
         return Task.CompletedTask;
     }
 
-    public Task<bool> UpdateConsentDescriptionWithAuditAsync(Guid consentId, TenantId tenant, string? description, AuditLogEntry audit, CancellationToken ct = default) =>
+    public Task<bool> UpdateConsentDescriptionWithAuditAsync(Guid consentId, string? description, AuditLogEntry audit, CancellationToken ct = default) =>
         throw new NotImplementedException();
 
     public Task ReplaceConsentsAsync(IReadOnlyList<Guid> revokeConsentIds, IReadOnlyList<Consent> create, Sid actor, string reason, Autheris.Domain.Security.ConsentRevocationAuthority authority, IReadOnlyList<AuditLogEntry>? auditEntries, IReadOnlyList<ConsentDescriptionUpdate>? descriptionUpdates, CancellationToken ct) =>
@@ -93,7 +93,7 @@ internal sealed class FakeConsentRepository : IConsentRepository, IConsentDescri
 
     private static Consent Clone(Consent c, bool revoked, DateTimeOffset? validTo = null, int renewalCountDelta = 0, string? revokeReason = null) => new()
     {
-        Id = c.Id, TableId = c.TableId, TableIdentifier = c.TableIdentifier, TenantId = c.TenantId, Effect = c.Effect,
+        Id = c.Id, TableId = c.TableId, TableIdentifier = c.TableIdentifier, Effect = c.Effect,
         GranteeType = c.GranteeType, GranteeSid = c.GranteeSid, ValidFrom = c.ValidFrom, ValidTo = validTo ?? c.ValidTo,
         IsRevoked = revoked, RevokeReason = revokeReason ?? c.RevokeReason, RenewalCount = c.RenewalCount + renewalCountDelta,
         GrantSource = c.GrantSource, GrantRecordSeq = c.GrantRecordSeq, ProfileAssignmentId = c.ProfileAssignmentId, ExpiryNoticeStage = c.ExpiryNoticeStage,
@@ -102,7 +102,7 @@ internal sealed class FakeConsentRepository : IConsentRepository, IConsentDescri
         GrantKind = c.GrantKind, TargetColumns = c.TargetColumns
     };
 
-    public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, TenantId? tenantId, CancellationToken ct = default)
+    public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default)
     {
         var set = subjects.Select(s => s.Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
         // Like GovernanceRepository, the read also returns the subjects' pattern grants of the whole domain (data source) of the table.
@@ -117,7 +117,7 @@ internal sealed class FakeConsentRepository : IConsentRepository, IConsentDescri
     public int UnmaskReadCount { get; private set; }
     public Exception? UnmaskReadFailure { get; set; }
 
-    public Task<IReadOnlyList<Consent>> GetActiveUnmaskGrantsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, TenantId tenantId, CancellationToken ct = default)
+    public Task<IReadOnlyList<Consent>> GetActiveUnmaskGrantsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default)
     {
         UnmaskReadCount++;
         if (UnmaskReadFailure is { } failure)
@@ -132,7 +132,7 @@ internal sealed class FakeConsentRepository : IConsentRepository, IConsentDescri
         return Task.FromResult(r);
     }
 
-    public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, TenantId? tenantId, CancellationToken ct = default)
+    public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, CancellationToken ct = default)
     {
         var at = atTime ?? DateTimeOffset.UtcNow;
         var sids = subjects.Select(s => s.Value).ToHashSet(StringComparer.OrdinalIgnoreCase);

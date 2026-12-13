@@ -44,7 +44,7 @@ internal static class ProductListScan
         while (items.Count < size && scanned < MaxScanRows)
         {
             var fetch = Math.Min(size, MaxScanRows - scanned);
-            var page = await products.ListProductsAsync(caller.Tenant, position, fetch, ct).ConfigureAwait(false);
+            var page = await products.ListProductsAsync(position, fetch, ct).ConfigureAwait(false);
             foreach (var product in page)
             {
                 position = $"{product.Schema}/{product.Name}";

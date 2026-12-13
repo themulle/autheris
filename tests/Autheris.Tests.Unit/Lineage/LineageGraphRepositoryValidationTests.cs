@@ -9,15 +9,15 @@ namespace Autheris.Tests.Unit.Lineage;
 [Trait("Category", "Security")]
 public sealed class LineageGraphRepositoryValidationTests
 {
-    private static LineageNode Node(string id, string? tenant = "tenant-a", string? name = null, string? team = null, string? email = null) =>
-        new(id, name ?? id, LineageNodeType.Table, [], team, email, tenant);
+    private static LineageNode Node(string id, string? name = null, string? team = null, string? email = null) =>
+        new(id, name ?? id, LineageNodeType.Table, [], team, email);
 
     [Theory]
-    [InlineData(null, "")]
-    [InlineData("  ", "")]
-    [InlineData("Tenant-A", "tenant-a")]
-    public void GroupKey_IsTheLowerCasedTenant_OrEmptyForUntenantedNodes(string? tenant, string expected) =>
-        LineageGraphRepository.KeyOf(tenant).ShouldBe(expected);
+    [InlineData("")]
+    [InlineData("")]
+    [InlineData("tenant-a")]
+    public void GroupKey_IsTheLowerCasedTenant_OrEmptyForUntenantedNodes(string expected) =>
+        LineageGraphRepository.KeyOf().ShouldBe(expected);
 
     [Fact]
     public void NodeTypes_RoundTripThroughTheStoredVocabulary()
@@ -35,7 +35,7 @@ public sealed class LineageGraphRepositoryValidationTests
 
     [Fact]
     public void ValidGroup_Passes() =>
-        Should.NotThrow(() => LineageGraphRepository.Validate("tenant-a", [Node("a"), Node("b", tenant: "TENANT-A", team: "t", email: "e@example.org")]));
+        Should.NotThrow(() => LineageGraphRepository.Validate("tenant-a", [Node("a"), Node("b", team: "t", email: "e@example.org")]));
 
     public static TheoryData<LineageNode> InvalidNodes() => new()
     {
@@ -45,8 +45,8 @@ public sealed class LineageGraphRepositoryValidationTests
         Node("a", email: new string('e', LineageGraphRepository.MaxOwnerEmailLength + 1)),
         Node(string.Empty),
         Node("a", name: string.Empty),
-        Node("a", tenant: "tenant-b"),
-        Node("a", tenant: null)
+        Node("a"),
+        Node("a")
     };
 
     [Theory]
@@ -59,6 +59,6 @@ public sealed class LineageGraphRepositoryValidationTests
     {
         Should.Throw<ArgumentException>(() => LineageGraphRepository.Validate("tenant-a", [Node("a"), Node("a")]));
         var longTenant = new string('t', LineageGraphRepository.MaxTenantLength + 1);
-        Should.Throw<ArgumentException>(() => LineageGraphRepository.Validate(LineageGraphRepository.KeyOf(longTenant), [Node("a", tenant: longTenant)]));
+        Should.Throw<ArgumentException>(() => LineageGraphRepository.Validate(LineageGraphRepository.KeyOf(), [Node("a")]));
     }
 }

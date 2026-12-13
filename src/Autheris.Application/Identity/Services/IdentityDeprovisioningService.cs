@@ -19,7 +19,6 @@ using Microsoft.Extensions.Logging;
 public interface IIdentityDeprovisioningService
 {
     Task DeprovisionAndLockSubjectAsync(
-        TenantId tenantId,
         string realmId,
         string userKey,
         string reason,
@@ -27,13 +26,12 @@ public interface IIdentityDeprovisioningService
         CancellationToken ct = default);
 
     Task DeprovisionAsync(
-        TenantId tenantId,
         string realmId,
         string userKey,
         string reason,
         Sid initiatorSid,
         CancellationToken ct = default) =>
-        DeprovisionAndLockSubjectAsync(tenantId, realmId, userKey, reason, initiatorSid.Value, ct);
+        DeprovisionAndLockSubjectAsync(realmId, userKey, reason, initiatorSid.Value, ct);
 
     /// <summary>
     /// Administrative deprovisioning. The token revocation is bound to <paramref name="tenantId"/> unless
@@ -41,14 +39,13 @@ public interface IIdentityDeprovisioningService
     /// the same rule the token revocation endpoint applies.
     /// </summary>
     Task DeprovisionAsync(
-        TenantId tenantId,
         string realmId,
         string userKey,
         string reason,
         Sid initiatorSid,
         bool initiatorIsClusterAdmin,
         CancellationToken ct = default) =>
-        DeprovisionAndLockSubjectAsync(tenantId, realmId, userKey, reason, initiatorSid.Value, ct);
+        DeprovisionAndLockSubjectAsync(realmId, userKey, reason, initiatorSid.Value, ct);
 }
 
 public sealed class IdentityDeprovisioningService : IIdentityDeprovisioningService
@@ -96,26 +93,23 @@ public sealed class IdentityDeprovisioningService : IIdentityDeprovisioningServi
     /// keys), so a tenant administrator or a tenant SCIM client never affects tokens of another tenant or of a canonical ClusterAdmin.
     /// </summary>
     public Task DeprovisionAndLockSubjectAsync(
-        TenantId tenantId,
         string realmId,
         string userKey,
         string reason,
         string source,
         CancellationToken ct = default) =>
-        DeprovisionCoreAsync(tenantId, realmId, userKey, reason, source, revokeGlobally: false, ct);
+        DeprovisionCoreAsync(realmId, userKey, reason, source, revokeGlobally: false, ct);
 
     public Task DeprovisionAsync(
-        TenantId tenantId,
         string realmId,
         string userKey,
         string reason,
         Sid initiatorSid,
         bool initiatorIsClusterAdmin,
         CancellationToken ct = default) =>
-        DeprovisionCoreAsync(tenantId, realmId, userKey, reason, initiatorSid.Value, revokeGlobally: initiatorIsClusterAdmin, ct);
+        DeprovisionCoreAsync(realmId, userKey, reason, initiatorSid.Value, revokeGlobally: initiatorIsClusterAdmin, ct);
 
     private async Task DeprovisionCoreAsync(
-        TenantId tenantId,
         string realmId,
         string userKey,
         string reason,
@@ -129,19 +123,19 @@ public sealed class IdentityDeprovisioningService : IIdentityDeprovisioningServi
         var now = _timeProvider.GetUtcNow();
 
         // 1. Add lock entry
-        var lockEntry = new ScimLock(tenantId, realmId, userKey, reason, source, now);
+        var lockEntry = new ScimLock(realmId, userKey, reason, source, now);
         await _storeRepository.AddLockAsync(lockEntry, ct).ConfigureAwait(false);
 
         // Load correlated user attributes before deactivation/deletion so all identity forms can be revoked.
-        var user = await _storeRepository.GetUserAsync(tenantId, realmId, userKey, ct).ConfigureAwait(false);
+        var user = await _storeRepository.GetUserAsync(realmId, userKey, ct).ConfigureAwait(false);
 
         // 2. Deactivate user in store
-        await _storeRepository.DeactivateUserAsync(tenantId, realmId, userKey, ct).ConfigureAwait(false);
+        await _storeRepository.DeactivateUserAsync(realmId, userKey, ct).ConfigureAwait(false);
 
         // 3. Invalidate tokens
         if (_tokenRevocationService != null)
         {
-            foreach (var key in RevocationKeys(tenantId, realmId, userKey, user, revokeGlobally))
+            foreach (var key in RevocationKeys(realmId, userKey, user, revokeGlobally))
             {
                 await _tokenRevocationService.RevokeAsync(key, now.AddDays(7), ct).ConfigureAwait(false);
             }
@@ -150,7 +144,7 @@ public sealed class IdentityDeprovisioningService : IIdentityDeprovisioningServi
         // 4. Broadcast over Redis pub/sub
         if (_pubSubChannel != null)
         {
-            var msg = new LockPubSubMessage(tenantId.Value, realmId, userKey, reason, now);
+            var msg = new LockPubSubMessage(realmId, userKey, reason, now);
             await _pubSubChannel.PublishLockAsync(msg, ct).ConfigureAwait(false);
         }
 
@@ -159,7 +153,7 @@ public sealed class IdentityDeprovisioningService : IIdentityDeprovisioningServi
         if (_governanceChangeNotifier != null)
         {
             await _governanceChangeNotifier.NotifyAsync(
-                GovernanceChangeEvent.ForIdentity(tenantId.Value, realmId, now, subjectKey: userKey),
+                GovernanceChangeEvent.ForIdentity(realmId, now, subjectKey: userKey),
                 ct).ConfigureAwait(false);
         }
 
@@ -168,12 +162,12 @@ public sealed class IdentityDeprovisioningService : IIdentityDeprovisioningServi
         {
             try
             {
-                var subs = await _subscriptionStore.ListSubscriptionsAsync(tenantId.Value, ct).ConfigureAwait(false);
+                var subs = await _subscriptionStore.ListSubscriptionsAsync(ct).ConfigureAwait(false);
                 foreach (var sub in subs)
                 {
                     if (string.Equals(sub.CreatedBySid, userKey, StringComparison.OrdinalIgnoreCase))
                     {
-                        await _subscriptionStore.RemoveSubscriptionAsync(tenantId.Value, sub.Id, ct).ConfigureAwait(false);
+                        await _subscriptionStore.RemoveSubscriptionAsync(sub.Id, ct).ConfigureAwait(false);
                     }
                 }
             }
@@ -197,7 +191,6 @@ public sealed class IdentityDeprovisioningService : IIdentityDeprovisioningServi
 
             var entry = new AuditLogEntry
             {
-                TenantId = tenantId,
                 EventType = "SECURITY_DEPROVISION_LOCKED",
                 ActorSid = new Sid(source),
                 TargetTable = "IDENTITY_USERS",
@@ -211,16 +204,16 @@ public sealed class IdentityDeprovisioningService : IIdentityDeprovisioningServi
         // 7. Revoke every data, unmask and catalog grant and withdraw pending requests. The lock and deactivation above stay
         // in force; an incomplete run fails the call so the deprovisioning is retried idempotently.
         var revocation = new GrantRevocationResult(0, 0, 0, 0, false);
-        foreach (var form in await SubjectFormsAsync(tenantId, realmId, userKey, user, ct).ConfigureAwait(false))
+        foreach (var form in await SubjectFormsAsync(realmId, userKey, user, ct).ConfigureAwait(false))
         {
             // Issue #1126: deprovisioning ends every deputy relation in which the user is the deputy or the principal (audited per
             // relation; a failure fails the call so the deprovisioning is retried idempotently).
             if (_deputyRelations is not null)
             {
-                await _deputyRelations.EndAllForSubjectAsync(tenantId, form, reason, ct).ConfigureAwait(false);
+                await _deputyRelations.EndAllForSubjectAsync(form, reason, ct).ConfigureAwait(false);
             }
 
-            var partial = await _grantRevocationService.RevokeAllForSubjectAsync(tenantId, form, reason, ct).ConfigureAwait(false);
+            var partial = await _grantRevocationService.RevokeAllForSubjectAsync(form, reason, ct).ConfigureAwait(false);
             revocation = new GrantRevocationResult(
                 revocation.GrantsRevoked + partial.GrantsRevoked,
                 revocation.CatalogGrantsRevoked + partial.CatalogGrantsRevoked,
@@ -240,7 +233,7 @@ public sealed class IdentityDeprovisioningService : IIdentityDeprovisioningServi
     /// correlated object identifiers of the loaded SCIM user. Unless a canonical ClusterAdmin initiated the deprovisioning, every
     /// key is tenant-scoped, so it matches only tokens of <paramref name="tenantId"/> and never a canonical ClusterAdmin.
     /// </summary>
-    private static List<string> RevocationKeys(TenantId tenantId, string realmId, string userKey, ScimUser? user, bool revokeGlobally)
+    private static List<string> RevocationKeys(string realmId, string userKey, ScimUser? user, bool revokeGlobally)
     {
         var subjects = new List<string>(4);
         void Add(string? value)
@@ -273,7 +266,7 @@ public sealed class IdentityDeprovisioningService : IIdentityDeprovisioningServi
         var scoped = new List<string>(subjects.Count);
         foreach (var subject in subjects)
         {
-            scoped.Add(TokenRevocationKeys.TenantScoped(tenantId, subject));
+            scoped.Add(TokenRevocationKeys.TenantScoped(subject));
         }
 
         return scoped;
@@ -285,14 +278,13 @@ public sealed class IdentityDeprovisioningService : IIdentityDeprovisioningServi
     /// Correlated identifiers from the loaded SCIM user are included and deduplicated.
     /// </summary>
     private async Task<Sid[]> SubjectFormsAsync(
-        TenantId tenantId,
         string realmId,
         string userKey,
         ScimUser? user,
         CancellationToken ct)
     {
         var qualified = new Sid($"{realmId}|{userKey}");
-        var bareAmbiguous = await _storeRepository.UserKeyExistsInOtherRealmAsync(tenantId, realmId, userKey, ct).ConfigureAwait(false);
+        var bareAmbiguous = await _storeRepository.UserKeyExistsInOtherRealmAsync(realmId, userKey, ct).ConfigureAwait(false);
         if (bareAmbiguous)
         {
             _logger?.LogWarning(

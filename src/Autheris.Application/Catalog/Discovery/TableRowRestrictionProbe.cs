@@ -22,7 +22,7 @@ public interface ITableRowRestrictionProbe
     /// True when the table has a row-level restriction configured (a Virtual Filter or hard row policy profile covering it, an allow grant
     /// with row filters or a row scope, or an access profile with a row scope that targets it), or when that cannot be determined.
     /// </summary>
-    ValueTask<bool> IsRowRestrictedOrUndeterminedAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default);
+    ValueTask<bool> IsRowRestrictedOrUndeterminedAsync(TableIdentifier table, CancellationToken ct = default);
 }
 
 /// <summary>
@@ -53,7 +53,7 @@ public sealed class TableRowRestrictionProbe : ITableRowRestrictionProbe
         _time = time ?? TimeProvider.System;
     }
 
-    public async ValueTask<bool> IsRowRestrictedOrUndeterminedAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default)
+    public async ValueTask<bool> IsRowRestrictedOrUndeterminedAsync(TableIdentifier table, CancellationToken ct = default)
     {
         lock (_memoLock)
         {
@@ -66,7 +66,7 @@ public sealed class TableRowRestrictionProbe : ITableRowRestrictionProbe
         bool restricted;
         try
         {
-            restricted = await EvaluateAsync(tenant, table, ct).ConfigureAwait(false);
+            restricted = await EvaluateAsync(table, ct).ConfigureAwait(false);
         }
         catch (Exception) when (!ct.IsCancellationRequested)
         {
@@ -81,7 +81,7 @@ public sealed class TableRowRestrictionProbe : ITableRowRestrictionProbe
         return restricted;
     }
 
-    private async ValueTask<bool> EvaluateAsync(TenantId tenant, TableIdentifier table, CancellationToken ct)
+    private async ValueTask<bool> EvaluateAsync(TableIdentifier table, CancellationToken ct)
     {
         if (_snapshots is null || _consents is null)
         {
@@ -89,14 +89,14 @@ public sealed class TableRowRestrictionProbe : ITableRowRestrictionProbe
         }
 
         var snapshot = await _snapshots.GetAsync(ct).ConfigureAwait(false);
-        if (HasVirtualFilterProfile(snapshot, tenant, table))
+        if (HasVirtualFilterProfile(snapshot, table))
         {
             return true;
         }
 
         if (_accessProfiles is not null)
         {
-            foreach (var profile in await _accessProfiles.GetAllProfilesAsync(tenant, ct).ConfigureAwait(false))
+            foreach (var profile in await _accessProfiles.GetAllProfilesAsync(ct).ConfigureAwait(false))
             {
                 if (profile.RowScope.Count > 0 && profile.MatchesTable(table))
                 {
@@ -106,7 +106,7 @@ public sealed class TableRowRestrictionProbe : ITableRowRestrictionProbe
         }
 
         var now = _time.GetUtcNow();
-        foreach (var consent in await _consents.GetActivePatternConsentsAsync(tenant, now, ct).ConfigureAwait(false))
+        foreach (var consent in await _consents.GetActivePatternConsentsAsync(now, ct).ConfigureAwait(false))
         {
             if (HasRowRestriction(consent) &&
                 (!ObjectPatternMatcher.TryParse(consent.ObjectPattern, out var matcher, out _) || matcher!.Matches(table)))
@@ -119,7 +119,7 @@ public sealed class TableRowRestrictionProbe : ITableRowRestrictionProbe
         for (int page = 0; page < MaxConsentPages; page++)
         {
             var result = await _consents.GetConsentPageAsync(
-                new ConsentPageQuery(tenant, table, AfterId: after, PageSize: ConsentPageQuery.MaxPageSize),
+                new ConsentPageQuery(table, AfterId: after, PageSize: ConsentPageQuery.MaxPageSize),
                 ct).ConfigureAwait(false);
             foreach (var consent in result.Items)
             {
@@ -141,7 +141,7 @@ public sealed class TableRowRestrictionProbe : ITableRowRestrictionProbe
     }
 
     /// <summary>Any profile of the tenant whose scope or binding target covers the table (mandatory Virtual Filters and hard row policies).</summary>
-    private static bool HasVirtualFilterProfile(VirtualFilterSnapshot snapshot, TenantId tenant, TableIdentifier table)
+    private static bool HasVirtualFilterProfile(VirtualFilterSnapshot snapshot, TableIdentifier table)
     {
         foreach (var profile in snapshot.Profiles)
         {

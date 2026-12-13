@@ -53,7 +53,6 @@ public sealed class ResourceGroupManager : IResourceGroupManager, IDisposable
 
     public async ValueTask<ResourceGroupLeaseResult> TryAcquireLeaseAsync(
         ResourceGroupTier tier,
-        string tenantId,
         CancellationToken cancellationToken = default)
     {
         if (!_tiers.TryGetValue(tier, out var state))
@@ -61,7 +60,7 @@ public sealed class ResourceGroupManager : IResourceGroupManager, IDisposable
             state = _tiers[ResourceGroupTier.Interactive];
         }
 
-        return await state.TryAcquireAsync(_logger, tenantId, cancellationToken).ConfigureAwait(false);
+        return await state.TryAcquireAsync(_logger, cancellationToken).ConfigureAwait(false);
     }
 
     public ResourceGroupMetrics GetMetrics()
@@ -78,8 +77,8 @@ public sealed class ResourceGroupManager : IResourceGroupManager, IDisposable
     /// <summary>
     /// SEC H-07: Number of leases currently held by the tenant in the given tier.
     /// </summary>
-    public int GetTenantActiveCount(ResourceGroupTier tier, string tenantId) =>
-        _tiers.TryGetValue(tier, out var state) ? state.GetTenantActiveCount(tenantId) : 0;
+    public int GetTenantActiveCount(ResourceGroupTier tier) =>
+        _tiers.TryGetValue(tier, out var state) ? state.GetTenantActiveCount() : 0;
 
     /// <summary>
     /// SEC H-07: Number of tenant entries currently tracked for the tier (unused entries are removed).
@@ -166,21 +165,20 @@ public sealed class ResourceGroupManager : IResourceGroupManager, IDisposable
             }
         }
 
-        public int GetTenantActiveCount(string tenantId)
+        public int GetTenantActiveCount()
         {
             lock (_tenantSync)
             {
-                return _tenants.TryGetValue(NormalizeTenant(tenantId), out var slot) ? Volatile.Read(ref slot.Active) : 0;
+                return _tenants.TryGetValue(NormalizeTenant(), out var slot) ? Volatile.Read(ref slot.Active) : 0;
             }
         }
 
         public async ValueTask<ResourceGroupLeaseResult> TryAcquireAsync(
             ILogger logger,
-            string tenantId,
             CancellationToken ct)
         {
             var started = Stopwatch.GetTimestamp();
-            var slot = RentTenantSlot(NormalizeTenant(tenantId));
+            var slot = RentTenantSlot(NormalizeTenant());
             var tenantHeld = false;
             var handedOver = false;
 
@@ -208,7 +206,7 @@ public sealed class ResourceGroupManager : IResourceGroupManager, IDisposable
 
                         if (!await slot.Semaphore.WaitAsync(Timeout, ct).ConfigureAwait(false))
                         {
-                            return RejectTimeout(logger, tenantId);
+                            return RejectTimeout(logger);
                         }
 
                         tenantHeld = true;
@@ -251,7 +249,7 @@ public sealed class ResourceGroupManager : IResourceGroupManager, IDisposable
                         : _semaphore.Wait(0, CancellationToken.None);
                     if (!entered)
                     {
-                        return RejectTimeout(logger, tenantId);
+                        return RejectTimeout(logger);
                     }
 
                     handedOver = true;
@@ -326,7 +324,7 @@ public sealed class ResourceGroupManager : IResourceGroupManager, IDisposable
             return ResourceGroupLeaseResult.Acquired(Tier, new LeaseScope(this, slot));
         }
 
-        private ResourceGroupLeaseResult RejectTimeout(ILogger logger, string tenantId)
+        private ResourceGroupLeaseResult RejectTimeout(ILogger logger)
         {
             Interlocked.Increment(ref _totalRejectedTimeout);
             logger.LogWarning(
@@ -377,7 +375,7 @@ public sealed class ResourceGroupManager : IResourceGroupManager, IDisposable
             }
         }
 
-        private static string NormalizeTenant(string? tenantId) =>
+        private static string NormalizeTenant() =>
             string.IsNullOrWhiteSpace(tenantId) ? AnonymousTenantKey : tenantId;
     }
 

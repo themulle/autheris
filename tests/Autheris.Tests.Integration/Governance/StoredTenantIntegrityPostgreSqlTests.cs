@@ -25,10 +25,9 @@ public sealed class StoredTenantIntegrityPostgreSqlTests
         return GovernanceTestDatabase.CreateRepository(new EpochValidationService(), out connectionString, environment: env);
     }
 
-    private static AuditLogEntry Entry(TenantId tenant) => new()
+    private static AuditLogEntry Entry() => new()
     {
         Id = Guid.NewGuid(),
-        TenantId = tenant,
         EventType = AuditEventTypes.AuthSucceeded,
         ActorSid = new Sid("S-1-5-21-1"),
         TargetTable = "dbo.Users",
@@ -42,14 +41,14 @@ public sealed class StoredTenantIntegrityPostgreSqlTests
     public async Task DT_SC_04_PostgreSql_Audit_Write_Without_Tenant_Throws()
     {
         using var repo = CreateRepository(out _);
-        await Should.ThrowAsync<ArgumentException>(() => repo.RecordAuditEventAsync(Entry(default)));
+        await Should.ThrowAsync<ArgumentException>(() => repo.RecordAuditEventAsync(Entry()));
     }
 
     [Fact]
     public async Task DT_SC_04_PostgreSql_Consent_Write_Without_Tenant_Throws()
     {
         using var repo = CreateRepository(out _);
-        var consent = new Consent { TableId = Guid.NewGuid(), GranteeSid = new Sid("S-1-5-21-1"), TenantId = default };
+        var consent = new Consent { TableId = Guid.NewGuid(), GranteeSid = new Sid("S-1-5-21-1")};
         await Should.ThrowAsync<ArgumentException>(() => repo.CreateConsentAsync(consent));
     }
 
@@ -57,7 +56,7 @@ public sealed class StoredTenantIntegrityPostgreSqlTests
     public async Task DT_SC_16_PostgreSql_Audit_Reader_Invalid_Stored_Tenant_Fails_Closed()
     {
         using var repo = CreateRepository(out var cs);
-        await repo.RecordAuditEventAsync(Entry(new TenantId("tenant-a")));
+        await repo.RecordAuditEventAsync(Entry());
         await repo.FlushAuditChannelAsync();
         GovernanceTestDatabase.ExecuteRaw(cs, "UPDATE AUDIT_LOG_ENTRIES SET tenant_id = 'bad value'", bypassAppendOnlyTriggers: true);
         var ex = await Should.ThrowAsync<StoredTenantIntegrityException>(() => repo.GetAuditLogEntriesAsync(10));
@@ -68,7 +67,7 @@ public sealed class StoredTenantIntegrityPostgreSqlTests
     public async Task DT_SC_16_PostgreSql_Chain_Verification_Fails_For_Unparsable_Stored_Tenant()
     {
         using var repo = CreateRepository(out var cs);
-        await repo.RecordAuditEventAsync(Entry(new TenantId("tenant-a")));
+        await repo.RecordAuditEventAsync(Entry());
         await repo.FlushAuditChannelAsync();
         (await repo.VerifyAuditHashChainAsync()).ShouldBeTrue();
         GovernanceTestDatabase.ExecuteRaw(cs, "UPDATE AUDIT_LOG_ENTRIES SET tenant_id = 'bad value'", bypassAppendOnlyTriggers: true);

@@ -17,20 +17,16 @@ public enum ClaimTenantKind
 /// <summary>DT-A-2: what a principal says about its tenant (<c>Absent | Valid(TenantId) | Invalid</c>).</summary>
 public readonly record struct ClaimTenant
 {
-    private ClaimTenant(ClaimTenantKind kind, TenantId tenant)
+    private ClaimTenant(ClaimTenantKind kind)
     {
         Kind = kind;
-        Tenant = tenant;
     }
 
     public ClaimTenantKind Kind { get; }
 
-    /// <summary>The tenant when <see cref="Kind"/> is <see cref="ClaimTenantKind.Valid"/>, otherwise <c>default</c>.</summary>
-    public TenantId Tenant { get; }
+    public static ClaimTenant Absent => new(ClaimTenantKind.Absent);
 
-    public static ClaimTenant Absent => new(ClaimTenantKind.Absent, default);
+    public static ClaimTenant Invalid => new(ClaimTenantKind.Invalid);
 
-    public static ClaimTenant Invalid => new(ClaimTenantKind.Invalid, default);
-
-    public static ClaimTenant Valid(TenantId tenant) => new(ClaimTenantKind.Valid, tenant);
+    public static ClaimTenant Valid() => new(ClaimTenantKind.Valid);
 }

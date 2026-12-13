@@ -15,7 +15,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class RealmExternalApproverResolverTests
 {
-    private static readonly TenantId Tenant = new("tenant-a");
 
     private static ScimUser User(string key, string userName = "alice") =>
         new(key, null, userName, null, null, true, null, null, null);
@@ -24,7 +23,7 @@ public sealed class RealmExternalApproverResolverTests
     {
         var users = Substitute.For<IScimUserStore>();
         var groups = Substitute.For<IScimGroupStore>();
-        groups.GetEffectiveGroupSidsForUserAsync(Arg.Any<TenantId>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+        groups.GetEffectiveGroupSidsForUserAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(new EffectiveScimGroupsResult(new HashSet<string>(), false));
         return (users, groups);
     }
@@ -33,10 +32,10 @@ public sealed class RealmExternalApproverResolverTests
     public async Task Subject_matching_one_user_under_several_key_kinds_is_mapped()
     {
         var (users, groups) = Stores();
-        users.GetUserAsync(Tenant, "default", "alice", Arg.Any<CancellationToken>()).Returns(User("u-1"));
-        users.GetUserByUserNameAsync(Tenant, "default", "alice", Arg.Any<CancellationToken>()).Returns(User("u-1"));
+        users.GetUserAsync("default", "alice", Arg.Any<CancellationToken>()).Returns(User("u-1"));
+        users.GetUserByUserNameAsync("default", "alice", Arg.Any<CancellationToken>()).Returns(User("u-1"));
 
-        var principal = await new RealmExternalApproverResolver(users, groups).ResolveAsync(Tenant, new AssertedApprover("alice"));
+        var principal = await new RealmExternalApproverResolver(users, groups).ResolveAsync(new AssertedApprover("alice"));
 
         principal.ShouldNotBeNull();
     }
@@ -46,10 +45,10 @@ public sealed class RealmExternalApproverResolverTests
     {
         var (users, groups) = Stores();
         // The first key kind finds one user, a later kind finds a different one: ambiguous, so nobody.
-        users.GetUserAsync(Tenant, "default", "alice", Arg.Any<CancellationToken>()).Returns(User("u-1"));
-        users.GetUserByUserNameAsync(Tenant, "default", "alice", Arg.Any<CancellationToken>()).Returns(User("u-2"));
+        users.GetUserAsync("default", "alice", Arg.Any<CancellationToken>()).Returns(User("u-1"));
+        users.GetUserByUserNameAsync("default", "alice", Arg.Any<CancellationToken>()).Returns(User("u-2"));
 
-        var principal = await new RealmExternalApproverResolver(users, groups).ResolveAsync(Tenant, new AssertedApprover("alice"));
+        var principal = await new RealmExternalApproverResolver(users, groups).ResolveAsync(new AssertedApprover("alice"));
 
         principal.ShouldBeNull();
     }

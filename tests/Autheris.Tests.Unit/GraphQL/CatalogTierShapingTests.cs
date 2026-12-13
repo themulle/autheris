@@ -61,7 +61,7 @@ public sealed class CatalogTierShapingTests
             accessor, Options.Create(options), CatalogVisibilityTestFactory.Create(tables, consents, options));
     }
 
-    private static ClaimsPrincipal Subject(string? tenant = "tenant-a") => Wp0.User("S-USER", tenant);
+    private static ClaimsPrincipal Subject() => Wp0.User("S-USER");
 
 
 
@@ -73,9 +73,9 @@ public sealed class CatalogTierShapingTests
     {
         var (mode, principal) = admin switch
         {
-            "global" => (TenancyShape.Multi, Wp0.User("root", "tenant-a", ["ClusterAdmin"])),
-            "tenant" => (TenancyShape.Multi, Wp0.User("gov", "tenant-a", ["GovernanceAdmin"])),
-            _ => (TenancyShape.Single, Wp0.User("gov", Wp0.SingleTenantClaim, ["GovernanceAdmin"]))
+            "global" => (TenancyShape.Multi, Wp0.User("root", ["ClusterAdmin"])),
+            "tenant" => (TenancyShape.Multi, Wp0.User("gov", ["GovernanceAdmin"])),
+            _ => (TenancyShape.Single, Wp0.User("gov", ["GovernanceAdmin"]))
         };
 
         var result = await Catalog(principal, Opts(mode));
@@ -92,7 +92,7 @@ public sealed class CatalogTierShapingTests
         // Untiered tables: no tier row exists for the non-administrator, nothing leaks.
         var hiddenOnly = new[] { Tier("hid_t") };
         var accessor = Substitute.For<IHttpContextAccessor>();
-        accessor.HttpContext.Returns(new DefaultHttpContext { User = caller == "subject" ? Subject() : Subject(null) });
+        accessor.HttpContext.Returns(new DefaultHttpContext { User = caller == "subject" ? Subject() : Subject() });
 
         var hiddenTables = Wp0.Tables(hiddenOnly);
         var hiddenConsents = Wp0.Consents();
@@ -128,7 +128,7 @@ public sealed class CatalogTierShapingTests
     public async Task NonAdminRow_Unmarked_NoneCaller_IsRefused()
     {
         // An invalid tenant claim resolves to the None class and is refused outright.
-        var none = Wp0.User("S-USER", "not a valid tenant!");
+        var none = Wp0.User("S-USER");
 
         await Should.ThrowAsync<GraphQLException>(() => Catalog(none, Opts(TenancyShape.Multi)));
     }
@@ -138,7 +138,7 @@ public sealed class CatalogTierShapingTests
     public async Task Claimless_GovernanceAdmin_Multi_NeverFullOutput()
     {
         // DT-A-3: a claimless caller has no tenant; the GraphQL catalog refuses it (UNAUTHORIZED), never a default tenant or a full output.
-        var ex = await Should.ThrowAsync<HotChocolate.GraphQLException>(() => Catalog(Wp0.User("gov", null, ["GovernanceAdmin"]), Opts(TenancyShape.Multi)));
+        var ex = await Should.ThrowAsync<HotChocolate.GraphQLException>(() => Catalog(Wp0.User("gov", ["GovernanceAdmin"]), Opts(TenancyShape.Multi)));
 
         ex.Errors.ShouldContain(e => e.Code == "UNAUTHORIZED");
     }
@@ -147,7 +147,7 @@ public sealed class CatalogTierShapingTests
     [InlineData(TenancyShape.Single, 3)]
     public async Task Shaping_IsAdmin_ComesFromSameResolverAsListFilter(TenancyShape mode, int expected)
     {
-        var result = await Catalog(Wp0.User("gov", Wp0.SingleTenantClaim, ["GovernanceAdmin"]), Opts(mode));
+        var result = await Catalog(Wp0.User("gov", ["GovernanceAdmin"]), Opts(mode));
 
         result.Count.ShouldBe(expected);
         result.ShouldAllBe(r => r.Columns.Count == 2);

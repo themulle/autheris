@@ -233,12 +233,12 @@ public abstract class CatalogIntegrityContractBase
         var table = await repo.UpsertTableMetadataAsync(Metadata(Guid.NewGuid(), Domain, "sales", "artifacts"));
         var store = new DiscoveryArtifactStore(repo);
         var actor = new Sid("S-1-5-21-W2");
-        DiscoveryArtifacts Artifact(string tenant, char sha) =>
-            new(table.Table.Id, tenant, "[]", null, new string(sha, 64), actor.Value, DateTimeOffset.UtcNow, 1, ArtifactProvenance.Upload);
+        DiscoveryArtifacts Artifact(char sha) =>
+            new(table.Table.Id, "[]", null, new string(sha, 64), actor.Value, DateTimeOffset.UtcNow, 1, ArtifactProvenance.Upload);
 
-        (await store.UpsertAsync(Artifact("tenant-a", 'a'), actor)).ShouldBeTrue();
-        (await store.UpsertAsync(Artifact("tenant-b", 'b'), actor)).ShouldBeFalse();
-        (await store.UpsertAsync(Artifact("tenant-a", 'c'), actor)).ShouldBeTrue();
+        (await store.UpsertAsync(Artifact('a'), actor)).ShouldBeTrue();
+        (await store.UpsertAsync(Artifact('b'), actor)).ShouldBeFalse();
+        (await store.UpsertAsync(Artifact('c'), actor)).ShouldBeTrue();
 
         var stored = (await store.GetAsync(table.Table.Id, ArtifactProvenance.Upload)).ShouldNotBeNull();
         stored.TenantId.ShouldBe("tenant-a");

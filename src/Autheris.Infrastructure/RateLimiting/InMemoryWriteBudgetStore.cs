@@ -36,7 +36,6 @@ public sealed class InMemoryWriteBudgetStore : IWriteBudgetStore
     }
 
     public Task<WriteBudgetAcquisition> TryAcquireStatementAsync(
-        TenantId tenantId,
         string subjectSid,
         WriteBudgetLimit limit,
         CancellationToken ct = default)
@@ -54,7 +53,7 @@ public sealed class InMemoryWriteBudgetStore : IWriteBudgetStore
         long nowSec = _timeProvider.GetUtcNow().ToUnixTimeSeconds();
         long minuteBucket = nowSec / 60;
         long hourBucket = nowSec / 3600;
-        string key = BuildCallerKey(tenantId, subjectSid);
+        string key = BuildCallerKey(subjectSid);
 
         EvictStaleIfNeeded(nowSec);
         var state = _states.GetOrAdd(key, _ => new CallerBudgetState
@@ -98,7 +97,6 @@ public sealed class InMemoryWriteBudgetStore : IWriteBudgetStore
     }
 
     public Task<bool> TryRecordAffectedRowsAsync(
-        TenantId tenantId,
         string subjectSid,
         long affectedRows,
         long rowsPerHourLimit,
@@ -119,7 +117,7 @@ public sealed class InMemoryWriteBudgetStore : IWriteBudgetStore
 
         long nowSec = _timeProvider.GetUtcNow().ToUnixTimeSeconds();
         long hourBucket = nowSec / 3600;
-        string key = BuildCallerKey(tenantId, subjectSid);
+        string key = BuildCallerKey(subjectSid);
 
         var state = _states.GetOrAdd(key, _ => new CallerBudgetState
         {
@@ -147,7 +145,7 @@ public sealed class InMemoryWriteBudgetStore : IWriteBudgetStore
         }
     }
 
-    internal static string BuildCallerKey(TenantId tenantId, string subjectSid)
+    internal static string BuildCallerKey(string subjectSid)
     {
         byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes($"{tenantId.Value}\0{subjectSid}"));
         return Convert.ToHexString(hash);

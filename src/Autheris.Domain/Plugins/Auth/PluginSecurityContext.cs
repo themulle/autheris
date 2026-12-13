@@ -11,7 +11,6 @@ using Autheris.Domain.Common;
 /// </summary>
 public sealed record PluginSecurityContext
 {
-    public required TenantId TenantId { get; init; }
     public required Sid UserSid { get; init; }
     public required IReadOnlySet<Sid> GroupSids { get; init; }
     public required IReadOnlySet<string> ExistingTenantRoles { get; init; }

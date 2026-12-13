@@ -17,7 +17,7 @@ public interface IConsentMaterializationGuard
     /// <summary>Returns when a consent for the table with these filters may be stored; otherwise throws (fail closed).</summary>
     /// <exception cref="ConsentOnAttributeSourceException">The table is read by a caller attribute table provider (any tenant).</exception>
     /// <exception cref="InvalidOperationException">A caller attribute filter violates the registry rules, or the registry is unavailable.</exception>
-    ValueTask EnsureMayMaterializeAsync(TenantId tenant, TableIdentifier table, IReadOnlyList<ConsentRowFilter> filters, CancellationToken ct = default);
+    ValueTask EnsureMayMaterializeAsync(TableIdentifier table, IReadOnlyList<ConsentRowFilter> filters, CancellationToken ct = default);
 }
 
 /// <summary>A consent on a caller attribute source table is refused (maps to HTTP 409 <see cref="Code"/>).</summary>

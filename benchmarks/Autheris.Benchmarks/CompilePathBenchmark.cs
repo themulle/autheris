@@ -31,7 +31,7 @@ public static class CompilePathBenchmark
         public MaskSpec GetMask(TableIdentity table, string column) => throw new InvalidOperationException();
     }
 
-    private static CompileRequest Request(string tenant)
+    private static CompileRequest Request()
     {
         var orders = new TableIdentity("dbo", "Orders");
         var entitlements = new TableIdentity("dbo", "Entitlements");
@@ -61,7 +61,7 @@ public static class CompilePathBenchmark
     {
         Console.WriteLine("--- [Benchmark] Governed AST compile path (CR-ADG-12, NFR-2) ---");
         var engine = new FastSqlEngine();
-        var request = Request("acme");
+        var request = Request();
 
         // Warm-up: first compile fills the cache, the rest are hits.
         for (int i = 0; i < 2_000; i++) engine.Compile(Sql.AsMemory(), request, CancellationToken.None);

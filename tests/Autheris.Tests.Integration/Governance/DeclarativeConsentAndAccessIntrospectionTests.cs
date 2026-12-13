@@ -55,7 +55,7 @@ public sealed class DeclarativeConsentAndAccessIntrospectionTests
                 Columns = [new TableColumn { ColumnName = "id" }, new TableColumn { ColumnName = "secret_notes" }]
             });
 
-        consentRepo.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        consentRepo.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>(Array.Empty<Consent>()));
 
         var service = new DeclarativeConsentApplyService(tableRepo, consentRepo, auditRepo);
@@ -109,7 +109,7 @@ public sealed class DeclarativeConsentAndAccessIntrospectionTests
                 Columns = [new TableColumn { ColumnName = "id" }]
             });
 
-        consentRepo.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        consentRepo.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>(Array.Empty<Consent>()));
 
         var service = new DeclarativeConsentApplyService(tableRepo, consentRepo, auditRepo);
@@ -177,7 +177,7 @@ public sealed class DeclarativeConsentAndAccessIntrospectionTests
                 ]
             });
 
-        consentRepo.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        consentRepo.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>(Array.Empty<Consent>()));
 
         resolutionService.ResolveAccess(
@@ -309,9 +309,7 @@ public sealed class DeclarativeConsentAndAccessIntrospectionTests
             RequestedGranteeType = GranteeType.User,
             RequestedGranteeRef = requesterSid.Value,
             BusinessJustification = "Audit invoices",
-            Status = "PENDING",
-            TenantId = new TenantId("tenant-1")
-        };
+            Status = "PENDING"        };
 
         var req2 = new ConsentRequest
         {
@@ -321,16 +319,14 @@ public sealed class DeclarativeConsentAndAccessIntrospectionTests
             RequestedGranteeType = GranteeType.User,
             RequestedGranteeRef = requesterSid.Value,
             BusinessJustification = "Old request",
-            Status = "APPROVED",
-            TenantId = new TenantId("tenant-1")
-        };
+            Status = "APPROVED"        };
 
         await repo.CreateConsentRequestAsync(req1);
         await repo.CreateConsentRequestAsync(req2);
 
         // Act
-        var allRequests = await repo.GetRequestsByRequesterSidAsync(requesterSid, new TenantId("tenant-1"));
-        var pendingRequests = await repo.GetRequestsByRequesterSidAsync(requesterSid, new TenantId("tenant-1"), status: "PENDING");
+        var allRequests = await repo.GetRequestsByRequesterSidAsync(requesterSid);
+        var pendingRequests = await repo.GetRequestsByRequesterSidAsync(requesterSid, status: "PENDING");
 
         // Assert
         allRequests.Count.ShouldBe(2);
@@ -350,7 +346,6 @@ public sealed class DeclarativeConsentAndAccessIntrospectionTests
         // Consent allows salary column clear for normal access, but masks for Agent.Read
         var consent = new Consent
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             Id = Guid.NewGuid(),
             TableId = Guid.NewGuid(),
             TableIdentifier = table,

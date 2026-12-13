@@ -16,20 +16,19 @@ internal static class CatalogVisibilitySeeding
 
     /// <summary>Creates an <c>Open</c> domain in <paramref name="tenant"/> and assigns <paramref name="tableIds"/> to it.</summary>
     public static Task<GovernanceDomain> SeedOpenDomainAsync(
-        IGovernanceDomainRepository domains, TenantId tenant, Sid actor, params Guid[] tableIds) =>
-        SeedDomainAsync(domains, tenant, actor, CatalogVisibilityMode.Open, tableIds);
+        IGovernanceDomainRepository domains, Sid actor, params Guid[] tableIds) =>
+        SeedDomainAsync(domains, actor, CatalogVisibilityMode.Open, tableIds);
 
     /// <summary>Creates an <c>OnRequest</c> domain in <paramref name="tenant"/> and assigns <paramref name="tableIds"/> to it.</summary>
     public static Task<GovernanceDomain> SeedOnRequestDomainAsync(
-        IGovernanceDomainRepository domains, TenantId tenant, Sid actor, params Guid[] tableIds) =>
-        SeedDomainAsync(domains, tenant, actor, CatalogVisibilityMode.OnRequest, tableIds);
+        IGovernanceDomainRepository domains, Sid actor, params Guid[] tableIds) =>
+        SeedDomainAsync(domains, actor, CatalogVisibilityMode.OnRequest, tableIds);
 
     /// <summary>Gives <paramref name="grantee"/> a catalog grant (metadata only, never data access) on <paramref name="container"/>.</summary>
     public static Task<CatalogVisibilityGrant> SeedCatalogGrantAsync(
-        ICatalogVisibilityGrantRepository grants, TenantId tenant, ContainerRef container, Sid grantee, Sid grantedBy) =>
+        ICatalogVisibilityGrantRepository grants, ContainerRef container, Sid grantee, Sid grantedBy) =>
         grants.CreateAsync(new CatalogVisibilityGrant
         {
-            TenantId = tenant,
             ContainerKind = container.Kind,
             ContainerId = container.Id,
             GranteeType = GranteeType.User,
@@ -42,12 +41,11 @@ internal static class CatalogVisibilitySeeding
         });
 
     private static async Task<GovernanceDomain> SeedDomainAsync(
-        IGovernanceDomainRepository domains, TenantId tenant, Sid actor, CatalogVisibilityMode visibility, Guid[] tableIds)
+        IGovernanceDomainRepository domains, Sid actor, CatalogVisibilityMode visibility, Guid[] tableIds)
     {
         var result = await domains.UpsertAsync(
             new GovernanceDomain(
                 Guid.NewGuid(),
-                tenant,
                 $"SeededDomain-{Guid.NewGuid():N}",
                 Description: null,
                 Contact: null,
@@ -63,7 +61,7 @@ internal static class CatalogVisibilitySeeding
         var domain = result.Domain ?? throw new InvalidOperationException("The domain could not be seeded.");
         if (tableIds.Length > 0)
         {
-            await domains.AssignTablesAsync(tenant, domain.Id, tableIds, actor).ConfigureAwait(false);
+            await domains.AssignTablesAsync(domain.Id, tableIds, actor).ConfigureAwait(false);
         }
 
         return domain;

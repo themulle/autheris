@@ -23,7 +23,7 @@ public sealed class GovernanceCacheInvalidationHostedServiceTests
         using var hosted = new GovernanceCacheInvalidationHostedService(notifier, [broken, consent, epoch]);
         await hosted.StartAsync(CancellationToken.None);
 
-        await notifier.NotifyAsync(new GovernanceChangeEvent("tenant-a", 2, null, T0));
+        await notifier.NotifyAsync(new GovernanceChangeEvent(2, null, T0));
 
         broken.AllCalls.ShouldBe(1);
         consent.Tenants.ShouldBe(["tenant-a"]);
@@ -57,7 +57,7 @@ public sealed class GovernanceCacheInvalidationHostedServiceTests
         using var hosted = new GovernanceCacheInvalidationHostedService(notifier, [flaky, healthy]);
         await hosted.StartAsync(CancellationToken.None);
 
-        await notifier.NotifyAsync(new GovernanceChangeEvent("tenant-b", 1, null, T0));
+        await notifier.NotifyAsync(new GovernanceChangeEvent(1, null, T0));
 
         flaky.AllCalls.ShouldBe(1);
         healthy.AllCalls.ShouldBe(0);
@@ -70,7 +70,7 @@ public sealed class GovernanceCacheInvalidationHostedServiceTests
 
         public int AllCalls { get; private set; }
 
-        public void InvalidateTenant(string tenantId)
+        public void InvalidateTenant()
         {
             if (throwOnTenant)
             {

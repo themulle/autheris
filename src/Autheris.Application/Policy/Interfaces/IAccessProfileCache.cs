@@ -15,7 +15,7 @@ public interface IAccessProfileCache
     /// Returns the subject's profiles. Throws <see cref="Autheris.Application.Policy.Exceptions.AccessProfileSourceUnavailableException"/>
     /// when neither an epoch-validated cache entry nor the DB is available (caller: deny).
     /// </summary>
-    ValueTask<IReadOnlyList<AccessProfile>> GetProfilesAsync(TenantId tenantId, string subject, CancellationToken ct = default);
+    ValueTask<IReadOnlyList<AccessProfile>> GetProfilesAsync(string subject, CancellationToken ct = default);
 
     /// <summary>
     /// the profiles that are effective for a caller found through ALL its user ids (SIDs, aliases), groups and roles in one repository call
@@ -24,7 +24,6 @@ public interface IAccessProfileCache
     /// Throws <see cref="Autheris.Application.Policy.Exceptions.AccessProfileSourceUnavailableException"/> when the source is unavailable (caller: deny).
     /// </summary>
     ValueTask<IReadOnlyList<AccessProfile>> GetProfilesForSubjectsAsync(
-        TenantId tenantId,
         IReadOnlyCollection<string> users,
         IReadOnlyCollection<string> groups,
         IReadOnlyCollection<string> roles,
@@ -33,5 +32,5 @@ public interface IAccessProfileCache
     /// <summary>
     /// Bumps the tenant epoch in the cluster store and publishes best-effort invalidation; throws on store failure.
     /// </summary>
-    Task InvalidateTenantAsync(TenantId tenantId, CancellationToken ct = default);
+    Task InvalidateTenantAsync(CancellationToken ct = default);
 }

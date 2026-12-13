@@ -34,7 +34,7 @@ public sealed class QueryAnalysisHiddenEqualsUnknownTests
 
     private static Task<QueryAnalysisResult> AnalyzeAsync(string sql, params TableMetadata[] tables) =>
         new QueryAnalysisService(Wp0.Tables(tables), Wp0.Consents())
-            .AnalyzeQueriesAsync([QueryAnalysisItem.FromSql(sql, name: "q")], Wp0.User(Caller, "tenant-a"));
+            .AnalyzeQueriesAsync([QueryAnalysisItem.FromSql(sql, name: "q")], Wp0.User(Caller));
 
     private static string Serialize(QueryAnalysisResult result) => JsonSerializer.Serialize(result);
 
@@ -73,21 +73,20 @@ public sealed class QueryAnalysisHiddenEqualsUnknownTests
     public async Task HiddenDataset_GrantedCaller_IsStillResolved()
     {
         var payroll = Hidden("hr", "payroll");
-        var service = new QueryAnalysisService(Wp0.Tables(payroll), Wp0.Consents(Wp0.Allow(payroll.Identifier, Caller, Wp0.TenantA)));
+        var service = new QueryAnalysisService(Wp0.Tables(payroll), Wp0.Consents(Wp0.Allow(payroll.Identifier, Caller)));
 
-        var result = await service.AnalyzeQueriesAsync([QueryAnalysisItem.FromSql("SELECT id FROM hr.dbo.payroll", name: "q")], Wp0.User(Caller, "tenant-a"));
+        var result = await service.AnalyzeQueriesAsync([QueryAnalysisItem.FromSql("SELECT id FROM hr.dbo.payroll", name: "q")], Wp0.User(Caller));
 
         result.ValidationReport.Diagnostics.ShouldNotContain(d => d.Code == QueryDiagnosticCodes.UnknownTable);
     }
 
-    private static TableMetadata Product(Autheris.Domain.Common.TenantId tenant)
+    private static TableMetadata Product()
     {
-        var id = ProductSource.ObjectOf(tenant, "sales", "orders");
+        var id = ProductSource.ObjectOf("sales", "orders");
         var t = Wp0.Table("products", "x", "Orders product", ["id"]);
         return t with
         {
             Identifier = id,
-            OwnerTenantId = tenant.Value,
             Table = t.Table with { SourceName = id.Domain, SchemaName = id.Schema, TableName = id.TableName }
         };
     }
@@ -95,9 +94,9 @@ public sealed class QueryAnalysisHiddenEqualsUnknownTests
     [Fact]
     public async Task ShortProductName_IsExpandedWithTheCallerTenant()
     {
-        var product = Product(Wp0.TenantA);
-        var service = new QueryAnalysisService(Wp0.Tables(product), Wp0.Consents(Wp0.Allow(product.Identifier, Caller, Wp0.TenantA, "id")));
-        var user = Wp0.User(Caller, "tenant-a");
+        var product = Product();
+        var service = new QueryAnalysisService(Wp0.Tables(product), Wp0.Consents(Wp0.Allow(product.Identifier, Caller, "id")));
+        var user = Wp0.User(Caller);
 
         var shortForm = await service.AnalyzeQueriesAsync([QueryAnalysisItem.FromSql("SELECT id FROM products.sales.orders", name: "q")], user);
         var fullForm = await service.AnalyzeQueriesAsync([QueryAnalysisItem.FromSql($"SELECT id FROM {product.Identifier}", name: "q")], user);
@@ -111,9 +110,9 @@ public sealed class QueryAnalysisHiddenEqualsUnknownTests
     [Fact]
     public async Task ForeignFullProductName_StaysUnknown()
     {
-        var foreign = Product(Wp0.TenantB);
-        var service = new QueryAnalysisService(Wp0.Tables(foreign), Wp0.Consents(Wp0.Allow(foreign.Identifier, Caller, Wp0.TenantA, "id")));
-        var user = Wp0.User(Caller, "tenant-a");
+        var foreign = Product();
+        var service = new QueryAnalysisService(Wp0.Tables(foreign), Wp0.Consents(Wp0.Allow(foreign.Identifier, Caller, "id")));
+        var user = Wp0.User(Caller);
 
         var full = await service.AnalyzeQueriesAsync([QueryAnalysisItem.FromSql($"SELECT id FROM {foreign.Identifier}", name: "q")], user);
         var shortForm = await service.AnalyzeQueriesAsync([QueryAnalysisItem.FromSql("SELECT id FROM products.sales.orders", name: "q")], user);
@@ -148,7 +147,7 @@ public sealed class QueryAnalysisHiddenEqualsUnknownTests
             new global::Autheris.Tests.Common.Fakes.InMemoryLineageGraphStore(),
             new global::Autheris.Tests.Common.Fakes.InMemoryTableMetadataRepository(tables),
             queryAnalysisService: new QueryAnalysisService(Wp0.Tables(tables), Wp0.Consents()));
-        var session = new McpSessionContext("s1", "agent", "tenant-a", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: Caller);
+        var session = new McpSessionContext("s1", "agent", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: Caller);
         return handler.ExecuteToolAsync(tool, args, session);
     }
 

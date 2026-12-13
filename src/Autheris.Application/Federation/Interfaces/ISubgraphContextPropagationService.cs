@@ -18,6 +18,5 @@ public interface ISubgraphContextPropagationService
         HttpRequestMessage request,
         string subgraphName,
         ClaimsPrincipal? principal,
-        string? tenantId,
         CancellationToken ct = default);
 }

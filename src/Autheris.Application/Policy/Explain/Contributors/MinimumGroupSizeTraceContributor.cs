@@ -27,7 +27,7 @@ public sealed class MinimumGroupSizeTraceContributor(
         }
 
         var size = await MetricViewMinGroupSize
-            .ResolveAsync(context.Object, context.Subject.TenantId, _analyticsOptions, protectionProvider, null, ct)
+            .ResolveAsync(context.Object, _analyticsOptions, protectionProvider, null, ct)
             .ConfigureAwait(false);
         return size > 1
             ? new DecisionTraceEntry(0, Mechanism, DecisionTraceEffect.SuppressesSmallGroups, DecisionTraceSummaries.MinimumGroupSize)

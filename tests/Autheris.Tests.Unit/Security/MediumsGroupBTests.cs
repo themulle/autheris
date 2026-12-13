@@ -81,11 +81,11 @@ public sealed class MediumsGroupBTests
                 ["id"] = ColumnAccessLevel.Clear,
                 ["tenantId"] = ColumnAccessLevel.Clear
             }),
-            arguments, new List<string> { "id", "tenantId" }, null, 1000, 0, new TenantId("tenant-1"));
+            arguments, new List<string> { "id", "tenantId" }, null, 1000, 0);
         return (executor, context);
     }
 
-    private static DeltaDataFile File(string path, string tenant) =>
+    private static DeltaDataFile File(string path) =>
         new(path, new Dictionary<string, string> { ["tenantId"] = tenant }, 1, 0, true);
 
     [Fact]
@@ -93,7 +93,7 @@ public sealed class MediumsGroupBTests
     {
         var (executor, context) = NewDelta(
             new Dictionary<string, object?>(),
-            [File("a.parquet", "tenant-1"), File("b.parquet", "tenant-2")]);
+            [File("a.parquet"), File("b.parquet")]);
 
         var rows = await executor.ExecuteAsync(context);
 
@@ -106,7 +106,7 @@ public sealed class MediumsGroupBTests
     {
         var (executor, context) = NewDelta(
             new Dictionary<string, object?> { ["tenantId"] = "tenant-2" },
-            [File("b.parquet", "tenant-2")]);
+            [File("b.parquet")]);
 
         await Should.ThrowAsync<Autheris.Domain.Exceptions.GatewaySecurityException>(() => executor.ExecuteAsync(context));
     }
@@ -115,12 +115,12 @@ public sealed class MediumsGroupBTests
     public void E15_RowBelongsToTenant_IsStrictAndCaseSensitive()
     {
         var row = new Dictionary<string, object?> { ["TenantId"] = "Tenant-1" };
-        LakehouseLocationGuard_RowBelongs(row, "Tenant-1").ShouldBeTrue();
-        LakehouseLocationGuard_RowBelongs(row, "tenant-1").ShouldBeFalse();
-        LakehouseLocationGuard_RowBelongs(new Dictionary<string, object?> { ["tenantId"] = null }, "tenant-1").ShouldBeFalse();
+        LakehouseLocationGuard_RowBelongs(row).ShouldBeTrue();
+        LakehouseLocationGuard_RowBelongs(row).ShouldBeFalse();
+        LakehouseLocationGuard_RowBelongs(new Dictionary<string, object?> { ["tenantId"] = null }).ShouldBeFalse();
     }
 
-    private static bool LakehouseLocationGuard_RowBelongs(IReadOnlyDictionary<string, object?> row, string tenant)
+    private static bool LakehouseLocationGuard_RowBelongs(IReadOnlyDictionary<string, object?> row)
     {
         // LakehouseLocationGuard is internal to the extensions assembly; reach it through reflection.
         var type = typeof(LakehouseDataSourceExecutor).Assembly.GetType("Autheris.Extensions.Lakehouse.Services.LakehouseLocationGuard")!;

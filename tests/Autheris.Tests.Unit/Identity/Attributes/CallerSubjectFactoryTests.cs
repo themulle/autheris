@@ -12,7 +12,7 @@ using static CallerAttributeTestSupport;
 public sealed class CallerSubjectFactoryTests
 {
     private static CallerSubject Create(ClaimsPrincipal? principal, params string[] personIssuers) =>
-        CallerSubjectFactory.Create(principal, Tenant, Options(true, personIssuers));
+        CallerSubjectFactory.Create(principal, Options(true, personIssuers));
 
     [Fact]
     public void ST_129_01_EntraUser_IsUser_WithTheObjectIdAsKey()

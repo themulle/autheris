@@ -30,13 +30,12 @@ public sealed partial class UcProvisioningReconciler
     private async Task UpdateFeedbackAsync(
         string dataSource,
         DatabricksProvisioningMode mode,
-        TenantId tenant,
         UcDesiredState desired,
         UcApplyOutcome outcome,
         DateTimeOffset now,
         CancellationToken ct)
     {
-        var existing = (await store.ListFeedbackAsync(tenant, dataSource, ct).ConfigureAwait(false)).ToDictionary(f => f.ConsentId);
+        var existing = (await store.ListFeedbackAsync(dataSource, ct).ConfigureAwait(false)).ToDictionary(f => f.ConsentId);
         var catalogAccess = new Dictionary<(string Catalog, string Principal), string?>();
         var catalogGrants = new Dictionary<string, IReadOnlyList<UcPrivilegeAssignment>>(StringComparer.Ordinal);
         var changed = new List<UcGrantFeedback>();
@@ -68,7 +67,7 @@ public sealed partial class UcProvisioningReconciler
                 continue;
             }
 
-            changed.Add(new UcGrantFeedback(tenant, plan.Consent.Id, dataSource, state, reason, now, state == UcGrantState.Provisioned ? now : null));
+            changed.Add(new UcGrantFeedback(plan.Consent.Id, dataSource, state, reason, now, state == UcGrantState.Provisioned ? now : null));
 
             // Consumers learn the transitions that matter to them: effective in Unity Catalog, or not achievable.
             if (state is UcGrantState.Provisioned or UcGrantState.Failed && before?.State != state)
@@ -96,7 +95,7 @@ public sealed partial class UcProvisioningReconciler
         foreach (var chunk in changed.Chunk(FeedbackChunk))
         {
             var ids = chunk.Select(r => r.ConsentId).ToHashSet();
-            await store.SaveFeedbackAsync(tenant, dataSource, _fencingToken, chunk, [], events.Where(e => ids.Contains(e.ConsentId)).ToList(), ct)
+            await store.SaveFeedbackAsync(dataSource, _fencingToken, chunk, [], events.Where(e => ids.Contains(e.ConsentId)).ToList(), ct)
                 .ConfigureAwait(false);
         }
     }
@@ -109,9 +108,8 @@ public sealed partial class UcProvisioningReconciler
     /// ended consents read <c>REVOKE_PENDING</c> while any privilege outside the desired state is left in the ledger, then
     /// <c>REVOKED</c>.
     /// </summary>
-    private async Task RetireFormerTenantsAsync(string dataSource, TenantId tenant, UcDesiredState desired, DateTimeOffset now, CancellationToken ct)
+    private async Task RetireFormerTenantsAsync(string dataSource, UcDesiredState desired, DateTimeOffset now, CancellationToken ct)
     {
-        var formers = (await store.ListFeedbackTenantsAsync(dataSource, ct).ConfigureAwait(false)).Where(t => t != tenant).ToList();
         if (formers.Count == 0)
         {
             return;
@@ -121,12 +119,12 @@ public sealed partial class UcProvisioningReconciler
         var undesiredLeft = (await store.ListLedgerAsync(dataSource, ct).ConfigureAwait(false)).Any(row => !desired.Privileges.ContainsKey(row.Key));
         foreach (var former in formers)
         {
-            var active = (await store.ListTableConsentsAsync(former, dataSource, now, ct).ConfigureAwait(false))
+            var active = (await store.ListTableConsentsAsync(dataSource, now, ct).ConfigureAwait(false))
                 .Where(c => c.TenantId == former && c.IsActive(now, _grantLimits))
                 .ToDictionary(c => c.Id);
             var rows = new List<UcGrantFeedback>();
             var events = new List<UcFeedbackEvent>();
-            foreach (var row in await store.ListFeedbackAsync(former, dataSource, ct).ConfigureAwait(false))
+            foreach (var row in await store.ListFeedbackAsync(dataSource, ct).ConfigureAwait(false))
             {
                 var (state, reason) = active.ContainsKey(row.ConsentId)
                     ? (UcGrantState.Unsupported, (string?)UcReasonCodes.TenantNotProvisioned)
@@ -146,7 +144,7 @@ public sealed partial class UcProvisioningReconciler
             foreach (var chunk in rows.Chunk(FeedbackChunk))
             {
                 var ids = chunk.Select(r => r.ConsentId).ToHashSet();
-                await store.SaveFeedbackAsync(former, dataSource, _fencingToken, chunk, [], events.Where(ev => ids.Contains(ev.ConsentId)).ToList(), ct)
+                await store.SaveFeedbackAsync(dataSource, _fencingToken, chunk, [], events.Where(ev => ids.Contains(ev.ConsentId)).ToList(), ct)
                     .ConfigureAwait(false);
             }
         }

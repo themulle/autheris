@@ -139,7 +139,7 @@ public sealed partial class CrossSourceRelationResolver
 
             foreach (var rawRow in rawRows)
             {
-                if (!PassesTargetGovernance(rawRow, childMetadata, childDecision, request.TenantId))
+                if (!PassesTargetGovernance(rawRow, childMetadata, childDecision))
                 {
                     continue;
                 }
@@ -156,7 +156,7 @@ public sealed partial class CrossSourceRelationResolver
                         $"Cross-source relation '{relation.RelationName}' exceeded the maximum nested row budget of {_options.MaxNestedRows}.");
                 }
 
-                var maskedRow = ProjectAndMaskRow(rawRow, columnsToProject, childMetadata, childDecision, request.TenantId);
+                var maskedRow = ProjectAndMaskRow(rawRow, columnsToProject, childMetadata, childDecision);
                 if (!groupedByTargetKey.TryGetValue(targetKey, out var list))
                 {
                     list = new List<IReadOnlyDictionary<string, object?>>();
@@ -190,7 +190,6 @@ public sealed partial class CrossSourceRelationResolver
         double queryCost = (batchesExecuted * _options.CostPerBatch) + (totalMaterialized * _options.CostPerRow);
 
         await RecordTargetAuditAsync(
-            request.TenantId,
             request.User,
             relation,
             childMetadata.Identifier,

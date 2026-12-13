@@ -32,7 +32,7 @@ public sealed class UsageReportAuditTests
     public async Task Report_read_records_fail_closed_audit_entry_and_sets_no_store()
     {
         var harness = new AuditHarness();
-        var ctx = harness.CreateHttpContext("TenantAdmin", "tenant-a", AdminSid.Value);
+        var ctx = harness.CreateHttpContext("TenantAdmin", AdminSid.Value);
 
         var res = await UsageEndpoints.HandleSimpleAdminReportAsync(
             ctx, harness.Service, "users", UsageGroupBy.User, false, null, null, null, null, null, CancellationToken.None);
@@ -50,7 +50,7 @@ public sealed class UsageReportAuditTests
     {
         var harness = new AuditHarness();
         harness.Audit.FailRequired = true;
-        var ctx = harness.CreateHttpContext("TenantAdmin", "tenant-a", AdminSid.Value);
+        var ctx = harness.CreateHttpContext("TenantAdmin", AdminSid.Value);
 
         var res = await UsageEndpoints.HandleSimpleAdminReportAsync(
             ctx, harness.Service, "users", UsageGroupBy.User, false, null, null, null, null, null, CancellationToken.None);
@@ -66,7 +66,7 @@ public sealed class UsageReportAuditTests
     {
         var harness = new AuditHarness();
         harness.Audit.FailRequired = true;
-        var ctx = harness.CreateHttpContext("Consumer", "tenant-a", AdminSid.Value);
+        var ctx = harness.CreateHttpContext("Consumer", AdminSid.Value);
 
         var res = await UsageEndpoints.HandleMeReportAsync(
             ctx, harness.Service, null, null, null, null, null, null, CancellationToken.None);
@@ -81,7 +81,7 @@ public sealed class UsageReportAuditTests
     {
         var harness = new AuditHarness();
         harness.Audit.FailRequired = true;
-        var failCtx = harness.CreateHttpContext("TenantAdmin", "tenant-a", AdminSid.Value);
+        var failCtx = harness.CreateHttpContext("TenantAdmin", AdminSid.Value);
 
         var failRes = await UsageEndpoints.HandleEraseUserAsync(TargetSid.Value, failCtx, harness.Service, CancellationToken.None);
         var (failStatus, _) = await ExecuteAsync(failRes, failCtx);
@@ -89,7 +89,7 @@ public sealed class UsageReportAuditTests
         harness.Repo.ErasedKeys.ShouldBeEmpty();
 
         harness.Audit.FailRequired = false;
-        var okCtx = harness.CreateHttpContext("TenantAdmin", "tenant-a", AdminSid.Value);
+        var okCtx = harness.CreateHttpContext("TenantAdmin", AdminSid.Value);
         var okRes = await UsageEndpoints.HandleEraseUserAsync(TargetSid.Value, okCtx, harness.Service, CancellationToken.None);
         var (okStatus, _) = await ExecuteAsync(okRes, okCtx);
         okStatus.ShouldBe(StatusCodes.Status200OK);
@@ -120,7 +120,7 @@ public sealed class UsageReportAuditTests
             Service = new UsageReportService(Repo, new UsageGroupNameResolver(opts, timeProvider: time), Audit, opts, time);
         }
 
-        public DefaultHttpContext CreateHttpContext(string role, string tenantId, string sid)
+        public DefaultHttpContext CreateHttpContext(string role, string sid)
         {
             var claims = new List<Claim>
             {
@@ -160,22 +160,20 @@ public sealed class UsageReportAuditTests
         public Task<UsageReportPage> QueryAsync(UsageReportQuery query, CancellationToken ct = default) =>
             Task.FromResult(new UsageReportPage([], null));
         public Task<int> PurgeAsync(DateOnly cutoffExclusive, int batchSize = 10_000, CancellationToken ct = default) => Task.FromResult(0);
-        public Task<int> EraseUserAsync(TenantId tenant, string userKey, CancellationToken ct = default)
+        public Task<int> EraseUserAsync(string userKey, CancellationToken ct = default)
         {
             ErasedKeys.Add(userKey);
             return Task.FromResult(3);
         }
-        public Task<IReadOnlyList<UsageTariffVersion>> GetTariffsAsync(TenantId tenant, DateOnly fromUtc, DateOnly toUtc, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<UsageTariffVersion>> GetTariffsAsync(DateOnly fromUtc, DateOnly toUtc, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<UsageTariffVersion>>([]);
         public Task<UsageTariffVersion> AddTariffVersionAsync(UsageTariffVersion tariff, int? expectedLatestVersion, CancellationToken ct = default) => Task.FromResult(tariff);
-        public Task<UsageGrantRefRecord?> GetGrantRefAsync(TenantId tenant, string grantId, CancellationToken ct = default) => Task.FromResult<UsageGrantRefRecord?>(null);
-        public Task<IReadOnlyList<ConsumerAppDailySummary>> QueryConsumerAppDailyAsync(TableIdentifier t, TenantId tid, DateTimeOffset f, DateTimeOffset to, CancellationToken ct = default) =>
+        public Task<UsageGrantRefRecord?> GetGrantRefAsync(string grantId, CancellationToken ct = default) => Task.FromResult<UsageGrantRefRecord?>(null);
+        public Task<IReadOnlyList<ConsumerAppDailySummary>> QueryConsumerAppDailyAsync(TableIdentifier t, DateTimeOffset f, DateTimeOffset to, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<ConsumerAppDailySummary>>([]);
-        public Task<IReadOnlyDictionary<string, int>> QueryDistinctActorCountsAsync(TableIdentifier t, TenantId tid, DateTimeOffset f, DateTimeOffset to, CancellationToken ct = default) =>
+        public Task<IReadOnlyDictionary<string, int>> QueryDistinctActorCountsAsync(TableIdentifier t, DateTimeOffset f, DateTimeOffset to, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyDictionary<string, int>>(new Dictionary<string, int>());
-        public Task<UsageQuotaTenantSnapshot> GetQuotaSnapshotAsync(TenantId tenant, DateOnly fromUtc, DateOnly toUtc, CancellationToken ct = default) =>
+        public Task<UsageQuotaTenantSnapshot> GetQuotaSnapshotAsync(DateOnly fromUtc, DateOnly toUtc, CancellationToken ct = default) =>
             Task.FromResult(UsageQuotaTenantSnapshot.Empty);
-        public Task<IReadOnlyList<TenantId>> GetActiveUsageTenantsAsync(DateOnly fromUtc, DateOnly toUtc, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<TenantId>>([]);
     }
 }

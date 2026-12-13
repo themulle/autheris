@@ -41,7 +41,6 @@ public interface IUsageAggregator
         string? problemCode = null);
 
     void RecordUnscoped(
-        TenantId tenant,
         Sid actor,
         in UsageFact fact);
 
@@ -71,7 +70,6 @@ public interface IUsageAggregator
 
     /// <summary>Copies unflushed series and group-set entries for <paramref name="tenant"/> within the UTC window for quota evaluation.</summary>
     void CollectQuotaUsage(
-        TenantId tenant,
         DateOnly fromUtc,
         DateOnly toUtc,
         ICollection<UsageQuotaSeriesEntry> destination,

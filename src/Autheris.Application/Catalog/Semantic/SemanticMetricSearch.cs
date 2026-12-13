@@ -26,7 +26,6 @@ public static class SemanticMetricSearch
     public static async Task<IReadOnlyList<TableMetadata>> EnrichAsync(
         IReadOnlyList<TableMetadata> tables,
         ISemanticCatalogService? semanticCatalog,
-        TenantId? onlyTenant,
         CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(tables);
@@ -39,7 +38,7 @@ public static class SemanticMetricSearch
         for (var i = 0; i < tables.Count; i++)
         {
             var table = tables[i];
-            if (TenantOf(table, onlyTenant) is not { } tenant)
+            if (TenantOf(table) is not { } tenant)
             {
                 continue;
             }
@@ -61,15 +60,14 @@ public static class SemanticMetricSearch
         TableMetadata[]? enriched = null;
         foreach (var (tenantValue, indexes) in indexesByTenant)
         {
-            var tenant = new TenantId(tenantValue);
             IReadOnlyList<DbtSemanticModel> models;
             IReadOnlyList<DbtMetric> metrics;
             try
             {
-                models = await semanticCatalog.ListSemanticModelsAsync(tenant, ct).ConfigureAwait(false);
+                models = await semanticCatalog.ListSemanticModelsAsync(ct).ConfigureAwait(false);
                 metrics = models.Count == 0
                     ? []
-                    : await semanticCatalog.ListMetricsAsync(modelOrDataset: null, tenant, ct).ConfigureAwait(false);
+                    : await semanticCatalog.ListMetricsAsync(modelOrDataset: null, ct).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -244,26 +242,6 @@ public static class SemanticMetricSearch
         }
 
         return count;
-    }
-
-    private static TenantId? TenantOf(TableMetadata table, TenantId? onlyTenant)
-    {
-        if (!SemanticVirtualTables.IsVirtualTable(table))
-        {
-            return null;
-        }
-
-        if (onlyTenant is { } only)
-        {
-            return SemanticVirtualTables.BelongsToTenant(table, only) ? (TenantId?)only : null;
-        }
-
-        if (string.IsNullOrWhiteSpace(table.OwnerTenantId) || !TenantId.TryParse(table.OwnerTenantId, out var owner) || owner.Value is null)
-        {
-            return null;
-        }
-
-        return SemanticVirtualTables.BelongsToTenant(table, owner) ? (TenantId?)owner : null;
     }
 
     private static TableMetadata[] CopyOf(IReadOnlyList<TableMetadata> tables)

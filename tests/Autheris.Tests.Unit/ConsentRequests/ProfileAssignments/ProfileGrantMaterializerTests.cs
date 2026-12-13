@@ -19,7 +19,6 @@ using Xunit;
 public sealed class ProfileGrantMaterializerTests
 {
     private static readonly DateTimeOffset FixedNow = new(2026, 11, 15, 10, 0, 0, TimeSpan.Zero);
-    private static readonly TenantId Tenant = new("tenant-a");
     private static readonly Sid Requester = new("S-1-5-21-USER-ALICE");
     private static readonly Sid Owner = new("S-1-5-21-OWNER-A");
 
@@ -35,7 +34,7 @@ public sealed class ProfileGrantMaterializerTests
             new DummyTransaction(),
             req,
             fx.Context,
-            [new ProfileAssignmentItemRow(Tenant, req.Id, 0, "sales.dbo.orders", Owner.Value, "APPROVED")],
+            [new ProfileAssignmentItemRow(req.Id, 0, "sales.dbo.orders", Owner.Value, "APPROVED")],
             [fx.Table],
             Owner,
             [],
@@ -65,7 +64,7 @@ public sealed class ProfileGrantMaterializerTests
 
         await fx.Materializer.MaterializeApprovedAsync(
             new DummyTransaction(), req, fx.Context,
-            [new ProfileAssignmentItemRow(Tenant, req.Id, 0, "sales.dbo.orders", Owner.Value, "APPROVED")],
+            [new ProfileAssignmentItemRow(req.Id, 0, "sales.dbo.orders", Owner.Value, "APPROVED")],
             [fx.Table], Owner, [], validTo, FixedNow,
             description: null, narrowedWriteRules: null, approvedItemNos: null, approvedClearColumns: null);
 
@@ -84,7 +83,7 @@ public sealed class ProfileGrantMaterializerTests
             new DummyTransaction(),
             req,
             fx.Context,
-            [new ProfileAssignmentItemRow(Tenant, req.Id, 0, "sales.dbo.orders", Owner.Value, "APPROVED")],
+            [new ProfileAssignmentItemRow(req.Id, 0, "sales.dbo.orders", Owner.Value, "APPROVED")],
             [fx.Table],
             Owner,
             [],
@@ -143,7 +142,6 @@ public sealed class ProfileGrantMaterializerTests
             BusinessJustification = "Profile validity window",
             RequestedValidFrom = validFrom,
             RequestedValidTo = validTo,
-            TenantId = Tenant,
             RequestKind = ConsentRequestKind.ProfileAssignment,
             ProfileId = Context.ProfileId,
             Status = "PENDING"
@@ -153,7 +151,7 @@ public sealed class ProfileGrantMaterializerTests
         {
             LastGrantInput = input;
             return Task.FromResult(new GrantRecord(
-                input.TenantId, 1, Guid.NewGuid(), GrantRecordType.Issued, consent.Id, input.RequestId,
+1, Guid.NewGuid(), GrantRecordType.Issued, consent.Id, input.RequestId,
                 consent.GrantSource, consent.ProfileAssignmentId, input.GranteeType ?? "User",
                 input.GranteeRef ?? Requester.Value, input.ObjectId ?? Table.Identifier.ToString(),
                 input.ScopeJson, input.ValidFrom, input.ValidUntil, input.RequestedBy, input.DecisionJson,
@@ -169,10 +167,10 @@ public sealed class ProfileGrantMaterializerTests
         public Task UpsertAssignmentItemsAsync(DbTransaction? transaction, IReadOnlyList<ProfileAssignmentItemRow> items, CancellationToken ct = default) => Task.CompletedTask;
         public Task<IReadOnlyList<ProfileAssignmentItemRow>> GetAssignmentItemsAsync(DbTransaction? transaction, Guid requestId, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ProfileAssignmentItemRow>>([]);
         public Task<int> DecideAssignmentItemsAsync(DbTransaction transaction, Guid requestId, IReadOnlyCollection<string> targetOwnerSids, string decision, string decidedBy, DateTimeOffset decidedAt, bool decideAllPending, CancellationToken ct = default) => Task.FromResult(0);
-        public Task<IReadOnlyList<Consent>> GetConsentsByProfileAssignmentAsync(DbTransaction? transaction, TenantId tenantId, Guid profileAssignmentId, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Consent>>([]);
+        public Task<IReadOnlyList<Consent>> GetConsentsByProfileAssignmentAsync(DbTransaction? transaction, Guid profileAssignmentId, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Consent>>([]);
         public Task<Consent?> GetConsentByIdInTransactionAsync(DbTransaction transaction, Guid consentId, CancellationToken ct = default) => Task.FromResult<Consent?>(null);
-        public Task<bool> MarkConsentRevokedInTransactionAsync(DbTransaction transaction, TenantId tenantId, Guid consentId, Sid actorSid, string reason, DateTimeOffset now, CancellationToken ct = default) => Task.FromResult(true);
-        public Task AppendGrantRevokedEventsInTransactionAsync(DbTransaction transaction, TenantId tenantId, IReadOnlyList<RevokedProfileGrant> revokedGrants, DateTimeOffset occurredAt, CancellationToken ct = default) => Task.CompletedTask;
+        public Task<bool> MarkConsentRevokedInTransactionAsync(DbTransaction transaction, Guid consentId, Sid actorSid, string reason, DateTimeOffset now, CancellationToken ct = default) => Task.FromResult(true);
+        public Task AppendGrantRevokedEventsInTransactionAsync(DbTransaction transaction, IReadOnlyList<RevokedProfileGrant> revokedGrants, DateTimeOffset occurredAt, CancellationToken ct = default) => Task.CompletedTask;
         public Task AddApprovingOwnersInTransactionAsync(DbTransaction transaction, Consent consent, IReadOnlyCollection<string> ownerSids, CancellationToken ct = default) => Task.CompletedTask;
         public Task IncrementTableEpochInTransactionAsync(DbTransaction transaction, TableIdentifier table, CancellationToken ct = default) => Task.CompletedTask;
         public Task RecordAuditInTransactionAsync(DbTransaction transaction, AuditLogEntry entry, CancellationToken ct = default) => Task.CompletedTask;

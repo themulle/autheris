@@ -77,7 +77,6 @@ public sealed class LegacyAuditRowSecurityPostgreSqlTests
             repo.IsAuditPipelineFaulted.ShouldBeTrue();
             await Should.ThrowAsync<AuditUnavailableException>(() => repo.RecordAuditEventAsync(new AuditLogEntry
             {
-                TenantId = Autheris.Tests.Common.TestTenants.Default,
                 EventType = "TABLE_QUERY",
                 ActorSid = new Sid("S-1-5-21-USER"),
                 TargetTable = "hr.dbo.salaries",

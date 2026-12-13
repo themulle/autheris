@@ -31,7 +31,6 @@ public static class HitLEndpoints
     public sealed record HitLPendingItem(
         string ApprovalId,
         string ToolName,
-        string TenantId,
         string RequesterSid,
         string DatasetId,
         TableIdentifier TargetTable,
@@ -46,7 +45,7 @@ public static class HitLEndpoints
         string? Signature)
     {
         public static HitLPendingItem From(HitLApprovalTicket t) => new(
-            t.ApprovalId, t.ToolName, t.TenantId, t.RequesterSid, Autheris.Domain.Common.DatasetId.Format(t.TargetTable), t.TargetTable,
+            t.ApprovalId, t.ToolName, t.RequesterSid, Autheris.Domain.Common.DatasetId.Format(t.TargetTable), t.TargetTable,
             t.Justification, t.CreatedAt, t.ExpiresAt, t.Status, t.ApproverSid, t.RejectionReason, t.ItsmTicketId, t.ItsmTicketUrl, t.Signature);
     }
 
@@ -152,9 +151,8 @@ public static class HitLEndpoints
         }
 
         var identifiers = principal.GetUserIdentifiers().ToList();
-        var tenant = (securityContext?.TenantId ?? EndpointSecurity.GetRequestTenant(context)).Value;
         var isClusterAdmin = securityContext?.IsClusterAdmin ?? EndpointSecurity.IsClusterAdmin(principal);
-        return new HitLApproverContext(approverSid, identifiers, tenant, isClusterAdmin);
+        return new HitLApproverContext(approverSid, identifiers, isClusterAdmin);
     }
 
     /// <summary>

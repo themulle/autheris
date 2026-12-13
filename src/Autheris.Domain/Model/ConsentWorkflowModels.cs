@@ -307,7 +307,6 @@ public static class ConsentWorkflowSqlMapping
 }
 
 public sealed record ConsentWorkflowRoute(
-    string TenantId,
     WorkflowRouteScopeKind ScopeKind,
     string ScopeRef,
     ConsentWorkflowMode Mode,
@@ -388,7 +387,6 @@ public static class ExternalWorkflowSystemRoleMapping
 
 public sealed record ExternalWorkflowSystem(
     Guid Id,
-    string TenantId,
     string Name,
     string ClientId,
     string WebhookUrl,

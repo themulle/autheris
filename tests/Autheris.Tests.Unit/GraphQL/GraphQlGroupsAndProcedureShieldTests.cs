@@ -39,9 +39,8 @@ public sealed class GraphQlGroupsAndProcedureShieldTests
 
     private static readonly TableIdentifier Customers = new("sales", "dbo", "customers");
     private static readonly TableIdentifier Employees = new("hr", "dbo", "employees");
-    private static readonly TenantId TestTenant = new("T1");
 
-    private static ClaimsPrincipal Caller(string sid = "alice", bool visibleProcedure = false, string? tenantId = "T1")
+    private static ClaimsPrincipal Caller(string sid = "alice", bool visibleProcedure = false)
     {
         var claims = new List<Claim>
         {
@@ -138,7 +137,7 @@ public sealed class GraphQlGroupsAndProcedureShieldTests
             var meta = id == Customers ? CustomersMetadata() : EmployeesMetadata();
             var levels = levelsByTable.TryGetValue(id, out var map) ? map : new Dictionary<string, ColumnAccessLevel>(StringComparer.OrdinalIgnoreCase);
             var decision = TableAccessDecision.Allowed(id, levels, null, hasUnconstrainedColumnAllow: true);
-            return new ResolvedTableAccess(meta, decision, TestTenant, new Sid("S-1-5-21-ALICE"), principal ?? new ClaimsPrincipal());
+            return new ResolvedTableAccess(meta, decision, new Sid("S-1-5-21-ALICE"), principal ?? new ClaimsPrincipal());
         });
 
         var procDef = PayrollProcedure();
@@ -353,13 +352,12 @@ public sealed class GraphQlGroupsAndProcedureShieldTests
         var tenantBProc = PayrollProcedure() with
         {
             Name = "tenant_b_secret",
-            TenantId = "T2",
             Summary = "Tenant B only procedure"
         };
-        var execService = new StubProcedureExecutionService((_, _, _) => true);
+        var execService = new StubProcedureExecutionService((_, _) => true);
         var executor = await BuildExecutorAsync(
             "Production",
-            user: Caller("alice", visibleProcedure: true, tenantId: "T1"),
+            user: Caller("alice", visibleProcedure: true),
             maxRootFields: 2,
             configureRegistry: registry =>
             {
@@ -395,11 +393,11 @@ public sealed class GraphQlGroupsAndProcedureShieldTests
     public async Task Production_ForeignTenantProcedure_RunsThePlaceholderVisibilityInShield()
     {
         // #1705: a registry miss in the shield costs what an invisible procedure costs (placeholder visibility stage).
-        var tenantBProc = PayrollProcedure() with { Name = "tenant_b_secret", TenantId = "T2" };
-        var execService = new StubProcedureExecutionService((_, _, _) => true);
+        var tenantBProc = PayrollProcedure() with { Name = "tenant_b_secret"};
+        var execService = new StubProcedureExecutionService((_, _) => true);
         var executor = await BuildExecutorAsync(
             "Production",
-            user: Caller("alice", visibleProcedure: true, tenantId: "T1"),
+            user: Caller("alice", visibleProcedure: true),
             maxRootFields: 2,
             configureRegistry: registry =>
             {
@@ -427,13 +425,11 @@ public sealed class GraphQlGroupsAndProcedureShieldTests
         var procT1 = PayrollProcedure() with
         {
             Name = "shared_report",
-            TenantId = "T1",
             Summary = "T1-owned definition"
         };
         var procT2 = PayrollProcedure() with
         {
             Name = "shared_report",
-            TenantId = "T2",
             Summary = "T2-owned definition"
         };
 
@@ -452,12 +448,12 @@ public sealed class GraphQlGroupsAndProcedureShieldTests
         }
 
         // Tenant T1 caller sees T1's definition (IsVisibleAsync returns true for T1-owned definition -> variable coercion error is disclosed).
-        var execT1 = new StubProcedureExecutionService((proc, _, tid) =>
+        var execT1 = new StubProcedureExecutionService((proc, _) =>
             string.Equals(proc.Definition.TenantId, "T1", StringComparison.Ordinal) &&
             string.Equals(tid.Value, "T1", StringComparison.Ordinal));
         var executorT1 = await BuildExecutorAsync(
             "Production",
-            user: Caller("alice-t1", tenantId: "T1"),
+            user: Caller("alice-t1"),
             configureRegistry: Configure,
             customProcService: execT1);
 
@@ -470,10 +466,10 @@ public sealed class GraphQlGroupsAndProcedureShieldTests
         observedT1.Summary.ShouldBe("T1-owned definition");
 
         // Tenant T2 caller resolves T2's definition (here denied for T2 -> shielded byte-identical to ValidationBody).
-        var execT2 = new StubProcedureExecutionService((_, _, _) => false);
+        var execT2 = new StubProcedureExecutionService((_, _) => false);
         var executorT2 = await BuildExecutorAsync(
             "Production",
-            user: Caller("bob-t2", tenantId: "T2"),
+            user: Caller("bob-t2"),
             configureRegistry: Configure,
             customProcService: execT2);
 
@@ -487,10 +483,10 @@ public sealed class GraphQlGroupsAndProcedureShieldTests
     [Fact]
     public async Task Production_UnresolvedTenantCaller_FailsClosedInProcedureShield()
     {
-        var execService = new StubProcedureExecutionService((_, _, _) => true);
+        var execService = new StubProcedureExecutionService((_, _) => true);
         var executor = await BuildExecutorAsync(
             "Production",
-            user: Caller("unresolved-user", visibleProcedure: true, tenantId: null),
+            user: Caller("unresolved-user", visibleProcedure: true),
             customProcService: execService);
 
         const string coercionQuery = "query($y: Int!) { procedure_payroll_export(year: $y) { rowCount } }";
@@ -507,7 +503,7 @@ public sealed class GraphQlGroupsAndProcedureShieldTests
 
         public int UnknownEvaluations { get; private set; }
 
-        public Task EvaluateUnknownAsync(ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default)
+        public Task EvaluateUnknownAsync(ClaimsPrincipal user, CancellationToken ct = default)
         {
             UnknownEvaluations++;
             return Task.CompletedTask;
@@ -517,7 +513,6 @@ public sealed class GraphQlGroupsAndProcedureShieldTests
             string name,
             IReadOnlyDictionary<string, object?>? rawInputs,
             ClaimsPrincipal user,
-            TenantId tenantId,
             CancellationToken ct = default)
         {
             if (!user.HasClaim("proc_access", name))
@@ -533,7 +528,7 @@ public sealed class GraphQlGroupsAndProcedureShieldTests
                 ElapsedMilliseconds: 1));
         }
 
-        public Task<bool> IsVisibleAsync(RegisteredProcedure procedure, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default)
+        public Task<bool> IsVisibleAsync(RegisteredProcedure procedure, ClaimsPrincipal user, CancellationToken ct = default)
         {
             ObservedVisibilityChecks.Add((procedure.Definition.Name, procedure.Definition.TenantId, procedure.Definition.Summary, tenantId.Value));
             var visible = isVisibleOverride is not null

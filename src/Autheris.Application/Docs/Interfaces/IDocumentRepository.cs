@@ -7,14 +7,14 @@ using System.Threading.Tasks;
 using Autheris.Domain.Model;
 
 /// <summary>Composite key identifying an official (<c>TenantId == null</c>) or tenant document.</summary>
-public sealed record DocKey(string? TenantId, string AppId, DocCategory Category, string DocId);
+public sealed record DocKey(string AppId, DocCategory Category, string DocId);
 
 /// <summary>Per-tenant document quota enforced transactionally on writes.</summary>
 public sealed record DocQuota(int MaxDocumentsPerTenant, long MaxBytesPerTenant);
 
 /// <summary>Persisted document state with optimistic version and optional tombstone timestamp.</summary>
 public sealed record DocRecord(
-    string? TenantId, string AppId, DocCategory Category, string DocId,
+string AppId, DocCategory Category, string DocId,
     string Title, string Content, string ContentSha256, int ByteCount,
     IReadOnlyList<string> Tags, string? ErrorCode, string? AuthorSid,
     long Version, DateTimeOffset UpdatedAt, DateTimeOffset? DeletedAt = null, bool DiscoveryHidden = false)
@@ -24,7 +24,7 @@ public sealed record DocRecord(
 }
 
 /// <summary>Snapshot of current per-tenant document quota usage.</summary>
-public sealed record DocTenantUsage(string TenantId, int DocCount, long TotalBytes, DateTimeOffset UpdatedAt);
+public sealed record DocTenantUsage(int DocCount, long TotalBytes, DateTimeOffset UpdatedAt);
 
 /// <summary>Outcome status of a document store write operation.</summary>
 public enum DocWriteStatus { Created, Replaced, Deleted, AlreadyExists, VersionMismatch, NotFound, ReservedKey, QuotaExceeded }
@@ -44,11 +44,11 @@ public interface IDocumentRepository
     /// <summary>Atomically creates, revives or replaces official (<c>TenantId == null</c>) documents in one transaction; all-or-nothing.</summary>
     Task<DocWriteOutcome> UpsertOfficialManyAsync(IReadOnlyList<DocRecord> records, CancellationToken ct = default);
     Task<DocWriteOutcome> DeleteAsync(DocKey key, long? expectedVersion, DateTimeOffset deletedAt, CancellationToken ct = default);
-    Task<int> PurgeTenantAsync(string tenantId, CancellationToken ct = default);
+    Task<int> PurgeTenantAsync(CancellationToken ct = default);
     Task<DocRecord?> GetAsync(DocKey key, CancellationToken ct = default);
     Task<IReadOnlyList<DocRecord>> ReadChangedSinceAsync(DateTimeOffset? since, CancellationToken ct = default);
     Task<int> PurgeTombstonesAsync(DateTimeOffset cutoff, CancellationToken ct = default);
     /// <summary>Sets the discovery-hidden flag of an active document without bumping its version; returns the previous value, or <c>null</c> when the document does not exist.</summary>
     Task<bool?> SetDiscoveryHiddenAsync(DocKey key, bool hidden, DateTimeOffset at, CancellationToken ct = default);
-    Task<DocTenantUsage> GetTenantUsageAsync(string tenantId, CancellationToken ct = default);
+    Task<DocTenantUsage> GetTenantUsageAsync(CancellationToken ct = default);
 }

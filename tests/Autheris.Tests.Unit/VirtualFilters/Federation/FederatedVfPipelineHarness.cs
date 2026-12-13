@@ -27,8 +27,6 @@ internal static class FederatedVfPipelineHarness
 {
     internal const string TenantValue = "tenant_vf";
 
-    internal static readonly TenantId Tenant = new(TenantValue);
-
     internal static ClaimsPrincipal User(string sid = "S-1-5-21-VF-ALICE") =>
         Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
             [

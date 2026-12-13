@@ -11,7 +11,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class GovernedCrossSourceRowReaderTests
 {
-    private static readonly TenantId Tenant = new("tenant-a");
 
     private static TableMetadata Target(string sourceType = "PostgreSql", bool tenanted = true) => new()
     {
@@ -23,7 +22,7 @@ public sealed class GovernedCrossSourceRowReaderTests
     };
 
     private static CrossSourceKeyReadRequest Request(TableMetadata target, string[]? joinKeys = null, string[]? projected = null) =>
-        new(target, joinKeys ?? ["customerid"], projected ?? ["name"], [new CompositeKey(new object?[] { 7 })], Tenant, "S-1-5-1");
+        new(target, joinKeys ?? ["customerid"], projected ?? ["name"], [new CompositeKey(new object?[] { 7 })], "S-1-5-1");
 
     [Fact]
     public void ReadByKeys_QuotesTableAndColumns()

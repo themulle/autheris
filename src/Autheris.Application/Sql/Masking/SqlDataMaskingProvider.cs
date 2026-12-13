@@ -53,7 +53,6 @@ public sealed class SqlDataMaskingProvider
     public string GetMaskExpressionForRule(
         string columnName,
         TableMetadata tableMeta,
-        TenantId tenantId,
         Dictionary<string, object?> internalParameters,
         Dictionary<string, string> hmacKeyParameterNames,
         out bool isEffectiveHmac)
@@ -72,7 +71,7 @@ public sealed class SqlDataMaskingProvider
                     ? rule.HmacKeyId
                     : (_options.Value.DataMasking.HmacKeyId ?? "default");
 
-                var expression = TryBuildKeyedHmacExpression(columnName, tableMeta.Dialect, keyId, tenantId, internalParameters, hmacKeyParameterNames);
+                var expression = TryBuildKeyedHmacExpression(columnName, tableMeta.Dialect, keyId, internalParameters, hmacKeyParameterNames);
                 if (expression != null)
                 {
                     isEffectiveHmac = true;
@@ -92,7 +91,7 @@ public sealed class SqlDataMaskingProvider
             if (ruleType is "GEO_JITTER" or "PARTIAL_MASK")
             {
                 // WP-X0f: the string facade renders the typed spec through the dialect generator; its values are bound parameters.
-                return RenderTypedMask(rule, columnName, tableMeta, tenantId, internalParameters);
+                return RenderTypedMask(rule, columnName, tableMeta, internalParameters);
             }
             var col = tableMeta.Columns?.FirstOrDefault(c => string.Equals(c.ColumnName, columnName, StringComparison.OrdinalIgnoreCase));
             if (col != null && IsNumericOrTemporalType(col.DataType))
@@ -119,7 +118,7 @@ public sealed class SqlDataMaskingProvider
     /// <param name="rule">The catalog rule, or null for a column that is masked without a rule (ABAC).</param>
     /// <param name="dataType">The catalog data type; the emitter requires it (numeric and temporal columns redact to a typed NULL).</param>
     /// <param name="hmacKeyId">Overrides the key id of an HMAC rule.</param>
-    public MaskSpec GetMaskSpec(MaskingRule? rule, string columnName, string? dataType, DatabaseDialect dialect, TenantId tenantId, string? hmacKeyId = null)
+    public MaskSpec GetMaskSpec(MaskingRule? rule, string columnName, string? dataType, DatabaseDialect dialect, string? hmacKeyId = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(columnName);
         if (rule is { IsHmac: true })
@@ -127,7 +126,7 @@ public sealed class SqlDataMaskingProvider
             string keyId = !string.IsNullOrWhiteSpace(hmacKeyId)
                 ? hmacKeyId
                 : !string.IsNullOrWhiteSpace(rule.HmacKeyId) ? rule.HmacKeyId : (_options.Value.DataMasking.HmacKeyId ?? "default");
-            return TryBuildHmacSpec(new MaskParameterNames(columnName), dialect, keyId, tenantId, columnName)
+            return TryBuildHmacSpec(new MaskParameterNames(columnName), dialect, keyId, columnName)
                 ?? Redact(new MaskParameterNames(columnName), DefaultRedactText(rule));
         }
 
@@ -211,7 +210,6 @@ public sealed class SqlDataMaskingProvider
         string columnName,
         string? dataType,
         TargetSqlDialect dialect,
-        TenantId tenantId,
         string? explicitKeyRef = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(columnName);
@@ -220,7 +218,7 @@ public sealed class SqlDataMaskingProvider
             return ClassificationMaskResolution.Deny("MASK_UNKNOWN_FUNCTION", default);
         }
 
-        return ResolveClassificationMask(requestedFunction, paramsJson, columnName, dataType, dialect, tenantId, explicitKeyRef);
+        return ResolveClassificationMask(requestedFunction, paramsJson, columnName, dataType, dialect, explicitKeyRef);
     }
 
     public ClassificationMaskResolution ResolveClassificationMask(
@@ -229,7 +227,6 @@ public sealed class SqlDataMaskingProvider
         string columnName,
         string? dataType,
         TargetSqlDialect dialect,
-        TenantId tenantId,
         string? explicitKeyRef = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(columnName);
@@ -320,7 +317,7 @@ public sealed class SqlDataMaskingProvider
                 }
 
                 var kind = effectiveFunction == MaskFunction.Tokenize ? MaskKind.Tokenize : MaskKind.Hmac;
-                spec = BuildHmacOrTokenizeSpec(names, dialect, masterKey, tenantId, parsed.KeyRef!, kind, parsed.TokenDomain);
+                spec = BuildHmacOrTokenizeSpec(names, dialect, masterKey, parsed.KeyRef!, kind, parsed.TokenDomain);
                 break;
             }
 
@@ -349,7 +346,7 @@ public sealed class SqlDataMaskingProvider
         }
     }
 
-    private MaskSpec? TryBuildHmacSpec(MaskParameterNames names, DatabaseDialect dialect, string keyId, TenantId tenantId, string columnName)
+    private MaskSpec? TryBuildHmacSpec(MaskParameterNames names, DatabaseDialect dialect, string keyId, string columnName)
     {
         if (_options.Value.DataMasking.PreventInDbHmacKeyExposure)
         {
@@ -369,19 +366,18 @@ public sealed class SqlDataMaskingProvider
             return null;
         }
 
-        return BuildHmacOrTokenizeSpec(names, SqlDialectMapper.ToTargetDialect(dialect), masterKey, tenantId, keyId, MaskKind.Hmac, null);
+        return BuildHmacOrTokenizeSpec(names, SqlDialectMapper.ToTargetDialect(dialect), masterKey, keyId, MaskKind.Hmac, null);
     }
 
     private static MaskSpec BuildHmacOrTokenizeSpec(
         MaskParameterNames names,
         TargetSqlDialect dialect,
         byte[] masterKey,
-        TenantId tenantId,
         string keyId,
         MaskKind kind,
         string? tokenDomain)
     {
-        string hexKey = DeriveHexKey(masterKey, tenantId, keyId);
+        string hexKey = DeriveHexKey(masterKey, keyId);
         var parameters = new Dictionary<string, PolicyValue>(StringComparer.Ordinal);
         PolicyParameterExpression? domainParam = null;
         if (kind == MaskKind.Tokenize)
@@ -416,7 +412,7 @@ public sealed class SqlDataMaskingProvider
             parameters.ToFrozenDictionary(StringComparer.Ordinal));
     }
 
-    internal static string DeriveHexKey(byte[] masterKey, TenantId tenantId, string keyId)
+    internal static string DeriveHexKey(byte[] masterKey, string keyId)
     {
         byte[] derivedKey = HKDF.DeriveKey(
             HashAlgorithmName.SHA256,
@@ -440,14 +436,13 @@ public sealed class SqlDataMaskingProvider
         MaskingRule rule,
         string columnName,
         TableMetadata tableMeta,
-        TenantId tenantId,
         Dictionary<string, object?> internalParameters)
     {
         var dialect = tableMeta.Dialect;
         var dataType = tableMeta.Columns?.FirstOrDefault(c => string.Equals(c.ColumnName, columnName, StringComparison.OrdinalIgnoreCase))?.DataType;
         try
         {
-            var spec = GetMaskSpec(rule, columnName, dataType, dialect, tenantId);
+            var spec = GetMaskSpec(rule, columnName, dataType, dialect);
             var rendered = _renderer.Render(spec, columnName, dataType, SqlDialectMapper.ToTargetDialect(dialect), name => dialect.FormatParameterMarker(name));
             foreach (var (marker, value) in rendered.Parameters)
             {
@@ -548,7 +543,6 @@ public sealed class SqlDataMaskingProvider
         string columnName,
         DatabaseDialect dialect,
         string keyId,
-        TenantId tenantId,
         Dictionary<string, object?> internalParameters,
         Dictionary<string, string> hmacKeyParameterNames)
     {
@@ -576,7 +570,7 @@ public sealed class SqlDataMaskingProvider
             paramBase = $"{InternalParameterPrefix}mk{hmacKeyParameterNames.Count}";
             hmacKeyParameterNames[keyId] = paramBase;
 
-            string hexKey = DeriveHexKey(masterKey, tenantId, keyId);
+            string hexKey = DeriveHexKey(masterKey, keyId);
 
             if (dialect == DatabaseDialect.SqlServer)
             {

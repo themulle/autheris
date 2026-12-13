@@ -6,7 +6,6 @@ using System.Globalization;
 
 /// <summary>Input measures for pricing one aggregated usage row or individual fact.</summary>
 public readonly record struct UsageTariffRowInput(
-    string TenantId,
     DateOnly DayUtc,
     string DataSource,
     bool HasGrant,
@@ -19,11 +18,10 @@ public readonly record struct UsageTariffRowInput(
     long SourceComputeMeasured,
     long SourceCostMicros)
 {
-    public static UsageTariffRowInput FromReportRow(string tenantId, DateOnly dayUtc, UsageReportRow row)
+    public static UsageTariffRowInput FromReportRow(DateOnly dayUtc, UsageReportRow row)
     {
         ArgumentNullException.ThrowIfNull(row);
         return new UsageTariffRowInput(
-            tenantId,
             dayUtc,
             row.DataSource ?? string.Empty,
             row.AllowCount > 0 || !string.IsNullOrWhiteSpace(row.GrantId),
@@ -69,7 +67,6 @@ public static class UsageTariffCalculator
     /// <paramref name="dataSource"/> in precedence order: <c>(t, s)</c>, <c>(t, *)</c>, <c>(*, s)</c>, <c>(*, *)</c>.
     /// </summary>
     public static UsageTariffVersion? ResolveTariff(
-        string tenantId,
         DateOnly dayUtc,
         string dataSource,
         IReadOnlyList<UsageTariffVersion> tariffs)
@@ -80,10 +77,10 @@ public static class UsageTariffCalculator
             return null;
         }
 
-        return FindMatch(tenantId, dataSource, dayUtc, tariffs)
-            ?? FindMatch(tenantId, "*", dayUtc, tariffs)
-            ?? FindMatch("*", dataSource, dayUtc, tariffs)
-            ?? FindMatch("*", "*", dayUtc, tariffs);
+        return FindMatch(dataSource, dayUtc, tariffs)
+            ?? FindMatch("*", dayUtc, tariffs)
+            ?? FindMatch(dataSource, dayUtc, tariffs)
+            ?? FindMatch("*", dayUtc, tariffs);
     }
 
     /// <summary>Calculates deterministic cost units for one row, rounding only at output to 6 decimal places.</summary>
@@ -99,7 +96,7 @@ public static class UsageTariffCalculator
             return new UsageTariffRowCost(0m, 0m, null, null, TariffMissing: false);
         }
 
-        var tariff = ResolveTariff(input.TenantId, input.DayUtc, input.DataSource, tariffs);
+        var tariff = ResolveTariff(input.DayUtc, input.DataSource, tariffs);
         if (tariff is null)
         {
             return new UsageTariffRowCost(0m, 0m, null, null, TariffMissing: true);
@@ -180,7 +177,6 @@ public static class UsageTariffCalculator
     }
 
     private static UsageTariffVersion? FindMatch(
-        string tenantId,
         string dataSource,
         DateOnly dayUtc,
         IReadOnlyList<UsageTariffVersion> tariffs)

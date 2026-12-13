@@ -242,7 +242,7 @@ public sealed class AstCompilerDatabricksSparkExecutionTests : IClassFixture<Spa
         new BinaryExpression(Col("region"), BinaryOperator.Equal, new PolicyParameterExpression("__pol_region", SqlParameterType.String)),
         new Dictionary<string, PolicyValue> { ["__pol_region"] = new(region, SqlParameterType.String) });
 
-    private CompileRequest Request(string tenant) => new()
+    private CompileRequest Request() => new()
     {
         TargetDialect = TargetSqlDialect.Databricks,
         TokenGuards = SqlTokenSecurityOptions.Strict,
@@ -295,9 +295,9 @@ public sealed class AstCompilerDatabricksSparkExecutionTests : IClassFixture<Spa
         return array;
     }
 
-    private async Task<List<JsonNode?[]>> RunAsync(string sql, string tenant, IReadOnlyDictionary<string, object?>? client = null, ClientNullShapes? nulls = null)
+    private async Task<List<JsonNode?[]>> RunAsync(string sql, IReadOnlyDictionary<string, object?>? client = null, ClientNullShapes? nulls = null)
     {
-        var compiled = _engine.Compile(sql.AsMemory(), Request(tenant) with { ClientNulls = nulls ?? ClientNullShapes.Empty }, CancellationToken.None);
+        var compiled = _engine.Compile(sql.AsMemory(), Request() with { ClientNulls = nulls ?? ClientNullShapes.Empty }, CancellationToken.None);
         var response = await _spark.SendAsync(new JsonObject
         {
             ["op"] = "query", ["sql"] = compiled.Sql, ["params"] = Parameters(compiled, client ?? new Dictionary<string, object?>())
@@ -347,7 +347,7 @@ public sealed class AstCompilerDatabricksSparkExecutionTests : IClassFixture<Spa
     {
         // CR-ADG-02: the review executed reflect(...) on the Spark proxy (it returned the JVM version). The compiler now rejects
         // every function without a rule, so nothing is sent to Spark. Runs without the proxy: the failure is at compile time.
-        Should.Throw<System.Security.SecurityException>(() => _engine.Compile(sql.AsMemory(), Request("acme"), CancellationToken.None));
+        Should.Throw<System.Security.SecurityException>(() => _engine.Compile(sql.AsMemory(), Request(), CancellationToken.None));
         await Task.CompletedTask;
     }
 
@@ -355,9 +355,9 @@ public sealed class AstCompilerDatabricksSparkExecutionTests : IClassFixture<Spa
     public async Task Tenant_SeesOnlyItsOwnRows()
     {
         RequireSpark();
-        Ids(await RunAsync("SELECT id FROM orders", "acme")).ShouldBe(new List<int> { 1, 2, 6 });
-        Ids(await RunAsync("SELECT id FROM orders", "other")).ShouldBe(new List<int> { 5 });
-        Ids(await RunAsync("SELECT id FROM orders", "ACME")).ShouldBe(new List<int> { 3, 4 });
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 2, 6 });
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 5 });
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 3, 4 });
     }
 
     [SparkFact]
@@ -368,8 +368,8 @@ public sealed class AstCompilerDatabricksSparkExecutionTests : IClassFixture<Spa
         var plain = await _spark.SendAsync(new JsonObject { ["op"] = "query", ["sql"] = "SELECT count(*) FROM default.orders_ci WHERE tenantid = 'acme'" });
         plain!["rows"]![0]![0]!.GetValue<long>().ShouldBe(2);   // the collation makes a plain equality case-insensitive
 
-        Ids(await RunAsync("SELECT id FROM orders_ci", "acme")).ShouldBe(new List<int> { 1 });
-        Ids(await RunAsync("SELECT id FROM orders_ci", "ACME")).ShouldBe(new List<int> { 2 });
+        Ids(await RunAsync("SELECT id FROM orders_ci")).ShouldBe(new List<int> { 1 });
+        Ids(await RunAsync("SELECT id FROM orders_ci")).ShouldBe(new List<int> { 2 });
     }
 
     [SparkFact]
@@ -377,11 +377,11 @@ public sealed class AstCompilerDatabricksSparkExecutionTests : IClassFixture<Spa
     {
         RequireSpark();
         // SEC-X1-09 (WP-X0j): the catalog collation is never trusted for the tenant comparison; the binary template is always used.
-        var compiled = _engine.Compile("SELECT id FROM orders".AsMemory(), Request("acme"), CancellationToken.None);
+        var compiled = _engine.Compile("SELECT id FROM orders".AsMemory(), Request(), CancellationToken.None);
         compiled.Sql.ShouldContain("AS BINARY");
         compiled.Sql.ShouldNotContain("`tenantid` = :p1");
-        Ids(await RunAsync("SELECT id FROM orders", "acme")).ShouldBe(new List<int> { 1, 2, 6 });
-        Ids(await RunAsync("SELECT id FROM orders", "ACME")).ShouldBe(new List<int> { 3, 4 });
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 2, 6 });
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 3, 4 });
     }
 
     [SparkFact]
@@ -389,9 +389,9 @@ public sealed class AstCompilerDatabricksSparkExecutionTests : IClassFixture<Spa
     {
         RequireSpark();
         RequireCollation();
-        var compiled = _engine.Compile("SELECT id FROM orders_ci".AsMemory(), Request("acme"), CancellationToken.None);
+        var compiled = _engine.Compile("SELECT id FROM orders_ci".AsMemory(), Request(), CancellationToken.None);
         compiled.Sql.ShouldContain("BINARY");
-        Ids(await RunAsync("SELECT id FROM orders_ci", "acme")).ShouldBe(new List<int> { 1 });
+        Ids(await RunAsync("SELECT id FROM orders_ci")).ShouldBe(new List<int> { 1 });
     }
 
     [SparkFact]
@@ -399,9 +399,9 @@ public sealed class AstCompilerDatabricksSparkExecutionTests : IClassFixture<Spa
     {
         RequireSpark();
         _policies.Predicates[Orders] = RegionPolicy("EU");
-        Ids(await RunAsync("SELECT id FROM orders", "acme")).ShouldBe(new List<int> { 1, 6 });
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 6 });
         _policies.Predicates[Orders] = PolicyPredicate.DenyAll;
-        (await RunAsync("SELECT id FROM orders WHERE 1 = 1 OR status = 'open'", "acme")).ShouldBeEmpty();
+        (await RunAsync("SELECT id FROM orders WHERE 1 = 1 OR status = 'open'")).ShouldBeEmpty();
     }
 
     [SparkFact]
@@ -415,17 +415,17 @@ public sealed class AstCompilerDatabricksSparkExecutionTests : IClassFixture<Spa
                 new BinaryExpression(Col("orderid", "e"), BinaryOperator.Equal, new ColumnReference(new SqlQualifiedName(new[] { new SqlIdentifier("autheris_target"), new SqlIdentifier("id", true) }))),
                 null, null), null, null));
         _policies.Predicates[Orders] = PolicyPredicate.Create(correlated, new Dictionary<string, PolicyValue>());
-        Ids(await RunAsync("SELECT id FROM orders", "acme")).ShouldBe(new List<int> { 1, 6 });
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 6 });
     }
 
     [SparkFact]
     public async Task CteNamedLikeTheTable_UnionJoinSubquery_AreSecured()
     {
         RequireSpark();
-        Ids(await RunAsync("WITH orders AS (SELECT id FROM default.orders) SELECT id FROM orders", "other")).ShouldBe(new List<int> { 5 });
+        Ids(await RunAsync("WITH orders AS (SELECT id FROM default.orders) SELECT id FROM orders")).ShouldBe(new List<int> { 5 });
         var rows = await RunAsync(
             "WITH o AS (SELECT id, status FROM orders) SELECT o.id FROM o JOIN orders p ON p.id = o.id WHERE o.id IN (SELECT id FROM orders) " +
-            "UNION ALL SELECT id FROM orders WHERE id = (SELECT max(id) FROM orders)", "acme");
+            "UNION ALL SELECT id FROM orders WHERE id = (SELECT max(id) FROM orders)");
         rows.Select(r => r[0]!.GetValue<int>()).ShouldAllBe(id => id == 1 || id == 2 || id == 6);
     }
 
@@ -451,15 +451,14 @@ public sealed class AstCompilerDatabricksSparkExecutionTests : IClassFixture<Spa
     public async Task UserQueryShapes_CompileAndExecute(string sql)
     {
         RequireSpark();
-        (await RunAsync(sql, "acme")).ShouldNotBeNull();
+        (await RunAsync(sql)).ShouldNotBeNull();
     }
 
     [SparkFact]
     public async Task OptionalFilter_WithNull_ReturnsAllTenantRows()
     {
         RequireSpark();
-        var rows = await RunAsync("SELECT id FROM orders WHERE (__param_r IS NULL OR region = __param_r)", "acme",
-            new Dictionary<string, object?> { ["r"] = null }, nulls: ClientNullShapes.Create(["r"]));
+        var rows = await RunAsync("SELECT id FROM orders WHERE (__param_r IS NULL OR region = __param_r)",             new Dictionary<string, object?> { ["r"] = null }, nulls: ClientNullShapes.Create(["r"]));
         Ids(rows).ShouldBe(new List<int> { 1, 2, 6 });
     }
 
@@ -467,8 +466,7 @@ public sealed class AstCompilerDatabricksSparkExecutionTests : IClassFixture<Spa
     public async Task OptionalFilter_WithValue_Filters()
     {
         RequireSpark();
-        var rows = await RunAsync("SELECT id FROM orders WHERE (__param_r IS NULL OR region = __param_r)", "acme",
-            new Dictionary<string, object?> { ["r"] = "EU" });
+        var rows = await RunAsync("SELECT id FROM orders WHERE (__param_r IS NULL OR region = __param_r)",             new Dictionary<string, object?> { ["r"] = "EU" });
         Ids(rows).ShouldBe(new List<int> { 1, 6 });
     }
 
@@ -480,8 +478,7 @@ public sealed class AstCompilerDatabricksSparkExecutionTests : IClassFixture<Spa
     public async Task SelectableSort_OrdersByChosenKey(string? sort, int[] expected)
     {
         RequireSpark();
-        var rows = await RunAsync("SELECT id FROM orders ORDER BY CASE __param_sort WHEN 'region' THEN region END, CASE __param_sort WHEN 'status' THEN status END, id", "acme",
-            new Dictionary<string, object?> { ["sort"] = sort }, nulls: sort is null ? ClientNullShapes.Create(["sort"]) : null);
+        var rows = await RunAsync("SELECT id FROM orders ORDER BY CASE __param_sort WHEN 'region' THEN region END, CASE __param_sort WHEN 'status' THEN status END, id",             new Dictionary<string, object?> { ["sort"] = sort }, nulls: sort is null ? ClientNullShapes.Create(["sort"]) : null);
         OrderedIds(rows).ShouldBe(expected.ToList());
     }
 
@@ -489,9 +486,9 @@ public sealed class AstCompilerDatabricksSparkExecutionTests : IClassFixture<Spa
     public async Task ClientNamedParameter_And_PlanCacheRebinding()
     {
         RequireSpark();
-        Ids(await RunAsync("SELECT id FROM orders WHERE status = __param_st", "acme", new Dictionary<string, object?> { ["st"] = "closed" })).ShouldBe(new List<int> { 6 });
-        Ids(await RunAsync("SELECT id FROM orders", "acme")).ShouldBe(new List<int> { 1, 2, 6 });
-        Ids(await RunAsync("SELECT id FROM orders", "other")).ShouldBe(new List<int> { 5 });
+        Ids(await RunAsync("SELECT id FROM orders WHERE status = __param_st", new Dictionary<string, object?> { ["st"] = "closed" })).ShouldBe(new List<int> { 6 });
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 2, 6 });
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 5 });
         _engine.CompileCache.Stats.Hits.ShouldBeGreaterThanOrEqualTo(1);
     }
 
@@ -504,16 +501,16 @@ public sealed class AstCompilerDatabricksSparkExecutionTests : IClassFixture<Spa
     public async Task HostileValues_AreJustValues_VariableSubstitutionNeverApplies(string hostile)
     {
         RequireSpark();
-        (await RunAsync("SELECT id FROM orders", hostile)).ShouldBeEmpty();
-        Ids(await RunAsync("SELECT id FROM orders", "acme")).ShouldBe(new List<int> { 1, 2, 6 });
-        (await RunAsync("SELECT id FROM orders WHERE status = __param_s", "acme", new Dictionary<string, object?> { ["s"] = hostile })).ShouldBeEmpty();
+        (await RunAsync("SELECT id FROM orders")).ShouldBeEmpty();
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 2, 6 });
+        (await RunAsync("SELECT id FROM orders WHERE status = __param_s", new Dictionary<string, object?> { ["s"] = hostile })).ShouldBeEmpty();
     }
 
     [SparkFact]
     public async Task VariableSubstitutionInInput_IsRejectedByTheTokenGuard()
     {
         RequireSpark();
-        await Should.ThrowAsync<Exception>(() => RunAsync("SELECT id FROM orders WHERE status = '${x}'", "acme"));
+        await Should.ThrowAsync<Exception>(() => RunAsync("SELECT id FROM orders WHERE status = '${x}'"));
     }
 
     // ---- masks ----
@@ -527,8 +524,8 @@ public sealed class AstCompilerDatabricksSparkExecutionTests : IClassFixture<Spa
         _policies.Masks[(Orders, "email")] = new MaskSpec(MaskKind.Redact,
             new MaskArguments(Constant: MaskParam("__mask_email", SqlParameterType.String)),
             new Dictionary<string, PolicyValue> { ["__mask_email"] = new("[REDACTED]", SqlParameterType.String) }.ToFrozenDictionary());
-        (await RunAsync("SELECT id, email FROM orders", "acme")).Select(r => r[1]!.GetValue<string>()).ShouldAllBe(e => e == "[REDACTED]");
-        (await RunAsync("SELECT * FROM orders", "acme")).SelectMany(r => r).Select(v => v?.ToString()).ShouldNotContain(v => v != null && v.Contains("@acme.example"));
+        (await RunAsync("SELECT id, email FROM orders")).Select(r => r[1]!.GetValue<string>()).ShouldAllBe(e => e == "[REDACTED]");
+        (await RunAsync("SELECT * FROM orders")).SelectMany(r => r).Select(v => v?.ToString()).ShouldNotContain(v => v != null && v.Contains("@acme.example"));
 
         _policies.Masks[(Orders, "email")] = new MaskSpec(MaskKind.PartialMask,
             new MaskArguments(KeepPrefix: MaskParam("m_p", SqlParameterType.Int32), KeepSuffix: MaskParam("m_s", SqlParameterType.Int32), MaskChar: MaskParam("m_c", SqlParameterType.String)),
@@ -536,7 +533,7 @@ public sealed class AstCompilerDatabricksSparkExecutionTests : IClassFixture<Spa
             {
                 ["m_p"] = new(2, SqlParameterType.Int32), ["m_s"] = new(4, SqlParameterType.Int32), ["m_c"] = new("*", SqlParameterType.String)
             }.ToFrozenDictionary());
-        var masked = (await RunAsync("SELECT id, email FROM orders WHERE id = 1", "acme")).Single()[1]!.GetValue<string>();
+        var masked = (await RunAsync("SELECT id, email FROM orders WHERE id = 1")).Single()[1]!.GetValue<string>();
         masked.ShouldStartWith("al");
         masked.ShouldEndWith("mple");
         masked.ShouldContain("*");
@@ -547,7 +544,7 @@ public sealed class AstCompilerDatabricksSparkExecutionTests : IClassFixture<Spa
             {
                 ["m_p"] = new(-3, SqlParameterType.Int32), ["m_s"] = new(-3, SqlParameterType.Int32), ["m_c"] = new("*", SqlParameterType.String)
             }.ToFrozenDictionary());
-        (await RunAsync("SELECT id, email FROM orders WHERE id = 1", "acme")).Single()[1]!.GetValue<string>().ShouldNotContain("alice");
+        (await RunAsync("SELECT id, email FROM orders WHERE id = 1")).Single()[1]!.GetValue<string>().ShouldNotContain("alice");
 
         _policies.Masks[(Orders, "email")] = new MaskSpec(MaskKind.Hmac,
             new MaskArguments(HmacKey: MaskParam("k_i", SqlParameterType.Binary), HmacKeyOuter: MaskParam("k_o", SqlParameterType.Binary)),
@@ -555,12 +552,12 @@ public sealed class AstCompilerDatabricksSparkExecutionTests : IClassFixture<Spa
             {
                 ["k_i"] = new(new byte[] { 1 }, SqlParameterType.Binary), ["k_o"] = new(new byte[] { 2 }, SqlParameterType.Binary)
             }.ToFrozenDictionary());
-        (await RunAsync("SELECT id, email FROM orders", "acme")).Select(r => r[1]!.GetValue<string>()).ShouldAllBe(e => e == "[REDACTED]");
+        (await RunAsync("SELECT id, email FROM orders")).Select(r => r[1]!.GetValue<string>()).ShouldAllBe(e => e == "[REDACTED]");
 
         _policies.Masks.Clear();
         _policies.Masks[(Orders, "amount")] = new MaskSpec(MaskKind.GeoJitter, new MaskArguments(Decimals: 0), FrozenDictionary<string, PolicyValue>.Empty);
         _policies.Masks[(Orders, "email")] = new MaskSpec(MaskKind.Nullify, new MaskArguments(), FrozenDictionary<string, PolicyValue>.Empty);
-        var row = (await RunAsync("SELECT id, amount, email FROM orders WHERE id = 1", "acme")).Single();
+        var row = (await RunAsync("SELECT id, amount, email FROM orders WHERE id = 1")).Single();
         decimal.Parse(row[1]!.ToString()!, System.Globalization.CultureInfo.InvariantCulture).ShouldBe(11m);
         row[2].ShouldBeNull();
     }

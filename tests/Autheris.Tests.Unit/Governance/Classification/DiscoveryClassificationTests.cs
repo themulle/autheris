@@ -30,7 +30,6 @@ public sealed class DiscoveryClassificationTests
         return new TableMetadata
         {
             Identifier = new TableIdentifier("crm", "public", "customers"),
-            OwnerTenantId = "tenant-a",
             Table = new Table { Id = tableId, SourceName = "crm", SchemaName = "public", TableName = "customers", IsActive = true, DiscoveryHidden = tableHidden },
             Columns =
             [

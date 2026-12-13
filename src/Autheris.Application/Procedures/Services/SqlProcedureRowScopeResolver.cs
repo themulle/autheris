@@ -156,7 +156,6 @@ public sealed class SqlProcedureRowScopeResolver : IProcedureRowScopeResolver
             connection,
             tx,
             dialect,
-            new TenantId(security.TenantId),
             userSid: security.UserSid,
             purpose: security.Purpose,
             ct: ct).ConfigureAwait(false);

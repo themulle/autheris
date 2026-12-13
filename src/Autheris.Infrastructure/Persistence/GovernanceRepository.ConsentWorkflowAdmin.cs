@@ -19,20 +19,18 @@ using Autheris.Infrastructure.Persistence.Dialects;
 public partial class GovernanceRepository : IConsentWorkflowAdminRepository
 {
     public async Task<ConsentWorkflowTableInputs> GetRoutingInputsForTableAsync(
-        TenantId tenantId,
         TableIdentifier table,
         CancellationToken ct = default)
     {
-        TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.ConsentWorkflowRoutes));
-        var routes = await ListWorkflowRoutesAsync(tenantId, ct).ConfigureAwait(false);
+        TenantScope.RequireTenant(nameof(GovernanceTable.ConsentWorkflowRoutes));
+        var routes = await ListWorkflowRoutesAsync(ct).ConfigureAwait(false);
         return new ConsentWorkflowTableInputs(routes);
     }
 
     public async Task<IReadOnlyList<ConsentWorkflowRoute>> ListWorkflowRoutesAsync(
-        TenantId tenantId,
         CancellationToken ct = default)
     {
-        TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.ConsentWorkflowRoutes));
+        TenantScope.RequireTenant(nameof(GovernanceTable.ConsentWorkflowRoutes));
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = ConsentSql.SelectWorkflowRoutesByTenantSql;
@@ -49,12 +47,11 @@ public partial class GovernanceRepository : IConsentWorkflowAdminRepository
     }
 
     public async Task<ConsentWorkflowRoute?> GetWorkflowRouteAsync(
-        TenantId tenantId,
         WorkflowRouteScopeKind scopeKind,
         string scopeRef,
         CancellationToken ct = default)
     {
-        TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.ConsentWorkflowRoutes));
+        TenantScope.RequireTenant(nameof(GovernanceTable.ConsentWorkflowRoutes));
         ArgumentException.ThrowIfNullOrWhiteSpace(scopeRef);
 
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
@@ -80,8 +77,8 @@ WHERE tenant_id = @tenant AND scope_kind = @scopeKind AND scope_ref = @scopeRef"
     {
         ArgumentNullException.ThrowIfNull(route);
         var routeTenant = StoredTenant.Parse(route.TenantId).Value;
-        TenantScope.RequireTenant(routeTenant, nameof(GovernanceTable.ConsentWorkflowRoutes));
-        StoredTenant.RequireWritable(routeTenant);
+        TenantScope.RequireTenant(nameof(GovernanceTable.ConsentWorkflowRoutes));
+        StoredTenant.RequireWritable();
         var isPg = _dialect is PostgreSqlGovernanceDialect;
 
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
@@ -90,7 +87,7 @@ WHERE tenant_id = @tenant AND scope_kind = @scopeKind AND scope_ref = @scopeRef"
         {
             if (route.Mode == ConsentWorkflowMode.External && route.ExternalSystemId is { } targetSystemId)
             {
-                await EnsureActiveWorkflowTargetAsync(conn, tx, routeTenant, targetSystemId, ct).ConfigureAwait(false);
+                await EnsureActiveWorkflowTargetAsync(conn, tx, targetSystemId, ct).ConfigureAwait(false);
             }
 
             if (isPg)
@@ -154,7 +151,6 @@ VALUES (@tenant, @scopeKind, @scopeRef, @mode, @externalSystemId, @maxDurationDa
 
             await RecordAuditEventAsync(new AuditLogEntry
             {
-                TenantId = new TenantId(route.TenantId),
                 EventType = AuditEventTypes.ConsentWorkflowConfigChanged,
                 ActorSid = new Sid(route.UpdatedBy),
                 TargetTable = $"{route.ScopeKind.ToSqlString()}:{route.ScopeRef}",
@@ -182,13 +178,12 @@ VALUES (@tenant, @scopeKind, @scopeRef, @mode, @externalSystemId, @maxDurationDa
     }
 
     public async Task<bool> DeleteWorkflowRouteAsync(
-        TenantId tenantId,
         WorkflowRouteScopeKind scopeKind,
         string scopeRef,
         CancellationToken ct = default)
     {
-        TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.ConsentWorkflowRoutes));
-        StoredTenant.RequireWritable(tenantId);
+        TenantScope.RequireTenant(nameof(GovernanceTable.ConsentWorkflowRoutes));
+        StoredTenant.RequireWritable();
         ArgumentException.ThrowIfNullOrWhiteSpace(scopeRef);
 
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
@@ -207,7 +202,6 @@ WHERE tenant_id = @tenant AND scope_kind = @scopeKind AND scope_ref = @scopeRef"
             {
                 await RecordAuditEventAsync(new AuditLogEntry
                 {
-                    TenantId = tenantId,
                     EventType = AuditEventTypes.ConsentWorkflowConfigChanged,
                     ActorSid = new Sid("SYSTEM"),
                     TargetTable = $"{scopeKind.ToSqlString()}:{scopeRef}",
@@ -239,8 +233,8 @@ WHERE tenant_id = @tenant AND scope_kind = @scopeKind AND scope_ref = @scopeRef"
     {
         ArgumentNullException.ThrowIfNull(system);
         var systemTenant = StoredTenant.Parse(system.TenantId).Value;
-        TenantScope.RequireTenant(systemTenant, nameof(GovernanceTable.ExternalWorkflowSystems));
-        StoredTenant.RequireWritable(systemTenant);
+        TenantScope.RequireTenant(nameof(GovernanceTable.ExternalWorkflowSystems));
+        StoredTenant.RequireWritable();
         var isPg = _dialect is PostgreSqlGovernanceDialect;
 
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
@@ -338,7 +332,6 @@ VALUES (@id, @tenant, @name, @clientId, @webhookUrl, @secret, @enabled, @created
 
             await RecordAuditEventAsync(new AuditLogEntry
             {
-                TenantId = new TenantId(system.TenantId),
                 EventType = AuditEventTypes.ConsentWorkflowConfigChanged,
                 ActorSid = new Sid(system.CreatedBy),
                 TargetTable = $"EXTERNAL_SYSTEM:{system.Id}",
@@ -365,14 +358,13 @@ VALUES (@id, @tenant, @name, @clientId, @webhookUrl, @secret, @enabled, @created
     }
 
     public async Task<(ExternalWorkflowSystem? System, ConsentRerouteResult RerouteResult)> DisableExternalWorkflowSystemAsync(
-        TenantId tenantId,
         Guid systemId,
         string actorSid,
         DateTimeOffset disabledAt,
         CancellationToken ct = default)
     {
-        TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.ExternalWorkflowSystems));
-        StoredTenant.RequireWritable(tenantId);
+        TenantScope.RequireTenant(nameof(GovernanceTable.ExternalWorkflowSystems));
+        StoredTenant.RequireWritable();
         ArgumentException.ThrowIfNullOrWhiteSpace(actorSid);
 
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
@@ -407,7 +399,6 @@ VALUES (@id, @tenant, @name, @clientId, @webhookUrl, @secret, @enabled, @created
             var reroute = await RerouteOpenRequestsInTransactionAsync(
                 conn,
                 tx,
-                tenantId,
                 fromSystemId: systemId,
                 fromMode: null,
                 targetMode: ConsentWorkflowMode.Internal,
@@ -434,7 +425,6 @@ WHERE id = @id AND tenant_id = @tenant";
 
             await RecordAuditEventAsync(new AuditLogEntry
             {
-                TenantId = tenantId,
                 EventType = AuditEventTypes.ConsentWorkflowConfigChanged,
                 ActorSid = new Sid(actorSid),
                 TargetTable = $"EXTERNAL_SYSTEM:{systemId}",
@@ -460,7 +450,6 @@ WHERE id = @id AND tenant_id = @tenant";
     }
 
     public async Task<ConsentRerouteResult> RerouteOpenRequestsAsync(
-        TenantId tenantId,
         Guid? fromSystemId,
         ConsentWorkflowMode? fromMode,
         ConsentWorkflowMode targetMode,
@@ -470,8 +459,8 @@ WHERE id = @id AND tenant_id = @tenant";
         IReadOnlyList<Guid>? requestIds = null,
         CancellationToken ct = default)
     {
-        TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.ConsentRequests));
-        StoredTenant.RequireWritable(tenantId);
+        TenantScope.RequireTenant(nameof(GovernanceTable.ConsentRequests));
+        StoredTenant.RequireWritable();
         ArgumentException.ThrowIfNullOrWhiteSpace(actorSid);
 
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
@@ -481,7 +470,6 @@ WHERE id = @id AND tenant_id = @tenant";
             var result = await RerouteOpenRequestsInTransactionAsync(
                 conn,
                 tx,
-                tenantId,
                 fromSystemId,
                 fromMode,
                 targetMode,
@@ -505,7 +493,6 @@ WHERE id = @id AND tenant_id = @tenant";
     private async Task<ConsentRerouteResult> RerouteOpenRequestsInTransactionAsync(
         DbConnection conn,
         DbTransaction tx,
-        TenantId tenantId,
         Guid? fromSystemId,
         ConsentWorkflowMode? fromMode,
         ConsentWorkflowMode targetMode,
@@ -519,7 +506,7 @@ WHERE id = @id AND tenant_id = @tenant";
     {
         if (targetMode == ConsentWorkflowMode.External && targetSystemId is { } externalTargetId)
         {
-            await EnsureActiveWorkflowTargetAsync(conn, tx, tenantId, externalTargetId, ct).ConfigureAwait(false);
+            await EnsureActiveWorkflowTargetAsync(conn, tx, externalTargetId, ct).ConfigureAwait(false);
         }
 
         var filterSet = requestIds is { Count: > 0 } ? requestIds.ToHashSet() : null;
@@ -630,7 +617,6 @@ WHERE id = @id AND tenant_id = @tenant AND status = @expectedStatus";
 
             await RecordAuditEventAsync(new AuditLogEntry
             {
-                TenantId = tenantId,
                 EventType = AuditEventTypes.ConsentRequestRerouted,
                 ActorSid = new Sid(actorSid),
                 TargetTable = candidate.Table.ToString(),
@@ -652,7 +638,6 @@ WHERE id = @id AND tenant_id = @tenant AND status = @expectedStatus";
         foreach (var candidate in rerouted)
         {
             var payload = new ConsentThinEventPayload(
-                tenantId.Value,
                 candidate.RequestId,
                 null,
                 candidate.Table.ToString(),
@@ -665,7 +650,6 @@ WHERE id = @id AND tenant_id = @tenant AND status = @expectedStatus";
                 conn,
                 tx,
                 new ConsentEventWrite(
-                    tenantId.Value,
                     Guid.NewGuid(),
                     ConsentEventTypes.RequestUpdated,
                     candidate.RequestId.ToString("D"),
@@ -673,7 +657,6 @@ WHERE id = @id AND tenant_id = @tenant AND status = @expectedStatus";
                     occurredAt,
                     // a system disabled in this transaction gets no delivery of the events that take its requests away
                     effectiveSystemId ?? (candidate.CurrentSystemId == disablingSystemId ? null : candidate.CurrentSystemId)),
-                tenantId,
                 ct).ConfigureAwait(false);
         }
 
@@ -698,7 +681,6 @@ WHERE id = @id AND tenant_id = @tenant AND status = @expectedStatus";
 
     private static ConsentWorkflowRoute ReadWorkflowRouteRow(DbDataReader reader) =>
         new(
-            StoredTenant.Parse(reader.GetString(0)).Value,
             ConsentWorkflowSqlMapping.TryParseRouteScopeKind(reader.GetString(1), out var scopeKind)
                 ? scopeKind
                 : throw new Autheris.Domain.Exceptions.StoredValueIntegrityException("CONSENT_WORKFLOW_ROUTES.scope_kind"),
@@ -717,7 +699,6 @@ WHERE id = @id AND tenant_id = @tenant AND status = @expectedStatus";
     private static ExternalWorkflowSystem ReadExternalWorkflowSystemRow(DbDataReader reader) =>
         new(
             Guid.Parse(reader.GetString(0)),
-            StoredTenant.Parse(reader.GetString(1)).Value,
             reader.GetString(2),
             reader.GetString(3),
             reader.GetString(4),
@@ -773,7 +754,7 @@ WHERE id = @id AND tenant_id = @tenant AND status = @expectedStatus";
     /// Issue #1161: a route or a reroute may only target an enabled workflow system. The check locks the system row inside the
     /// caller's transaction, so a concurrent role change to observer either waits for this transaction or is seen here.
     /// </summary>
-    private async Task EnsureActiveWorkflowTargetAsync(DbConnection conn, DbTransaction tx, TenantId tenantId, Guid systemId, CancellationToken ct)
+    private async Task EnsureActiveWorkflowTargetAsync(DbConnection conn, DbTransaction tx, Guid systemId, CancellationToken ct)
     {
         var isPg = _dialect is PostgreSqlGovernanceDialect;
         await using var cmd = conn.CreateCommand();

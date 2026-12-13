@@ -11,25 +11,25 @@ public sealed class DebeziumEventIdTests
     [Fact]
     public void SameBody_YieldsSameEventId()
     {
-        var a = DebeziumCdcParser.Parse(Body, null, null);
-        var b = DebeziumCdcParser.Parse(Body, null, null);
+        var a = DebeziumCdcParser.Parse(Body, null);
+        var b = DebeziumCdcParser.Parse(Body, null);
 
         a.EventId.ShouldBe(b.EventId);
     }
 
     [Fact]
     public void SurroundingWhitespace_DoesNotChangeEventId() =>
-        DebeziumCdcParser.Parse("  \n" + Body + "\n", null, null).EventId.ShouldBe(DebeziumCdcParser.Parse(Body, null, null).EventId);
+        DebeziumCdcParser.Parse("  \n" + Body + "\n", null).EventId.ShouldBe(DebeziumCdcParser.Parse(Body, null).EventId);
 
     [Fact]
     public void DifferentBody_YieldsDifferentEventId() =>
-        DebeziumCdcParser.Parse(Body.Replace("\"id\":1", "\"id\":2"), null, null).EventId
-            .ShouldNotBe(DebeziumCdcParser.Parse(Body, null, null).EventId);
+        DebeziumCdcParser.Parse(Body.Replace("\"id\":1", "\"id\":2"), null).EventId
+            .ShouldNotBe(DebeziumCdcParser.Parse(Body, null).EventId);
 
     [Fact]
     public void EventId_IsOpaquePrefixedHash()
     {
-        var id = DebeziumCdcParser.Parse(Body, null, null).EventId;
+        var id = DebeziumCdcParser.Parse(Body, null).EventId;
 
         id.ShouldStartWith("dbz-");
         id.Length.ShouldBe(4 + 32);

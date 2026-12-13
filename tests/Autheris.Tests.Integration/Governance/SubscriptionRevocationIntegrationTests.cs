@@ -34,7 +34,6 @@ public sealed class SubscriptionRevocationIntegrationTests(GovernancePostgresFix
         await store.TableMetadata.UpsertTableMetadataAsync(new TableMetadata
         {
             Identifier = tableRef,
-            OwnerTenantId = store.TenantA.Value,
             Table = new Table
             {
                 Id = tableId,
@@ -46,7 +45,6 @@ public sealed class SubscriptionRevocationIntegrationTests(GovernancePostgresFix
             Columns = [new TableColumn { TableId = tableId, ColumnName = "id", DataType = "int" }]
         });
         await store.GovernanceDomains.SetTableProtectionAsync(
-            store.TenantA,
             tableId,
             new ObjectProtection(ProtectionClass.Confidential, null),
             clearColumns: null,
@@ -56,7 +54,6 @@ public sealed class SubscriptionRevocationIntegrationTests(GovernancePostgresFix
         var grant = await store.Consents.CreateConsentAsync(new Consent
         {
             Id = Guid.NewGuid(),
-            TenantId = store.TenantA,
             TableId = tableId,
             TableIdentifier = tableRef,
             GranteeType = GranteeType.User,
@@ -92,7 +89,7 @@ public sealed class SubscriptionRevocationIntegrationTests(GovernancePostgresFix
         // Control: while the grant is active the revalidation keeps the stream open.
         using var controlCts = new CancellationTokenSource();
         await Subscription.RevalidateSubscriptionAccessAsync(
-            controlCts, subscriptionServices, principal, store.TenantA, tableRef, NullLogger.Instance);
+            controlCts, subscriptionServices, principal, tableRef, NullLogger.Instance);
         controlCts.IsCancellationRequested.ShouldBeFalse();
 
         var epochProvider = store.Services.GetRequiredService<GovernanceEpochProvider>();
@@ -107,13 +104,13 @@ public sealed class SubscriptionRevocationIntegrationTests(GovernancePostgresFix
                 lock (revalidations)
                 {
                     revalidations.Add(Subscription.RevalidateSubscriptionAccessAsync(
-                        streamCts, subscriptionServices, principal, store.TenantA, tableRef, NullLogger.Instance));
+                        streamCts, subscriptionServices, principal, tableRef, NullLogger.Instance));
                 }
             }
         });
 
         await store.Consents.RevokeConsentAsync(grant.Id, new Sid("S-1-5-21-ADM-1"), "Revoked", ConsentRevocationAuthority.FromPrincipal(adminPrincipal));
-        epochProvider.InvalidateTenant(store.TenantA.Value);
+        epochProvider.InvalidateTenant();
 
         Task[] pending;
         lock (revalidations)

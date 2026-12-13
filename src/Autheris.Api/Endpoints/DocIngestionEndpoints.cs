@@ -187,7 +187,6 @@ public static class DocIngestionEndpoints
                 docId,
                 body.ErrorCode,
                 body.Tags,
-                writer!.TenantId,
                 writer.AuthorSid);
 
             var result = expectedVersion.HasValue
@@ -208,8 +207,7 @@ public static class DocIngestionEndpoints
                     DocId: docId,
                     Title: title,
                     RelativePath: DocumentDepositedEvent.BuildRelativePath(appId, category, docId),
-                    Timestamp: TimeProvider.System.GetUtcNow(),
-                    TenantId: EndpointSecurity.GetRequestTenant(httpContext).Value), ct).ConfigureAwait(false);
+                    Timestamp: TimeProvider.System.GetUtcNow()), ct).ConfigureAwait(false);
             }
 
             if (result.Version.HasValue)
@@ -246,7 +244,7 @@ public static class DocIngestionEndpoints
                 return denied!;
             }
 
-            var key = new DocKey(writer!.TenantId, appId, parsedCategory, docId);
+            var key = new DocKey(appId, parsedCategory, docId);
             var deleted = await docStore.DeleteAsync(writer, key, ct).ConfigureAwait(false);
             return deleted
                 ? Results.NoContent()
@@ -255,7 +253,6 @@ public static class DocIngestionEndpoints
 
         // 4. Purge all documentation and quota records of a tenant (canonical ClusterAdmin only)
         app.MapDelete("/api/v1/docs/tenants/{tenantId}", async (
-            string tenantId,
             HttpContext httpContext,
             IUniversalDocStore docStore,
             CancellationToken ct) =>
@@ -270,8 +267,8 @@ public static class DocIngestionEndpoints
                 return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The tenant identifier is invalid.", httpContext);
             }
 
-            var deletedCount = await docStore.PurgeTenantAsync(purgeTenant.Value, ct).ConfigureAwait(false);
-            return Results.Ok(new { tenantId = purgeTenant.Value, deletedCount });
+            var deletedCount = await docStore.PurgeTenantAsync(ct).ConfigureAwait(false);
+            return Results.Ok(new { deletedCount });
         }).RequireAuthorization(GatewayPolicies.ClusterAdmin).WithClusterWideScope("The route names the purged tenant.").WithAudit(AuditLevel.Full, AuditEventTypes.DocTenantPurged);
 
         // 5. List all registered applications visible to caller scope
@@ -447,26 +444,23 @@ public static class DocIngestionEndpoints
 /// </summary>
 internal static class DocEndpointAccess
 {
-    public static DocCaller BuildCaller(HttpContext httpContext, string? tenant, string? authorSid) => new(
+    public static DocCaller BuildCaller(HttpContext httpContext, string? authorSid) => new(
         IsCanonicalClusterAdmin: EndpointSecurity.IsCanonicalClusterAdmin(httpContext.User),
         IsGovernanceAdmin: GatewayPolicies.HasRequestRole(httpContext, GatewayRole.GovernanceAdmin),
-        TenantId: tenant,
         AuthorSid: authorSid,
         HasSession: httpContext.User.Identity?.IsAuthenticated ?? false,
         IsReadOnlySession: false);
 
     public static DocCaller BuildCaller(HttpContext httpContext)
     {
-        string? tenant = null;
         try
         {
-            tenant = EndpointSecurity.GetRequestTenant(httpContext).Value;
         }
         catch (Exception ex) when (ex is SecurityException or Autheris.Domain.Exceptions.GatewaySecurityException)
         {
         }
 
-        return BuildCaller(httpContext, tenant, EndpointSecurity.GetCallerIdentity(httpContext));
+        return BuildCaller(httpContext, EndpointSecurity.GetCallerIdentity(httpContext));
     }
 
     public static bool TryResolveDepositor(HttpContext httpContext, string appId, out DocWriter? writer, out IResult? denied)
@@ -477,17 +471,14 @@ internal static class DocEndpointAccess
         try
         {
             var authorSid = EndpointSecurity.GetCallerIdentity(httpContext);
-
-            string? tenant = null;
             try
             {
-                tenant = EndpointSecurity.GetRequestTenant(httpContext).Value;
             }
             catch (Exception ex) when (ex is SecurityException or Autheris.Domain.Exceptions.GatewaySecurityException)
             {
             }
 
-            var caller = BuildCaller(httpContext, tenant, authorSid);
+            var caller = BuildCaller(httpContext, authorSid);
 
             writer = DocAccessPolicy.ResolveWriter(caller, appId, out var policyDenial);
             if (writer is null)
@@ -505,16 +496,13 @@ internal static class DocEndpointAccess
         }
     }
 
-    public static bool TryResolveDepositor(HttpContext httpContext, string appId, out string? tenantId, out string? authorSid, out IResult? denied)
+    public static bool TryResolveDepositor(HttpContext httpContext, string appId, out string? authorSid, out IResult? denied)
     {
         if (TryResolveDepositor(httpContext, appId, out var writer, out denied) && writer is not null)
         {
-            tenantId = writer.TenantId;
             authorSid = writer.AuthorSid;
             return true;
         }
-
-        tenantId = null;
         authorSid = null;
         return false;
     }
@@ -523,10 +511,8 @@ internal static class DocEndpointAccess
     {
         try
         {
-            string? tenant = null;
             try
             {
-                tenant = EndpointSecurity.GetRequestTenant(httpContext).Value;
             }
             catch (Exception ex) when (ex is SecurityException or Autheris.Domain.Exceptions.GatewaySecurityException)
             {
@@ -536,7 +522,6 @@ internal static class DocEndpointAccess
             var caller = new DocCaller(
                 IsCanonicalClusterAdmin: EndpointSecurity.IsCanonicalClusterAdmin(httpContext.User),
                 IsGovernanceAdmin: GatewayPolicies.HasRequestRole(httpContext, GatewayRole.GovernanceAdmin),
-                TenantId: tenant,
                 AuthorSid: EndpointSecurity.GetCallerIdentity(httpContext),
                 HasSession: httpContext.User.Identity?.IsAuthenticated ?? false,
                 IsReadOnlySession: httpContext.User.IsReadOnly());

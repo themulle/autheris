@@ -137,21 +137,20 @@ public sealed class CatalogExistenceOracleIntegrationTests : IClassFixture<Catal
             var repo = scope.ServiceProvider.GetRequiredService<IGovernanceRepository>();
             var domains = scope.ServiceProvider.GetRequiredService<IGovernanceDomainRepository>();
             var grants = scope.ServiceProvider.GetRequiredService<ICatalogVisibilityGrantRepository>();
-            var tenant = new TenantId(TenantA);
 
             var openId = await UpsertAsync(repo, InOpen);
             var closedId = await UpsertAsync(repo, InClosed);
             var grantedId = await UpsertAsync(repo, InGranted);
             _ = await UpsertAsync(repo, inUnassigned);
 
-            var unassigned = await domains.EnsureUnassignedAsync(tenant);
+            var unassigned = await domains.EnsureUnassignedAsync();
             await Should.ThrowAsync<InvalidOperationException>(() =>
                 domains.UpsertAsync(unassigned with { Visibility = CatalogVisibilityMode.Open }, unassigned.Version, Owner));
-            await CatalogVisibilitySeeding.SeedOpenDomainAsync(domains, tenant, Owner, openId);
-            await CatalogVisibilitySeeding.SeedOnRequestDomainAsync(domains, tenant, Owner, closedId);
-            var grantedDomain = await CatalogVisibilitySeeding.SeedOnRequestDomainAsync(domains, tenant, Owner, grantedId);
+            await CatalogVisibilitySeeding.SeedOpenDomainAsync(domains, Owner, openId);
+            await CatalogVisibilitySeeding.SeedOnRequestDomainAsync(domains, Owner, closedId);
+            var grantedDomain = await CatalogVisibilitySeeding.SeedOnRequestDomainAsync(domains, Owner, grantedId);
             await CatalogVisibilitySeeding.SeedCatalogGrantAsync(
-                grants, tenant, new ContainerRef(ContainerKind.Domain, grantedDomain.Id), new Sid(Caller), Owner);
+                grants, new ContainerRef(ContainerKind.Domain, grantedDomain.Id), new Sid(Caller), Owner);
 
             var searchEngine = scope.ServiceProvider.GetRequiredService<ICatalogSearchEngine>();
             var indexedTables = new List<TableMetadata>();
@@ -230,17 +229,16 @@ public sealed class CatalogExistenceOracleIntegrationTests : IClassFixture<Catal
             var repo = scope.ServiceProvider.GetRequiredService<IGovernanceRepository>();
             var domains = scope.ServiceProvider.GetRequiredService<IGovernanceDomainRepository>();
             var grants = scope.ServiceProvider.GetRequiredService<ICatalogVisibilityGrantRepository>();
-            var tenant = new TenantId(TenantA);
 
             var openId = await UpsertAsync(repo, InOpen);
             var closedId = await UpsertAsync(repo, InClosed);
             var grantedId = await UpsertAsync(repo, InGranted);
 
-            await CatalogVisibilitySeeding.SeedOpenDomainAsync(domains, tenant, Owner, openId);
-            await CatalogVisibilitySeeding.SeedOnRequestDomainAsync(domains, tenant, Owner, closedId);
-            var grantedDomain = await CatalogVisibilitySeeding.SeedOnRequestDomainAsync(domains, tenant, Owner, grantedId);
+            await CatalogVisibilitySeeding.SeedOpenDomainAsync(domains, Owner, openId);
+            await CatalogVisibilitySeeding.SeedOnRequestDomainAsync(domains, Owner, closedId);
+            var grantedDomain = await CatalogVisibilitySeeding.SeedOnRequestDomainAsync(domains, Owner, grantedId);
             await CatalogVisibilitySeeding.SeedCatalogGrantAsync(
-                grants, tenant, new ContainerRef(ContainerKind.Domain, grantedDomain.Id), new Sid(Caller), Owner);
+                grants, new ContainerRef(ContainerKind.Domain, grantedDomain.Id), new Sid(Caller), Owner);
 
             var searchEngine = scope.ServiceProvider.GetRequiredService<ICatalogSearchEngine>();
             var indexedTables = new List<TableMetadata>();

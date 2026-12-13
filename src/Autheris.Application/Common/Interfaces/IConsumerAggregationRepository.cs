@@ -12,7 +12,6 @@ public interface IConsumerAggregationRepository
 {
     Task RecordQueryNameAsync(
         TableIdentifier tableId,
-        TenantId tenantId,
         string day,
         string application,
         string queryName,

@@ -44,7 +44,7 @@ public sealed partial class AccessDecisionPoint
         try
         {
             grant = await _writeGrantEvaluator.EvaluateAsync(
-                new Autheris.Application.Policy.WriteGrants.WriteGrantQuery(principal, subject.TenantId, request.Object, WriteOperation.ExecuteWrite, new HashSet<string>(StringComparer.OrdinalIgnoreCase)),
+                new Autheris.Application.Policy.WriteGrants.WriteGrantQuery(principal, request.Object, WriteOperation.ExecuteWrite, new HashSet<string>(StringComparer.OrdinalIgnoreCase)),
                 ct).ConfigureAwait(false);
         }
         catch (Exception)

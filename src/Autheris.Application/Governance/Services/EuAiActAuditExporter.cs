@@ -37,9 +37,8 @@ public sealed class EuAiActAuditExporter : IEuAiActAuditExporter
         _auditSource = auditSource;
     }
 
-    public async Task<EuAiActArticle10Certificate> GenerateCertificateAsync(string tenantId, CancellationToken ct = default)
+    public async Task<EuAiActArticle10Certificate> GenerateCertificateAsync(CancellationToken ct = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
 
         var certId = Guid.NewGuid().ToString("N");
         var now = DateTimeOffset.UtcNow;
@@ -66,7 +65,6 @@ public sealed class EuAiActAuditExporter : IEuAiActAuditExporter
 
         return new EuAiActArticle10Certificate(
             CertificateId: certId,
-            TenantId: tenantId,
             IssuedAtUtc: now,
             Specification: "EU AI Act Article 10 (Data Governance & Privacy-Preserving AI)",
             AuditLineage: lineageSummary,

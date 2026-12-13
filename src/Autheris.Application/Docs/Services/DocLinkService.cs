@@ -83,7 +83,7 @@ public sealed class DocLinkService : IDocLinkService
         if (doc is null) return Fail(DocLinkOutcome.NotFound);
         var isWriter = IsWriter(caller, appId, doc.TenantId);
         if (doc.DiscoveryHidden && !isWriter) return Fail(DocLinkOutcome.NotFound);
-        return await ReplaceAsync(actor, caller, DocLinkSource.ForDocument(new DocKey(doc.TenantId, appId, category, docId)), isWriter, targets, ct).ConfigureAwait(false);
+        return await ReplaceAsync(actor, caller, DocLinkSource.ForDocument(new DocKey(appId, category, docId)), isWriter, targets, ct).ConfigureAwait(false);
     }
 
     public async Task<DocLinkResult> ReplaceApplicationLinksAsync(ClaimsPrincipal? principal, DocCaller caller, string appId, IReadOnlyList<DocLinkTarget> targets, CancellationToken ct = default)
@@ -103,10 +103,10 @@ public sealed class DocLinkService : IDocLinkService
         if (doc is null) return Fail(DocLinkOutcome.NotFound);
         var isWriter = IsWriter(caller, appId, doc.TenantId);
         if (doc.DiscoveryHidden && !isWriter) return Fail(DocLinkOutcome.NotFound);
-        var key = new DocKey(doc.TenantId, appId, category, docId);
+        var key = new DocKey(appId, category, docId);
         if (!isWriter)
         {
-            var existing = await _links.ListForSourceAsync(actor.Tenant.Value, DocLinkSource.ForDocument(key), ct).ConfigureAwait(false);
+            var existing = await _links.ListForSourceAsync(DocLinkSource.ForDocument(key), ct).ConfigureAwait(false);
             if (existing.Count == 0 || !await ManagesAllAsync(actor, existing.Select(l => l.Target).ToList(), ct).ConfigureAwait(false))
                 return Fail(DocLinkOutcome.Forbidden);
         }
@@ -144,9 +144,7 @@ public sealed class DocLinkService : IDocLinkService
         }
 
         if (!isWriter && (resolved.Count == 0 || resolved.Any(r => !r.Manages))) return Fail(DocLinkOutcome.Forbidden);
-
-        var tenant = actor.Tenant.Value;
-        var before = await _links.ListForSourceAsync(tenant, source, ct).ConfigureAwait(false);
+        var before = await _links.ListForSourceAsync(source, ct).ConfigureAwait(false);
         var final = resolved.Select(r => r.Target).ToList();
         if (!isWriter)
         {
@@ -158,7 +156,7 @@ public sealed class DocLinkService : IDocLinkService
 
         if (final.Count > DocLinkLimits.MaxTargetsPerSource) return Fail(DocLinkOutcome.InvalidRequest, "Too many link targets.");
         var beforeTargets = before.Select(l => l.Target).ToList();
-        await _links.ReplaceForSourceAsync(tenant, source, final, actor.Sid.Value, ct).ConfigureAwait(false);
+        await _links.ReplaceForSourceAsync(source, final, actor.Sid.Value, ct).ConfigureAwait(false);
         try
         {
             await _audit.RecordRequiredAsync(NewEntry(actor, AuditEventTypes.DocLinksChanged, new
@@ -175,7 +173,7 @@ public sealed class DocLinkService : IDocLinkService
         catch (Exception ex)
         {
             using var rollback = new CancellationTokenSource(RollbackTimeout);
-            await _links.ReplaceForSourceAsync(tenant, source, beforeTargets, actor.Sid.Value, rollback.Token).ConfigureAwait(false);
+            await _links.ReplaceForSourceAsync(source, beforeTargets, actor.Sid.Value, rollback.Token).ConfigureAwait(false);
             if (ex is OperationCanceledException) throw;
             return Fail(DocLinkOutcome.Unavailable, "Audit persistence failed; the change was rolled back.");
         }
@@ -200,10 +198,9 @@ public sealed class DocLinkService : IDocLinkService
         if (!TableIdentifier.TryCreate(target.Domain, target.Schema, target.Name, out var id)) return null;
         var table = await _metadata.GetTableMetadataAsync(id, ct).ConfigureAwait(false);
         if (table is null || !table.Table.IsActive) return null;
-        var catalogOwner = TenantResolver.EffectiveDefaultOf(_gatewayOptions.Value.Tenancy);
         var shared = DiscoveryTenantScope.ParseSharedTables(_gatewayOptions.Value.Catalog.SharedTables);
-        if (DiscoveryTenantScope.DropForeignVirtualTables([table], actor.Tenant).Count == 0 ||
-            !DiscoveryTenantScope.IsInScope(table, actor.Tenant, catalogOwner, shared, new HashSet<TableIdentifier>())) return null;
+        if (DiscoveryTenantScope.DropForeignVirtualTables([table]).Count == 0 ||
+            !DiscoveryTenantScope.IsInScope(table, shared, new HashSet<TableIdentifier>())) return null;
         var isAdmin = actor.Scope is CallerScope.Global or CallerScope.CatalogOwner or CallerScope.Tenant;
         var isOwner = !isAdmin && await _owners.IsAuthorizedApproverForTableAsync(table.Identifier, actor.Sid, ct).ConfigureAwait(false);
         var manages = isAdmin || isOwner;
@@ -222,8 +219,8 @@ public sealed class DocLinkService : IDocLinkService
     private async Task<DocRecord?> FindDocumentAsync(Actor actor, string appId, DocCategory category, string docId, CancellationToken ct)
     {
         if (!DocumentRules.IsValidAppId(appId) || !DocumentRules.IsValidDocId(docId)) return null;
-        return await _documents.GetAsync(new DocKey(actor.Tenant.Value, appId, category, docId), ct).ConfigureAwait(false)
-            ?? await _documents.GetAsync(new DocKey(null, appId, category, docId), ct).ConfigureAwait(false);
+        return await _documents.GetAsync(new DocKey(appId, category, docId), ct).ConfigureAwait(false)
+            ?? await _documents.GetAsync(new DocKey(appId, category, docId), ct).ConfigureAwait(false);
     }
 
     private static bool IsWriter(DocCaller caller, string appId, string? docTenantId)
@@ -251,15 +248,13 @@ public sealed class DocLinkService : IDocLinkService
         if (principal?.Identity?.IsAuthenticated != true || principal.GetUserSid() is not { } sid || string.IsNullOrWhiteSpace(sid.Value) ||
             string.Equals(sid.Value, DiscoveryCallerGate.AnonymousMcpClientSid, StringComparison.OrdinalIgnoreCase) ||
             string.Equals(sid.Value, DiscoveryCallerGate.AnonymousSidValue, StringComparison.OrdinalIgnoreCase)) return null;
-        var catalogOwner = TenantResolver.EffectiveDefaultOf(_gatewayOptions.Value.Tenancy);
-        var resolution = CallerScopeResolver.ResolutionOf(principal, catalogOwner);
-        var scope = CallerScopeResolver.Resolve(principal, resolution, catalogOwner);
-        return scope == CallerScope.None || resolution.Tenant is not { } tenant ? null : new Actor(sid, tenant, scope);
+        var resolution = CallerScopeResolver.ResolutionOf(principal);
+        var scope = CallerScopeResolver.Resolve(principal, resolution);
+        return scope == CallerScope.None || resolution.Tenant is not { } tenant ? null : new Actor(sid, scope);
     }
 
     private AuditLogEntry NewEntry(Actor actor, string eventType, object details) => new()
     {
-        TenantId = actor.Tenant,
         OccurredAt = _time.GetUtcNow(),
         ActorSid = actor.Sid,
         EventType = eventType,
@@ -271,5 +266,5 @@ public sealed class DocLinkService : IDocLinkService
 
     private static DocLinkResult Fail(DocLinkOutcome outcome, string? message = null) => new(outcome, 0, message);
 
-    private sealed record Actor(Sid Sid, TenantId Tenant, CallerScope Scope);
+    private sealed record Actor(Sid Sid, CallerScope Scope);
 }

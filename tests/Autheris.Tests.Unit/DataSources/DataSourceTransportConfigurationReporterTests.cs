@@ -191,7 +191,7 @@ public sealed class DataSourceTransportConfigurationReporterTests
         var tables = Wp0.Tables(Wp0.Table("restricted", "a"), Wp0.Table("inheriting", "b"), Wp0.Table("noprofile", "c"), Wp0.Table("not_enabled", "d"));
         var options = Wp0.Options(TenancyShape.Multi);
         var visibility = CatalogVisibilityTestFactory.Create(tables, Wp0.Consents(), options);
-        var admin = Wp0.User("root", null, ["ClusterAdmin"]);
+        var admin = Wp0.User("root", ["ClusterAdmin"]);
         var service = new CatalogDiscoveryService(
             tables, global::Autheris.Tests.Unit.TestDoubles.AuditWriterTestServices.Over(Substitute.For<IAuditLogRepository>()), Options.Create(options), visibility, transportResolver: resolver);
 

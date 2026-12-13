@@ -80,7 +80,7 @@ public sealed class AccessProfileStoreMappingTests
     [InlineData(MaskingPolicyMode.Default)]
     public void ToProfile_PendingOnNonUnmasked_ReadsApproved_NeverSetsApprover(MaskingPolicyMode mode)
     {
-        var profile = new AccessProfile { ProfileId = "p", Name = "p", TenantId = new Autheris.Domain.Common.TenantId("t"), MaskingMode = mode };
+        var profile = new AccessProfile { ProfileId = "p", Name = "p", MaskingMode = mode };
         var pending = new AccessProfileAssignment { Subject = "g", SubjectType = AccessProfileSubjectType.Group, Status = AccessProfileAssignmentStatus.Pending };
 
         var read = AccessProfileStore.NormalizeStatus(profile, pending);
@@ -93,8 +93,8 @@ public sealed class AccessProfileStoreMappingTests
     [Fact]
     public void NormalizeStatus_UnmaskedPending_StaysPending_AndRejectedStaysRejected()
     {
-        var unmasked = new AccessProfile { ProfileId = "p", Name = "p", TenantId = new Autheris.Domain.Common.TenantId("t"), MaskingMode = MaskingPolicyMode.Unmasked };
-        var masked = new AccessProfile { ProfileId = "p", Name = "p", TenantId = new Autheris.Domain.Common.TenantId("t"), MaskingMode = MaskingPolicyMode.Default };
+        var unmasked = new AccessProfile { ProfileId = "p", Name = "p", MaskingMode = MaskingPolicyMode.Unmasked };
+        var masked = new AccessProfile { ProfileId = "p", Name = "p", MaskingMode = MaskingPolicyMode.Default };
 
         AccessProfileStore.NormalizeStatus(unmasked, new AccessProfileAssignment { Subject = "g", Status = AccessProfileAssignmentStatus.Pending })
             .Status.ShouldBe(AccessProfileAssignmentStatus.Pending);

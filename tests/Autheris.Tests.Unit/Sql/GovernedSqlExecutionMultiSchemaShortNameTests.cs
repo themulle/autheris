@@ -25,7 +25,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class GovernedSqlExecutionMultiSchemaShortNameTests
 {
-    private const string Tenant = "tenant_multi";
     private const string DataSource = "pg_multi";
 
     private static ClaimsPrincipal CreateUser() =>
@@ -123,7 +122,7 @@ public sealed class GovernedSqlExecutionMultiSchemaShortNameTests
         var sql = "SELECT p.id, a.id FROM public.orders p JOIN archive.orders a ON p.id = a.id";
         var request = new GovernedSqlQueryRequest(sql, null, DataSource);
 
-        await service.ExecuteQueryBufferedAsync(request, CreateUser(), new TenantId(Tenant));
+        await service.ExecuteQueryBufferedAsync(request, CreateUser());
 
         cmd.CommandText.ShouldNotBeNull();
         // public.orders tenant isolation must NOT have been removed by archive.orders
@@ -206,7 +205,7 @@ public sealed class GovernedSqlExecutionMultiSchemaShortNameTests
         var request = new GovernedSqlQueryRequest("SELECT id, name FROM crm.leads", null, DataSource);
 
         var ex = await Should.ThrowAsync<WebSqlPolicyException>(async () =>
-            await service.ExecuteQueryBufferedAsync(request, CreateUser(), new TenantId(Tenant)));
+            await service.ExecuteQueryBufferedAsync(request, CreateUser()));
         ex.Message.ShouldContain("is denied or the table is not registered");
     }
 
@@ -217,7 +216,6 @@ public sealed class GovernedSqlExecutionMultiSchemaShortNameTests
         public Task<DbTransaction?> InitializeSessionAsync(
             DbConnection connection,
             DatabaseDialect dialect,
-            TenantId tenantId,
             string? userSid = null,
             string? purpose = null,
             bool requireTransaction = true,
@@ -227,7 +225,6 @@ public sealed class GovernedSqlExecutionMultiSchemaShortNameTests
         public Task<DbTransaction?> InitializeSessionAsync(
             DbConnection connection,
             string? provider,
-            TenantId tenantId,
             string? userSid = null,
             string? purpose = null,
             bool requireTransaction = true,
@@ -238,7 +235,6 @@ public sealed class GovernedSqlExecutionMultiSchemaShortNameTests
             DbConnection connection,
             DbTransaction? tx,
             DatabaseDialect dialect,
-            TenantId tenantId,
             string? userSid = null,
             string? purpose = null,
             CancellationToken ct = default)

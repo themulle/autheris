@@ -99,9 +99,6 @@ public static partial class ConsentApiEndpoints
         var user = context.User;
         var isClusterAdmin = ClusterAdminPolicy.IsCanonicalClusterAdmin(user);
         var claim = TenantClaimReader.Read(user);
-        var tenantId = claim.Kind == ClaimTenantKind.Valid
-            ? claim.Tenant
-            : context.GetSecurityContext()?.ResolvedTenant ?? TenantId.Platform;
         var isServicePrincipal = ExternalApiPermissions.IsServicePrincipal(user);
         var clientId = ExternalApiPermissions.GetClientId(user);
         var userSid = user.GetUserSid();
@@ -116,7 +113,6 @@ public static partial class ConsentApiEndpoints
     }
 
     internal static async Task<ExternalWorkflowSystem?> ResolveAuthorizedExternalSystemAsync(
-        TenantId tenantId,
         string? clientId,
         IConsentWorkflowConfigRepository workflowConfigRepo,
         CancellationToken ct)
@@ -126,7 +122,7 @@ public static partial class ConsentApiEndpoints
             return null;
         }
 
-        var system = await workflowConfigRepo.GetExternalWorkflowSystemByClientIdAsync(tenantId, clientId, ct).ConfigureAwait(false);
+        var system = await workflowConfigRepo.GetExternalWorkflowSystemByClientIdAsync(clientId, ct).ConfigureAwait(false);
 
         // Issue #1161: a system with an unrecognised role is treated like a missing one.
         return system is not null && (system.IsActiveWorkflow || system.IsActiveObserver) ? system : null;
@@ -152,7 +148,6 @@ public static partial class ConsentApiEndpoints
 
     internal static bool CanReadRequest(
         ConsentRequest req,
-        TenantId callerTenantId,
         Sid? callerSid,
         ExternalWorkflowSystem? callerSystem,
         bool isServicePrincipal,
@@ -186,7 +181,6 @@ public static partial class ConsentApiEndpoints
 
     internal static bool CanReadGrant(
         Consent consent,
-        TenantId callerTenantId,
         Sid? callerSid,
         bool isServicePrincipal,
         bool isCrossTenantAdmin,
@@ -280,7 +274,7 @@ public static partial class ConsentApiEndpoints
 
     internal static string FormatRequestETag(int version) => string.Concat("\"r", Math.Max(1, version).ToString(CultureInfo.InvariantCulture), "\"");
 
-    internal static string BuildScopedIdempotencyKey(string operation, TenantId tenantId, string callerScope, Guid targetId, string key) =>
+    internal static string BuildScopedIdempotencyKey(string operation, string callerScope, Guid targetId, string key) =>
         string.Concat("consent-api:", operation, ":", tenantId.Value, ":", callerScope, ":", targetId.ToString("D"), ":", key);
 
     internal static ConsentRequestDto ToRequestDto(ConsentRequest r) =>
@@ -289,7 +283,6 @@ public static partial class ConsentApiEndpoints
     internal static ConsentRequestDto ToRequestDto(ConsentRequest r, ApprovalEffectPreviewDto? effectPreview) =>
         new(
             r.Id,
-            r.TenantId.Value,
             r.TableIdentifier.ToString(),
             r.RequesterSid.Value,
             new GranteeRefDto(r.RequestedGranteeType.ToWire(), r.RequestedGranteeRef),
@@ -310,7 +303,6 @@ public static partial class ConsentApiEndpoints
     internal static ConsentGrantDto ToGrantDto(Consent c) =>
         new(
             c.Id,
-            c.TenantId.Value,
             c.TableIdentifier.ToString(),
             c.ConsentRequestId,
             c.Effect.ToWire(),
@@ -354,7 +346,6 @@ public sealed record GranteeRefDto(string Type, string? Id);
 
 public sealed record ConsentRequestDto(
     Guid Id,
-    string TenantId,
     string ObjectId,
     string RequesterSid,
     GranteeRefDto GranteeRef,
@@ -374,7 +365,6 @@ public sealed record ConsentRequestDto(
 
 public sealed record ConsentGrantDto(
     Guid Id,
-    string TenantId,
     string ObjectId,
     Guid? ConsentRequestId,
     string Effect,

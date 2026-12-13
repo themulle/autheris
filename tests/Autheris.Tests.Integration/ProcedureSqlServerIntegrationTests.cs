@@ -20,7 +20,7 @@ using Xunit;
 /// </summary>
 public sealed class ProcedureSqlServerIntegrationTests : IAsyncLifetime
 {
-    private static readonly ProcedureSecurityContext Caller = new("tenant-a", "S-1-5-21-1", "analytics");
+    private static readonly ProcedureSecurityContext Caller = new("S-1-5-21-1", "analytics");
     private SqlServerTestDatabase? _db;
     private bool _available;
 

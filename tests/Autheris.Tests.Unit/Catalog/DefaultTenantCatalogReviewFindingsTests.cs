@@ -32,12 +32,10 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class DefaultTenantCatalogReviewFindingsTests
 {
-    private static readonly TenantId D = new("tenant-d");
-    private static readonly TenantId A = new("tenant-a");
 
-    private static TableMetadata Virtual(TenantId tenant, string name = "m")
+    private static TableMetadata Virtual(string name = "m")
     {
-        var id = SemanticVirtualTables.IdentifierFor(tenant, name);
+        var id = SemanticVirtualTables.IdentifierFor(name);
         return new TableMetadata
         {
             Identifier = id,
@@ -54,7 +52,7 @@ public sealed class DefaultTenantCatalogReviewFindingsTests
         };
     }
 
-    private static ClaimsPrincipal OwnerAdmin() => Wp0.User("S-D-GA", null, ["GovernanceAdmin"]);
+    private static ClaimsPrincipal OwnerAdmin() => Wp0.User("S-D-GA", ["GovernanceAdmin"]);
 
     // ---- finding 1: DatasetCatalogAdminService ----
 
@@ -66,8 +64,8 @@ public sealed class DefaultTenantCatalogReviewFindingsTests
     [Fact]
     public async Task DT_SC_08_Default_Tenant_GA_Cannot_Administer_Foreign_Virtual_Table_Settings()
     {
-        var foreign = Virtual(A).Identifier;
-        var own = Virtual(D).Identifier;
+        var foreign = Virtual().Identifier;
+        var own = Virtual().Identifier;
         var tables = Substitute.For<ITableMetadataRepository>();
         tables.GetActiveTableIdentifierAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>())
             .Returns(ci => (TableIdentifier?)ci.Arg<TableIdentifier>());
@@ -81,7 +79,7 @@ public sealed class DefaultTenantCatalogReviewFindingsTests
         foreignStore.Writes.ShouldBeEmpty();
         (await svc.ApplyAsync(OwnerAdmin(), own.ToString(), edit, "admin", default)).Outcome.ShouldBe(DatasetCatalogOutcome.Applied);
         // The global administrator is not confined.
-        var clusterAdmin = Wp0.User("S-CA", null, ["ClusterAdmin"]);
+        var clusterAdmin = Wp0.User("S-CA", ["ClusterAdmin"]);
         (await svc.ApplyAsync(clusterAdmin, foreign.ToString(), edit, "admin", default)).Outcome.ShouldBe(DatasetCatalogOutcome.Applied);
     }
 
@@ -90,7 +88,7 @@ public sealed class DefaultTenantCatalogReviewFindingsTests
     [Fact]
     public async Task DT_SC_08_Default_Tenant_GA_Golden_Queries_Exclude_Foreign_Virtual_Tables()
     {
-        var foreignTable = Virtual(A);
+        var foreignTable = Virtual();
         var physical = Wp0.Table("sales", "orders");
         var metadata = Wp0.Tables(foreignTable, physical);
         var golden = new GoldenQueryService(Options.Create(new GatewayOptions()), NullLogger<GoldenQueryService>.Instance);
@@ -103,7 +101,7 @@ public sealed class DefaultTenantCatalogReviewFindingsTests
             registry, Options.Create(options), NullLogger<AiDataGuardrailService>.Instance,
             global::Autheris.Tests.Unit.TestDoubles.NullAuditLogRepository.Instance,
             tableMetadataRepository: metadata, goldenQueryService: golden, consentRepository: Wp0.Consents(), decisionPoint: Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll());
-        var session = new McpSessionContext("s", "sp", D.Value, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "S-D-GA", ["GovernanceAdmin"], []);
+        var session = new McpSessionContext("s", "sp", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "S-D-GA", ["GovernanceAdmin"], []);
 
         var result = await guardrail.ExecuteToolWithGuardrailAsync(new McpToolCallRequest("get_golden_queries", "{}", "s"), session);
 
@@ -117,8 +115,8 @@ public sealed class DefaultTenantCatalogReviewFindingsTests
     [Fact]
     public async Task DT_SC_08_OData_Owner_Candidates_Exclude_Foreign_Virtual_Tables()
     {
-        var ownVirtual = Virtual(D, "own_model");
-        var foreignVirtual = Virtual(A, "foreign_model");
+        var ownVirtual = Virtual("own_model");
+        var foreignVirtual = Virtual("foreign_model");
         var tables = new[] { Wp0.Table("sales", "orders"), ownVirtual, foreignVirtual };
         var repo = global::Autheris.Tests.Unit.TestSupport.CatalogVisibilityTestFactory.ServeCatalogReads(
             Substitute.For<ITableMetadataRepository>());
@@ -145,8 +143,8 @@ public sealed class DefaultTenantCatalogReviewFindingsTests
     [Fact]
     public void DT_SC_08_Datasource_Denial_Names_Invalid_Claim_Not_The_Missing_Option()
     {
-        var invalid = Wp0.User("S-GA", "bad tenant!!", ["GovernanceAdmin"]);
-        var claimless = Wp0.User("S-GA", null, ["GovernanceAdmin"]);
+        var invalid = Wp0.User("S-GA", ["GovernanceAdmin"]);
+        var claimless = Wp0.User("S-GA", ["GovernanceAdmin"]);
 
         CallerScopeResolver.DatasourceListingDenial(invalid, CallerScope.None).ShouldContain("TENANT_CLAIM_INVALID");
         CallerScopeResolver.DatasourceListingDenial(invalid, CallerScope.None).ShouldNotContain("DefaultTenantId");

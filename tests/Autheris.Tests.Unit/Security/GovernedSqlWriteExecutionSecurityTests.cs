@@ -75,30 +75,27 @@ public sealed class GovernedSqlWriteExecutionSecurityTests
         var limit = new WriteBudgetLimit(StatementsPerMinute: 2, RowsPerHour: 10, GrantMaxRowsPerStatement: 4, ConfiguredMaxAffectedRows: 100);
         limit.EffectiveStatementMaxRows().ShouldBe(4);
 
-        var tA = new TenantId(TenantA);
-        var tB = new TenantId(TenantB);
+        (await store.TryAcquireStatementAsync(SubjectA, limit)).Allowed.ShouldBeTrue();
+        (await store.TryRecordAffectedRowsAsync(SubjectA, 6, limit.RowsPerHour)).ShouldBeTrue();
 
-        (await store.TryAcquireStatementAsync(tA, SubjectA, limit)).Allowed.ShouldBeTrue();
-        (await store.TryRecordAffectedRowsAsync(tA, SubjectA, 6, limit.RowsPerHour)).ShouldBeTrue();
-
-        (await store.TryAcquireStatementAsync(tA, SubjectA, limit)).Allowed.ShouldBeTrue();
-        (await store.TryRecordAffectedRowsAsync(tA, SubjectA, 4, limit.RowsPerHour)).ShouldBeTrue();
+        (await store.TryAcquireStatementAsync(SubjectA, limit)).Allowed.ShouldBeTrue();
+        (await store.TryRecordAffectedRowsAsync(SubjectA, 4, limit.RowsPerHour)).ShouldBeTrue();
 
         // Third statement in same minute AND hourly rows now exhausted (10/10 used).
-        var denied = await store.TryAcquireStatementAsync(tA, SubjectA, limit);
+        var denied = await store.TryAcquireStatementAsync(SubjectA, limit);
         denied.Allowed.ShouldBeFalse();
 
         // Different caller in same tenant and different tenant keep independent budgets.
-        (await store.TryAcquireStatementAsync(tA, SubjectB, limit)).Allowed.ShouldBeTrue();
-        (await store.TryAcquireStatementAsync(tB, SubjectA, limit)).Allowed.ShouldBeTrue();
+        (await store.TryAcquireStatementAsync(SubjectB, limit)).Allowed.ShouldBeTrue();
+        (await store.TryAcquireStatementAsync(SubjectA, limit)).Allowed.ShouldBeTrue();
 
         // Advancing by 1 minute does NOT clear hourly row exhaustion, but advancing by 1 hour restores both.
         clock.Advance(TimeSpan.FromMinutes(2));
-        (await store.TryAcquireStatementAsync(tA, SubjectA, limit)).Allowed.ShouldBeFalse();
+        (await store.TryAcquireStatementAsync(SubjectA, limit)).Allowed.ShouldBeFalse();
 
         clock.Advance(TimeSpan.FromHours(1));
-        (await store.TryAcquireStatementAsync(tA, SubjectA, limit)).Allowed.ShouldBeTrue();
-        (await store.TryRecordAffectedRowsAsync(tA, SubjectA, 11, limit.RowsPerHour)).ShouldBeFalse();
+        (await store.TryAcquireStatementAsync(SubjectA, limit)).Allowed.ShouldBeTrue();
+        (await store.TryRecordAffectedRowsAsync(SubjectA, 11, limit.RowsPerHour)).ShouldBeFalse();
     }
 
     [Fact]
@@ -107,15 +104,13 @@ public sealed class GovernedSqlWriteExecutionSecurityTests
         var hWithWrite = CreateHarness(readConn: ReadConn, writeConn: WriteConn);
         await hWithWrite.Service.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest("SELECT amount FROM orders WHERE id = 1", Transport: SqlTransports.WebSql),
-            Caller(SubjectA, TenantA),
-            new TenantId(TenantA));
+            Caller(SubjectA));
 
         hWithWrite.Connections.OpenedConnectionStrings.ShouldBe([ReadConn]);
 
         await hWithWrite.Service.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest("UPDATE orders SET amount = 5 WHERE id = 1", Transport: SqlTransports.WebSql),
-            Caller(SubjectA, TenantA),
-            new TenantId(TenantA));
+            Caller(SubjectA));
 
         hWithWrite.Connections.OpenedConnectionStrings.ShouldBe([ReadConn, WriteConn]);
         hWithWrite.Connections.CommittedTransactions.ShouldBe(1);
@@ -123,8 +118,7 @@ public sealed class GovernedSqlWriteExecutionSecurityTests
         var hMissingWrite = CreateHarness(readConn: ReadConn, writeConn: null);
         var ex = await Should.ThrowAsync<WebSqlPolicyException>(() => hMissingWrite.Service.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest("UPDATE orders SET amount = 5 WHERE id = 1", Transport: SqlTransports.WebSql),
-            Caller(SubjectA, TenantA),
-            new TenantId(TenantA)));
+            Caller(SubjectA)));
 
         ex.Code.ShouldBe(GovernedSqlErrorCodes.DmlWriteConnectionMissing);
         SqlCompilerErrorMapper.TryMap(ex, out var mapped).ShouldBeTrue();
@@ -146,8 +140,7 @@ public sealed class GovernedSqlWriteExecutionSecurityTests
 
         var ex = await Should.ThrowAsync<WriteBudgetExhaustedException>(() => h.Service.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest("UPDATE orders SET amount = 10 WHERE id = 1", Transport: SqlTransports.WebSql),
-            Caller(SubjectA, TenantA),
-            new TenantId(TenantA)));
+            Caller(SubjectA)));
 
         SqlCompilerErrorMapper.TryMap(ex, out var mapped).ShouldBeTrue();
         mapped.Status.ShouldBe(429);
@@ -166,8 +159,7 @@ public sealed class GovernedSqlWriteExecutionSecurityTests
 
         await Should.ThrowAsync<AuditUnavailableException>(() => h.Service.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest("UPDATE orders SET amount = 10 WHERE id = 1", Transport: SqlTransports.WebSql),
-            Caller(SubjectA, TenantA),
-            new TenantId(TenantA)));
+            Caller(SubjectA)));
 
         h.Connections.CommittedTransactions.ShouldBe(0);
         h.Connections.RolledBackTransactions.ShouldBe(1);
@@ -229,7 +221,7 @@ public sealed class GovernedSqlWriteExecutionSecurityTests
             ctx.Request.Headers["Idempotency-Key"] = key;
         }
 
-        ctx.User = Caller(SubjectA, TenantA);
+        ctx.User = Caller(SubjectA);
         ctx.Response.Body = new MemoryStream();
         return ctx;
     }
@@ -240,7 +232,7 @@ public sealed class GovernedSqlWriteExecutionSecurityTests
         return Encoding.UTF8.GetString(((MemoryStream)ctx.Response.Body).ToArray());
     }
 
-    private static ClaimsPrincipal Caller(string sid, string tenantId) =>
+    private static ClaimsPrincipal Caller(string sid) =>
         new(new ClaimsIdentity(
             [
                 new Claim(ClaimTypes.PrimarySid, sid),
@@ -284,7 +276,6 @@ public sealed class GovernedSqlWriteExecutionSecurityTests
         var consent = new Consent
         {
             Id = Guid.NewGuid(),
-            TenantId = new TenantId(TenantA),
             GranteeType = GranteeType.User,
             GranteeSid = new Sid(SubjectA),
             TableIdentifier = OrdersTable,
@@ -373,17 +364,17 @@ public sealed class GovernedSqlWriteExecutionSecurityTests
     private sealed class RecordingSqlService : IGovernedSqlExecutionService
     {
         public int Calls { get; private set; }
-        public Task ExecuteGovernedQueryAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId, Func<DbDataReader, CancellationToken, Task> rowWriter, CancellationToken ct = default)
+        public Task ExecuteGovernedQueryAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, Func<DbDataReader, CancellationToken, Task> rowWriter, CancellationToken ct = default)
         {
             Calls++;
             return Task.CompletedTask;
         }
-        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default)
+        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, CancellationToken ct = default)
         {
             Calls++;
             return Task.FromResult(new GovernedSqlResult(request.Sql, [], [], 0, 0));
         }
-        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) => Task.CompletedTask;
+        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, CancellationToken ct = default) => Task.CompletedTask;
     }
 
     private sealed class FakeMetadataRepo(TableMetadata table) : ITableMetadataRepository
@@ -405,20 +396,20 @@ public sealed class GovernedSqlWriteExecutionSecurityTests
             return Task.CompletedTask;
         }
         public Task RecordAuditEventAsync(AuditLogEntry entry, DbTransaction existingTx, CancellationToken ct = default) => RecordAuditEventAsync(entry, ct);
-        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, TenantId? tenantId = null, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>([]);
-        public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(string? targetTable = null, Sid? actorSid = null, DateTimeOffset? since = null, int limit = 1000, TenantId? tenantId = null, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>([]);
+        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>([]);
+        public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(string? targetTable = null, Sid? actorSid = null, DateTimeOffset? since = null, int limit = 1000, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>([]);
         public Task<bool> VerifyAuditHashChainAsync(CancellationToken ct = default) => Task.FromResult(true);
     }
 
     private sealed class FakeConsentRepo(params Consent[] consents) : IConsentRepository
     {
-        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, TenantId? tenantId, CancellationToken ct = default)
+        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default)
         {
             var set = subjects.ToHashSet();
             IReadOnlyList<Consent> hits = consents.Where(c => c.TableIdentifier.Equals(table) && (tenantId == null || c.TenantId == tenantId.Value) && c.IsActive(atTime, IndividualGrantLimits.Unbounded) && c.GranteeSid.HasValue && set.Contains(c.GranteeSid.Value)).ToList();
             return Task.FromResult(hits);
         }
-        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, TenantId? tenantId, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Consent>>(consents);
+        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Consent>>(consents);
         public Task<Consent> CreateConsentAsync(Consent consent, CancellationToken ct = default) => Task.FromResult(consent);
         public Task<Consent?> GetConsentByIdAsync(Guid consentId, CancellationToken ct = default) => Task.FromResult<Consent?>(null);
         public Task RevokeConsentAsync(Guid consentId, Sid revokedBySid, string reason, ConsentRevocationAuthority authority, CancellationToken ct = default) => Task.CompletedTask;

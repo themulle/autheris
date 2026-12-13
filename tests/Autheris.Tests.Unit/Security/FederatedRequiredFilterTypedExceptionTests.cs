@@ -80,7 +80,7 @@ public sealed class FederatedRequiredFilterTypedExceptionTests
 
         var ex = Should.Throw<TrinoSqlEngine.Ast.Emit.RequiredFilterColumnMissingException>(() =>
             new CrossSourcePlanner(Engine).Plan(sql, metadata, [tOrders, tShip], decisions, new CrossSourceOptions { Enabled = true },
-                Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.Tenant));
+                Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User));
 
         ex.Message.ShouldNotContain("region");
         SqlCompilerErrorMapper.TryMap(ex, out var mapped).ShouldBeTrue();
@@ -109,7 +109,7 @@ public sealed class FederatedRequiredFilterTypedExceptionTests
         var budget = new FederationBudget(5, 1000, 5000, 32 * 1024 * 1024, 128 * 1024 * 1024, 30, 4);
 
         var ex = await Should.ThrowAsync<TrinoSqlEngine.Ast.Emit.RequiredFilterColumnMissingException>(async () =>
-            await service.StageAsync([request], new ClaimsPrincipal(new ClaimsIdentity("t")), new TenantId("t1"), budget, CancellationToken.None));
+            await service.StageAsync([request], new ClaimsPrincipal(new ClaimsIdentity("t")), budget, CancellationToken.None));
 
         ex.Message.ShouldNotContain("region");
     }

@@ -37,13 +37,12 @@ public sealed class GroupOverageFailClosedTests
     private const string SidB = "S-1-5-21-1-2-3-1106";
     private const string SidC = "S-1-5-21-1-2-3-1107";
     private const string TargetGroupSid = "S-1-5-21-1-2-3-2001";
-    private static readonly TenantId Tenant = new("tenant-overage");
     private static readonly TableIdentifier OrdersTable = new("sales", "public", "orders");
 
     private static IdentityRealm EntraTokenRealm() => new(
         "entra-token",
         IdentityRealmKind.EntraWorkforce,
-        TenantBindingSpecification.Fixed(Tenant),
+        TenantBindingSpecification.Fixed(),
         RealmGroupSource.Token,
         RealmProvisioningMode.None,
         issuers: ["https://login.microsoftonline.com/tenant/v2.0"]);
@@ -51,7 +50,7 @@ public sealed class GroupOverageFailClosedTests
     private static IdentityRealm ResolverRealm(params string[] chain) => new(
         "entra-resolver",
         IdentityRealmKind.EntraWorkforce,
-        TenantBindingSpecification.Fixed(Tenant),
+        TenantBindingSpecification.Fixed(),
         RealmGroupSource.Resolver,
         RealmProvisioningMode.None,
         issuers: ["https://login.microsoftonline.com/tenant/v2.0"],
@@ -115,7 +114,7 @@ public sealed class GroupOverageFailClosedTests
                 : withPartialGroups;
 
             GroupSidResolver.HasGroupOverage(testPrincipal).ShouldBeTrue();
-            var result = await sut.ResolveAsync(testPrincipal, realm, Tenant, "Bearer", CancellationToken.None);
+            var result = await sut.ResolveAsync(testPrincipal, realm, "Bearer", CancellationToken.None);
             result.Status.ShouldBe(GroupResolutionStatus.Degraded);
             result.GroupSids.ShouldBeEmpty();
         }
@@ -134,7 +133,7 @@ public sealed class GroupOverageFailClosedTests
         {
             var principal = Token(claims);
             GroupSidResolver.HasGroupOverage(principal).ShouldBeFalse();
-            var result = await sut.ResolveAsync(principal, realm, Tenant, "Bearer", CancellationToken.None);
+            var result = await sut.ResolveAsync(principal, realm, "Bearer", CancellationToken.None);
             result.Status.ShouldBe(GroupResolutionStatus.Complete);
             result.GroupSids.ShouldBe([new Sid(SidA)]);
         }
@@ -153,7 +152,7 @@ public sealed class GroupOverageFailClosedTests
                 OnTransitiveMemberOf = (_, _) => throw new GraphThrottledException(TimeSpan.FromSeconds(10), "429 Too Many Requests")
             })
         ]);
-        var throttled = await throttledResolver.ResolveAsync(overageWithPartial, realm, Tenant, "Bearer", CancellationToken.None);
+        var throttled = await throttledResolver.ResolveAsync(overageWithPartial, realm, "Bearer", CancellationToken.None);
         throttled.Status.ShouldBe(GroupResolutionStatus.Degraded);
         throttled.GroupSids.ShouldBeEmpty();
 
@@ -171,7 +170,7 @@ public sealed class GroupOverageFailClosedTests
                 },
                 timeout: TimeSpan.FromMilliseconds(20))
         ]);
-        var timedOut = await timeoutResolver.ResolveAsync(overageWithPartial, realm, Tenant, "Bearer", CancellationToken.None);
+        var timedOut = await timeoutResolver.ResolveAsync(overageWithPartial, realm, "Bearer", CancellationToken.None);
         timedOut.Status.ShouldBe(GroupResolutionStatus.Degraded);
         timedOut.GroupSids.ShouldBeEmpty();
 
@@ -183,13 +182,13 @@ public sealed class GroupOverageFailClosedTests
         var breakerGraph = new GraphRoleProvider(breakerAdapter, failureThreshold: 1, circuitBreakDuration: TimeSpan.FromMinutes(1));
         var breakerResolver = CreateGroupResolver([breakerGraph]);
 
-        var firstFail = await breakerResolver.ResolveAsync(overageWithPartial, realm, Tenant, "Bearer", CancellationToken.None);
+        var firstFail = await breakerResolver.ResolveAsync(overageWithPartial, realm, "Bearer", CancellationToken.None);
         firstFail.Status.ShouldBe(GroupResolutionStatus.Degraded);
         firstFail.GroupSids.ShouldBeEmpty();
         breakerGraph.IsCircuitBreakerOpen.ShouldBeTrue();
 
         var callsAfterTrip = breakerAdapter.TransitiveCalls;
-        var openCircuit = await breakerResolver.ResolveAsync(overageWithPartial, realm, Tenant, "Bearer", CancellationToken.None);
+        var openCircuit = await breakerResolver.ResolveAsync(overageWithPartial, realm, "Bearer", CancellationToken.None);
         openCircuit.Status.ShouldBe(GroupResolutionStatus.Degraded);
         openCircuit.GroupSids.ShouldBeEmpty();
         breakerAdapter.TransitiveCalls.ShouldBe(callsAfterTrip);
@@ -206,7 +205,7 @@ public sealed class GroupOverageFailClosedTests
         foreach (var provider in failingProviders)
         {
             var resolver = CreateGroupResolver([provider]);
-            var res = await resolver.ResolveAsync(overageWithPartial, realm, Tenant, "Bearer", CancellationToken.None);
+            var res = await resolver.ResolveAsync(overageWithPartial, realm, "Bearer", CancellationToken.None);
             res.Status.ShouldBe(GroupResolutionStatus.Degraded);
             res.GroupSids.ShouldBeEmpty();
         }
@@ -224,7 +223,7 @@ public sealed class GroupOverageFailClosedTests
             OnTransitiveMemberOf = (_, _) => Task.FromResult<IReadOnlyList<string>>([SidA, SidB, SidC])
         };
         var graphCapResolver = CreateGroupResolver([new GraphRoleProvider(graphCapAdapter, maxGroups: 2)], maxGroups: 1024);
-        var graphCapResult = await graphCapResolver.ResolveAsync(overageToken, realm, Tenant, "Bearer", CancellationToken.None);
+        var graphCapResult = await graphCapResolver.ResolveAsync(overageToken, realm, "Bearer", CancellationToken.None);
         graphCapResult.Status.ShouldBe(GroupResolutionStatus.Degraded);
         graphCapResult.GroupSids.ShouldBeEmpty();
 
@@ -233,7 +232,7 @@ public sealed class GroupOverageFailClosedTests
             GraphRoleProvider.Id,
             _ => new ProviderRoleResult(new HashSet<string> { SidA, SidB, SidC }, new HashSet<string>(), new Dictionary<string, string>()));
         var sidCapResolver = CreateGroupResolver([sidCapProvider], maxGroups: 2);
-        var sidCapResult = await sidCapResolver.ResolveAsync(overageToken, realm, Tenant, "Bearer", CancellationToken.None);
+        var sidCapResult = await sidCapResolver.ResolveAsync(overageToken, realm, "Bearer", CancellationToken.None);
         sidCapResult.Status.ShouldBe(GroupResolutionStatus.Degraded);
         sidCapResult.GroupSids.ShouldBeEmpty();
 
@@ -243,7 +242,7 @@ public sealed class GroupOverageFailClosedTests
             "p1",
             _ => new ProviderRoleResult(new HashSet<string> { SidA, SidB, SidC }, new HashSet<string> { "DataAdmin" }, new Dictionary<string, string>()));
         var roleResolver = new RoleResolver([chainProvider], cache, null, BuildOptions(maxGroups: 2));
-        var identity = new ResolvedIdentity("user-oid-1", null, null, null, Tenant, "entra-resolver", []);
+        var identity = new ResolvedIdentity("user-oid-1", null, null, null, "entra-resolver", []);
 
         var roleResolution = await roleResolver.ResolveAsync(identity, ResolverRealm("p1"), CancellationToken.None);
         roleResolution.IsDegraded.ShouldBeTrue();
@@ -268,7 +267,6 @@ public sealed class GroupOverageFailClosedTests
             Id = Guid.NewGuid(),
             TableId = metadata.Table.Id,
             TableIdentifier = OrdersTable,
-            TenantId = Tenant,
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid(UserSid),
@@ -289,11 +287,9 @@ public sealed class GroupOverageFailClosedTests
         var completeSubject = new SecurityPrincipalContext
         {
             UserSid = new Sid(UserSid),
-            ResolvedTenant = Tenant,
             GroupSids = new HashSet<Sid>(),
             GroupResolutionStatus = GroupResolutionStatus.Complete,
             TenantRoles = new HashSet<string>(),
-            ClusterRoles = new HashSet<string>(),
             AuthenticationScheme = "Bearer",
             IsAuthenticated = true
         };
@@ -363,18 +359,16 @@ public sealed class GroupOverageFailClosedTests
         var completeContext = new SecurityPrincipalContext
         {
             UserSid = actor,
-            ResolvedTenant = Tenant,
             GroupSids = new HashSet<Sid>(),
             GroupResolutionStatus = GroupResolutionStatus.Complete,
             TenantRoles = new HashSet<string>(),
-            ClusterRoles = new HashSet<string>(),
             AuthenticationScheme = "Bearer"
         };
-        (await sut.CheckGroupMembershipAsync(Tenant, completePrincipal, actor, completeContext, null, TargetGroupSid)).Allowed.ShouldBeTrue();
+        (await sut.CheckGroupMembershipAsync(completePrincipal, actor, completeContext, null, TargetGroupSid)).Allowed.ShouldBeTrue();
 
         // 1. SecurityPrincipalContext with GroupResolutionStatus.Degraded denies fail-closed.
         var degradedContext = completeContext with { GroupResolutionStatus = GroupResolutionStatus.Degraded };
-        (await sut.CheckGroupMembershipAsync(Tenant, null, actor, degradedContext, null, TargetGroupSid)).Allowed.ShouldBeFalse();
+        (await sut.CheckGroupMembershipAsync(null, actor, degradedContext, null, TargetGroupSid)).Allowed.ShouldBeFalse();
 
         // 2. Principal with pipeline degraded status or role-resolution degraded claim denies fail-closed.
         var statusDegradedPrincipal = new ClaimsPrincipal(new ClaimsIdentity(
@@ -383,14 +377,14 @@ public sealed class GroupOverageFailClosedTests
             GroupResolutionClaims.CreateMarker(),
             GroupResolutionClaims.CreateStatus(GroupResolutionStatus.Degraded)
         ], "Bearer"));
-        (await sut.CheckGroupMembershipAsync(Tenant, statusDegradedPrincipal, actor, null, null, TargetGroupSid)).Allowed.ShouldBeFalse();
+        (await sut.CheckGroupMembershipAsync(statusDegradedPrincipal, actor, null, null, TargetGroupSid)).Allowed.ShouldBeFalse();
 
         var roleDegradedPrincipal = new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, UserSid),
             new Claim(RoleResolutionClaims.ClaimType, RoleResolutionClaims.Degraded)
         ], "Bearer"));
-        (await sut.CheckGroupMembershipAsync(Tenant, roleDegradedPrincipal, actor, null, null, TargetGroupSid)).Allowed.ShouldBeFalse();
+        (await sut.CheckGroupMembershipAsync(roleDegradedPrincipal, actor, null, null, TargetGroupSid)).Allowed.ShouldBeFalse();
 
         // 3. Pipeline-marked principal without a Complete status claim denies fail-closed.
         var missingStatusPipelinePrincipal = new ClaimsPrincipal(new ClaimsIdentity(
@@ -398,15 +392,15 @@ public sealed class GroupOverageFailClosedTests
             new Claim(ClaimTypes.PrimarySid, UserSid),
             GroupResolutionClaims.CreateMarker()
         ], "Bearer"));
-        (await sut.CheckGroupMembershipAsync(Tenant, missingStatusPipelinePrincipal, actor, null, null, TargetGroupSid)).Allowed.ShouldBeFalse();
+        (await sut.CheckGroupMembershipAsync(missingStatusPipelinePrincipal, actor, null, null, TargetGroupSid)).Allowed.ShouldBeFalse();
 
         // 4. Unprocessed principal carrying overage hints denies fail-closed.
         var overagePrincipal = Token(new Claim("hasgroups", "true"));
-        (await sut.CheckGroupMembershipAsync(Tenant, overagePrincipal, actor, null, null, TargetGroupSid)).Allowed.ShouldBeFalse();
+        (await sut.CheckGroupMembershipAsync(overagePrincipal, actor, null, null, TargetGroupSid)).Allowed.ShouldBeFalse();
 
         // 5. CallerContext with Complete status but degraded Principal or Claims still denies fail-closed.
         var maskedDegradedContext = completeContext with { Principal = roleDegradedPrincipal };
-        (await sut.CheckGroupMembershipAsync(Tenant, null, actor, maskedDegradedContext, null, TargetGroupSid)).Allowed.ShouldBeFalse();
+        (await sut.CheckGroupMembershipAsync(null, actor, maskedDegradedContext, null, TargetGroupSid)).Allowed.ShouldBeFalse();
     }
 
     [Fact]
@@ -424,7 +418,7 @@ public sealed class GroupOverageFailClosedTests
         var throwingProvider = new ThrowingRoleProvider("p1", () => new InvalidOperationException("down"));
 
         var roleResolverFail = new RoleResolver([failingProvider, survivingProvider], cache, null, BuildOptions());
-        var resolvedIdentity = new ResolvedIdentity("user-oid-1", null, null, null, Tenant, "entra-resolver", []);
+        var resolvedIdentity = new ResolvedIdentity("user-oid-1", null, null, null, "entra-resolver", []);
         var failedRes = await roleResolverFail.ResolveAsync(resolvedIdentity, ResolverRealm("p1", "p2"), CancellationToken.None);
         failedRes.IsDegraded.ShouldBeTrue();
         failedRes.Groups.ShouldBeEmpty();
@@ -448,7 +442,7 @@ public sealed class GroupOverageFailClosedTests
         var graphSuccessResolver = CreateGroupResolver([
             new FakeRoleProvider(GraphRoleProvider.Id, _ => new ProviderRoleResult(new HashSet<string> { SidB }, new HashSet<string>(), new Dictionary<string, string>()))
         ]);
-        var overageOk = await graphSuccessResolver.ResolveAsync(overageTokenWithPartial, EntraTokenRealm(), Tenant, "Bearer", CancellationToken.None);
+        var overageOk = await graphSuccessResolver.ResolveAsync(overageTokenWithPartial, EntraTokenRealm(), "Bearer", CancellationToken.None);
         overageOk.Status.ShouldBe(GroupResolutionStatus.Complete);
         overageOk.GroupSids.ShouldBe([new Sid(SidB)]);
 
@@ -536,25 +530,25 @@ public sealed class GroupOverageFailClosedTests
     {
         public int Calls { get; private set; }
 
-        public Task<IReadOnlySet<FunctionalRight>> GetRightsForCallerAsync(ClaimsPrincipal principal, TenantId tenantId, string realmId, CancellationToken ct = default)
+        public Task<IReadOnlySet<FunctionalRight>> GetRightsForCallerAsync(ClaimsPrincipal principal, string realmId, CancellationToken ct = default)
         {
             Calls++;
             return Task.FromResult<IReadOnlySet<FunctionalRight>>(rights.ToHashSet());
         }
 
-        public Task<IReadOnlySet<FunctionalRight>> GetRightsForGroupsAndRolesAsync(TenantId tenantId, string realmId, IReadOnlyCollection<string> groupsAndRoles, CancellationToken ct = default)
+        public Task<IReadOnlySet<FunctionalRight>> GetRightsForGroupsAndRolesAsync(string realmId, IReadOnlyCollection<string> groupsAndRoles, CancellationToken ct = default)
         {
             Calls++;
             return Task.FromResult<IReadOnlySet<FunctionalRight>>(rights.ToHashSet());
         }
 
-        public Task<bool> HasRightAsync(ClaimsPrincipal principal, TenantId tenantId, string realmId, FunctionalRight right, CancellationToken ct = default) =>
+        public Task<bool> HasRightAsync(ClaimsPrincipal principal, string realmId, FunctionalRight right, CancellationToken ct = default) =>
             Task.FromResult(false);
 
-        public Task<FunctionalRightMapping> SaveMappingAsync(TenantId tenantId, string realmId, string groupOrRole, FunctionalRight right, string recertClass, Autheris.Application.Governance.SingleApproval.SingleApprovalWriter writer, CancellationToken ct = default) =>
+        public Task<FunctionalRightMapping> SaveMappingAsync(string realmId, string groupOrRole, FunctionalRight right, string recertClass, Autheris.Application.Governance.SingleApproval.SingleApprovalWriter writer, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
-        public Task DeleteMappingAsync(TenantId tenantId, string realmId, string groupOrRole, FunctionalRight right, Autheris.Application.Governance.SingleApproval.SingleApprovalWriter writer, CancellationToken ct = default) =>
+        public Task DeleteMappingAsync(string realmId, string groupOrRole, FunctionalRight right, Autheris.Application.Governance.SingleApproval.SingleApprovalWriter writer, CancellationToken ct = default) =>
             Task.CompletedTask;
     }
 }

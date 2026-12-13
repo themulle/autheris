@@ -36,7 +36,6 @@ public sealed class SemanticMetricConsentPdpTests
     {
         TableIdentifier = new TableIdentifier("sales", "public", "metric:mrr"),
         TableId = Meta.Table.Id,
-        TenantId = new TenantId(Tenant),
         Effect = ConsentEffect.Allow,
         GranteeType = GranteeType.User,
         GranteeSid = new Sid(UserSid),
@@ -57,9 +56,9 @@ public sealed class SemanticMetricConsentPdpTests
         TableAccessDecision? pdpMetricDecision = null)
     {
         var repo = Substitute.For<IConsentRepository>();
-        repo.GetActiveConsentsForSubjectsAsync(default!, default, default, default, default)
+        repo.GetActiveConsentsForSubjectsAsync(default!, default, default, default)
             .ReturnsForAnyArgs(Task.FromResult<IReadOnlyList<Consent>>([]));
-        repo.GetAllActiveConsentsForSubjectsAsync(default!, default, default, default, default)
+        repo.GetAllActiveConsentsForSubjectsAsync(default!, default, default, default)
             .ReturnsForAnyArgs(Task.FromResult<IReadOnlyList<Consent>>([MetricConsent()]));
 
         var pdp = Substitute.For<IAccessDecisionPoint>();

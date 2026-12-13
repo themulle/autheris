@@ -37,7 +37,6 @@ public sealed class SecurityAttackVectorGovernanceTests
         // Insert valid consecutive audit records
         var entry1 = new AuditLogEntry
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             Id = Guid.NewGuid(),
             OccurredAt = DateTimeOffset.UtcNow.AddMinutes(-5),
             ActorSid = new Sid("S-1-5-21-admin"),
@@ -52,7 +51,6 @@ public sealed class SecurityAttackVectorGovernanceTests
 
         var entry2 = new AuditLogEntry
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             Id = Guid.NewGuid(),
             OccurredAt = DateTimeOffset.UtcNow.AddMinutes(-4),
             ActorSid = new Sid("S-1-5-21-analyst"),

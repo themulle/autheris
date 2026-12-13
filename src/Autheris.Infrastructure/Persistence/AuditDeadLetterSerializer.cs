@@ -87,7 +87,6 @@ internal static class AuditDeadLetterSerializer
     private static AuditLogEntry SanitizeEntry(AuditLogEntry e, bool clearChainFields) => new()
     {
         Id = e.Id,
-        TenantId = e.TenantId,
         OccurredAt = e.OccurredAt,
         EventType = e.EventType,
         ActorSid = e.ActorSid,
@@ -112,38 +111,8 @@ internal static class AuditDeadLetterSerializer
 
     private sealed class TenantIdJsonConverter : JsonConverter<TenantId>
     {
-        public override TenantId Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
-        {
-            if (reader.TokenType == JsonTokenType.String)
-            {
-                return StoredTenant.ParseAudit(reader.GetString());
-            }
 
-            if (reader.TokenType == JsonTokenType.StartObject)
-            {
-                string? value = null;
-                while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
-                {
-                    if (reader.TokenType != JsonTokenType.PropertyName) continue;
-                    var propName = reader.GetString();
-                    reader.Read();
-                    if (string.Equals(propName, nameof(TenantId.Value), StringComparison.OrdinalIgnoreCase))
-                    {
-                        value = reader.GetString();
-                    }
-                    else
-                    {
-                        reader.Skip();
-                    }
-                }
-
-                return StoredTenant.ParseAudit(value);
-            }
-
-            throw new JsonException("Unexpected token while reading TenantId from dead-letter batch.");
-        }
-
-        public override void Write(Utf8JsonWriter writer, TenantId value, JsonSerializerOptions options)
+        public override void Write(Utf8JsonWriter writer, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
             writer.WriteString(nameof(TenantId.Value), value.Value);

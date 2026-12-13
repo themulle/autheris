@@ -11,13 +11,12 @@ using Autheris.Domain.Model;
 public interface IDbtTestTargetMap
 {
     void Replace(
-        TenantId tenant,
         IReadOnlyDictionary<string, TableIdentifier> modelToTable,
         IReadOnlyDictionary<string, IReadOnlyList<string>> testToModels);
 
-    bool TryResolveTest(TenantId tenant, string testUniqueId, out IReadOnlyList<TableIdentifier> tables);
+    bool TryResolveTest(string testUniqueId, out IReadOnlyList<TableIdentifier> tables);
 
-    bool TryResolveModel(TenantId tenant, string modelUniqueId, out TableIdentifier table);
+    bool TryResolveModel(string modelUniqueId, out TableIdentifier table);
 
-    IReadOnlyDictionary<string, TableIdentifier> GetKnownModels(TenantId tenant);
+    IReadOnlyDictionary<string, TableIdentifier> GetKnownModels();
 }

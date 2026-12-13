@@ -25,23 +25,22 @@ public sealed partial class TenancyDefaultTenantStartupAuditor(
             return;
         }
 
-        LogConfigured(logger, defaultTenant.Value);
+        LogConfigured(logger);
         await audit.RecordAsync(new AuditLogEntry
         {
-            TenantId = TenantId.Platform,
             EventType = AuditEventTypes.TenancyDefaultTenantConfigured,
             ActorSid = new Sid("S-1-0-0"),
             Decision = "ALLOW",
             TargetTable = "tenancy/default-tenant",
             TraceId = Guid.NewGuid().ToString("N"),
-            DetailsJson = JsonSerializer.Serialize(new { DefaultTenantId = defaultTenant.Value })
+            DetailsJson = JsonSerializer.Serialize(new { })
         }, cancellationToken).ConfigureAwait(false);
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Gateway:Tenancy:DefaultTenantId is configured ({DefaultTenantId}): principals without a tenant claim are assigned this tenant.")]
-    private static partial void LogConfigured(ILogger logger, string defaultTenantId);
+    private static partial void LogConfigured(ILogger logger);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Gateway:Tenancy:DefaultTenantId is not configured: principals without a tenant claim are rejected.")]
     private static partial void LogNotConfigured(ILogger logger);

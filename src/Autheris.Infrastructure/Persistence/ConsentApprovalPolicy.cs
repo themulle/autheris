@@ -49,7 +49,6 @@ internal static class ConsentApprovalPolicy
         string? trimmedReason = reason is { Length: > 500 } ? reason[..500] : reason;
         return new AuditLogEntry
         {
-            TenantId = req.TenantId,
             EventType = eventType,
             ActorSid = approver,
             TargetTable = req.TableIdentifier.ToString(),

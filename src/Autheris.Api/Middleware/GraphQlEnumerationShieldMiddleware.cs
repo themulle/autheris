@@ -604,11 +604,8 @@ public sealed class GraphQlEnumerationShieldMiddleware
         {
             return false;
         }
-
-        TenantId tenantId;
         if (context.ContextData.TryGetValue(nameof(CallerSecurityContext), out var secObj) && secObj is CallerSecurityContext secCtx)
         {
-            tenantId = secCtx.TenantId;
         }
         else
         {
@@ -620,13 +617,11 @@ public sealed class GraphQlEnumerationShieldMiddleware
                 && spObj is SecurityPrincipalContext spCtx
                 && spCtx.ResolvedTenant is { } resolvedTenant)
             {
-                tenantId = resolvedTenant;
             }
             else if (!context.ContextData.ContainsKey(nameof(ClaimsPrincipal))
                 && hc?.Items.TryGetValue("TenantId", out var tidObj) == true
                 && tidObj is TenantId ctxTid)
             {
-                tenantId = ctxTid;
             }
             else
             {
@@ -635,8 +630,6 @@ public sealed class GraphQlEnumerationShieldMiddleware
                 {
                     return false;
                 }
-
-                tenantId = claimTenant.Tenant;
             }
         }
 
@@ -650,7 +643,7 @@ public sealed class GraphQlEnumerationShieldMiddleware
         {
             foreach (var name in procedureNames)
             {
-                if (!registry.TryGet(tenantId, name, out var registered)
+                if (!registry.TryGet(name, out var registered)
                     || registered is null
                     || (registered.Definition.TenantId is { } procTenant
                         && !string.Equals(procTenant, tenantId.Value, StringComparison.OrdinalIgnoreCase)))
@@ -658,7 +651,7 @@ public sealed class GraphQlEnumerationShieldMiddleware
                     // A miss costs what an invisible procedure costs: the visibility stage runs against a never-visible placeholder.
                     try
                     {
-                        await execService.EvaluateUnknownAsync(caller, tenantId, context.RequestAborted).ConfigureAwait(false);
+                        await execService.EvaluateUnknownAsync(caller, context.RequestAborted).ConfigureAwait(false);
                     }
                     catch
                     {
@@ -670,7 +663,7 @@ public sealed class GraphQlEnumerationShieldMiddleware
 
                 try
                 {
-                    if (!await execService.IsVisibleAsync(registered, caller, tenantId, context.RequestAborted).ConfigureAwait(false))
+                    if (!await execService.IsVisibleAsync(registered, caller, context.RequestAborted).ConfigureAwait(false))
                     {
                         return false;
                     }
@@ -690,7 +683,7 @@ public sealed class GraphQlEnumerationShieldMiddleware
             {
                 try
                 {
-                    if (await catalog.FindVisibleAsync(name, caller, tenantId, context.RequestAborted).ConfigureAwait(false) is null)
+                    if (await catalog.FindVisibleAsync(name, caller, context.RequestAborted).ConfigureAwait(false) is null)
                     {
                         return false;
                     }

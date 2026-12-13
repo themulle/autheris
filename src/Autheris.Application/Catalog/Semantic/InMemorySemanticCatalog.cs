@@ -26,10 +26,10 @@ public sealed class InMemorySemanticCatalog : ISemanticCatalogService
         _tenancy = SemanticTenancy.FromOptions(gatewayOptions);
     }
 
-    public Task RegisterManifestAsync(DbtSemanticManifest manifest, TenantId tenantId, string? importedBy = null, CancellationToken cancellationToken = default)
+    public Task RegisterManifestAsync(DbtSemanticManifest manifest, string? importedBy = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(manifest);
-        if (!_tenancy.TryMapKey(tenantId, out var key))
+        if (!_tenancy.TryMapKey())
         {
             throw new GatewayForbiddenException();
         }
@@ -38,35 +38,35 @@ public sealed class InMemorySemanticCatalog : ISemanticCatalogService
         return Task.CompletedTask;
     }
 
-    public Task<IReadOnlyList<DbtMetric>> ListMetricsAsync(string? modelOrDataset, TenantId tenantId, CancellationToken cancellationToken = default) =>
-        Task.FromResult(Partition(tenantId).ListMetrics(modelOrDataset));
+    public Task<IReadOnlyList<DbtMetric>> ListMetricsAsync(string? modelOrDataset, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Partition().ListMetrics(modelOrDataset));
 
-    public Task<DbtMetric?> GetMetricAsync(string metricName, TenantId tenantId, CancellationToken cancellationToken = default) =>
-        Task.FromResult(Partition(tenantId).GetMetric(metricName));
+    public Task<DbtMetric?> GetMetricAsync(string metricName, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Partition().GetMetric(metricName));
 
-    public Task<IReadOnlyList<DbtSemanticModel>> ListSemanticModelsAsync(TenantId tenantId, CancellationToken cancellationToken = default) =>
-        Task.FromResult(Partition(tenantId).ListModels());
+    public Task<IReadOnlyList<DbtSemanticModel>> ListSemanticModelsAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult(Partition().ListModels());
 
-    public Task<DbtSemanticModel?> GetSemanticModelAsync(string modelName, TenantId tenantId, CancellationToken cancellationToken = default) =>
-        Task.FromResult(Partition(tenantId).GetModel(modelName));
+    public Task<DbtSemanticModel?> GetSemanticModelAsync(string modelName, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Partition().GetModel(modelName));
 
-    public Task<string> GetManifestVersionAsync(TenantId tenantId, CancellationToken cancellationToken = default) =>
-        Task.FromResult(Partition(tenantId).Version);
+    public Task<string> GetManifestVersionAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult(Partition().Version);
 
-    public Task<IReadOnlyList<DbtTimeSpine>> ListTimeSpinesAsync(TenantId tenantId, CancellationToken cancellationToken = default) =>
-        Task.FromResult(Partition(tenantId).ListTimeSpines());
+    public Task<IReadOnlyList<DbtTimeSpine>> ListTimeSpinesAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult(Partition().ListTimeSpines());
 
-    public Task<IReadOnlyList<MetricViewConsistencyDiagnostic>> ListMetricViewDiagnosticsAsync(TenantId tenantId, CancellationToken cancellationToken = default) =>
-        Task.FromResult(Partition(tenantId).ListMetricViewDiagnostics());
+    public Task<IReadOnlyList<MetricViewConsistencyDiagnostic>> ListMetricViewDiagnosticsAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult(Partition().ListMetricViewDiagnostics());
 
-    public Task<IReadOnlyList<DbtSavedQuery>> ListSavedQueriesAsync(TenantId tenantId, CancellationToken cancellationToken = default) =>
-        Task.FromResult(Partition(tenantId).ListSavedQueries());
+    public Task<IReadOnlyList<DbtSavedQuery>> ListSavedQueriesAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult(Partition().ListSavedQueries());
 
-    public Task<IReadOnlyList<SemanticImportDiagnostic>> ListImportDiagnosticsAsync(TenantId tenantId, CancellationToken cancellationToken = default) =>
-        Task.FromResult(Partition(tenantId).ListImportDiagnostics());
+    public Task<IReadOnlyList<SemanticImportDiagnostic>> ListImportDiagnosticsAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult(Partition().ListImportDiagnostics());
 
-    private SemanticCatalogPartition Partition(TenantId tenantId) =>
-        _tenancy.TryMapKey(tenantId, out var key) && _partitions.TryGetValue(key.Value, out var partition)
+    private SemanticCatalogPartition Partition() =>
+        _tenancy.TryMapKey() && _partitions.TryGetValue(key.Value, out var partition)
             ? partition
             : SemanticCatalogPartition.Empty;
 }

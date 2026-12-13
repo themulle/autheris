@@ -121,7 +121,6 @@ public sealed class EnvoyExtAuthzService : IEnvoyExtAuthzService
         }
 
         var userSid = subject.UserSid;
-        var tenantStr = tenantId.Value;
         var principal = userSid.Value;
 
         // 5. Determine Resource / Table
@@ -209,7 +208,7 @@ public sealed class EnvoyExtAuthzService : IEnvoyExtAuthzService
             ForLog(principal), ForLog(tenantStr), ForLog(resourceName));
 
         // SEC C-1: Do not leak raw CombinedRowFilterSql in header response
-        return EnvoyCheckResponse.Allow(principal, tenantStr);
+        return EnvoyCheckResponse.Allow(principal);
     }
 
     private static Autheris.Application.Policy.Pdp.AccessOperation OperationOf(string upperMethod) => upperMethod switch

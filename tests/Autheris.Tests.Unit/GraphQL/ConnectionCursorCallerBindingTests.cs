@@ -120,7 +120,6 @@ public sealed class ConnectionCursorCallerBindingTests
         // Replaying under a principal whose PrimarySid matches succeeds.
         var encoder = new KeysetCursorEncoder(SigningKey);
         var expectedContext = KeysetCursorContextFactory.ForGraphQl(
-            tenantId: "T1",
             metadata: CreateTableMetadata(),
             keyColumns: ["id"],
             callerSid: canonicalSid,

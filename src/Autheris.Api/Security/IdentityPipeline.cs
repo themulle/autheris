@@ -240,7 +240,7 @@ public sealed class IdentityPipeline : IIdentityPipeline
             // Test host only (compile-gated): the test handler states the groups itself, like the tenant.
             var outcome = tenantByClaims
                 ? TestAuthGroups(normalized)
-                : await ResolveGroupsAsync(normalized, realm, resolution.Tenant, scheme, ct).ConfigureAwait(false);
+                : await ResolveGroupsAsync(normalized, realm, scheme, ct).ConfigureAwait(false);
 #else
             var outcome = await ResolveGroupsAsync(normalized, realm, resolution.Tenant, scheme, ct).ConfigureAwait(false);
 #endif
@@ -263,7 +263,7 @@ public sealed class IdentityPipeline : IIdentityPipeline
 
         if (degradedReason is null && realm is { GroupSource: RealmGroupSource.Resolver } && !IsScimScheme(scheme))
         {
-            degradedReason = await AddRolesAndRightsAsync(identity, normalized, realm, realmId, resolution.Tenant, groups, isForwardAuth, ct).ConfigureAwait(false);
+            degradedReason = await AddRolesAndRightsAsync(identity, normalized, realm, realmId, groups, isForwardAuth, ct).ConfigureAwait(false);
         }
 
         if (!tenantByClaims && !IsScimScheme(scheme))
@@ -378,7 +378,7 @@ public sealed class IdentityPipeline : IIdentityPipeline
 #endif
 
     private async ValueTask<GroupResolution> ResolveGroupsAsync(
-        ClaimsPrincipal normalized, IdentityRealm? realm, TenantId? tenant, string scheme, CancellationToken ct)
+        ClaimsPrincipal normalized, IdentityRealm? realm, string scheme, CancellationToken ct)
     {
         var fallbackExpiry = _time.GetUtcNow().AddMinutes(1);
         if (string.Equals(scheme, GatewayAuthSchemes.Scim, StringComparison.Ordinal))
@@ -406,11 +406,11 @@ public sealed class IdentityPipeline : IIdentityPipeline
             return new GroupResolution(new HashSet<Sid>(), GroupResolutionStatus.Degraded, "no-tenant", fallbackExpiry);
         }
 
-        return await _groupResolver.ResolveAsync(normalized, realm, tenant ?? default, scheme, ct).ConfigureAwait(false);
+        return await _groupResolver.ResolveAsync(normalized, realm, scheme, ct).ConfigureAwait(false);
     }
 
     private async ValueTask<string?> AddRolesAndRightsAsync(
-        ClaimsIdentity identity, ClaimsPrincipal normalized, IdentityRealm realm, string realmId, TenantId? tenant, HashSet<Sid> groups, bool isForwardAuth, CancellationToken ct)
+        ClaimsIdentity identity, ClaimsPrincipal normalized, IdentityRealm realm, string realmId, HashSet<Sid> groups, bool isForwardAuth, CancellationToken ct)
     {
         // Roles come from the realm's own provider chain (Resolver realms only); the ForwardAuth GroupSource override above applies to groups, never to roles.
         if (_roleResolver is null || tenant is not { Value: not null } tenantId)
@@ -430,7 +430,6 @@ public sealed class IdentityPipeline : IIdentityPipeline
             identity.FindFirst("upn")?.Value ?? identity.FindFirst(ClaimTypes.Upn)?.Value,
             identity.FindFirst("name")?.Value ?? identity.FindFirst(ClaimTypes.Name)?.Value,
             identity.FindFirst("email")?.Value ?? identity.FindFirst(ClaimTypes.Email)?.Value,
-            tenantId,
             realmId,
             [.. normalized.Claims]);
 
@@ -443,7 +442,7 @@ public sealed class IdentityPipeline : IIdentityPipeline
         var roles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var role in rolesResolution.Roles)
         {
-            if (GatewayRoleExtensions.TryParseGatewayRoleValue(role, out _, out var parsedRole))
+            if (GatewayRoleExtensions.TryParseGatewayRoleValue(role, out var parsedRole))
             {
                 if (isForwardAuth && parsedRole == GatewayRole.ClusterAdmin)
                 {
@@ -465,7 +464,7 @@ public sealed class IdentityPipeline : IIdentityPipeline
         }
 
         // Workload subject mapping: additive only, audited on every authentication (role cache hits included) before any mapped role is applied.
-        foreach (var mappedRole in await ResolveMappedRolesAsync(identity, realm, realmId, tenantId, ct).ConfigureAwait(false))
+        foreach (var mappedRole in await ResolveMappedRolesAsync(identity, realm, realmId, ct).ConfigureAwait(false))
         {
             if (isForwardAuth && ClusterAdminPolicy.IsClusterAdminRole(mappedRole))
             {
@@ -492,7 +491,7 @@ public sealed class IdentityPipeline : IIdentityPipeline
             groupsAndRoles.UnionWith(roles);
             try
             {
-                var rights = await _functionalRightMapper.GetRightsForGroupsAndRolesAsync(tenantId, realmId, groupsAndRoles, ct).ConfigureAwait(false);
+                var rights = await _functionalRightMapper.GetRightsForGroupsAndRolesAsync(realmId, groupsAndRoles, ct).ConfigureAwait(false);
                 foreach (var right in rights)
                 {
                     identity.AddClaim(new Claim(RequireFunctionalRightHandler.FunctionalRightClaimType, right.Name));
@@ -509,7 +508,7 @@ public sealed class IdentityPipeline : IIdentityPipeline
 
     // The mapped role names of the identity (canonical GatewayRole names), or none. Without a required audit record nothing is applied.
     private async ValueTask<IReadOnlyList<string>> ResolveMappedRolesAsync(
-        ClaimsIdentity identity, IdentityRealm realm, string realmId, TenantId tenantId, CancellationToken ct)
+        ClaimsIdentity identity, IdentityRealm realm, string realmId, CancellationToken ct)
     {
         var mapped = SubjectRoleMapper.Resolve(realm, identity);
         if (mapped.Count == 0)
@@ -534,7 +533,6 @@ public sealed class IdentityPipeline : IIdentityPipeline
         {
             await _auditWriter.RecordRequiredAsync(new AuditLogEntry
             {
-                TenantId = tenantId,
                 EventType = AuditEventTypes.WorkloadRoleMappingApplied,
                 ActorSid = new Sid("IDENTITY_PIPELINE"),
                 Decision = "ALLOW",
@@ -665,7 +663,7 @@ public sealed class IdentityPipeline : IIdentityPipeline
                 continue;
             }
 
-            if (GatewayRoleExtensions.TryParseGatewayRoleValue(claim.Value, out _, out var parsedRole) &&
+            if (GatewayRoleExtensions.TryParseGatewayRoleValue(claim.Value, out var parsedRole) &&
                 !effectiveAllowed.Contains(parsedRole))
             {
                 toRemove.Add(claim);

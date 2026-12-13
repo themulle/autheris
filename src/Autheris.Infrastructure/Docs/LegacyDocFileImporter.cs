@@ -31,7 +31,6 @@ public sealed record LegacyDocImportResult(int Imported, int Skipped, int Reject
 /// </summary>
 public sealed partial class LegacyDocFileImporter : BackgroundService
 {
-    private const string TenantKey = "autheris-tenant";
     private const string AuthorKey = "autheris-author";
     private const string UnknownTenant = "__unknown__";
     private const string Fence = "---";
@@ -93,7 +92,7 @@ public sealed partial class LegacyDocFileImporter : BackgroundService
         var existing = new Dictionary<DocKey, string>();
         foreach (var row in await _repository.ReadChangedSinceAsync(null, ct).ConfigureAwait(false))
         {
-            existing[new DocKey(row.TenantId, row.AppId, row.Category, row.DocId)] = row.ContentSha256;
+            existing[new DocKey(row.AppId, row.Category, row.DocId)] = row.ContentSha256;
         }
 
         int imported = 0, skipped = 0, rejected = 0, alreadyPresent = 0;
@@ -116,7 +115,6 @@ public sealed partial class LegacyDocFileImporter : BackgroundService
         {
             await _audit.RecordAsync(new AuditLogEntry
             {
-                TenantId = TenantId.Platform,
                 EventType = AuditEventTypes.DocLegacyImportCompleted,
                 ActorSid = new Sid("S-1-0-0"),
                 Decision = "ALLOW",
@@ -164,14 +162,14 @@ public sealed partial class LegacyDocFileImporter : BackgroundService
 
         var (body, tenant, rawAuthor) = ParseProvenance(raw);
         var author = rawAuthor is not null && AuthorPattern().IsMatch(rawAuthor) ? rawAuthor : null;
-        if (tenant is not null && (tenant == UnknownTenant || !DocumentRules.IsValidTenantId(tenant)))
+        if (tenant is not null && (tenant == UnknownTenant || !DocumentRules.IsValidTenantId()))
         {
             return Outcome.Skipped;
         }
 
         try
         {
-            var key = new DocKey(tenant, file.AppId, category, file.DocId);
+            var key = new DocKey(file.AppId, category, file.DocId);
             var sanitized = UntrustedMarkdownSanitizer.Sanitize(body, _options.MaxDocumentBytes).Text;
             var sha = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sanitized))).ToLowerInvariant();
             if (existing.TryGetValue(key, out var existingSha))
@@ -181,7 +179,7 @@ public sealed partial class LegacyDocFileImporter : BackgroundService
 
             var title = DocumentRules.ExtractTitle(sanitized, file.DocId);
             var request = new DepositDocRequest(file.AppId, category, title, body, file.DocId, AuthorSid: author);
-            var result = await _store.CreateAsync(new DocWriter(tenant, author), request, ct).ConfigureAwait(false);
+            var result = await _store.CreateAsync(new DocWriter(author), request, ct).ConfigureAwait(false);
             if (!result.Success)
             {
                 return Outcome.Rejected;
@@ -271,8 +269,6 @@ public sealed partial class LegacyDocFileImporter : BackgroundService
         {
             return (fileContent, null, null);
         }
-
-        string? tenant = null;
         string? author = null;
         var hasTenantKey = false;
         var pos = firstLineEnd + 1;
@@ -297,7 +293,6 @@ public sealed partial class LegacyDocFileImporter : BackgroundService
                 if (string.Equals(key, TenantKey, StringComparison.OrdinalIgnoreCase))
                 {
                     hasTenantKey = true;
-                    tenant ??= value;
                 }
                 else if (string.Equals(key, AuthorKey, StringComparison.OrdinalIgnoreCase))
                 {

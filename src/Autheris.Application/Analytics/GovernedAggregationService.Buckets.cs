@@ -593,7 +593,6 @@ public sealed partial class GovernedAggregationService
     }
 
     private Task RecordAuditAsync(
-        TenantId tenantId,
         Sid userSid,
         TableIdentifier table,
         bool allowed,
@@ -608,7 +607,6 @@ public sealed partial class GovernedAggregationService
 
         return GovernedQueryStages.RecordTableReadAsync(
             _auditWriter,
-            tenantId,
             userSid,
             table,
             allowed,

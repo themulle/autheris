@@ -29,8 +29,8 @@ public sealed partial class AdvisoryRegressionTests
         var repo = new InMemoryDocumentRepository();
         var options = new DocsOptions { Quota = { MaxDocumentsPerTenant = 2, MaxBytesPerTenant = 4096 } };
         var store = new GovernanceDocStore(repo, new InMemoryDocSearchService(), new MarkdownDocIngestor(), NullLogger<GovernanceDocStore>.Instance, Options.Create(options));
-        var a = new DocWriter("tenant-a", "S-A");
-        var b = new DocWriter("tenant-b", "S-B");
+        var a = new DocWriter("S-A");
+        var b = new DocWriter("S-B");
         DepositDocRequest Request(string id, string body = "# Body") => new("app", DocCategory.Guide, "Title " + id, body, DocId: id);
 
         switch (bullet)
@@ -38,8 +38,8 @@ public sealed partial class AdvisoryRegressionTests
             case "case_01":
                 (await store.CreateAsync(a, Request("shared"))).Success.ShouldBeTrue();
                 (await store.CreateAsync(b, Request("shared", "# Other"))).Success.ShouldBeTrue();
-                (await repo.GetAsync(new DocKey("tenant-a", "app", DocCategory.Guide, "shared")))!.Content.ShouldBe("# Body");
-                (await repo.GetAsync(new DocKey("tenant-b", "app", DocCategory.Guide, "shared")))!.Content.ShouldBe("# Other");
+                (await repo.GetAsync(new DocKey("app", DocCategory.Guide, "shared")))!.Content.ShouldBe("# Body");
+                (await repo.GetAsync(new DocKey("app", DocCategory.Guide, "shared")))!.Content.ShouldBe("# Other");
                 break;
             case "case_02":
                 (await store.CreateAsync(a, Request("secret-id"))).Success.ShouldBeTrue();
@@ -48,10 +48,10 @@ public sealed partial class AdvisoryRegressionTests
                 probe.ErrorCode.ShouldBeNull();
                 break;
             case "case_03":
-                (await store.CreateAsync(new DocWriter(null, "S-ADMIN"), Request("official"))).Success.ShouldBeTrue();
+                (await store.CreateAsync(new DocWriter("S-ADMIN"), Request("official"))).Success.ShouldBeTrue();
                 var shadow = await store.CreateAsync(a, Request("official", "# Shadow"));
                 shadow.Success.ShouldBeFalse();
-                (await repo.GetAsync(new DocKey(null, "app", DocCategory.Guide, "official")))!.Content.ShouldBe("# Body");
+                (await repo.GetAsync(new DocKey("app", DocCategory.Guide, "official")))!.Content.ShouldBe("# Body");
                 break;
             case "case_04":
                 (await store.CreateAsync(a, Request("one"))).Success.ShouldBeTrue();
@@ -64,7 +64,7 @@ public sealed partial class AdvisoryRegressionTests
             case "case_05":
                 var big = await store.CreateAsync(a, Request("big", "# " + new string('x', 8192)));
                 big.Success.ShouldBeFalse();
-                (await repo.GetAsync(new DocKey("tenant-a", "app", DocCategory.Guide, "big"))).ShouldBeNull();
+                (await repo.GetAsync(new DocKey("app", DocCategory.Guide, "big"))).ShouldBeNull();
                 break;
             case "case_06":
                 var results = await Task.WhenAll(Enumerable.Range(0, 8).Select(i => store.CreateAsync(a, Request("race", "# Writer " + i))));

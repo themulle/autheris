@@ -33,7 +33,7 @@ public sealed class UsageGroupNameResolverTests
         });
 
         var resolver = new UsageGroupNameResolver(opts, store, new FakeTimeProvider());
-        string name = await resolver.ResolveGroupNameAsync(new TenantId("tenant-a"), Sid1);
+        string name = await resolver.ResolveGroupNameAsync(Sid1);
 
         name.ShouldBe("Configured Analysts");
         store.Calls.ShouldBe(0);
@@ -45,8 +45,8 @@ public sealed class UsageGroupNameResolverTests
         var store = new FakeGroupStore { [( "tenant-a", Sid1 )] = "Engineering Team" };
         var resolver = new UsageGroupNameResolver(Options.Create(new UsageAccountingOptions()), store, new FakeTimeProvider());
 
-        string resolved = await resolver.ResolveGroupNameAsync(new TenantId("tenant-a"), Sid1);
-        string missing = await resolver.ResolveGroupNameAsync(new TenantId("tenant-a"), Sid2);
+        string resolved = await resolver.ResolveGroupNameAsync(Sid1);
+        string missing = await resolver.ResolveGroupNameAsync(Sid2);
 
         resolved.ShouldBe("Engineering Team");
         missing.ShouldBe(Sid2);
@@ -59,7 +59,7 @@ public sealed class UsageGroupNameResolverTests
         var store = new FakeGroupStore { [( "tenant-a", "engineering" )] = "ShouldNotMatch" };
         var resolver = new UsageGroupNameResolver(Options.Create(new UsageAccountingOptions()), store, new FakeTimeProvider());
 
-        string resolved = await resolver.ResolveGroupNameAsync(new TenantId("tenant-a"), "not-a-sid");
+        string resolved = await resolver.ResolveGroupNameAsync("not-a-sid");
 
         resolved.ShouldBe("not-a-sid");
         store.Calls.ShouldBe(0);
@@ -72,7 +72,7 @@ public sealed class UsageGroupNameResolverTests
         var store = new FakeGroupStore { [("tenant-a", realmGroupSid)] = "Partner Engineering" };
         var resolver = new UsageGroupNameResolver(Options.Create(new UsageAccountingOptions()), store, new FakeTimeProvider());
 
-        string resolved = await resolver.ResolveGroupNameAsync(new TenantId("tenant-a"), realmGroupSid);
+        string resolved = await resolver.ResolveGroupNameAsync(realmGroupSid);
 
         resolved.ShouldBe("Partner Engineering");
         store.Calls.ShouldBe(1);
@@ -85,15 +85,15 @@ public sealed class UsageGroupNameResolverTests
         var store = new FakeGroupStore { [( "tenant-a", Sid1 )] = "Finance V1" };
         var resolver = new UsageGroupNameResolver(Options.Create(new UsageAccountingOptions()), store, time);
 
-        (await resolver.ResolveGroupNameAsync(new TenantId("tenant-a"), Sid1)).ShouldBe("Finance V1");
+        (await resolver.ResolveGroupNameAsync(Sid1)).ShouldBe("Finance V1");
         store[("tenant-a", Sid1)] = "Finance V2";
 
         time.Advance(TimeSpan.FromMinutes(9));
-        (await resolver.ResolveGroupNameAsync(new TenantId("tenant-a"), Sid1)).ShouldBe("Finance V1");
+        (await resolver.ResolveGroupNameAsync(Sid1)).ShouldBe("Finance V1");
         store.Calls.ShouldBe(1);
 
         time.Advance(TimeSpan.FromMinutes(2));
-        (await resolver.ResolveGroupNameAsync(new TenantId("tenant-a"), Sid1)).ShouldBe("Finance V2");
+        (await resolver.ResolveGroupNameAsync(Sid1)).ShouldBe("Finance V2");
         store.Calls.ShouldBe(2);
     }
 
@@ -107,8 +107,8 @@ public sealed class UsageGroupNameResolverTests
         };
         var resolver = new UsageGroupNameResolver(Options.Create(new UsageAccountingOptions()), store, new FakeTimeProvider());
 
-        (await resolver.ResolveGroupNameAsync(new TenantId("tenant-a"), Sid1)).ShouldBe("Alpha Analysts");
-        (await resolver.ResolveGroupNameAsync(new TenantId("tenant-b"), Sid1)).ShouldBe("Beta Analysts");
+        (await resolver.ResolveGroupNameAsync(Sid1)).ShouldBe("Alpha Analysts");
+        (await resolver.ResolveGroupNameAsync(Sid1)).ShouldBe("Beta Analysts");
         store.Calls.ShouldBe(2);
     }
 
@@ -123,41 +123,41 @@ public sealed class UsageGroupNameResolverTests
     {
         public int Calls { get; private set; }
 
-        public Task<ScimGroup?> GetGroupAsync(TenantId tenantId, string realmId, string groupId, CancellationToken ct = default) =>
+        public Task<ScimGroup?> GetGroupAsync(string realmId, string groupId, CancellationToken ct = default) =>
             Task.FromResult<ScimGroup?>(null);
 
-        public Task<ScimGroup?> GetGroupByExternalIdAsync(TenantId tenantId, string realmId, string externalId, CancellationToken ct = default) =>
+        public Task<ScimGroup?> GetGroupByExternalIdAsync(string realmId, string externalId, CancellationToken ct = default) =>
             Task.FromResult<ScimGroup?>(null);
 
-        public Task<ScimGroup?> GetGroupByObjectSidAsync(TenantId tenantId, string realmId, string objectSid, CancellationToken ct = default) =>
+        public Task<ScimGroup?> GetGroupByObjectSidAsync(string realmId, string objectSid, CancellationToken ct = default) =>
             Task.FromResult<ScimGroup?>(null);
 
-        public Task<string?> GetGroupDisplayNameBySidAsync(TenantId tenant, Sid groupSid, CancellationToken ct = default)
+        public Task<string?> GetGroupDisplayNameBySidAsync(Sid groupSid, CancellationToken ct = default)
         {
             Calls++;
             return Task.FromResult(TryGetValue((tenant.Value, groupSid.Value), out var val) ? val : null);
         }
 
-        public Task CreateGroupAsync(TenantId tenantId, string realmId, ScimGroup group, CancellationToken ct = default) => Task.CompletedTask;
-        public Task UpdateGroupAsync(TenantId tenantId, string realmId, ScimGroup group, CancellationToken ct = default) => Task.CompletedTask;
-        public Task UpsertGroupAsync(ScimGroup group, TenantId tenantId, string realmId, CancellationToken ct = default) => Task.CompletedTask;
-        public Task<IReadOnlyList<string>> DeleteGroupAsync(TenantId tenantId, string realmId, string groupId, CancellationToken ct = default) =>
+        public Task CreateGroupAsync(string realmId, ScimGroup group, CancellationToken ct = default) => Task.CompletedTask;
+        public Task UpdateGroupAsync(string realmId, ScimGroup group, CancellationToken ct = default) => Task.CompletedTask;
+        public Task UpsertGroupAsync(ScimGroup group, string realmId, CancellationToken ct = default) => Task.CompletedTask;
+        public Task<IReadOnlyList<string>> DeleteGroupAsync(string realmId, string groupId, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<string>>([]);
-        public Task<EffectiveScimGroupsResult> GetEffectiveGroupSidsForUserAsync(TenantId tenantId, string realmId, string userKey, int maxDepth = 32, CancellationToken ct = default) =>
+        public Task<EffectiveScimGroupsResult> GetEffectiveGroupSidsForUserAsync(string realmId, string userKey, int maxDepth = 32, CancellationToken ct = default) =>
             Task.FromResult(new EffectiveScimGroupsResult(new HashSet<string>(), false));
-        public Task<IReadOnlyList<ScimGroup>> ListGroupsAsync(TenantId tenantId, string realmId, int startIndex = 1, int count = 100, string? filter = null, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<ScimGroup>> ListGroupsAsync(string realmId, int startIndex = 1, int count = 100, string? filter = null, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<ScimGroup>>([]);
-        public Task AddGroupMemberAsync(TenantId tenantId, string realmId, string groupId, string userKey, CancellationToken ct = default) => Task.CompletedTask;
-        public Task RemoveGroupMemberAsync(TenantId tenantId, string realmId, string groupId, string userKey, CancellationToken ct = default) => Task.CompletedTask;
-        public Task<IReadOnlyList<string>> GetGroupMembershipsForUserAsync(TenantId tenantId, string realmId, string userKey, CancellationToken ct = default) =>
+        public Task AddGroupMemberAsync(string realmId, string groupId, string userKey, CancellationToken ct = default) => Task.CompletedTask;
+        public Task RemoveGroupMemberAsync(string realmId, string groupId, string userKey, CancellationToken ct = default) => Task.CompletedTask;
+        public Task<IReadOnlyList<string>> GetGroupMembershipsForUserAsync(string realmId, string userKey, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<string>>([]);
-        public Task<IReadOnlyList<string>> GetGroupMembersAsync(TenantId tenantId, string realmId, string groupId, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<string>> GetGroupMembersAsync(string realmId, string groupId, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<string>>([]);
-        public Task AddGroupNestingEdgeAsync(TenantId tenantId, string realmId, string parentGroupId, string childGroupId, CancellationToken ct = default) => Task.CompletedTask;
-        public Task RemoveGroupNestingEdgeAsync(TenantId tenantId, string realmId, string parentGroupId, string childGroupId, CancellationToken ct = default) => Task.CompletedTask;
-        public Task<IReadOnlyList<string>> GetChildGroupIdsAsync(TenantId tenantId, string realmId, string parentGroupId, CancellationToken ct = default) =>
+        public Task AddGroupNestingEdgeAsync(string realmId, string parentGroupId, string childGroupId, CancellationToken ct = default) => Task.CompletedTask;
+        public Task RemoveGroupNestingEdgeAsync(string realmId, string parentGroupId, string childGroupId, CancellationToken ct = default) => Task.CompletedTask;
+        public Task<IReadOnlyList<string>> GetChildGroupIdsAsync(string realmId, string parentGroupId, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<string>>([]);
-        public Task<IReadOnlyList<ScimGroupNestingEdge>> ListGroupNestingEdgesAsync(TenantId tenantId, string realmId, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<ScimGroupNestingEdge>> ListGroupNestingEdgesAsync(string realmId, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<ScimGroupNestingEdge>>([]);
     }
 }

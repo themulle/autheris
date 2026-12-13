@@ -48,8 +48,6 @@ public sealed class CatalogSearchOwnerShapeAllocationBudgetTests
 
     // Measured on this harness before #1803: 50-67 MiB per broad query (2,100-4,000 matches); after: 8.5-11.5 MiB.
     private const long MaxBytesPerBroadQuery = 16L * 1024 * 1024;
-
-    private static readonly TenantId Tenant = new("tenant-a");
     private static readonly Lazy<Task<OwnerShapeHarness>> Harness = new(OwnerShapeHarness.CreateAsync);
     private static int s_callerNo;
 
@@ -64,18 +62,18 @@ public sealed class CatalogSearchOwnerShapeAllocationBudgetTests
     {
         var harness = await Harness.Value;
         var query = new ExternalCatalogListQuery(Q: q, PageSize: 50, Sort: sort);
-        (await harness.NewReader().ListObjectsAsync(NextCaller(), Tenant, query)).IsSuccess.ShouldBeTrue();
+        (await harness.NewReader().ListObjectsAsync(NextCaller(), query)).IsSuccess.ShouldBeTrue();
 
         var caller = NextCaller();
         var reader = harness.NewReader();
         var before = GC.GetTotalAllocatedBytes(precise: true);
-        var result = await reader.ListObjectsAsync(caller, Tenant, query);
+        var result = await reader.ListObjectsAsync(caller, query);
         var allocated = GC.GetTotalAllocatedBytes(precise: true) - before;
 
         result.IsSuccess.ShouldBeTrue();
         var page = result.Value!;
         page.TotalCount.ShouldBe(expectedTotal);
-        var second = await reader.ListObjectsAsync(caller, Tenant, query with { Cursor = page.NextCursor });
+        var second = await reader.ListObjectsAsync(caller, query with { Cursor = page.NextCursor });
         second.IsSuccess.ShouldBeTrue($"{second.Error}");
         Digest(page, second.Value!).ShouldBe(expectedPagesDigest, $"q={q} sort={sort}");
         allocated.ShouldBeLessThan(MaxBytesPerBroadQuery, $"q={q} sort={sort} total={page.TotalCount} allocated {allocated / 1048576.0:F1} MiB");
@@ -102,7 +100,7 @@ public sealed class CatalogSearchOwnerShapeAllocationBudgetTests
 
         public static ClaimsPrincipal Caller(int n)
         {
-            var principal = DiscoveryTestBuilder.User($"S-1-5-21-1803-{100000 + n}", Tenant.Value, scopes: "Autheris.Catalog.Read");
+            var principal = DiscoveryTestBuilder.User($"S-1-5-21-1803-{100000 + n}", scopes: "Autheris.Catalog.Read");
             ((ClaimsIdentity)principal.Identity!).AddClaim(new Claim(ClaimTypes.GroupSid, GroupSid, ClaimValueTypes.String, IdentityClaimIssuers.Pipeline));
             return principal;
         }
@@ -162,7 +160,6 @@ public sealed class CatalogSearchOwnerShapeAllocationBudgetTests
                 tables.Add(new TableMetadata
                 {
                     Identifier = id,
-                    OwnerTenantId = Tenant.Value,
                     Table = new Table
                     {
                         Id = Guid.NewGuid(),
@@ -187,7 +184,6 @@ public sealed class CatalogSearchOwnerShapeAllocationBudgetTests
                     {
                         Id = Guid.NewGuid(),
                         GranteeSid = new Sid(GroupSid),
-                        TenantId = Tenant,
                         TableIdentifier = id,
                         GrantKind = PermissionGrantKind.Data,
                         Effect = ConsentEffect.Allow,

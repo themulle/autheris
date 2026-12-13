@@ -413,29 +413,29 @@ public sealed class HostingAuthAndMiddlewareSecurityTests
             MaxPersistentConnectionsPerTenant = 3
         });
 
-        var a1 = limiter.TryAcquire("sid:A", "t1");
-        var a2 = limiter.TryAcquire("sid:A", "t1");
+        var a1 = limiter.TryAcquire("sid:A");
+        var a2 = limiter.TryAcquire("sid:A");
         a1.ShouldNotBeNull();
         a2.ShouldNotBeNull();
 
         // Negative: third connection of the same principal is rejected
-        limiter.TryAcquire("sid:A", "t1").ShouldBeNull();
+        limiter.TryAcquire("sid:A").ShouldBeNull();
 
-        var b1 = limiter.TryAcquire("sid:B", "t1");
+        var b1 = limiter.TryAcquire("sid:B");
         b1.ShouldNotBeNull();
 
         // Negative: tenant limit (3) reached for a fresh principal
-        limiter.TryAcquire("sid:C", "t1").ShouldBeNull();
+        limiter.TryAcquire("sid:C").ShouldBeNull();
 
         // Other tenants are unaffected
-        using var other = limiter.TryAcquire("sid:C", "t2");
+        using var other = limiter.TryAcquire("sid:C");
         other.ShouldNotBeNull();
 
         // Releasing frees the slot again
         a1!.Dispose();
         a1.Dispose(); // idempotent
         limiter.GetPrincipalCount("sid:A").ShouldBe(1);
-        using var a3 = limiter.TryAcquire("sid:A", "t1");
+        using var a3 = limiter.TryAcquire("sid:A");
         a3.ShouldNotBeNull();
 
         a2!.Dispose();
@@ -453,7 +453,7 @@ public sealed class HostingAuthAndMiddlewareSecurityTests
             }
         });
         using var manager = new ResourceGroupManager(options, NullLogger<ResourceGroupManager>.Instance);
-        var slot = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "t1");
+        var slot = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive);
         slot.Success.ShouldBeTrue();
 
         var nextInvoked = false;
@@ -490,7 +490,7 @@ public sealed class HostingAuthAndMiddlewareSecurityTests
         var limiter = new PersistentConnectionLimiter(options.Value.ResourceGroups);
 
         // An already open SSE stream of the same principal/tenant
-        using var openStream = limiter.TryAcquire("sid:S-1-5-21-SSE", "tenant-a");
+        using var openStream = limiter.TryAcquire("sid:S-1-5-21-SSE");
         openStream.ShouldNotBeNull();
 
         var nextInvoked = false;

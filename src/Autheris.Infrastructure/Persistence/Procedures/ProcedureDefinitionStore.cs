@@ -79,9 +79,8 @@ public sealed class ProcedureDefinitionStore(
 
     private bool IsSqlServer => _dialect is SqlServerGovernanceDialect;
 
-    public async Task<SyncedProcedureDefinition?> GetAsync(TenantId tenantId, string name, CancellationToken ct = default)
+    public async Task<SyncedProcedureDefinition?> GetAsync(string name, CancellationToken ct = default)
     {
-        var tenant = RequireTenant(tenantId);
         var normalizedName = Normalize(name);
         await using var conn = await _repo.OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var cmd = _repo.CreateProductCommand(conn, null, IsSqlServer ? SsGetSql : PgGetSql);
@@ -109,22 +108,19 @@ public sealed class ProcedureDefinitionStore(
     public async Task UpsertAsync(SyncedProcedureDefinition definition, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(definition);
-        var tenant = RequireTenant(definition.TenantId);
         await using var conn = await _repo.OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var cmd = _repo.CreateProductCommand(conn, null, IsSqlServer ? SsUpsertSql : PgUpsertSql);
-        BindUpsert(cmd, tenant, definition);
+        BindUpsert(cmd, definition);
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
     public async Task DeactivateByProductAsync(
-        TenantId tenantId,
         string productSchema,
         string productName,
         string commitSha,
         DateTimeOffset updatedAt,
         CancellationToken ct = default)
     {
-        var tenant = RequireTenant(tenantId);
         await using var conn = await _repo.OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var cmd = _repo.CreateProductCommand(conn, null, IsSqlServer ? SsDeactivateSql : PgDeactivateSql);
         cmd.AddBound("@state", SyncedProcedureStates.Retired);
@@ -136,9 +132,8 @@ public sealed class ProcedureDefinitionStore(
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
-    public async Task DeleteAsync(TenantId tenantId, string name, CancellationToken ct = default)
+    public async Task DeleteAsync(string name, CancellationToken ct = default)
     {
-        var tenant = RequireTenant(tenantId);
         var normalizedName = Normalize(name);
         await using var conn = await _repo.OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var cmd = _repo.CreateProductCommand(conn, null, IsSqlServer ? SsDeleteSql : PgDeleteSql);
@@ -147,7 +142,7 @@ public sealed class ProcedureDefinitionStore(
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
-    private static void BindUpsert(DbCommand cmd, string tenant, SyncedProcedureDefinition definition)
+    private static void BindUpsert(DbCommand cmd, SyncedProcedureDefinition definition)
     {
         cmd.AddBound("@tenantId", tenant);
         cmd.AddBound("@name", Normalize(definition.Name));
@@ -166,7 +161,6 @@ public sealed class ProcedureDefinitionStore(
     }
 
     private static SyncedProcedureDefinition ReadRow(DbDataReader reader) => new(
-        TenantId: StoredTenant.Parse(reader.GetString(0)),
         Name: reader.GetString(1),
         YamlContent: reader.GetString(2),
         YamlHash: reader.GetString(3),
@@ -181,8 +175,8 @@ public sealed class ProcedureDefinitionStore(
         CreatedAt: ConsentWorkflowSql.ReadOptionalTimestamp(reader, 12) ?? DateTimeOffset.UnixEpoch,
         UpdatedAt: ConsentWorkflowSql.ReadOptionalTimestamp(reader, 13) ?? DateTimeOffset.UnixEpoch);
 
-    private static string RequireTenant(TenantId tenant) =>
-        TenantId.TryParse(TenantScope.RequireTenant(tenant, "PROCEDURE_DEFINITIONS").Value, out var valid)
+    private static string RequireTenant() =>
+        TenantId.TryParse(TenantScope.RequireTenant("PROCEDURE_DEFINITIONS").Value, out var valid)
             ? valid.Value
             : throw new ArgumentException("A valid non-reserved TenantId is required.", nameof(tenant));
 

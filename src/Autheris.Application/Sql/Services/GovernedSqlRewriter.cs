@@ -180,27 +180,24 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
     public async Task ValidateAsync(
         string rawSql,
         ClaimsPrincipal user,
-        TenantId tenantId,
         CancellationToken ct = default)
     {
-        await RewriteCoreAsync(rawSql, user, tenantId, dataSourceName: null, dmlContext: null, ct, enforceStepUp: false).ConfigureAwait(false);
+        await RewriteCoreAsync(rawSql, user, dataSourceName: null, dmlContext: null, ct, enforceStepUp: false).ConfigureAwait(false);
     }
 
     public async Task ValidateAsync(
         string rawSql,
         ClaimsPrincipal user,
-        TenantId tenantId,
         string? dataSourceName,
         string transport,
         CancellationToken ct = default)
     {
-        await RewriteCoreAsync(rawSql, user, tenantId, dataSourceName, dmlContext: null, ct, transport: transport, enforceStepUp: false).ConfigureAwait(false);
+        await RewriteCoreAsync(rawSql, user, dataSourceName, dmlContext: null, ct, transport: transport, enforceStepUp: false).ConfigureAwait(false);
     }
 
     public async Task<IReadOnlyList<Autheris.Domain.Model.WebSqlIndexHint>> ValidateWithHintsAsync(
         string rawSql,
         ClaimsPrincipal user,
-        TenantId tenantId,
         string? dataSourceName,
         string transport,
         bool readOnlyRequired = false,
@@ -209,7 +206,6 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
         var rewrite = await RewriteCoreAsync(
             rawSql,
             user,
-            tenantId,
             dataSourceName,
             dmlContext: null,
             ct,
@@ -220,8 +216,8 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
     }
 
     /// <summary>The compiled statement of the governed pipeline (internal; the tests assert on the compiled text and its binds).</summary>
-    internal async Task<CompiledSql> CompileAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) =>
-        (await RewriteCoreAsync(rawSql, user, tenantId, dataSourceName: null, dmlContext: null, ct, transport: SqlTransports.WebSql).ConfigureAwait(false)).Compiled;
+    internal async Task<CompiledSql> CompileAsync(string rawSql, ClaimsPrincipal user, CancellationToken ct = default) =>
+        (await RewriteCoreAsync(rawSql, user, dataSourceName: null, dmlContext: null, ct, transport: SqlTransports.WebSql).ConfigureAwait(false)).Compiled;
 
     /// <summary>
     /// The analysis behind Stage 1: the length and reserved-identifier guards, then the analysis of the statement with
@@ -282,7 +278,6 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
     internal async Task<GovernedRewrite> RewriteCoreAsync(
         string rawSql,
         ClaimsPrincipal user,
-        TenantId tenantId,
         string? dataSourceName,
         DmlAuditContext? dmlContext,
         CancellationToken ct,
@@ -421,7 +416,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
 
         async Task<TableAccessDecision> DecideTableAsync(TableMetadata tableMeta, TableIdentifier resolvedId, List<string> colList)
         {
-            var secContext = Autheris.Domain.Security.SecurityPrincipalContext.FromPrincipal(user, tenantId, clientIp: clientIp);
+            var secContext = Autheris.Domain.Security.SecurityPrincipalContext.FromPrincipal(user, clientIp: clientIp);
             var req = new Autheris.Application.Policy.Pdp.AccessRequest(
                 secContext,
                 tableMeta,
@@ -471,7 +466,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
         else if (distinctCatalogs.Count == 1)
         {
             // #320: a catalog the caller may not use answers like an unknown table (SQL_POLICY_DENIED), before any metadata lookup.
-            if (!_dataSourceResolver.TryResolveAllowedDataSource(distinctCatalogs[0], tenantId, out effectiveDataSourceName!))
+            if (!_dataSourceResolver.TryResolveAllowedDataSource(distinctCatalogs[0], out effectiveDataSourceName!))
             {
                 var catalogTarget = metadata.ReferencedTables.First(t => string.Equals(t.Catalog, distinctCatalogs[0], StringComparison.OrdinalIgnoreCase));
                 throw SqlDataSourceResolver.TableDenied(catalogTarget, DmlDenyCodes.DataSourceNotAllowed);
@@ -479,7 +474,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
         }
         else
         {
-            effectiveDataSourceName = _dataSourceResolver.ResolveAllowedDataSource(null, tenantId);
+            effectiveDataSourceName = _dataSourceResolver.ResolveAllowedDataSource(null);
         }
 
         // #668: a catalog entry does not record its connection (its source is the logical name), so the connection follows from the logical
@@ -642,7 +637,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
                     decision = preEvaluated;
                 }
                 else if (!isDml && metadata.StatementType == SqlStatementType.Select && plannedTableRead &&
-                         Autheris.Application.Products.ProductDefinerReadScope.TryGetDecision(user, tenantId, tableMeta, out var definerDecision))
+                         Autheris.Application.Products.ProductDefinerReadScope.TryGetDecision(user, tableMeta, out var definerDecision))
                 {
                     decision = definerDecision;
                 }
@@ -706,7 +701,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
                     }
                 }
 
-                (decision, writePermit, dmlMaxRowsCap) = await AuthorizeDmlTargetAsync(user, tenantId, tableMeta, target, metadata, clientIp, transport, ct).ConfigureAwait(false);
+                (decision, writePermit, dmlMaxRowsCap) = await AuthorizeDmlTargetAsync(user, tableMeta, target, metadata, clientIp, transport, ct).ConfigureAwait(false);
             }
 
             // Source type and executable-dialect checks run only after access is permitted so unauthorized callers never learn table existence or type.
@@ -817,7 +812,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
             }
         }
 
-        await EnforceSqlReadStepUpAsync(enforceStepUp, user, tenantId, stepUpTargets, rawSql, ct).ConfigureAwait(false);
+        await EnforceSqlReadStepUpAsync(enforceStepUp, user, stepUpTargets, rawSql, ct).ConfigureAwait(false);
 
         // -------------------------------------------------------------
         // Stage 4: RewriteOptions Setup
@@ -890,7 +885,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
 
         var clientSql = rawSql;
         (rawSql, var mvGuard) = await EnforceMetricViewGuardAsync(
-            rawSql, decidedTableMetadata, decisions, targetDatabaseDialect.Value, tenantId, ct,
+            rawSql, decidedTableMetadata, decisions, targetDatabaseDialect.Value, ct,
             plannedTableRead ? plannedMinGroupSize : null,
             plannedTableRead && plannedMetricViewRowReadEquivalent).ConfigureAwait(false);
 
@@ -927,7 +922,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
         // Fail closed when the typed assembly is not wired (a DI defect, never a silent downgrade to string policies).
         var policyFactory = _policyFactory ?? throw new SqlCompileConfigurationException();
 
-        var input = new GovernedPolicyInput(effectiveDataSourceName, tenantId, decisions, tablesWithoutRls, GovernedSubqueryStrategy.Correlated)
+        var input = new GovernedPolicyInput(effectiveDataSourceName, decisions, tablesWithoutRls, GovernedSubqueryStrategy.Correlated)
         {
             Metadata = decidedTableMetadata,
             ConnectionKey = connectionKey,

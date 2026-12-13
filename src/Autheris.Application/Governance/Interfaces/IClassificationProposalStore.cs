@@ -21,13 +21,12 @@ public interface IClassificationProposalStore
     /// <summary>
     /// Retrieves a proposal by its unique ID within the specified tenant.
     /// </summary>
-    Task<TableClassificationProposal?> GetProposalByIdAsync(Guid proposalId, TenantId tenantId, CancellationToken ct = default);
+    Task<TableClassificationProposal?> GetProposalByIdAsync(Guid proposalId, CancellationToken ct = default);
 
     /// <summary>
     /// Retrieves pending proposals awaiting review for the specified tenant, optionally filtered by reviewer role or owner SID.
     /// </summary>
     Task<IReadOnlyList<TableClassificationProposal>> GetPendingProposalsAsync(
-        TenantId tenantId,
         string? reviewerRole = null,
         Sid? ownerSid = null,
         CancellationToken ct = default);
@@ -35,5 +34,5 @@ public interface IClassificationProposalStore
     /// <summary>
     /// Retrieves the most recent proposal for a specific table within the specified tenant.
     /// </summary>
-    Task<TableClassificationProposal?> GetProposalByTableAsync(TableIdentifier table, TenantId tenantId, CancellationToken ct = default);
+    Task<TableClassificationProposal?> GetProposalByTableAsync(TableIdentifier table, CancellationToken ct = default);
 }

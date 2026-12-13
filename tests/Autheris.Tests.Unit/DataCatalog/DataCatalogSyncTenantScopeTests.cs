@@ -45,13 +45,11 @@ public sealed class DataCatalogSyncTenantScopeTests
         var ownMeta = new TableMetadata
         {
             Identifier = ownTableId,
-            OwnerTenantId = "tenant-a",
             Table = new Table { TableName = "own_table", IsActive = true }
         };
         var foreignMeta = new TableMetadata
         {
             Identifier = foreignTableId,
-            OwnerTenantId = "tenant-b",
             Table = new Table { TableName = "foreign_table", IsActive = true }
         };
 
@@ -67,7 +65,7 @@ public sealed class DataCatalogSyncTenantScopeTests
             options,
             Substitute.For<IAuditWriter>(), NullLogger<DataCatalogSyncService>.Instance);
 
-        var result = await sut.SyncCatalogAsync(dryRun: false, restrictToTenant: new TenantId("tenant-a"));
+        var result = await sut.SyncCatalogAsync(dryRun: false);
 
         result.SyncedTablesCount.ShouldBe(1);
         result.AffectedTables.ShouldContain(ownTableId);

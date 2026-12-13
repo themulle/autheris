@@ -141,7 +141,6 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
         string name,
         IReadOnlyDictionary<string, object?>? rawInputs,
         ClaimsPrincipal user,
-        TenantId tenantId,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(user);
@@ -149,7 +148,7 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
             user,
             apiKey: null,
             Autheris.Application.Common.Quota.ScopeQueryExecutionGuard.ResolveClientIp(_clientIpResolver),
-            (lease, scopedCt) => ExecuteScopedAsync(name, rawInputs, user, tenantId, lease, scopedCt),
+            (lease, scopedCt) => ExecuteScopedAsync(name, rawInputs, user, lease, scopedCt),
             ct);
     }
 
@@ -157,7 +156,6 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
         string name,
         IReadOnlyDictionary<string, object?>? rawInputs,
         ClaimsPrincipal user,
-        TenantId tenantId,
         Autheris.Application.Common.Quota.ScopeExecutionLease lease,
         CancellationToken ct)
     {
@@ -167,13 +165,13 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
         // identity, metadata, consent and grant reads as an invisible procedure: no existence timing oracle), is audited through
         // the same writer as every denial (one awaited write, no early return) and is answered exactly like an invisible procedure (04).
         if (string.IsNullOrWhiteSpace(name) ||
-            !_registry.TryGet(tenantId, name, out var registered) ||
+            !_registry.TryGet(name, out var registered) ||
             registered == null ||
             (registered.Definition.TenantId is { } procTenant && !string.Equals(procTenant, tenantId.Value, StringComparison.OrdinalIgnoreCase)))
         {
-            await EvaluateUnknownAsync(user, tenantId, ct).ConfigureAwait(false);
-            RecordUnknownProcedureUsage(name, user, tenantId);
-            await AuditUnknownAsync(name, user, tenantId, traceId, ct).ConfigureAwait(false);
+            await EvaluateUnknownAsync(user, ct).ConfigureAwait(false);
+            RecordUnknownProcedureUsage(name, user);
+            await AuditUnknownAsync(name, user, traceId, ct).ConfigureAwait(false);
             throw new KeyNotFoundException(NotFoundMessage);
         }
 
@@ -184,10 +182,10 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
         // stage), before anything caller-controlled is looked at.
         if (definition.Mode != ProcedureMode.Read && !WriteCallAllowed(definition, user))
         {
-            await EvaluateUnknownAsync(user, tenantId, ct).ConfigureAwait(false);
+            await EvaluateUnknownAsync(user, ct).ConfigureAwait(false);
             var denyUser = user.GetUserSid() ?? new Sid("anonymous");
-            RecordProcedureUsage(definition, tenantId, denyUser, Autheris.Application.Usage.UsageOutcome.DenyAccess, 0, false);
-            await AuditAsync("PROCEDURE_DENIED", "DENY", definition, tenantId, denyUser, new { reason = "write-mode" }, traceId, ct).ConfigureAwait(false);
+            RecordProcedureUsage(definition, denyUser, Autheris.Application.Usage.UsageOutcome.DenyAccess, 0, false);
+            await AuditAsync("PROCEDURE_DENIED", "DENY", definition, denyUser, new { reason = "write-mode" }, traceId, ct).ConfigureAwait(false);
             throw new KeyNotFoundException(NotFoundMessage);
         }
 
@@ -196,11 +194,11 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
 
         // 2. Visibility (404): identity, role gate, table set and consent. Nothing caller-controlled (parameters, state) is
         // looked at before this stage has passed (no existence, health or parameter oracle).
-        var visibility = await EvaluateVisibilityAsync(registered, user, tenantId, traceId, ct).ConfigureAwait(false);
+        var visibility = await EvaluateVisibilityAsync(registered, user, traceId, ct).ConfigureAwait(false);
         if (!visibility.Visible)
         {
-            RecordProcedureUsage(definition, tenantId, userSid, Autheris.Application.Usage.UsageOutcome.DenyAccess, 0, false);
-            await AuditAsync("PROCEDURE_DENIED", "DENY", definition, tenantId, userSid, new { reason = visibility.Reason }, traceId, ct).ConfigureAwait(false);
+            RecordProcedureUsage(definition, userSid, Autheris.Application.Usage.UsageOutcome.DenyAccess, 0, false);
+            await AuditAsync("PROCEDURE_DENIED", "DENY", definition, userSid, new { reason = visibility.Reason }, traceId, ct).ConfigureAwait(false);
             throw new KeyNotFoundException(NotFoundMessage);
         }
 
@@ -212,18 +210,18 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
 
         var decisions = visibility.Decisions;
 
-        await EnforceProcedureStepUpAsync(definition.Name, rawInputs, user, tenantId, userSid, decisions, ct).ConfigureAwait(false);
+        await EnforceProcedureStepUpAsync(definition.Name, rawInputs, user, userSid, decisions, ct).ConfigureAwait(false);
 
         // 4. Concurrency lease (429), after visibility and availability; released in the single finally below.
         List<IDisposable>? leases;
         try
         {
-            leases = await AcquireLeasesAsync(decisions, user, tenantId, ct).ConfigureAwait(false);
+            leases = await AcquireLeasesAsync(decisions, user, ct).ConfigureAwait(false);
         }
         catch (GatewayThrottledException)
         {
-            RecordProcedureUsage(definition, tenantId, userSid, Autheris.Application.Usage.UsageOutcome.DenyRateLimit, 0, false);
-            await AuditAsync("PROCEDURE_THROTTLED", "DENY", definition, tenantId, userSid, new { reason = "concurrency" }, traceId, ct).ConfigureAwait(false);
+            RecordProcedureUsage(definition, userSid, Autheris.Application.Usage.UsageOutcome.DenyRateLimit, 0, false);
+            await AuditAsync("PROCEDURE_THROTTLED", "DENY", definition, userSid, new { reason = "concurrency" }, traceId, ct).ConfigureAwait(false);
             throw;
         }
 
@@ -246,13 +244,12 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
 
             // 6. Call (security context goes into the read-only SESSION_CONTEXT)
             var context = new ProcedureSecurityContext(
-                tenantId.Value,
                 userSid.Value,
                 user.FindFirst("purpose")?.Value ?? user.FindFirst("purpose_id")?.Value);
 
             if (definition.Mode == ProcedureMode.Write)
             {
-                return await ExecuteWriteProductAsync(definition, values, visibility, context, tenantId, userSid, traceId, sw, ct).ConfigureAwait(false);
+                return await ExecuteWriteProductAsync(definition, values, visibility, context, userSid, traceId, sw, ct).ConfigureAwait(false);
             }
 
             // 6a. Row budget, decided before the invoke from the visibility decisions: a scoped call scans up
@@ -276,9 +273,9 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
                 // D-7: resolve the operator-declared entry; the audit carries the mapped code only (never the message).
                 var mapped = definition.ErrorCodes.FirstOrDefault(e =>
                     (e.Number is not null && e.Number == bex.ErrorNumber) || (e.SqlState is not null && e.SqlState == bex.SqlState));
-                RecordProcedureUsage(definition, tenantId, userSid, Autheris.Application.Usage.UsageOutcome.DenyOther, 0, false);
+                RecordProcedureUsage(definition, userSid, Autheris.Application.Usage.UsageOutcome.DenyOther, 0, false);
                 await AuditAsync(
-                    "PROCEDURE_REJECTED", "DENY", definition, tenantId, userSid,
+                    "PROCEDURE_REJECTED", "DENY", definition, userSid,
                     new { reason = "business-error", number = bex.ErrorNumber, sqlState = bex.SqlState, mappedCode = mapped?.Code }, traceId, ct).ConfigureAwait(false);
                 throw new ProcedureBusinessException(bex.ErrorNumber, bex.SqlState, traceId, mapped?.Code, mapped?.Message);
             }
@@ -288,8 +285,8 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
                 _logger?.LogError(
                     "Stored procedure endpoint '{Procedure}' failed with {ExceptionType} (number {Number}, trace {TraceId}).",
                     definition.ProcedureName, dbx.GetType().Name, DbErrorNumber(dbx), traceId);
-                RecordProcedureUsage(definition, tenantId, userSid, Autheris.Application.Usage.UsageOutcome.Error, 0, false);
-                await AuditAsync("PROCEDURE_FAILED", "DENY", definition, tenantId, userSid, new { reason = dbx.GetType().Name }, traceId, ct).ConfigureAwait(false);
+                RecordProcedureUsage(definition, userSid, Autheris.Application.Usage.UsageOutcome.Error, 0, false);
+                await AuditAsync("PROCEDURE_FAILED", "DENY", definition, userSid, new { reason = dbx.GetType().Name }, traceId, ct).ConfigureAwait(false);
                 throw;
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -298,8 +295,8 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
                 _logger?.LogError(
                     "Stored procedure endpoint '{Procedure}' failed with {ExceptionType} (trace {TraceId}).",
                     definition.ProcedureName, ex.GetType().Name, traceId);
-                RecordProcedureUsage(definition, tenantId, userSid, Autheris.Application.Usage.UsageOutcome.Error, 0, false);
-                await AuditAsync("PROCEDURE_FAILED", "DENY", definition, tenantId, userSid, new { reason = ex.GetType().Name }, traceId, ct).ConfigureAwait(false);
+                RecordProcedureUsage(definition, userSid, Autheris.Application.Usage.UsageOutcome.Error, 0, false);
+                await AuditAsync("PROCEDURE_FAILED", "DENY", definition, userSid, new { reason = ex.GetType().Name }, traceId, ct).ConfigureAwait(false);
                 throw;
             }
 
@@ -310,7 +307,7 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
             bool scanCapReached = scoped && raw.MoreRowsAvailable;
             if (scoped)
             {
-                var scopedRaw = await ApplyRowScopeAsync(definition, raw, resultDecision.Decision, resultDecision.Meta, registered.Validation.ResultColumnSources, context, tenantId, userSid, traceId, ct).ConfigureAwait(false);
+                var scopedRaw = await ApplyRowScopeAsync(definition, raw, resultDecision.Decision, resultDecision.Meta, registered.Validation.ResultColumnSources, context, userSid, traceId, ct).ConfigureAwait(false);
                 rowsRemovedByScope = raw.Rows.Count - scopedRaw.Rows.Count;
                 // 'truncated' may be true when the scan cap was hit with few (or no) in-scope rows. Accepted by
                 // a coarse signal only, it reveals nothing about which rows exist.
@@ -322,15 +319,14 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
 
             // 7. Result-set governance (deny / mask / drop unknown columns)
             var governed = IsProduct(definition)
-                ? GovernProductResult(definition, raw, decisions, tenantId)
-                : GovernResult(definition, raw, decisions, registered.Validation.ResultColumnSources, tenantId);
+                ? GovernProductResult(definition, raw, decisions)
+                : GovernResult(definition, raw, decisions, registered.Validation.ResultColumnSources);
 
             // 8. Synchronous audit BEFORE data leaves the gateway (fail-closed: an audit failure aborts the response)
             await AuditAsync(
                 "PROCEDURE_EXECUTE",
                 "ALLOW",
                 definition,
-                tenantId,
                 userSid,
                 new
                 {
@@ -354,7 +350,6 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
 
             RecordProcedureUsage(
                 definition,
-                tenantId,
                 userSid,
                 Autheris.Application.Usage.UsageOutcome.Allow,
                 governed.Rows.Count,
@@ -377,13 +372,12 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
         }
     }
 
-    public Task<bool> IsVisibleAsync(RegisteredProcedure procedure, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) =>
-        IsVisibleAsync(procedure, user, tenantId, knownTables: null, ct);
+    public Task<bool> IsVisibleAsync(RegisteredProcedure procedure, ClaimsPrincipal user, CancellationToken ct = default) =>
+        IsVisibleAsync(procedure, user, knownTables: null, ct);
 
     public async Task<bool> IsVisibleAsync(
         RegisteredProcedure procedure,
         ClaimsPrincipal user,
-        TenantId tenantId,
         IReadOnlyDictionary<TableIdentifier, TableMetadata>? knownTables,
         CancellationToken ct = default)
     {
@@ -392,11 +386,11 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
         if (procedure.State != ProcedureState.Active)
         {
             // Not visible, at the cost of an invisible procedure (no state or existence timing oracle).
-            await EvaluateUnknownAsync(user, tenantId, knownTables, ct).ConfigureAwait(false);
+            await EvaluateUnknownAsync(user, knownTables, ct).ConfigureAwait(false);
             return false;
         }
 
-        var visibility = await EvaluateVisibilityAsync(procedure, user, tenantId, traceId: null, ct, knownTables).ConfigureAwait(false);
+        var visibility = await EvaluateVisibilityAsync(procedure, user, traceId: null, ct, knownTables).ConfigureAwait(false);
         return visibility.Visible;
     }
 
@@ -407,7 +401,6 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
     internal async Task<ProcedureVisibility> EvaluateVisibilityAsync(
         RegisteredProcedure registered,
         ClaimsPrincipal user,
-        TenantId tenantId,
         string? traceId,
         CancellationToken ct,
         IReadOnlyDictionary<TableIdentifier, TableMetadata>? knownTables = null)
@@ -430,7 +423,7 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
 
             if (IsProduct(definition))
             {
-                return await EvaluateProductVisibilityAsync(definition, user, userSid, tenantId, consentBypassed, ct, knownTables).ConfigureAwait(false);
+                return await EvaluateProductVisibilityAsync(definition, user, userSid, consentBypassed, ct, knownTables).ConfigureAwait(false);
             }
 
             // Table set: one definition shared with the AI guardrail. Zero tables is never visible (nothing could be consent-checked).
@@ -446,7 +439,7 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
                 // A consent row filter on the result table is enforced after the call by a key match (RowScopeKey);
                 // on every other table it cannot be enforced and denies the call.
                 bool allowRowFilter = definition.RowScopeKey.Count > 0 && _rowScope != null && IsResultTable(definition, key);
-                var evaluated = await EvaluateTableAsync(definition.CatalogDomain, key, user, userSid, tenantId, consentBypassed, allowRowFilter, ct, knownTables).ConfigureAwait(false);
+                var evaluated = await EvaluateTableAsync(definition.CatalogDomain, key, user, userSid, consentBypassed, allowRowFilter, ct, knownTables).ConfigureAwait(false);
                 if (evaluated == null)
                 {
                     return ProcedureVisibility.Hidden("consent");
@@ -467,7 +460,7 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
         }
     }
 
-    private async Task AuditUnknownAsync(string? name, ClaimsPrincipal user, TenantId tenantId, string traceId, CancellationToken ct)
+    private async Task AuditUnknownAsync(string? name, ClaimsPrincipal user, string traceId, CancellationToken ct)
     {
         // only authenticated callers, rate limited per tenant and SID; anonymous (bypass) callers are not audited.
         var sid = user.GetUserSid();
@@ -476,7 +469,7 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
             return;
         }
 
-        if (!_denialAuditLimiter.TryAcquire(tenantId.Value, sid.Value.Value))
+        if (!_denialAuditLimiter.TryAcquire(sid.Value.Value))
         {
             long dropped = _denialAuditLimiter.Dropped;
             if (dropped == 1 || dropped % 100 == 0)
@@ -488,7 +481,7 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
         }
 
         string target = name != null && TargetNameRegex.IsMatch(name) ? name : InvalidTargetMarker;
-        await AuditAsync("PROCEDURE_DENIED", "DENY", target, tenantId, sid.Value, new { reason = "unknown" }, traceId, ct).ConfigureAwait(false);
+        await AuditAsync("PROCEDURE_DENIED", "DENY", target, sid.Value, new { reason = "unknown" }, traceId, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -496,7 +489,7 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
     /// the SQL path (so both share one budget). A partial acquisition is rolled back. Limit greater than zero without a gate
     /// fails closed.
     /// </summary>
-    private async ValueTask<List<IDisposable>?> AcquireLeasesAsync(Dictionary<string, TableDecision> decisions, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct)
+    private async ValueTask<List<IDisposable>?> AcquireLeasesAsync(Dictionary<string, TableDecision> decisions, ClaimsPrincipal user, CancellationToken ct)
     {
         int max = _options.Value.DataSources?.MaxConcurrentReadsPerUserAndTable ?? 0;
         if (max <= 0)
@@ -710,7 +703,6 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
         string tableKey,
         ClaimsPrincipal user,
         Sid userSid,
-        TenantId tenantId,
         bool consentBypassed,
         bool allowRowFilter,
         CancellationToken ct,
@@ -722,14 +714,13 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
             return Task.FromResult<TableDecision?>(null);
         }
 
-        return EvaluateTableAsync(tableId, user, userSid, tenantId, consentBypassed, allowRowFilter, ct, knownTables);
+        return EvaluateTableAsync(tableId, user, userSid, consentBypassed, allowRowFilter, ct, knownTables);
     }
 
     internal async Task<TableDecision?> EvaluateTableAsync(
         TableIdentifier tableId,
         ClaimsPrincipal user,
         Sid userSid,
-        TenantId tenantId,
         bool consentBypassed,
         bool allowRowFilter,
         CancellationToken ct,
@@ -769,7 +760,7 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
 
         // Architecture 1: the shared access decision of the decision point. Row filters cannot be pushed into a procedure:
         // they deny the call unless the result table's filter is enforced by the row scope after the call.
-        var secContext = Autheris.Domain.Security.SecurityPrincipalContext.FromPrincipal(user, tenantId, clientIp: ResolveClientIp(user));
+        var secContext = Autheris.Domain.Security.SecurityPrincipalContext.FromPrincipal(user, clientIp: ResolveClientIp(user));
         var req = new Autheris.Application.Policy.Pdp.AccessRequest(
             secContext,
             meta,
@@ -880,7 +871,6 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
         TableMetadata meta,
         IReadOnlyDictionary<string, ResultColumnSource>? resultColumnSources,
         ProcedureSecurityContext security,
-        TenantId tenantId,
         Sid userSid,
         string traceId,
         CancellationToken ct)
@@ -901,7 +891,7 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
 
         if (!usable)
         {
-            await AuditAsync("PROCEDURE_DENIED", "DENY", definition, tenantId, userSid, new { reason = "row-scope-key" }, traceId, ct).ConfigureAwait(false);
+            await AuditAsync("PROCEDURE_DENIED", "DENY", definition, userSid, new { reason = "row-scope-key" }, traceId, ct).ConfigureAwait(false);
             throw new ProcedureUnavailableException(UnavailableMessage);
         }
 
@@ -918,7 +908,7 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
             _logger?.LogError(
                 "Row scope lookup for procedure endpoint '{Endpoint}' failed with {ExceptionType} (trace {TraceId}).",
                 definition.Name, ex.GetType().Name, traceId);
-            await AuditAsync("PROCEDURE_FAILED", "DENY", definition, tenantId, userSid, new { reason = "row-scope-" + ex.GetType().Name }, traceId, ct).ConfigureAwait(false);
+            await AuditAsync("PROCEDURE_FAILED", "DENY", definition, userSid, new { reason = "row-scope-" + ex.GetType().Name }, traceId, ct).ConfigureAwait(false);
             throw new ProcedureUnavailableException(UnavailableMessage);
         }
 
@@ -951,18 +941,16 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
         string eventType,
         string decision,
         ProcedureDefinition definition,
-        TenantId tenantId,
         Sid actor,
         object details,
         string traceId,
         CancellationToken ct) =>
-        AuditAsync(eventType, decision, definition.ProcedureName, tenantId, actor, details, traceId, ct);
+        AuditAsync(eventType, decision, definition.ProcedureName, actor, details, traceId, ct);
 
     private async Task AuditAsync(
         string eventType,
         string decision,
         string target,
-        TenantId tenantId,
         Sid actor,
         object details,
         string traceId,
@@ -972,7 +960,6 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
             _auditWriter,
             Autheris.Application.Policy.GovernedQueryStages.BuildEntry(
                 eventType,
-                tenantId,
                 actor,
                 target,
                 allowed: string.Equals(decision, "ALLOW", StringComparison.Ordinal),
@@ -988,10 +975,10 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
     /// where <c>TableAccessPolicy</c> is not used.
     /// </summary>
     private async Task<TableAccessDecision> WithVirtualFiltersAsync(
-        TableAccessDecision decision, ClaimsPrincipal user, Sid userSid, TenantId tenantId, TableMetadata meta, CancellationToken ct)
+        TableAccessDecision decision, ClaimsPrincipal user, Sid userSid, TableMetadata meta, CancellationToken ct)
     {
         var mandatory = await (_mandatoryFilters ?? Autheris.Application.VirtualFilters.NullMandatoryRowFilterResolver.Instance).ResolveAsync(
-            new Autheris.Application.VirtualFilters.MandatoryFilterQuery(userSid, user.GetGroupSids(), user.GetUserRoles(), tenantId, meta, FilterObjectKinds.ProcedureResult),
+            new Autheris.Application.VirtualFilters.MandatoryFilterQuery(userSid, user.GetGroupSids(), user.GetUserRoles(), meta, FilterObjectKinds.ProcedureResult),
             ct).ConfigureAwait(false);
         if (mandatory.IsDenied)
         {

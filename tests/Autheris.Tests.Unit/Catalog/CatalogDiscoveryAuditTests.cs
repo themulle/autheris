@@ -26,7 +26,7 @@ public sealed class CatalogDiscoveryAuditTests
             Substitute.For<ITableMetadataRepository>(), writer, Options.Create(new GatewayOptions()), openApiIngestionService: ingestion);
         var request = new DatasourceRegistrationRequest("crane", "telemetry", SpecContent: "{}", BaseUrl: "https://api.example.test");
 
-        await Should.ThrowAsync<AuditUnavailableException>(() => service.RegisterDatasourceAsync(request, new RequestContext(new TenantId("tenant-a"), new Sid("user:admin"), Roles: ["GovernanceAdmin"])));
+        await Should.ThrowAsync<AuditUnavailableException>(() => service.RegisterDatasourceAsync(request, new RequestContext(new Sid("user:admin"), Roles: ["GovernanceAdmin"])));
 
         await ingestion.DidNotReceiveWithAnyArgs().IngestOpenApiJsonAsync(default!, default!, default, default, default, default);
     }

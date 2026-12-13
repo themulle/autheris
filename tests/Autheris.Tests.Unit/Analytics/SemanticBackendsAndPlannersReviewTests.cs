@@ -26,7 +26,6 @@ using Xunit;
 
 public sealed class SemanticBackendsAndPlannersReviewTests
 {
-    private static readonly TenantId DefaultTenant = new("tenant-review");
 
     private static ClaimsPrincipal MakeCaller(string sid = "S-1-5-21-REVIEW-1") =>
         new(new ClaimsIdentity(
@@ -135,8 +134,8 @@ public sealed class SemanticBackendsAndPlannersReviewTests
             Joins = [new SemanticModelJoin("orders", "customers", "customer_id", "customer_id", "customer_id", "LEFT")]
         };
 
-        var singleRes = await backend.ExecuteAsync(MakeCaller(), DefaultTenant, singlePlan);
-        var joinedRes = await backend.ExecuteAsync(MakeCaller(), DefaultTenant, joinedPlan);
+        var singleRes = await backend.ExecuteAsync(MakeCaller(), singlePlan);
+        var joinedRes = await backend.ExecuteAsync(MakeCaller(), joinedPlan);
 
         sqlService.CapturedSqls.Count.ShouldBe(2);
         sqlService.CapturedSqls[0].ShouldContain("DATE_TRUNC('month', m0.\"order_dt\")");
@@ -147,7 +146,7 @@ public sealed class SemanticBackendsAndPlannersReviewTests
         // Also verify single-model aggregation rewrite applies DATE_TRUNC('month', order_dt) while keeping physical ReferencedColumns.
         var capturingAgg = new CapturingAggregationService();
         var aggBackend = new SqlEngineSemanticBackend(capturingAgg, sqlService: null, analyticsOptions: noMinOpts);
-        await aggBackend.ExecuteAsync(MakeCaller(), DefaultTenant, singlePlan);
+        await aggBackend.ExecuteAsync(MakeCaller(), singlePlan);
 
         capturingAgg.LastQuery.ShouldNotBeNull();
         capturingAgg.LastQuery!.Where!.SqlPredicate.ShouldContain("DATE_TRUNC('month', order_dt)");
@@ -222,7 +221,7 @@ public sealed class SemanticBackendsAndPlannersReviewTests
         // 1. Single-model aggregation path rewrites ReferencedColumns & ConstrainedColumns to real physical columns (not lower(secret_name)) and fails closed.
         var capturingAgg = new CapturingAggregationService();
         var aggBackendNoSql = new SqlEngineSemanticBackend(capturingAgg, sqlService: null);
-        await aggBackendNoSql.ExecuteAsync(MakeCaller(), DefaultTenant, planMasked);
+        await aggBackendNoSql.ExecuteAsync(MakeCaller(), planMasked);
 
         var rewrittenWhere = capturingAgg.LastQuery!.Where!;
         rewrittenWhere.ReferencedColumns.ShouldContain("secret_name");
@@ -240,23 +239,23 @@ public sealed class SemanticBackendsAndPlannersReviewTests
         var backendWithRealAgg = new SqlEngineSemanticBackend(realAgg, sqlService: null);
 
         await Should.ThrowAsync<MaskedAggregationException>(() =>
-            backendWithRealAgg.ExecuteAsync(MakeCaller(), DefaultTenant, planMasked));
+            backendWithRealAgg.ExecuteAsync(MakeCaller(), planMasked));
 
         var planDenied = planMasked with
         {
             TableDecisions = new Dictionary<string, TableAccessDecision>(StringComparer.OrdinalIgnoreCase) { ["orders"] = deniedDecision }
         };
         await Should.ThrowAsync<AggregationColumnUnavailableException>(() =>
-            backendWithRealAgg.ExecuteAsync(MakeCaller(), DefaultTenant, planDenied));
+            backendWithRealAgg.ExecuteAsync(MakeCaller(), planDenied));
 
         // 3. SQL expression path also routes expression-backed Where and fails closed before SQL execution.
         var sqlExec = new RecordingSqlService(_ => throw new InvalidOperationException("SQL execution must not run."));
         var sqlBackend = new SqlEngineSemanticBackend(new ThrowingAggregationService(), sqlExec);
 
         await Should.ThrowAsync<MaskedAggregationException>(() =>
-            sqlBackend.ExecuteAsync(MakeCaller(), DefaultTenant, planMasked));
+            sqlBackend.ExecuteAsync(MakeCaller(), planMasked));
         await Should.ThrowAsync<AggregationColumnUnavailableException>(() =>
-            sqlBackend.ExecuteAsync(MakeCaller(), DefaultTenant, planDenied));
+            sqlBackend.ExecuteAsync(MakeCaller(), planDenied));
         sqlExec.CapturedSqls.ShouldBeEmpty();
     }
 
@@ -420,7 +419,7 @@ public sealed class SemanticBackendsAndPlannersReviewTests
 
         var noMinOpts = Options.Create(new AnalyticsOptions { Privacy = new AnalyticsPrivacyOptions { DefaultMinGroupSize = 1 } });
         var backend = new SqlEngineSemanticBackend(new ThrowingAggregationService(), sqlService, analyticsOptions: noMinOpts);
-        var backendResult = await backend.ExecuteAsync(MakeCaller(), DefaultTenant, plan);
+        var backendResult = await backend.ExecuteAsync(MakeCaller(), plan);
 
         sqlService.CapturedSqls.Count.ShouldBe(2);
         sqlService.CapturedSqls.ShouldAllBe(sql =>
@@ -628,7 +627,7 @@ public sealed class SemanticBackendsAndPlannersReviewTests
             HasMetricScopedConsent: false,
             ManifestVersion: "2.0");
 
-        var result = await backend.ExecuteAsync(MakeCaller(), DefaultTenant, plan);
+        var result = await backend.ExecuteAsync(MakeCaller(), plan);
 
         result.Metadata.Suppressed.ShouldBeTrue();
         result.Groups.ShouldHaveSingleItem().GroupKey["region"].ShouldBe("EU");
@@ -663,13 +662,13 @@ public sealed class SemanticBackendsAndPlannersReviewTests
     {
         public List<string> CapturedSqls { get; } = [];
 
-        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default)
+        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, CancellationToken ct = default)
         {
             CapturedSqls.Add(request.Sql);
             return Task.FromResult(responder(request.Sql));
         }
 
-        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) => Task.CompletedTask;
+        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, CancellationToken ct = default) => Task.CompletedTask;
     }
 
     private sealed class CapturingAggregationService : IGovernedAggregationService

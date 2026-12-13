@@ -77,8 +77,7 @@ public sealed class WebSocketReadOnlyMutationSecurityTests
                 principal?.FindFirst("sub")?.Value ?? "user-1",
                 isAppOnly ? SubjectType.ServicePrincipal : SubjectType.User,
                 IdentityProviderType.EntraId,
-                "user@example.com",
-                Autheris.Tests.Common.TestTenants.Default);
+                "user@example.com");
         });
 
         var validator = new JwtSocketTokenValidator(

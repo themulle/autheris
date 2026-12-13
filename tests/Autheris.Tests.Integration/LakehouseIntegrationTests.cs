@@ -251,7 +251,6 @@ public class LakehouseIntegrationTests : IClassFixture<LakehouseIntegrationTests
                 }
             },
             RequestedFields: ["orderId", "customerEmail", "iban", "healthData", "secretInternalNotes", "tenantId", "orderDate"],
-            Tenant: new TenantId("tenant-lake-a"),
             Limit: 10
         );
 

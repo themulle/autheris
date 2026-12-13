@@ -27,7 +27,6 @@ public sealed class ExternalDecisionGuardTests
 {
     private const string Secret = "shared-evidence-secret";
     private const string ClientId = "client-snow";
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly Guid SystemId = Guid.Parse("11111111-2222-3333-4444-555555555555");
     private static readonly DateTimeOffset Now = new(2026, 11, 22, 12, 0, 0, TimeSpan.Zero);
 
@@ -39,13 +38,12 @@ public sealed class ExternalDecisionGuardTests
         new(resolver ? new FixedResolver() : null, protector, replayStore ? new MemoryReplayStore() : null, new FakeTimeProvider(Now), allowPlaintext);
 
     private static ExternalWorkflowSystem System(
-        string tenant = "tenant-a", bool enabled = true, string? secret = Secret, string clientId = ClientId) =>
-        new(SystemId, tenant, "ServiceNow", clientId, "https://snow.local/cb", secret ?? string.Empty, enabled, "admin", Now, null);
+bool enabled = true, string? secret = Secret, string clientId = ClientId) =>
+        new(SystemId, "ServiceNow", clientId, "https://snow.local/cb", secret ?? string.Empty, enabled, "admin", Now, null);
 
     private static ConsentRequest Request(ConsentWorkflowMode mode = ConsentWorkflowMode.External, string reference = "CHG-001", Guid? id = null) => new()
     {
         Id = id ?? Guid.Parse("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"),
-        TenantId = TenantA,
         TableIdentifier = new TableIdentifier("sales", "dbo", "orders"),
         RequesterSid = new Sid("user:requester"),
         RequestedGranteeType = GranteeType.User,
@@ -113,7 +111,7 @@ public sealed class ExternalDecisionGuardTests
 
         (await FailsAsync(Guard(), envelope, request, Route(), System(enabled: false))).ErrorCode.ShouldBe(ConsentDecisionErrorCodes.ExternalSystemNotAuthorized);
         (await FailsAsync(Guard(), envelope, request, Route(), null)).ErrorCode.ShouldBe(ConsentDecisionErrorCodes.ExternalSystemNotAuthorized);
-        (await FailsAsync(Guard(), envelope, request, Route(), System(tenant: "tenant-b"))).ErrorCode.ShouldBe(ConsentDecisionErrorCodes.ExternalSystemNotAuthorized);
+        (await FailsAsync(Guard(), envelope, request, Route(), System())).ErrorCode.ShouldBe(ConsentDecisionErrorCodes.ExternalSystemNotAuthorized);
     }
 
     [Fact]
@@ -226,15 +224,13 @@ public sealed class ExternalDecisionGuardTests
 
     private sealed class FixedResolver : IExternalApproverResolver
     {
-        public Task<SecurityPrincipalContext?> ResolveAsync(TenantId tenant, AssertedApprover asserted, CancellationToken ct = default) =>
+        public Task<SecurityPrincipalContext?> ResolveAsync(AssertedApprover asserted, CancellationToken ct = default) =>
             Task.FromResult<SecurityPrincipalContext?>(new SecurityPrincipalContext
             {
                 UserSid = new Sid("user:alice"),
-                TenantId = tenant,
                 GroupSids = new HashSet<Sid>(),
                 GroupResolutionStatus = GroupResolutionStatus.Complete,
                 TenantRoles = new HashSet<string>(),
-                ClusterRoles = new HashSet<string>(),
                 AuthenticationScheme = "ExternalWorkflow",
                 Principal = new ClaimsPrincipal(new ClaimsIdentity(
                     [new Claim(ClaimTypes.PrimarySid, "user:alice"), new Claim("tenant_id", tenant.Value)], "ExternalWorkflow"))

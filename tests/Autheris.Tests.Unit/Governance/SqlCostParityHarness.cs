@@ -112,7 +112,6 @@ internal sealed class SqlCostParityHarness
             await Governed.ExecuteGovernedQueryAsync(
                 new GovernedSqlQueryRequest(sql, DataSourceName: SqlCompileParityHarness.DataSource, Transport: SqlTransports.WebSql, Page: page),
                 user,
-                user.GetTenantId(),
                 (_, _) => Task.CompletedTask,
                 CancellationToken.None);
         }

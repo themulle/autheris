@@ -83,7 +83,6 @@ public sealed class SqlTableReadExecutorIntegrationTests
             RequestedFields: ["id", "email"],
             Limit: 10,
             Offset: 0,
-            Tenant: new TenantId("t1"),
             Items: new Dictionary<string, object?> { [TableQueryItems.CountTotal] = true });
 
         var rows = await executor.ExecuteAsync(context);

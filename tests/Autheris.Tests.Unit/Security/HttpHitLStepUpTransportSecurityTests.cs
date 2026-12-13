@@ -156,7 +156,7 @@ public sealed class HttpHitLStepUpTransportSecurityTests
             var service = fx.CreateDataQueryService(ticketContext);
             var envelope = await service.ExecuteQueryAsync(
                 new DatasetQueryRequest(HitLHttpTestFixture.SecretTable, ["id", "salary"], null, null, 10, 0, "mcp"),
-                new RequestContext(fx.AgentAlice, new TenantId("default")),
+                new RequestContext(fx.AgentAlice),
                 cancellationToken);
             return JsonSerializer.Serialize(new { count = envelope.Data.Count });
         }
@@ -182,12 +182,12 @@ public sealed class HttpHitLStepUpTransportSecurityTests
             protectionProvider: fx.ProtectionProvider,
             stepUpEnforcer: fx.CreateEnforcer(ticketContext));
         var now = fx.TimeProvider.GetUtcNow();
-        var session = new McpSessionContext("sess-1", "sp-agent", "default", now, now, UserSid: "agent-alice");
+        var session = new McpSessionContext("sess-1", "sp-agent", now, now, UserSid: "agent-alice");
 
         var blocked = await guardrail.ExecuteToolWithGuardrailAsync(new McpToolCallRequest("query_salaries", "{}"), session);
         blocked.IsSuccess.ShouldBeFalse();
         executor.CallCount.ShouldBe(0);
-        var pending = fx.ApprovalService.GetPendingTickets(null);
+        var pending = fx.ApprovalService.GetPendingTickets();
         pending.Count.ShouldBe(1);
         var ticketId = pending[0].ApprovalId;
         (await fx.ApproveAsync(ticketId, Approver)).IsApproved.ShouldBeTrue();
@@ -198,18 +198,18 @@ public sealed class HttpHitLStepUpTransportSecurityTests
         result.IsSuccess.ShouldBeTrue(result.ContentJson);
         executor.CallCount.ShouldBe(1);
         fx.PendingChallengeCount.ShouldBe(0);
-        (await fx.ApprovalService.FindApprovedTicketAsync("query_salaries", "default", "agent-alice", HitLHttpTestFixture.SecretTable, null)).ShouldBeNull();
+        (await fx.ApprovalService.FindApprovedTicketAsync("query_salaries", "agent-alice", HitLHttpTestFixture.SecretTable, null)).ShouldBeNull();
     }
 
     [Fact]
     public void TicketContext_ScopeKey_IsCaseInsensitiveForTenantAndOrdinalForSubject()
     {
         var ctx = new HitLStepUpTicketContext();
-        ctx.MarkSatisfiedInScope("Default", " agent-alice ", HitLHttpTestFixture.SecretTable);
+        ctx.MarkSatisfiedInScope(" agent-alice ", HitLHttpTestFixture.SecretTable);
 
-        ctx.IsSatisfiedInScope("default", "agent-alice", HitLHttpTestFixture.SecretTable).ShouldBeTrue();
-        ctx.IsSatisfiedInScope("default", "Agent-Alice", HitLHttpTestFixture.SecretTable).ShouldBeFalse();
-        ctx.IsSatisfiedInScope("default", "agent-alice", HitLHttpTestFixture.SecondSecretTable).ShouldBeFalse();
-        ctx.IsSatisfiedInScope("other", "agent-alice", HitLHttpTestFixture.SecretTable).ShouldBeFalse();
+        ctx.IsSatisfiedInScope("agent-alice", HitLHttpTestFixture.SecretTable).ShouldBeTrue();
+        ctx.IsSatisfiedInScope("Agent-Alice", HitLHttpTestFixture.SecretTable).ShouldBeFalse();
+        ctx.IsSatisfiedInScope("agent-alice", HitLHttpTestFixture.SecondSecretTable).ShouldBeFalse();
+        ctx.IsSatisfiedInScope("agent-alice", HitLHttpTestFixture.SecretTable).ShouldBeFalse();
     }
 }

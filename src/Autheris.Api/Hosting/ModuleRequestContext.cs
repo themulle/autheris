@@ -19,7 +19,6 @@ using Microsoft.AspNetCore.Http;
 /// </summary>
 public sealed class ModuleRequestContext : IModuleRequestContext
 {
-    public TenantId GetRequestTenant(HttpContext context) => EndpointSecurity.GetRequestTenant(context);
 
     public SecurityPrincipalContext GetSecurityContext(HttpContext context) => EndpointSecurity.GetSecurityContext(context);
 

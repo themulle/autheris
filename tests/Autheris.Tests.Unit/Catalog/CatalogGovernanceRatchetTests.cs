@@ -85,7 +85,6 @@ public sealed class CatalogGovernanceRatchetTests
     private static TableMetadata FullyPopulatedExisting(TableIdentifier id) => new()
     { ColumnClassifications = TableMetadataClassificationTestExtensions.PiiFor("a"),
         Identifier = id,
-        OwnerTenantId = "tenant-a",
         Table = new Table
         {
             Id = Guid.NewGuid(),
@@ -349,7 +348,6 @@ public sealed class CatalogGovernanceRatchetTests
         var incoming = new TableMetadata
         {
             Identifier = id,
-            OwnerTenantId = "tenant-other",
             DeletedKeyPolicy = DeletedKeyPolicy.KnownKeysOnly,
             Table = new Table { SourceName = "d", SchemaName = "s", TableName = "t" },
             Columns = [new TableColumn { ColumnName = "a" }]

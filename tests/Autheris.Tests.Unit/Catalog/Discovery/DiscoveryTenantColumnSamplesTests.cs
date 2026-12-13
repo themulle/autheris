@@ -36,7 +36,7 @@ public sealed class DiscoveryTenantColumnSamplesTests
     public async Task Allowed_caller_of_other_tenant_gets_no_samples_of_shared_tenant_table()
     {
         var (service, discovery, audit, table) = Create(Allowed, ArtifactProvenance.Upload, withTenantColumn: true);
-        var user = DiscoveryTestBuilder.User("S-USER-B", "tenant-b");
+        var user = DiscoveryTestBuilder.User("S-USER-B");
 
         var res = await service.GetSamplesAsync(user, table.Identifier.ToString());
 
@@ -47,7 +47,7 @@ public sealed class DiscoveryTenantColumnSamplesTests
         JsonSerializer.Serialize(res.Payload).ShouldNotContain(CanaryTenantA, Case.Sensitive);
         audit.Entries.ShouldNotContain(e => e.EventType == AuditEventTypes.MetadataSampleRead);
 
-        var obj = await discovery.GetAsync(table.Identifier, DiscoveryTestBuilder.Caller(user, new TenantId("tenant-b")));
+        var obj = await discovery.GetAsync(table.Identifier, DiscoveryTestBuilder.Caller(user));
         obj.ShouldNotBeNull();
         obj!.SamplesAvailable.ShouldBeFalse();
     }
@@ -56,9 +56,9 @@ public sealed class DiscoveryTenantColumnSamplesTests
     public async Task Allowed_caller_of_other_tenant_gets_no_row_count_or_value_statistics()
     {
         var (_, discovery, _, table) = Create(Allowed, ArtifactProvenance.Upload, withTenantColumn: true);
-        var user = DiscoveryTestBuilder.User("S-USER-B", "tenant-b");
+        var user = DiscoveryTestBuilder.User("S-USER-B");
 
-        var obj = await discovery.GetAsync(table.Identifier, DiscoveryTestBuilder.Caller(user, new TenantId("tenant-b")));
+        var obj = await discovery.GetAsync(table.Identifier, DiscoveryTestBuilder.Caller(user));
 
         obj.ShouldNotBeNull();
         obj!.Statistics?.ApproxRowCount.ShouldBeNull();
@@ -84,7 +84,7 @@ public sealed class DiscoveryTenantColumnSamplesTests
         // The configuration probe sees no row restriction; the tenant column alone withholds the preview.
         var (service, discovery, audit, table) = Create(
             id => TableAccessDecision.Denied(id, "No consent."), ArtifactProvenance.Import, withTenantColumn: true, probe: new StaticRowRestrictionProbe(false));
-        var user = DiscoveryTestBuilder.User("S-USER-B", "tenant-b");
+        var user = DiscoveryTestBuilder.User("S-USER-B");
 
         var res = await service.GetSamplesAsync(user, table.Identifier.ToString());
 
@@ -93,7 +93,7 @@ public sealed class DiscoveryTenantColumnSamplesTests
         JsonSerializer.Serialize(res.Payload).ShouldNotContain(CanaryTenantA, Case.Sensitive);
         audit.Entries.ShouldNotContain(e => e.EventType == AuditEventTypes.MetadataSampleRead);
 
-        var obj = await discovery.GetAsync(table.Identifier, DiscoveryTestBuilder.Caller(user, new TenantId("tenant-b")));
+        var obj = await discovery.GetAsync(table.Identifier, DiscoveryTestBuilder.Caller(user));
         obj!.SamplesAvailable.ShouldBeFalse();
     }
 
@@ -102,7 +102,7 @@ public sealed class DiscoveryTenantColumnSamplesTests
     {
         var (service, _, _, table) = Create(Allowed, ArtifactProvenance.Import, withTenantColumn: true, probe: new StaticRowRestrictionProbe(false));
 
-        var res = await service.GetSamplesAsync(DiscoveryTestBuilder.User("S-USER-B", "tenant-b"), table.Identifier.ToString());
+        var res = await service.GetSamplesAsync(DiscoveryTestBuilder.User("S-USER-B"), table.Identifier.ToString());
 
         res.Payload!.Available.ShouldBeFalse();
         JsonSerializer.Serialize(res.Payload).ShouldNotContain(CanaryTenantA, Case.Sensitive);
@@ -114,7 +114,7 @@ public sealed class DiscoveryTenantColumnSamplesTests
         // Stored artifacts are not tenant filtered, so even a caller of the tenant that uploaded them reads only part of the rows through SQL.
         var (service, _, _, table) = Create(Allowed, ArtifactProvenance.Upload, withTenantColumn: true);
 
-        var res = await service.GetSamplesAsync(DiscoveryTestBuilder.User("S-USER-A", "tenant-a"), table.Identifier.ToString());
+        var res = await service.GetSamplesAsync(DiscoveryTestBuilder.User("S-USER-A"), table.Identifier.ToString());
 
         res.Payload!.Available.ShouldBeFalse();
     }
@@ -132,12 +132,12 @@ public sealed class DiscoveryTenantColumnSamplesTests
     public async Task Table_without_tenant_column_keeps_samples_and_statistics()
     {
         var (service, discovery, _, table) = Create(Allowed, ArtifactProvenance.Upload, withTenantColumn: false);
-        var user = DiscoveryTestBuilder.User("S-USER-B", "tenant-b");
+        var user = DiscoveryTestBuilder.User("S-USER-B");
 
         var res = await service.GetSamplesAsync(user, table.Identifier.ToString());
         res.Payload!.Available.ShouldBeTrue();
 
-        var obj = await discovery.GetAsync(table.Identifier, DiscoveryTestBuilder.Caller(user, new TenantId("tenant-b")));
+        var obj = await discovery.GetAsync(table.Identifier, DiscoveryTestBuilder.Caller(user));
         obj!.SamplesAvailable.ShouldBeTrue();
         obj.Statistics!.ApproxRowCount.ShouldBe(RowCount);
         obj.Columns.Single(c => c.Name == "note").Statistics!.TopValues.ShouldNotBeNull();
@@ -157,8 +157,8 @@ public sealed class DiscoveryTenantColumnSamplesTests
 
     /// <summary>A shared table (no owning tenant, listed in <c>Catalog:SharedTables</c>), with or without a tenant column.</summary>
     private static TableMetadata Table(bool withTenantColumn) => withTenantColumn
-        ? DiscoveryTestBuilder.MakeTable("sales", "orders", ownerTenantId: null, columns: [("id", false, false), ("note", false, false), ("tenant_id", false, false)])
-        : DiscoveryTestBuilder.MakeTable("sales", "orders", ownerTenantId: null, columns: [("id", false, false), ("note", false, false)]);
+        ? DiscoveryTestBuilder.MakeTable("sales", "orders", columns: [("id", false, false), ("note", false, false), ("tenant_id", false, false)])
+        : DiscoveryTestBuilder.MakeTable("sales", "orders", columns: [("id", false, false), ("note", false, false)]);
 
     private static (DiscoveryArtifactService Service, DiscoveryService Discovery, FakeAuditWriter Audit, TableMetadata Table) Create(
         Func<TableIdentifier, TableAccessDecision> decide,
@@ -173,7 +173,6 @@ public sealed class DiscoveryTenantColumnSamplesTests
         var store = new FakeDiscoveryArtifactStore();
         store.ScopedArtifacts[(table.Table.Id, provenance)] = new DiscoveryArtifacts(
             table.Table.Id,
-            "tenant-a",
             SamplesJson: $$"""[{"id":1,"note":"{{CanaryTenantA}}","tenant_id":"tenant-a"},{"id":2,"note":"{{CanaryTenantA}}_2","tenant_id":"tenant-a"}]""",
             StatisticsJson: provenance == ArtifactProvenance.Import
                 ? null

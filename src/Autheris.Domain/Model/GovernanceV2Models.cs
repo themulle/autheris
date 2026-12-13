@@ -20,9 +20,7 @@ public sealed record LineageNode(
     LineageNodeType Type,
     IReadOnlyCollection<string> DownstreamNodeIds,
     string? OwnerTeam = null,
-    string? OwnerEmail = null,
-    string? TenantId = null
-);
+    string? OwnerEmail = null);
 
 public sealed record AffectedEntity(
     string Id,

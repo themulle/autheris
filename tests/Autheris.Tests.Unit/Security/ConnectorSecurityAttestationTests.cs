@@ -26,7 +26,6 @@ using Xunit;
 public sealed class ConnectorSecurityAttestationTests
 {
     private static readonly TableIdentifier OrdersId = new("crm", "public", "orders");
-    private static readonly TenantId Tenant = new("tenant-a");
 
     private static TableMetadata CreateMetadata(DataSourceType type) => new()
     {
@@ -70,7 +69,6 @@ public sealed class ConnectorSecurityAttestationTests
         Principal: PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
             [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-USER"), new Claim("tenant_id", Tenant.Value)],
             "TestAuth"))),
-        Tenant: Tenant,
         AccessDecision: decision,
         ProjectedColumns: ["id", "region", "email"],
         Arguments: new Dictionary<string, object?>());

@@ -28,7 +28,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class PreStagingMaskingTests
 {
-    private const string Tenant = "tenant_test";
 
     private static ClaimsPrincipal CreateUser() =>
         new(new ClaimsIdentity(
@@ -125,7 +124,7 @@ public sealed class PreStagingMaskingTests
 
         // Act & Assert
         await Should.ThrowAsync<Exception>(async () =>
-            await service.StageAsync([req1, req2], CreateUser(), new TenantId(Tenant), CreateBudget()));
+            await service.StageAsync([req1, req2], CreateUser(), CreateBudget()));
 
         // Verification: Because Table 2 was denied, Table 1 must NEVER have been read!
         readCalls.ShouldBe(0);
@@ -182,7 +181,7 @@ public sealed class PreStagingMaskingTests
             "s0",
             ["id", "email", "salary"]);
 
-        var stagedSources = await service.StageAsync([req], CreateUser(), new TenantId(Tenant), CreateBudget());
+        var stagedSources = await service.StageAsync([req], CreateUser(), CreateBudget());
 
         stagedSources.Count.ShouldBe(1);
         var source = stagedSources[0];
@@ -236,7 +235,7 @@ public sealed class PreStagingMaskingTests
         var budget = CreateBudget(maxRows: 5);
 
         await Should.ThrowAsync<Exception>(async () =>
-            await service.StageAsync([req], CreateUser(), new TenantId(Tenant), budget));
+            await service.StageAsync([req], CreateUser(), budget));
     }
 
     [Fact]
@@ -267,7 +266,7 @@ public sealed class PreStagingMaskingTests
             ["id"]);
 
         await Should.ThrowAsync<Exception>(async () =>
-            await service.StageAsync([req], CreateUser(), new TenantId(Tenant), CreateBudget()));
+            await service.StageAsync([req], CreateUser(), CreateBudget()));
     }
 
     [Fact]
@@ -307,7 +306,7 @@ public sealed class PreStagingMaskingTests
 
         // Must reject HTTP table when only default-sql is available
         await Should.ThrowAsync<Exception>(async () =>
-            await service.StageAsync([req], CreateUser(), new TenantId(Tenant), CreateBudget()));
+            await service.StageAsync([req], CreateUser(), CreateBudget()));
     }
 
     [Fact]

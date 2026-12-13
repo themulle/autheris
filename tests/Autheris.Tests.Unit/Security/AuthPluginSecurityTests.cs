@@ -250,7 +250,7 @@ public sealed class AuthPluginSecurityTests
         host.RegisterCallerAttributeProvider(new StubPluginCallerAttributeProvider("throwing_attr", throws: true));
 
         var def = new CallerAttributeDefinition(
-            Guid.NewGuid(), new TenantId("tenant-1"), "sec_level",
+            Guid.NewGuid(), "sec_level",
             CallerAttributeType.Text, CallerAttributeCardinality.List, 50, 60,
             new CallerAttributeProviderBinding("throwing_attr", new Dictionary<string, string>()), null, FilterApprovalStatus.Active);
 
@@ -263,7 +263,6 @@ public sealed class AuthPluginSecurityTests
         identity.AddClaim(new Claim("oid", "11111111-1111-1111-1111-111111111111", ClaimValueTypes.String, "https://login.example/tenant/v2.0"));
         var subject = CallerSubjectFactory.Create(
             new ClaimsPrincipal(identity),
-            new TenantId("tenant-1"),
             options.CallerAttributes);
 
         var set = await resolver.ResolveAsync(subject, ["sec_level"], CancellationToken.None);
@@ -355,7 +354,6 @@ public sealed class AuthPluginSecurityTests
 
         var context = new PluginSecurityContext
         {
-            TenantId = new TenantId("tenant-1"),
             UserSid = new Sid("user-1"),
             GroupSids = new HashSet<Sid>(),
             ExistingTenantRoles = new HashSet<string>(),
@@ -402,7 +400,6 @@ public sealed class AuthPluginSecurityTests
 
         var context = new PluginSecurityContext
         {
-            TenantId = new TenantId("tenant-1"),
             UserSid = new Sid("user-1"),
             GroupSids = new HashSet<Sid>(),
             ExistingTenantRoles = new HashSet<string>(),
@@ -431,7 +428,6 @@ public sealed class AuthPluginSecurityTests
 
         var context = new PluginSecurityContext
         {
-            TenantId = new TenantId("tenant-1"),
             UserSid = new Sid("user-1"),
             GroupSids = new HashSet<Sid>(),
             ExistingTenantRoles = new HashSet<string>(),
@@ -469,7 +465,6 @@ public sealed class AuthPluginSecurityTests
 
         var context = new PluginSecurityContext
         {
-            TenantId = new TenantId("tenant-1"),
             UserSid = new Sid("user-1"),
             GroupSids = new HashSet<Sid>(),
             ExistingTenantRoles = new HashSet<string>(),
@@ -501,7 +496,6 @@ public sealed class AuthPluginSecurityTests
 
         var context = new PluginSecurityContext
         {
-            TenantId = new TenantId("tenant-1"),
             UserSid = new Sid("user-1"),
             GroupSids = new HashSet<Sid>(),
             ExistingTenantRoles = new HashSet<string>(),
@@ -528,12 +522,11 @@ public sealed class AuthPluginSecurityTests
 
         // Policy with DENY consent repository
         var consentRepo = Substitute.For<IConsentRepository>();
-        consentRepo.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        consentRepo.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>([
                 new Consent
                 {
                     TableIdentifier = new TableIdentifier("data_source", "public", "customers"),
-                    TenantId = new TenantId("tenant-1"),
                     GranteeType = GranteeType.Group,
                     GranteeSid = new Sid("Analyst"),
                     Effect = ConsentEffect.Deny,
@@ -633,7 +626,6 @@ public sealed class AuthPluginSecurityTests
     private static TableAccessQuery CreateQuery() =>
         new(
             new Sid("user-1"),
-            new TenantId("tenant-1"),
             new HashSet<Sid> { new("S-analyst-group") },
             new HashSet<string> { "Analyst" },
             new TableMetadata
@@ -650,12 +642,11 @@ public sealed class AuthPluginSecurityTests
         IReadOnlyList<ConsentColumnRule>? columnRules = null)
     {
         var consentRepo = Substitute.For<IConsentRepository>();
-        consentRepo.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        consentRepo.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>([
                 new Consent
                 {
                     TableIdentifier = new TableIdentifier("data_source", "public", "customers"),
-                    TenantId = new TenantId("tenant-1"),
                     GranteeType = GranteeType.Group,
                     GranteeSid = new Sid("S-analyst-group"),
                     Effect = ConsentEffect.Allow,

@@ -36,10 +36,8 @@ public sealed class OlapEndpointResponseTests
         context.Items["SecurityPrincipalContext"] = new Autheris.Domain.Security.SecurityPrincipalContext
         {
             UserSid = new Autheris.Domain.Common.Sid("S-1-5-21-U"),
-            TenantId = new Autheris.Domain.Common.TenantId("tenant-1"),
             GroupSids = new HashSet<Autheris.Domain.Common.Sid>(),
             TenantRoles = new HashSet<string>(),
-            ClusterRoles = new HashSet<string>(),
             AuthenticationScheme = "Bearer"
         };
         context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes("{\"sql\":\"SELECT 1\"}"));

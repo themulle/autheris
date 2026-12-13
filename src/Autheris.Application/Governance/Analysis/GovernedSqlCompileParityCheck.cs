@@ -35,7 +35,6 @@ public sealed class GovernedSqlCompileParityCheck(IGovernedSqlExecutionService e
             var hints = await execution.ValidateWithHintsAsync(
                 sql,
                 principal,
-                principal.GetTenantId(),
                 dataSourceName,
                 readOnlyRequired,
                 ct).ConfigureAwait(false);

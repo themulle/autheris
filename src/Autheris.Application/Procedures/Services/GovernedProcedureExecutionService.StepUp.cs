@@ -20,7 +20,6 @@ public sealed partial class GovernedProcedureExecutionService
         string procedureName,
         IReadOnlyDictionary<string, object?>? rawInputs,
         ClaimsPrincipal user,
-        TenantId tenantId,
         Sid userSid,
         IReadOnlyDictionary<string, (TableAccessDecision Decision, TableMetadata Meta, IReadOnlySet<string>? SensitivityOnlyMasked)> decisions,
         CancellationToken ct)
@@ -53,7 +52,6 @@ public sealed partial class GovernedProcedureExecutionService
             new HitLStepUpRequest(
                 Surface: "http:procedure",
                 Principal: user,
-                TenantId: tenantId.Value,
                 RequesterSid: userSid.Value,
                 Tables: targets,
                 CanonicalPayload: payload),

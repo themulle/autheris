@@ -23,7 +23,6 @@ public sealed class ScimSecurityTests
     private const string SidA = "S-1-5-21-100-200-300-4101";
     private const string SidB = "S-1-5-21-100-200-300-4102";
     private const string OidA = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
-    private static readonly TenantId Tenant = new("tenant-1");
 
     [Fact]
     public async Task Deprovision_invalidates_cluster_wide()
@@ -40,7 +39,7 @@ public sealed class ScimSecurityTests
         var realm = new IdentityRealm(
             "realm-1",
             IdentityRealmKind.EntraWorkforce,
-            TenantBindingSpecification.Fixed(Tenant),
+            TenantBindingSpecification.Fixed(),
             RealmGroupSource.Token,
             RealmProvisioningMode.Scim,
             issuers: ["https://issuer.example.org"]);
@@ -69,20 +68,20 @@ public sealed class ScimSecurityTests
         var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim("oid", OidA)], "Bearer"));
 
         // Warm Node 2 cache
-        var initial = await node2Resolver.ResolveAsync(principal, realm, Tenant, "Bearer", CancellationToken.None);
+        var initial = await node2Resolver.ResolveAsync(principal, realm, "Bearer", CancellationToken.None);
         initial.Status.ShouldBe(GroupResolutionStatus.Complete);
         initial.GroupSids.Select(s => s.Value).OrderBy(x => x, StringComparer.Ordinal).ToArray().ShouldBe([SidA, SidB]);
 
         // Group delete on Node 1 -> immediately visible on Node 2 via epoch bump
-        await node1Scim.DeleteGroupAsync(Tenant, "realm-1", "g-2");
-        var afterGroupDelete = await node2Resolver.ResolveAsync(principal, realm, Tenant, "Bearer", CancellationToken.None);
+        await node1Scim.DeleteGroupAsync("realm-1", "g-2");
+        var afterGroupDelete = await node2Resolver.ResolveAsync(principal, realm, "Bearer", CancellationToken.None);
         afterGroupDelete.Status.ShouldBe(GroupResolutionStatus.Complete);
         afterGroupDelete.GroupSids.Select(s => s.Value).ToArray().ShouldBe([SidA]);
 
         // User deactivation on Node 1 -> immediately denied (Degraded) on Node 2
         var patchDeactivate = new ScimPatchRequest([ScimSchemaUris.PatchOp], [new ScimPatchOperation("replace", "active", false)]);
-        await node1Scim.PatchUserAsync(Tenant, "realm-1", "u-1", patchDeactivate);
-        var afterDeactivate = await node2Resolver.ResolveAsync(principal, realm, Tenant, "Bearer", CancellationToken.None);
+        await node1Scim.PatchUserAsync("realm-1", "u-1", patchDeactivate);
+        var afterDeactivate = await node2Resolver.ResolveAsync(principal, realm, "Bearer", CancellationToken.None);
         afterDeactivate.Status.ShouldBe(GroupResolutionStatus.Degraded);
         afterDeactivate.GroupSids.ShouldBeEmpty();
     }

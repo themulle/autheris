@@ -26,7 +26,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class HardPolicyBindingParityTests
 {
-    private static readonly TenantId Tenant = new("tenant-parity");
     private static readonly Sid UserSid = new("S-1-5-21-PARITY-USER");
     private static readonly IReadOnlySet<Sid> EmptyGroups = new HashSet<Sid>();
     private static readonly IReadOnlySet<string> EmptyRoles = new HashSet<string>();
@@ -63,7 +62,6 @@ public sealed class HardPolicyBindingParityTests
 
     private static VirtualFilter SqlSourceFilter(string name = "hard_client", string source = "prod") => new()
     {
-        TenantId = Tenant,
         Name = name,
         Source = source,
         Status = FilterApprovalStatus.Active,
@@ -89,8 +87,8 @@ public sealed class HardPolicyBindingParityTests
             new FixedSnapshotProvider(snapshot),
             new StructuredFilterSqlBuilder());
 
-        var compiled = await compiler.CompileHardPoliciesOnlyAsync(Tenant, UserSid, EmptyGroups, table);
-        var query = new MandatoryFilterQuery(UserSid, EmptyGroups, EmptyRoles, Tenant, table);
+        var compiled = await compiler.CompileHardPoliciesOnlyAsync(UserSid, EmptyGroups, table);
+        var query = new MandatoryFilterQuery(UserSid, EmptyGroups, EmptyRoles, table);
         var resolved = await resolver.ResolveAsync(query);
         var explained = await resolver.ExplainAsync(query);
 
@@ -115,7 +113,6 @@ public sealed class HardPolicyBindingParityTests
         var filter = SqlSourceFilter();
         var profile = new VirtualFilterAccessProfile
         {
-            TenantId = Tenant,
             Name = "col_seg_profile",
             GranteeType = GranteeType.User,
             GranteeSid = UserSid,
@@ -165,7 +162,6 @@ public sealed class HardPolicyBindingParityTests
         var filter = SqlSourceFilter(source: "sql_source");
         var profile = new VirtualFilterAccessProfile
         {
-            TenantId = Tenant,
             Name = "http_cross_profile",
             GranteeType = GranteeType.User,
             GranteeSid = UserSid,
@@ -204,7 +200,6 @@ public sealed class HardPolicyBindingParityTests
         var filter = SqlSourceFilter(source: "sql_source");
         var profile = new VirtualFilterAccessProfile
         {
-            TenantId = Tenant,
             Name = "http_bad_regex",
             GranteeType = GranteeType.User,
             GranteeSid = UserSid,

@@ -137,14 +137,12 @@ public sealed class QueryAnalysisTargetScopeTests
                 Arg.Any<IEnumerable<Sid>>(),
                 Arg.Any<IEnumerable<string>?>(),
                 Arg.Any<DateTimeOffset?>(),
-                Arg.Any<TenantId?>(),
                 Arg.Any<CancellationToken>())
             .Returns([new Consent
             {
                 TableIdentifier = tableId,
                 Effect = ConsentEffect.Allow,
                 GranteeSid = new Sid("usr-1"),
-                TenantId = TestTenants.Default,
                 ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
                 ValidTo = DateTimeOffset.UtcNow.AddDays(5)
             }]);

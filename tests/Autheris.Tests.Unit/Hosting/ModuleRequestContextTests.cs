@@ -38,13 +38,11 @@ public sealed class ModuleRequestContextTests
         return ctx;
     }
 
-    private static SecurityPrincipalContext Principal(string tenant) => new()
+    private static SecurityPrincipalContext Principal() => new()
     {
         UserSid = new Sid("S-1-5-21-CTX"),
         GroupSids = new HashSet<Sid>(),
-        ResolvedTenant = new TenantId(tenant),
         TenantRoles = new HashSet<string>(),
-        ClusterRoles = new HashSet<string>(),
         AuthenticationScheme = "Bearer",
     };
 
@@ -55,7 +53,7 @@ public sealed class ModuleRequestContextTests
         }),
         new TestHostEnvironment("Production"));
 
-    private static DefaultHttpContext ListCtx(string? tenant = "t1", string? sid = "S-1-5-21-ME", string? cursor = null, string? limit = null)
+    private static DefaultHttpContext ListCtx(string? sid = "S-1-5-21-ME", string? cursor = null, string? limit = null)
     {
         var services = new ServiceCollection().AddLogging().AddSingleton<IListCursorCodec>(Codec).BuildServiceProvider();
         var ctx = new DefaultHttpContext { RequestServices = services };
@@ -115,7 +113,7 @@ public sealed class ModuleRequestContextTests
         _sut.TryReadListPage(ListCtx(cursor: cursor, limit: "1"), "route-b", out var otherRoute, out var routeProblem).ShouldBeFalse();
         otherRoute.ShouldBeNull();
         StatusOf(routeProblem).ShouldBe(StatusCodes.Status400BadRequest);
-        _sut.TryReadListPage(ListCtx(tenant: "t2", cursor: cursor, limit: "1"), "route-a", out _, out var tenantProblem).ShouldBeFalse();
+        _sut.TryReadListPage(ListCtx(cursor: cursor, limit: "1"), "route-a", out _, out var tenantProblem).ShouldBeFalse();
         StatusOf(tenantProblem).ShouldBe(StatusCodes.Status400BadRequest);
         _sut.TryReadListPage(ListCtx(sid: "S-1-5-21-OTHER", cursor: cursor, limit: "1"), "route-a", out _, out var callerProblem).ShouldBeFalse();
         StatusOf(callerProblem).ShouldBe(StatusCodes.Status400BadRequest);
@@ -138,7 +136,7 @@ public sealed class ModuleRequestContextTests
     public void ListPage_EmptyTenantOrCaller_RejectedBeforeCursorWork()
     {
         // A malformed cursor would be a 400 if cursor work ran first.
-        _sut.TryReadListPage(ListCtx(tenant: null, cursor: "garbage"), "route-a", out var noTenant, out var tenantProblem).ShouldBeFalse();
+        _sut.TryReadListPage(ListCtx(cursor: "garbage"), "route-a", out var noTenant, out var tenantProblem).ShouldBeFalse();
         noTenant.ShouldBeNull();
         StatusOf(tenantProblem).ShouldBe(StatusCodes.Status403Forbidden);
 
@@ -152,7 +150,7 @@ public sealed class ModuleRequestContextTests
     public void Request_tenant_matches_endpoint_security()
     {
         var withPrincipal = new DefaultHttpContext();
-        withPrincipal.Items[SecurityPrincipalContext.ItemKey] = Principal("tenant-a");
+        withPrincipal.Items[SecurityPrincipalContext.ItemKey] = Principal();
         _sut.GetRequestTenant(withPrincipal).ShouldBe(EndpointSecurity.GetRequestTenant(withPrincipal));
 
         var withItem = new DefaultHttpContext();
@@ -179,7 +177,6 @@ public sealed class ModuleRequestContextTests
             UserSid = new Sid("S-1-5-21-CTX"),
             GroupSids = new HashSet<Sid>(),
             TenantRoles = new HashSet<string>(),
-            ClusterRoles = new HashSet<string>(),
             AuthenticationScheme = "Bearer",
         };
         blank.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId("tenant-from-items");
@@ -216,7 +213,7 @@ public sealed class ModuleRequestContextTests
     public void Security_context_matches_endpoint_security()
     {
         var ctx = new DefaultHttpContext();
-        var principal = Principal("tenant-a");
+        var principal = Principal();
         ctx.Items[SecurityPrincipalContext.ItemKey] = principal;
 
         _sut.GetSecurityContext(ctx).ShouldBeSameAs(EndpointSecurity.GetSecurityContext(ctx));

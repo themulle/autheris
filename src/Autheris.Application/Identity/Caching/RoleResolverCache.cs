@@ -53,7 +53,7 @@ public sealed class RoleResolverCache : IRoleResolverCache, IDisposable
 
         if (!string.IsNullOrEmpty(change.GroupId))
         {
-            InvalidateTenant(change.TenantId);
+            InvalidateTenant();
             return;
         }
 
@@ -61,7 +61,7 @@ public sealed class RoleResolverCache : IRoleResolverCache, IDisposable
         {
             foreach (var entry in _l1Cache)
             {
-                if (!MatchesTenantScope(entry.Key.UserKey, change.TenantId))
+                if (!MatchesTenantScope(entry.Key.UserKey))
                 {
                     continue;
                 }
@@ -80,7 +80,7 @@ public sealed class RoleResolverCache : IRoleResolverCache, IDisposable
         }
     }
 
-    public void InvalidateTenant(string tenantId)
+    public void InvalidateTenant()
     {
         if (string.IsNullOrWhiteSpace(tenantId))
         {
@@ -90,7 +90,7 @@ public sealed class RoleResolverCache : IRoleResolverCache, IDisposable
 
         foreach (var entry in _l1Cache)
         {
-            if (MatchesTenantScope(entry.Key.UserKey, tenantId))
+            if (MatchesTenantScope(entry.Key.UserKey))
             {
                 _l1Cache.TryRemove(entry.Key);
             }
@@ -174,7 +174,7 @@ public sealed class RoleResolverCache : IRoleResolverCache, IDisposable
         }
     }
 
-    private static bool MatchesTenantScope(string cachedKey, string tenantId) =>
+    private static bool MatchesTenantScope(string cachedKey) =>
         !TryParseCacheKey(cachedKey, out var entryTenant, out _)
         || entryTenant.Equals(tenantId.AsSpan(), StringComparison.Ordinal);
 

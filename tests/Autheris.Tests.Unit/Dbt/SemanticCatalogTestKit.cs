@@ -48,7 +48,7 @@ internal sealed class FakeSemanticManifestStore : ISemanticManifestStore
 
     public TaskCompletionSource? Gate { get; set; }
 
-    public async Task<StoredSemanticManifest?> GetAsync(TenantId tenantId, CancellationToken cancellationToken = default)
+    public async Task<StoredSemanticManifest?> GetAsync(CancellationToken cancellationToken = default)
     {
         Interlocked.Increment(ref _getCount);
         if (Gate is { } gate)
@@ -59,7 +59,7 @@ internal sealed class FakeSemanticManifestStore : ISemanticManifestStore
         return _rows.TryGetValue(tenantId.Value, out var row) ? row : null;
     }
 
-    public Task SaveAsync(TenantId tenantId, StoredSemanticManifest manifest, CancellationToken cancellationToken = default)
+    public Task SaveAsync(StoredSemanticManifest manifest, CancellationToken cancellationToken = default)
     {
         _rows[tenantId.Value] = manifest;
         return Task.CompletedTask;
@@ -67,7 +67,7 @@ internal sealed class FakeSemanticManifestStore : ISemanticManifestStore
 
     public void Put(StoredSemanticManifest row) => _rows[row.TenantId.Value] = row;
 
-    public StoredSemanticManifest? Peek(TenantId tenantId) => _rows.TryGetValue(tenantId.Value, out var row) ? row : null;
+    public StoredSemanticManifest? Peek() => _rows.TryGetValue(tenantId.Value, out var row) ? row : null;
 }
 
 /// <summary>Records the log levels of a logger.</summary>

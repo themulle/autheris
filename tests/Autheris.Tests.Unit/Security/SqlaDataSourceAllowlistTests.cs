@@ -67,7 +67,7 @@ public sealed class SqlaDataSourceAllowlistTests
         var router = Router(Web("ds1"), Table("ds1", "ds2"));
 
         await Should.ThrowAsync<WebSqlPolicyException>(async () =>
-            await router.RouteAsync(Query("ds1"), null, new TenantId(TenantA), isDml: false));
+            await router.RouteAsync(Query("ds1"), null, isDml: false));
     }
 
     [Fact]
@@ -77,7 +77,7 @@ public sealed class SqlaDataSourceAllowlistTests
         var router = Router(Web("ds1", "default", "ds2"), Table("default", "ds2"));
 
         await Should.ThrowAsync<WebSqlTableDeniedException>(async () =>
-            await router.RouteAsync(Query("ds1"), null, new TenantId(TenantA), isDml: false));
+            await router.RouteAsync(Query("ds1"), null, isDml: false));
     }
 
     [Fact]
@@ -87,7 +87,7 @@ public sealed class SqlaDataSourceAllowlistTests
         web.WebSql.DataSourceMappings["ds1"] = "ds1";
         var router = Router(web, Table("ds1", "ds1"));
 
-        var decision = await router.RouteAsync(Query("ds1"), null, new TenantId(TenantA), isDml: false);
+        var decision = await router.RouteAsync(Query("ds1"), null, isDml: false);
 
         decision.ShouldNotBeNull();
     }
@@ -110,6 +110,6 @@ public sealed class SqlaDataSourceAllowlistTests
 
         var effective = DataSourceAllowlistGuard.EffectiveDataSource(Web("ds1").WebSql, meta);
 
-        Should.Throw<WebSqlPolicyException>(() => DataSourceAllowlistGuard.EnsureAllowed(Web("ds1"), new TenantId(TenantA), effective));
+        Should.Throw<WebSqlPolicyException>(() => DataSourceAllowlistGuard.EnsureAllowed(Web("ds1"), effective));
     }
 }

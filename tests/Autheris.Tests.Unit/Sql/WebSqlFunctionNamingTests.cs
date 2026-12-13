@@ -19,14 +19,13 @@ using Xunit;
 /// <summary>Function rejections of a client statement carry the function name and its position; policy text never names a function.</summary>
 public sealed class WebSqlFunctionNamingTests
 {
-    private const string Tenant = "tenant_a";
 
     private static ClaimsPrincipal User() =>
         Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(
             new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-AST"), new Claim("tenant_id", Tenant)], "Test")));
 
     private static Task<TrinoSqlEngine.Ast.Emit.CompiledSql> CompileAsync(string sourceType, string sql) =>
-        AstCompilerWebSqlTests.CreateService(sourceType).CompileAsync(sql, User(), new TenantId(Tenant));
+        AstCompilerWebSqlTests.CreateService(sourceType).CompileAsync(sql, User());
 
     [Fact]
     public async Task DisallowedFunction_ThrowsFunctionNotPermitted_WithNameAndPosition()

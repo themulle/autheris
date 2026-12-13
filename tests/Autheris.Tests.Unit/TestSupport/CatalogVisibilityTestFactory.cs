@@ -137,5 +137,5 @@ internal static class CatalogVisibilityTestFactory
     }
 
     public static CatalogCaller Caller(ClaimsPrincipal? principal, CatalogChannel channel = CatalogChannel.Rest) =>
-        new(principal, principal?.FindFirst("tenant_id") is { } c ? new TenantId(c.Value) : Autheris.Tests.Common.TestTenants.Default, channel);
+        new(principal, channel);
 }

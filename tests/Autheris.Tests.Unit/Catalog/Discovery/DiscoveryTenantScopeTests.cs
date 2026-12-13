@@ -23,11 +23,11 @@ public sealed class DiscoveryTenantScopeTests
     [Trait("Category", "Security")]
     public void DropForeignVirtualTables_FiltersOutVirtualTablesOfOtherTenants()
     {
-        var ownVirtual = DiscoveryTestBuilder.MakeTable("d", "own_v", ownerTenantId: "tenant-a", virtualTable: true);
-        var foreignVirtual = DiscoveryTestBuilder.MakeTable("d", "other_v", ownerTenantId: "tenant-b", virtualTable: true);
-        var regular = DiscoveryTestBuilder.MakeTable("d", "regular", ownerTenantId: "tenant-a", virtualTable: false);
+        var ownVirtual = DiscoveryTestBuilder.MakeTable("d", "own_v", virtualTable: true);
+        var foreignVirtual = DiscoveryTestBuilder.MakeTable("d", "other_v", virtualTable: true);
+        var regular = DiscoveryTestBuilder.MakeTable("d", "regular", virtualTable: false);
 
-        var kept = DiscoveryTenantScope.DropForeignVirtualTables([ownVirtual, foreignVirtual, regular], new TenantId("tenant-a"));
+        var kept = DiscoveryTenantScope.DropForeignVirtualTables([ownVirtual, foreignVirtual, regular]);
 
         kept.ShouldBe([ownVirtual, regular]);
     }
@@ -36,36 +36,33 @@ public sealed class DiscoveryTenantScopeTests
     [Trait("Category", "Security")]
     public void IsInScope_DeniesCrossTenantTables_EvenWithAdminRole()
     {
-        var tableB = DiscoveryTestBuilder.MakeTable("sales", "orders", ownerTenantId: "tenant-b");
+        var tableB = DiscoveryTestBuilder.MakeTable("sales", "orders");
         var shared = DiscoveryTenantScope.ParseSharedTables(null);
 
-        DiscoveryTenantScope.IsInScope(tableB, new TenantId("tenant-a"), catalogOwner: null, shared, EmptyTables).ShouldBeFalse();
+        DiscoveryTenantScope.IsInScope(tableB, shared, EmptyTables).ShouldBeFalse();
     }
 
     [Fact]
     public void IsInScope_AllowsSharedTablesAndCatalogOwnerTables()
     {
-        var tableShared = DiscoveryTestBuilder.MakeTable("ref", "countries", ownerTenantId: null);
+        var tableShared = DiscoveryTestBuilder.MakeTable("ref", "countries");
         var shared = DiscoveryTenantScope.ParseSharedTables(["ref.dbo.countries"]);
-        var catalogOwner = new TenantId("tenant-owner");
 
-        DiscoveryTenantScope.IsInScope(tableShared, new TenantId("tenant-a"), catalogOwner: null, shared, EmptyTables).ShouldBeTrue();
-        DiscoveryTenantScope.IsInScope(tableShared, catalogOwner, catalogOwner, DiscoveryTenantScope.ParseSharedTables(null), EmptyTables).ShouldBeTrue();
+        DiscoveryTenantScope.IsInScope(tableShared, shared, EmptyTables).ShouldBeTrue();
+        DiscoveryTenantScope.IsInScope(tableShared, DiscoveryTenantScope.ParseSharedTables(null), EmptyTables).ShouldBeTrue();
     }
 
     [Fact]
     [Trait("Category", "Security")]
     public void CanSeeHiddenObject_AllowsOnlyAdminOrOwner_NeverWidenedByCatalogReadAdminScope()
     {
-        var hiddenTable = DiscoveryTestBuilder.MakeTable("hr", "salaries", ownerTenantId: "tenant-a", hidden: true);
+        var hiddenTable = DiscoveryTestBuilder.MakeTable("hr", "salaries", hidden: true);
         var ownedSet = new HashSet<TableIdentifier> { hiddenTable.Identifier };
-
-        var callerTenant = new TenantId("tenant-a");
-        DiscoveryTenantScope.CanSeeHiddenObject(hiddenTable, CallerScope.Subject, callerTenant, catalogOwner: null, EmptyTables).ShouldBeFalse();
-        DiscoveryTenantScope.CanSeeHiddenObject(hiddenTable, CallerScope.Subject, callerTenant, catalogOwner: null, ownedSet).ShouldBeTrue();
-        DiscoveryTenantScope.CanSeeHiddenObject(hiddenTable, CallerScope.Tenant, callerTenant, catalogOwner: null, EmptyTables).ShouldBeTrue();
-        DiscoveryTenantScope.CanSeeHiddenObject(hiddenTable, CallerScope.None, new TenantId("tenant-b"), catalogOwner: null, EmptyTables).ShouldBeFalse();
-        DiscoveryTenantScope.CanSeeHiddenObject(hiddenTable, CallerScope.Global, new TenantId("tenant-b"), catalogOwner: null, EmptyTables).ShouldBeTrue();
+        DiscoveryTenantScope.CanSeeHiddenObject(hiddenTable, CallerScope.Subject, EmptyTables).ShouldBeFalse();
+        DiscoveryTenantScope.CanSeeHiddenObject(hiddenTable, CallerScope.Subject, ownedSet).ShouldBeTrue();
+        DiscoveryTenantScope.CanSeeHiddenObject(hiddenTable, CallerScope.Tenant, EmptyTables).ShouldBeTrue();
+        DiscoveryTenantScope.CanSeeHiddenObject(hiddenTable, CallerScope.None, EmptyTables).ShouldBeFalse();
+        DiscoveryTenantScope.CanSeeHiddenObject(hiddenTable, CallerScope.Global, EmptyTables).ShouldBeTrue();
     }
 
     [Fact]
@@ -81,7 +78,7 @@ public sealed class DiscoveryTenantScopeTests
         var owners = new CountingOwnershipRepository();
         var discovery = DiscoveryTestBuilder.CreateService(tables: repo, pdp: pdp, owners: owners);
 
-        var page = await discovery.ListAsync(new DiscoveryQuery(), DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User("S-1", "tenant-a")));
+        var page = await discovery.ListAsync(new DiscoveryQuery(), DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User("S-1")));
 
         page.Items.Count.ShouldBe(5);
         owners.BatchOwnerCalls.ShouldBe(1);

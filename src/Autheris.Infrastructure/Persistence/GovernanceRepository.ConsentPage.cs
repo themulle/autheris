@@ -22,7 +22,7 @@ public partial class GovernanceRepository
     public async Task<ConsentPage> GetConsentPageAsync(ConsentPageQuery query, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(query);
-        TenantScope.RequireTenant(query.Tenant, nameof(GovernanceTable.Consents));
+        TenantScope.RequireTenant(nameof(GovernanceTable.Consents));
 
         var size = query.EffectivePageSize;
         var where = new StringBuilder("c.tenant_id = @tenantId");
@@ -173,7 +173,6 @@ public partial class GovernanceRepository
                         UtcTimestamp.Read(reader, 6),
                         UtcTimestamp.Read(reader, 7),
                         reader.GetInt32(8) == 1,
-                        StoredTenant.Parse(reader.IsDBNull(9) ? null : reader.GetString(9)),
                         reader,
                         14,
                         renewalCount: reader.GetInt32(10)));

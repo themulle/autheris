@@ -20,7 +20,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class VirtualFilterSyncSecurityTests
 {
-    private static readonly TenantId Tenant = new("tenant_lwe");
 
     private static HttpContext Ctx(string role, string query)
     {
@@ -28,10 +27,8 @@ public sealed class VirtualFilterSyncSecurityTests
         ctx.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext
         {
             UserSid = new Sid("S-1-5-21-SYNC"),
-            TenantId = Tenant,
             GroupSids = new HashSet<Sid>(),
             TenantRoles = new HashSet<string>([role]),
-            ClusterRoles = new HashSet<string>(),
             AuthenticationScheme = "Test",
             GroupResolutionStatus = Autheris.Domain.Identity.GroupResolutionStatus.Complete
         };

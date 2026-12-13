@@ -9,37 +9,13 @@ namespace Autheris.Domain.Common;
 /// </summary>
 public static class StoredTenant
 {
-    /// <summary>Parses a stored request-tenant value; NULL, empty, invalid or reserved values throw <see cref="StoredTenantIntegrityException"/>.</summary>
-    public static TenantId Parse(string? raw)
-    {
-        if (TenantId.TryParse(raw, out var tenant))
-        {
-            return tenant;
-        }
-
-        throw new StoredTenantIntegrityException();
-    }
-
-    /// <summary>
-    /// Parses a stored audit tenant: like <see cref="Parse"/>, plus the platform bucket <see cref="TenantId.Platform"/> that audit rows of
-    /// tenant-less platform records carry (DT-A-6).
-    /// </summary>
-    public static TenantId ParseAudit(string? raw)
-    {
-        if (string.Equals(raw, TenantId.Platform.Value, StringComparison.Ordinal))
-        {
-            return TenantId.Platform;
-        }
-
-        return Parse(raw);
-    }
 
     /// <summary>True when <see cref="ParseAudit"/> would accept the stored value (for verification paths that report instead of throwing).</summary>
     public static bool IsValidAudit(string? raw) =>
         string.Equals(raw, TenantId.Platform.Value, StringComparison.Ordinal) || TenantId.TryParse(raw, out _);
 
     /// <summary>Returns the value a writer binds; <c>default(TenantId)</c> (null or whitespace value) throws <see cref="ArgumentException"/>.</summary>
-    public static string RequireWritable(TenantId tenant, string paramName = "tenant")
+    public static string RequireWritable(string paramName = "tenant")
     {
         if (string.IsNullOrWhiteSpace(tenant.Value))
         {

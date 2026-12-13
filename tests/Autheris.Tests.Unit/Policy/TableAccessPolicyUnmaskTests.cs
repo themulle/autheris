@@ -27,7 +27,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class TableAccessPolicyUnmaskTests
 {
-    private static readonly TenantId Tenant = new("t1");
     private static readonly TableIdentifier TableId = new("sales", "dbo", "orders");
     private static readonly Sid CallerSid = new("S-1-5-21-CALLER-1");
     private static readonly Sid GroupSid = new("S-1-5-21-GROUP-1");
@@ -69,11 +68,11 @@ public sealed class TableAccessPolicyUnmaskTests
             new GatewayOptions(),
             NullMandatoryRowFilterResolver.Instance,
             protectionProvider: new StubProtectionProvider(protection),
-            accessPolicySettings: new StubSettings(TenantAccessPolicy.FromDeploymentDefaults(Tenant, new AccessPolicyOptions())),
+            accessPolicySettings: new StubSettings(TenantAccessPolicy.FromDeploymentDefaults(new AccessPolicyOptions())),
             unmaskResolver: unmask);
 
     private static TableAccessQuery Query(params Sid[] groups) =>
-        new(CallerSid, Tenant, new HashSet<Sid>(groups), new HashSet<string>(), MakeMetadata());
+        new(CallerSid, new HashSet<Sid>(groups), new HashSet<string>(), MakeMetadata());
 
     [Fact]
     public async Task Table_mask_category_masks_all_columns()
@@ -216,7 +215,6 @@ public sealed class TableAccessPolicyUnmaskTests
         await store.CreateConsentAsync(new Consent
         {
             Id = Guid.NewGuid(),
-            TenantId = Tenant,
             TableIdentifier = TableId,
             GranteeType = GranteeType.User,
             GranteeSid = CallerSid,
@@ -242,20 +240,20 @@ public sealed class TableAccessPolicyUnmaskTests
     private sealed class FakeUnmaskResolver(Func<IReadOnlyCollection<Sid>, bool, UnmaskCoverage> factory) : IUnmaskGrantResolver
     {
         public ValueTask<UnmaskCoverage> ResolveAsync(
-            TenantId tenant, IReadOnlyCollection<Sid> subjects, bool groupsComplete, TableIdentifier table, CancellationToken ct = default) =>
+IReadOnlyCollection<Sid> subjects, bool groupsComplete, TableIdentifier table, CancellationToken ct = default) =>
             ValueTask.FromResult(factory(subjects, groupsComplete));
     }
 
     private sealed class StubProtectionProvider(EffectiveProtection protection) : IProtectionSnapshotProvider
     {
-        public ValueTask<EffectiveProtection> GetAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default) =>
+        public ValueTask<EffectiveProtection> GetAsync(TableIdentifier table, CancellationToken ct = default) =>
             ValueTask.FromResult(protection);
     }
 
     private sealed class StubSettings(TenantAccessPolicy policy) : IAccessPolicySettingsProvider
     {
-        public Task<TenantAccessPolicy> GetEffectiveAsync(TenantId tenant, CancellationToken ct = default) => Task.FromResult(policy);
-        public Task<AccessPolicyUpdateResult> UpdateAsync(TenantId tenant, TenantAccessPolicyUpdate update, int expectedVersion, Sid actor, bool dryRun = false, CancellationToken ct = default) =>
+        public Task<TenantAccessPolicy> GetEffectiveAsync(CancellationToken ct = default) => Task.FromResult(policy);
+        public Task<AccessPolicyUpdateResult> UpdateAsync(TenantAccessPolicyUpdate update, int expectedVersion, Sid actor, bool dryRun = false, CancellationToken ct = default) =>
             throw new NotImplementedException();
     }
 }

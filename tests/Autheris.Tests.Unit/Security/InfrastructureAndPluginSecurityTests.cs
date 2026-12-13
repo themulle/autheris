@@ -120,7 +120,7 @@ public sealed partial class InfrastructureAndPluginSecurityTests : IDisposable
 
         using var cache = CreateCache(epochService, multiplexer, SecretProvider("cluster-master-key"));
 
-        var decision = await cache.GetCachedDecisionAsync(Autheris.Tests.Common.TestTenants.Default, new Sid("S-1-5-21-ATTACKER"), table);
+        var decision = await cache.GetCachedDecisionAsync(new Sid("S-1-5-21-ATTACKER"), table);
 
         decision.ShouldBeNull("An unsigned/forged L2 entry must never be accepted as a consent decision.");
         _ = db.Received().KeyDeleteAsync(Arg.Any<RedisKey>(), Arg.Any<CommandFlags>());
@@ -215,7 +215,6 @@ public sealed partial class InfrastructureAndPluginSecurityTests : IDisposable
 
     private static AuditLogEntry NewAuditEntry(int i) => new()
     {
-        TenantId = Autheris.Tests.Common.TestTenants.Default,
         EventType = $"EVENT_{i}",
         ActorSid = new Sid($"S-1-5-21-ACTOR-{i}"),
         TargetTable = "hr.dbo.salaries",
@@ -361,12 +360,10 @@ public sealed partial class InfrastructureAndPluginSecurityTests : IDisposable
             AccessDecision: TableAccessDecision.Allowed(id, new Dictionary<string, ColumnAccessLevel>(), null, hasUnconstrainedColumnAllow: true),
             Arguments: arguments ?? new Dictionary<string, object?>(),
             RequestedFields: ["id"],
-            RequestHeaders: headers,
-            // MISC-13: the executor pushes down the gateway-resolved context tenant; these tests resolve it from the principal's tenant claim.
-            Tenant: principal.FindFirst("tenant_id")?.Value is { } tenantValue ? new TenantId(tenantValue) : default(TenantId?));
+            RequestHeaders: headers);
     }
 
-    private static ClaimsPrincipal User(string? tenant = "tenant-a")
+    private static ClaimsPrincipal User()
     {
         var claims = new List<Claim> { new(ClaimTypes.PrimarySid, "S-1-5-21-777") };
         if (tenant != null)
@@ -455,7 +452,7 @@ public sealed partial class InfrastructureAndPluginSecurityTests : IDisposable
             ["name"] = "Smith"
         };
 
-        var url = executor.BuildUrl(descriptor, args, new TenantId("tenant-a"));
+        var url = executor.BuildUrl(descriptor, args);
 
         url.ShouldContain("customerTenant=tenant-a");
         url.ShouldContain("name=Smith");
@@ -473,7 +470,7 @@ public sealed partial class InfrastructureAndPluginSecurityTests : IDisposable
             TenantIdQueryParam = "tenantId"
         };
 
-        Should.Throw<SecurityException>(() => executor.BuildUrl(descriptor, new Dictionary<string, object?>(), null));
+        Should.Throw<SecurityException>(() => executor.BuildUrl(descriptor, new Dictionary<string, object?>()));
     }
 
     [Fact]
@@ -487,7 +484,7 @@ public sealed partial class InfrastructureAndPluginSecurityTests : IDisposable
             TenantIdHeaderName = "X-Tenant-Key"
         };
 
-        await Should.ThrowAsync<SecurityException>(() => executor.ExecuteAsync(HttpContext(descriptor, User(tenant: null))));
+        await Should.ThrowAsync<SecurityException>(() => executor.ExecuteAsync(HttpContext(descriptor, User())));
         handler.Requests.ShouldBeEmpty();
     }
 
@@ -503,7 +500,7 @@ public sealed partial class InfrastructureAndPluginSecurityTests : IDisposable
         };
 
         Should.Throw<SecurityException>(() =>
-            executor.BuildUrl(descriptor, new Dictionary<string, object?> { ["tenantId"] = "victim-tenant" }, new TenantId("tenant-a")));
+            executor.BuildUrl(descriptor, new Dictionary<string, object?> { ["tenantId"] = "victim-tenant" }));
     }
 
     // =========================================================================
@@ -525,12 +522,12 @@ public sealed partial class InfrastructureAndPluginSecurityTests : IDisposable
         }));
         repo.ServeCatalogReads();
         var consents = Substitute.For<IConsentRepository>();
-        consents.GetTablesWithConsentsForTenantAsync(new TenantId("tenant-a"), Arg.Any<CancellationToken>())
+        consents.GetTablesWithConsentsForTenantAsync(Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<TableIdentifier>>([table]));
         return (new SemanticMcpCompiler(repo, NullLogger<SemanticMcpCompiler>.Instance, null, consents), consents, table);
     }
 
-    private static ClaimsPrincipal McpPrincipal(string? sid, string tenant = "tenant-a", params string[] roles)
+    private static ClaimsPrincipal McpPrincipal(string? sid, params string[] roles)
     {
         var claims = new List<Claim> { new("tenant_id", tenant) };
         if (sid != null)
@@ -555,21 +552,21 @@ public sealed partial class InfrastructureAndPluginSecurityTests : IDisposable
     public async Task M28_ConsentsOfOtherTenants_DoNotExposeResources()
     {
         var (compiler, consents, table) = CreateMcpCompiler();
-        consents.GetAllActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        consents.GetAllActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>(new List<Consent>
             {
-                new() { TableIdentifier = table, Effect = ConsentEffect.Allow, TenantId = new TenantId("tenant-b") }
+                new() { TableIdentifier = table, Effect = ConsentEffect.Allow}
             }));
 
-        (await compiler.GetSemanticResourcesAsync(null, McpPrincipal("S-1-5-21-USER", "tenant-a"))).ShouldBeEmpty();
-        (await compiler.GetSemanticResourcesAsync(null, McpPrincipal("S-1-5-21-USER", "tenant-b"))).ShouldNotBeEmpty();
+        (await compiler.GetSemanticResourcesAsync(null, McpPrincipal("S-1-5-21-USER"))).ShouldBeEmpty();
+        (await compiler.GetSemanticResourcesAsync(null, McpPrincipal("S-1-5-21-USER"))).ShouldNotBeEmpty();
     }
 
     [Fact]
     public async Task M28_GovernanceAdmin_StillSeesCatalog()
     {
         var (compiler, _, _) = CreateMcpCompiler();
-        (await compiler.GetSemanticResourcesAsync(null, McpPrincipal("S-1-5-21-ADMIN", "tenant-a", "GovernanceAdmin"))).ShouldNotBeEmpty();
+        (await compiler.GetSemanticResourcesAsync(null, McpPrincipal("S-1-5-21-ADMIN", "GovernanceAdmin"))).ShouldNotBeEmpty();
     }
 
     // =========================================================================

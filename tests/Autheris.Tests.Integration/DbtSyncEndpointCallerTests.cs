@@ -66,7 +66,7 @@ public sealed class DbtSyncEndpointCallerTests : IClassFixture<DbtSyncEndpointCa
         }
     }
 
-    private async Task<DbtGovernanceImportCaller> PostAndCaptureCallerAsync(string sid, string roles, string tenant)
+    private async Task<DbtGovernanceImportCaller> PostAndCaptureCallerAsync(string sid, string roles)
     {
         _service.ClearReceivedCalls();
         var client = _factory.CreateClient();
@@ -87,7 +87,7 @@ public sealed class DbtSyncEndpointCallerTests : IClassFixture<DbtSyncEndpointCa
     [Fact]
     public async Task DbtSyncEndpoint_PassesCallerTenantAndClusterAdminFlag()
     {
-        var tenantAdmin = await PostAndCaptureCallerAsync("S-1-5-21-GOV-1", "GovernanceAdmin", "tenant-a");
+        var tenantAdmin = await PostAndCaptureCallerAsync("S-1-5-21-GOV-1", "GovernanceAdmin");
 
         tenantAdmin.Tenant.Value.ShouldBe("tenant-a");
         tenantAdmin.IsClusterAdmin.ShouldBeFalse();
@@ -96,7 +96,7 @@ public sealed class DbtSyncEndpointCallerTests : IClassFixture<DbtSyncEndpointCa
 
         _service.ClearReceivedCalls();
 
-        var clusterAdmin = await PostAndCaptureCallerAsync("S-1-5-21-CLUSTER-1", "ClusterAdmin", "tenant-b");
+        var clusterAdmin = await PostAndCaptureCallerAsync("S-1-5-21-CLUSTER-1", "ClusterAdmin");
 
         clusterAdmin.Tenant.Value.ShouldBe("tenant-b");
         clusterAdmin.IsClusterAdmin.ShouldBeTrue();

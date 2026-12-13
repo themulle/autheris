@@ -135,10 +135,10 @@ public sealed class ClientListWebSqlIntegrationTests
         await using var f = await CreateAsync();
         if (f is null) return;
         const string sql = "SELECT id FROM orders WHERE id IN (@ids) ORDER BY id";
-        (await f.IdsAsync(sql, P("ids", "[1,6,7]"), tenant: TenantA)).ShouldBe([1]);
-        (await f.IdsAsync(sql, P("ids", "[1,6,7]"), tenant: TenantB)).ShouldBe([6, 7]);
-        (await f.IdsAsync(sql, P("ids", "[]"), tenant: TenantB)).ShouldBeEmpty();
-        (await f.IdsAsync("SELECT id FROM orders WHERE id NOT IN (@ids) ORDER BY id", P("ids", "[]"), tenant: TenantB)).ShouldBe([6, 7]);
+        (await f.IdsAsync(sql, P("ids", "[1,6,7]"))).ShouldBe([1]);
+        (await f.IdsAsync(sql, P("ids", "[1,6,7]"))).ShouldBe([6, 7]);
+        (await f.IdsAsync(sql, P("ids", "[]"))).ShouldBeEmpty();
+        (await f.IdsAsync("SELECT id FROM orders WHERE id NOT IN (@ids) ORDER BY id", P("ids", "[]"))).ShouldBe([6, 7]);
     }
 
     [RequiresContainerRuntimeTheory]
@@ -212,8 +212,8 @@ public sealed class ClientListWebSqlIntegrationTests
         await using var f = await CreateAsync();
         if (f is null) return;
         const string sql = "SELECT id FROM orders WHERE id IN (@p0) ORDER BY id";
-        (await f.IdsAsync(sql, P("p0", "[1,6,7]"), tenant: TenantA)).ShouldBe([1]);
-        (await f.IdsAsync(sql, P("P0", "[1,6,7]"), tenant: TenantB)).ShouldBe([6, 7]);
-        (await f.IdsAsync(sql, P("@p0", "[]"), tenant: TenantB)).ShouldBeEmpty();
+        (await f.IdsAsync(sql, P("p0", "[1,6,7]"))).ShouldBe([1]);
+        (await f.IdsAsync(sql, P("P0", "[1,6,7]"))).ShouldBe([6, 7]);
+        (await f.IdsAsync(sql, P("@p0", "[]"))).ShouldBeEmpty();
     }
 }

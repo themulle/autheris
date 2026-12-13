@@ -141,9 +141,9 @@ public static class DatasetRowWriteEndpoints
             domain,
             schema,
             table,
-            (principal, tenant, tableId, token) => upsert
-                ? rowWrites.UpsertRowAsync(principal, tenant, tableId, row!, idempotencyKey, AccessTransport.Rest, token)
-                : rowWrites.InsertRowAsync(principal, tenant, tableId, row!, idempotencyKey, AccessTransport.Rest, token),
+            (principal, tableId, token) => upsert
+                ? rowWrites.UpsertRowAsync(principal, tableId, row!, idempotencyKey, AccessTransport.Rest, token)
+                : rowWrites.InsertRowAsync(principal, tableId, row!, idempotencyKey, AccessTransport.Rest, token),
             ct).ConfigureAwait(false);
     }
 
@@ -179,10 +179,10 @@ public static class DatasetRowWriteEndpoints
             domain,
             schema,
             table,
-            async (principal, tenant, tableId, token) =>
+            async (principal, tableId, token) =>
             {
-                var keyMap = await ResolvePathKeyAsync(metadataRepository, tableId, tenant, key, token).ConfigureAwait(false);
-                return await rowWrites.UpdateRowByPkAsync(principal, tenant, tableId, keyMap, patch!, idempotencyKey, AccessTransport.Rest, token).ConfigureAwait(false);
+                var keyMap = await ResolvePathKeyAsync(metadataRepository, tableId, key, token).ConfigureAwait(false);
+                return await rowWrites.UpdateRowByPkAsync(principal, tableId, keyMap, patch!, idempotencyKey, AccessTransport.Rest, token).ConfigureAwait(false);
             },
             ct).ConfigureAwait(false);
     }
@@ -213,10 +213,10 @@ public static class DatasetRowWriteEndpoints
             domain,
             schema,
             table,
-            async (principal, tenant, tableId, token) =>
+            async (principal, tableId, token) =>
             {
-                var keyMap = await ResolvePathKeyAsync(metadataRepository, tableId, tenant, key, token).ConfigureAwait(false);
-                return await rowWrites.DeleteRowByPkAsync(principal, tenant, tableId, keyMap, idempotencyKey, AccessTransport.Rest, token).ConfigureAwait(false);
+                var keyMap = await ResolvePathKeyAsync(metadataRepository, tableId, key, token).ConfigureAwait(false);
+                return await rowWrites.DeleteRowByPkAsync(principal, tableId, keyMap, idempotencyKey, AccessTransport.Rest, token).ConfigureAwait(false);
             },
             ct).ConfigureAwait(false);
     }
@@ -238,7 +238,6 @@ public static class DatasetRowWriteEndpoints
 
         try
         {
-            var tenant = EndpointSecurity.GetRequestTenant(httpContext);
             var tableId = new TableIdentifier(domain, schema, table);
             var result = await write(httpContext.User, tenant, tableId, ct).ConfigureAwait(false);
             return Results.Ok(new DatasetRowWriteResponse(
@@ -412,13 +411,12 @@ public static class DatasetRowWriteEndpoints
     internal static async Task<IReadOnlyDictionary<string, object?>> ResolvePathKeyAsync(
         ITableMetadataRepository metadataRepository,
         TableIdentifier table,
-        TenantId tenant,
         string rawKey,
         CancellationToken ct)
     {
         var keyMap = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
         var metadata = await metadataRepository.GetTableMetadataAsync(table, ct).ConfigureAwait(false);
-        if (!CatalogTenantOwnership.IsEligibleTargetInTenant(metadata, tenant) || string.IsNullOrEmpty(rawKey))
+        if (!CatalogTenantOwnership.IsEligibleTargetInTenant(metadata) || string.IsNullOrEmpty(rawKey))
         {
             return keyMap;
         }

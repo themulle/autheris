@@ -50,7 +50,7 @@ public sealed class GraphQlSubscriptionAndFederationSecurityTests
         public HttpContext? HttpContext { get; set; } = context;
     }
 
-    private static ClaimsPrincipal CreatePrincipal(string sid, string? tenant = null, string? clientId = null, params Claim[] extra)
+    private static ClaimsPrincipal CreatePrincipal(string sid, string? clientId = null, params Claim[] extra)
     {
         var claims = new List<Claim>
         {
@@ -303,8 +303,8 @@ public sealed class GraphQlSubscriptionAndFederationSecurityTests
     {
         var auditRepo = new InMemoryAuditLogRepository();
         var now = DateTimeOffset.UtcNow;
-        await auditRepo.RecordAuditEventAsync(new AuditLogEntry { TenantId = new TenantId("tenant-1"), OccurredAt = now.AddDays(-1), ActorSid = new Sid("S-1-5-21-VICTIM-1"), TargetTable = rootId, Decision = "ALLOW", EventType = "TABLE_QUERY" });
-        await auditRepo.RecordAuditEventAsync(new AuditLogEntry { TenantId = new TenantId("tenant-1"), OccurredAt = now.AddHours(-2), ActorSid = new Sid("S-1-5-21-VICTIM-2"), TargetTable = rootId, Decision = "ALLOW", EventType = "TABLE_QUERY" });
+        await auditRepo.RecordAuditEventAsync(new AuditLogEntry { OccurredAt = now.AddDays(-1), ActorSid = new Sid("S-1-5-21-VICTIM-1"), TargetTable = rootId, Decision = "ALLOW", EventType = "TABLE_QUERY" });
+        await auditRepo.RecordAuditEventAsync(new AuditLogEntry { OccurredAt = now.AddHours(-2), ActorSid = new Sid("S-1-5-21-VICTIM-2"), TargetTable = rootId, Decision = "ALLOW", EventType = "TABLE_QUERY" });
         return auditRepo;
     }
 
@@ -317,7 +317,7 @@ public sealed class GraphQlSubscriptionAndFederationSecurityTests
         var ownership = new InMemoryContainerOwnership();
         var sut = CreateLineageService(new InMemoryConsentRepository(), ownership, await CreateAuditRepoWithReadsAsync(table.ToString()), graph);
 
-        var attacker = new CallerSecurityContext(new Sid("S-1-5-21-ATTACKER"), [], ["Analyst"], new TenantId("tenant-1"), false, false);
+        var attacker = new CallerSecurityContext(new Sid("S-1-5-21-ATTACKER"), [], ["Analyst"], false);
         var report = await sut.GetTableConsumersAsync(table, 3650, attacker);
 
         report.RuntimeConsumers.ShouldBeEmpty();
@@ -332,7 +332,7 @@ public sealed class GraphQlSubscriptionAndFederationSecurityTests
         var table = new TableIdentifier("hr", "dbo", "salaries");
         var graph = new LineageGraphStore();
         graph.UpdateGraph([new LineageNode(table.ToString(), "salaries", LineageNodeType.Table, [], "HR", "hr@corp.local")]);
-        var caller = new CallerSecurityContext(new Sid("S-1-5-21-CALLER"), [], [role], new TenantId("tenant-1"), false, false);
+        var caller = new CallerSecurityContext(new Sid("S-1-5-21-CALLER"), [], [role], false);
         var ownership = new InMemoryContainerOwnership();
         if (isOwner)
         {
@@ -345,12 +345,11 @@ public sealed class GraphQlSubscriptionAndFederationSecurityTests
         report.RuntimeConsumers.Count.ShouldBe(2);
     }
 
-    private static Consent CreateConsent(Guid id, TableIdentifier table, TenantId tenant) => new()
+    private static Consent CreateConsent(Guid id, TableIdentifier table) => new()
     {
         Id = id,
         TableId = Guid.NewGuid(),
         TableIdentifier = table,
-        TenantId = tenant,
         Effect = ConsentEffect.Allow,
         GranteeType = GranteeType.User,
         GranteeSid = new Sid("S-1-5-21-GRANTEE"),
@@ -363,14 +362,14 @@ public sealed class GraphQlSubscriptionAndFederationSecurityTests
     {
         var table = new TableIdentifier("finance", "dbo", "salaries");
         var consentId = Guid.NewGuid();
-        var consentRepo = new InMemoryConsentRepository(CreateConsent(consentId, table, new TenantId("tenant-a")));
+        var consentRepo = new InMemoryConsentRepository(CreateConsent(consentId, table));
         var ownership = new InMemoryContainerOwnership();
         var sut = CreateLineageService(consentRepo, ownership, new InMemoryAuditLogRepository(), new LineageGraphStore());
 
-        var caller = new CallerSecurityContext(new Sid("S-1-5-21-ANALYST"), [], ["Analyst"], new TenantId("tenant-a"), false, false);
+        var caller = new CallerSecurityContext(new Sid("S-1-5-21-ANALYST"), [], ["Analyst"], false);
 
         await Should.ThrowAsync<GatewayForbiddenException>(() =>
-            sut.CalculateConsentRevocationImpactAsync(new TenantId("tenant-a"), consentId, caller));
+            sut.CalculateConsentRevocationImpactAsync(consentId, caller));
     }
 
     [Fact]
@@ -378,13 +377,13 @@ public sealed class GraphQlSubscriptionAndFederationSecurityTests
     {
         var table = new TableIdentifier("finance", "dbo", "salaries");
         var consentId = Guid.NewGuid();
-        var consentRepo = new InMemoryConsentRepository(CreateConsent(consentId, table, Autheris.Tests.Common.TestTenants.Default));
+        var consentRepo = new InMemoryConsentRepository(CreateConsent(consentId, table));
         var sut = CreateLineageService(consentRepo, new InMemoryContainerOwnership(), new InMemoryAuditLogRepository(), new LineageGraphStore());
 
-        var caller = new CallerSecurityContext(new Sid("S-1-5-21-GOV"), [], ["GovernanceAdmin"], new TenantId("tenant-a"), true, false);
+        var caller = new CallerSecurityContext(new Sid("S-1-5-21-GOV"), [], ["GovernanceAdmin"], true);
 
         await Should.ThrowAsync<KeyNotFoundException>(() =>
-            sut.CalculateConsentRevocationImpactAsync(new TenantId("tenant-a"), consentId, caller));
+            sut.CalculateConsentRevocationImpactAsync(consentId, caller));
     }
 
     [Fact]
@@ -392,13 +391,13 @@ public sealed class GraphQlSubscriptionAndFederationSecurityTests
     {
         var table = new TableIdentifier("finance", "dbo", "salaries");
         var consentId = Guid.NewGuid();
-        var consentRepo = new InMemoryConsentRepository(CreateConsent(consentId, table, new TenantId("tenant-a")));
-        var caller = new CallerSecurityContext(new Sid("S-1-5-21-OWNER"), [], ["Analyst"], new TenantId("tenant-a"), false, false);
+        var consentRepo = new InMemoryConsentRepository(CreateConsent(consentId, table));
+        var caller = new CallerSecurityContext(new Sid("S-1-5-21-OWNER"), [], ["Analyst"], false);
         var ownership = new InMemoryContainerOwnership()
             .AssignOwner(table, new ContainerOwnerEntry { AdSid = caller.UserSid });
         var sut = CreateLineageService(consentRepo, ownership, new InMemoryAuditLogRepository(), new LineageGraphStore());
 
-        var report = await sut.CalculateConsentRevocationImpactAsync(new TenantId("tenant-a"), consentId, caller);
+        var report = await sut.CalculateConsentRevocationImpactAsync(consentId, caller);
 
         report.ShouldNotBeNull();
     }
@@ -422,7 +421,7 @@ public sealed class GraphQlSubscriptionAndFederationSecurityTests
     public async Task M16_AuthenticatedUserWithUnknownApiKey_UsesUserBucket()
     {
         var resolver = new ClientTierResolver(NullLogger<ClientTierResolver>.Instance);
-        var principal = CreatePrincipal("S-1-5-21-USER-A", tenant: "tenant-a", clientId: "shared-spa");
+        var principal = CreatePrincipal("S-1-5-21-USER-A", clientId: "shared-spa");
 
         var ctx = await resolver.ResolveAsync(principal, "random-unregistered-key", "203.0.113.7");
 
@@ -434,8 +433,8 @@ public sealed class GraphQlSubscriptionAndFederationSecurityTests
     public async Task M16_TwoUsersOfSameClientId_GetSeparateBuckets()
     {
         var resolver = new ClientTierResolver(NullLogger<ClientTierResolver>.Instance);
-        var alice = CreatePrincipal("S-1-5-21-ALICE", tenant: "tenant-a", clientId: "shared-spa");
-        var bob = CreatePrincipal("S-1-5-21-BOB", tenant: "tenant-a", clientId: "shared-spa");
+        var alice = CreatePrincipal("S-1-5-21-ALICE", clientId: "shared-spa");
+        var bob = CreatePrincipal("S-1-5-21-BOB", clientId: "shared-spa");
 
         var a = await resolver.ResolveAsync(alice, null, "10.0.0.1");
         var b = await resolver.ResolveAsync(bob, null, "10.0.0.1");
@@ -449,8 +448,8 @@ public sealed class GraphQlSubscriptionAndFederationSecurityTests
     {
         var resolver = new ClientTierResolver(NullLogger<ClientTierResolver>.Instance);
 
-        var a = await resolver.ResolveAsync(CreatePrincipal("S-1-5-21-SAME", tenant: "tenant-a"), null, null);
-        var b = await resolver.ResolveAsync(CreatePrincipal("S-1-5-21-SAME", tenant: "tenant-b"), null, null);
+        var a = await resolver.ResolveAsync(CreatePrincipal("S-1-5-21-SAME"), null, null);
+        var b = await resolver.ResolveAsync(CreatePrincipal("S-1-5-21-SAME"), null, null);
 
         a.SubjectId.ShouldNotBe(b.SubjectId);
     }
@@ -470,7 +469,7 @@ public sealed class GraphQlSubscriptionAndFederationSecurityTests
     // ---------------------------------------------------------------- M-17
 
     private static McpSessionContext CreateMcpSession() =>
-        new("sess-m17", "svc-agent", "tenant-alpha", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-5-21-AGENT-USER");
+        new("sess-m17", "svc-agent", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-5-21-AGENT-USER");
 
     private static GatewayMcpQueryExecutor CreateMcpExecutor(IGatewayExecutionService executionService) =>
         new(PassiveExecutorProvider, executionService, NullLogger<GatewayMcpQueryExecutor>.Instance, Autheris.Tests.Unit.Mcp.McpRowCapTests.Options(100), persistedToolValidator: new Autheris.Application.Mcp.Services.PersistedToolValidator());

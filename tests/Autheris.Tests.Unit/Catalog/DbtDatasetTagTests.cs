@@ -111,10 +111,10 @@ public sealed class DbtDatasetTagTests
         await service.ParseAndIngestAsync("""
         { "semantic_models": [ { "name": "orders", "description": "d", "node_relation": { "relation_name": "a.b.orders" },
             "entities": [ { "name": "order_id", "type": "primary" } ], "dimensions": [], "measures": [] } ], "metrics": [] }
-        """, Autheris.Tests.Common.TestTenants.Default);
+        """);
 
         captured!.Table.Tags.ShouldBeEmpty();
-        await _tags.Received(1).ImportDbtTagsAsync(new TableIdentifier("semantic", Autheris.Application.Catalog.Semantic.SemanticVirtualTables.TenantSchema(Autheris.Tests.Common.TestTenants.Default), "orders"),
+        await _tags.Received(1).ImportDbtTagsAsync(new TableIdentifier("semantic", Autheris.Application.Catalog.Semantic.SemanticVirtualTables.TenantSchema(), "orders"),
             Arg.Is<IEnumerable<string?>>(t => t.SequenceEqual(new string?[] { "dbt", "semantic-model" })), Arg.Any<CancellationToken>());
     }
 }

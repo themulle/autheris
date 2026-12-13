@@ -25,10 +25,9 @@ public sealed class HmacCrossChannelParityTests
         var maskingProvider = new ColumnMaskingProvider();
 
         var baseRule = new MaskingRule { RuleType = "HMAC" };
-        var tenant = new TenantId("tenant-alpha");
 
-        var scopedRule1 = MaskingRule.CreateTenantScopedHmacRule(baseRule, tenant, "default");
-        var scopedRule2 = MaskingRule.CreateTenantScopedHmacRule(baseRule, tenant, "default");
+        var scopedRule1 = MaskingRule.CreateTenantScopedHmacRule(baseRule, "default");
+        var scopedRule2 = MaskingRule.CreateTenantScopedHmacRule(baseRule, "default");
 
         var hash1 = maskingProvider.MaskValue("ssn", 123456789, scopedRule1)?.ToString();
         var hash2 = maskingProvider.MaskValue("ssn", 123456789, scopedRule2)?.ToString();
@@ -49,11 +48,9 @@ public sealed class HmacCrossChannelParityTests
         var maskingProvider = new ColumnMaskingProvider();
 
         var baseRule = new MaskingRule { RuleType = "HMAC" };
-        var tenantA = new TenantId("tenant-alpha");
-        var tenantB = new TenantId("tenant-beta");
 
-        var scopedRuleA = MaskingRule.CreateTenantScopedHmacRule(baseRule, tenantA, "default");
-        var scopedRuleB = MaskingRule.CreateTenantScopedHmacRule(baseRule, tenantB, "default");
+        var scopedRuleA = MaskingRule.CreateTenantScopedHmacRule(baseRule, "default");
+        var scopedRuleB = MaskingRule.CreateTenantScopedHmacRule(baseRule, "default");
 
         var hashA = maskingProvider.MaskValue("ssn", 123456789, scopedRuleA)?.ToString();
         var hashB = maskingProvider.MaskValue("ssn", 123456789, scopedRuleB)?.ToString();

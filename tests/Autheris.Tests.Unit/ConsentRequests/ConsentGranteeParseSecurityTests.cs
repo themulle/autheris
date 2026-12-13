@@ -19,7 +19,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class ConsentGranteeParseSecurityTests
 {
-    private const string Tenant = "tenant-a";
     private const string CallerSid = "S-1-5-21-USER-ALICE";
 
     private static CreateConsentRequestBody Body(string? type, string kind = "DATA") =>
@@ -27,7 +26,7 @@ public sealed class ConsentGranteeParseSecurityTests
             GranteeRef: new GranteeRefDto(type!, "someone"));
 
     private static async Task<ExecutedEndpointResponse> CreateAsync(ConsentApiTestHarness harness, CreateConsentRequestBody body) =>
-        await harness.CreateRequestAsync(ConsentApiTestHarness.BuildUserPrincipal(Tenant, CallerSid), body);
+        await harness.CreateRequestAsync(ConsentApiTestHarness.BuildUserPrincipal(CallerSid), body);
 
     [Theory]
     [InlineData("2")]

@@ -80,7 +80,7 @@ public sealed class GroupSidResolver : IGroupSidResolver
     }
 
     public async ValueTask<GroupResolution> ResolveAsync(
-        ClaimsPrincipal normalized, IdentityRealm realm, TenantId tenant, string scheme, CancellationToken ct)
+        ClaimsPrincipal normalized, IdentityRealm realm, string scheme, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(normalized);
         ArgumentNullException.ThrowIfNull(realm);
@@ -93,7 +93,7 @@ public sealed class GroupSidResolver : IGroupSidResolver
             CorrelationResult? correlation = null;
             if (realm.Provisioning == RealmProvisioningMode.Scim && _scimCorrelator is not null)
             {
-                correlation = await _scimCorrelator.CorrelateAsync(normalized, realm, tenant, ct).ConfigureAwait(false);
+                correlation = await _scimCorrelator.CorrelateAsync(normalized, realm, ct).ConfigureAwait(false);
                 switch (correlation.Status)
                 {
                     case CorrelationStatus.Ambiguous:
@@ -112,8 +112,8 @@ public sealed class GroupSidResolver : IGroupSidResolver
 
             var correlatedUserKey = correlation?.Status == CorrelationStatus.Matched ? correlation.ScimUserKey : null;
             var outcome = realm.GroupSource == RealmGroupSource.Resolver
-                ? await ResolveFromChainAsync(normalized, realm, tenant, correlatedUserKey, ct).ConfigureAwait(false)
-                : await ResolveFromSchemeAsync(normalized, realm, tenant, scheme, ct).ConfigureAwait(false);
+                ? await ResolveFromChainAsync(normalized, realm, correlatedUserKey, ct).ConfigureAwait(false)
+                : await ResolveFromSchemeAsync(normalized, realm, scheme, ct).ConfigureAwait(false);
 
             if (outcome.Degraded)
             {
@@ -126,7 +126,7 @@ public sealed class GroupSidResolver : IGroupSidResolver
                 && correlation is { Status: CorrelationStatus.Matched }
                 && !string.IsNullOrEmpty(correlation.ScimUserKey))
             {
-                outcome = await ApplyScimSupplementAsync(tenant, realm, correlation.ScimUserKey, outcome, now, expiresAt, ct).ConfigureAwait(false);
+                outcome = await ApplyScimSupplementAsync(realm, correlation.ScimUserKey, outcome, now, expiresAt, ct).ConfigureAwait(false);
             }
 
             if (outcome.Sids.Count > _maxGroups || outcome.Degraded)
@@ -161,18 +161,18 @@ public sealed class GroupSidResolver : IGroupSidResolver
     private static GroupResolution Degraded(string source, DateTimeOffset expiresAt) =>
         new(new HashSet<Sid>(), GroupResolutionStatus.Degraded, source, expiresAt);
 
-    private async ValueTask<Outcome> ResolveFromSchemeAsync(ClaimsPrincipal principal, IdentityRealm realm, TenantId tenant, string scheme, CancellationToken ct)
+    private async ValueTask<Outcome> ResolveFromSchemeAsync(ClaimsPrincipal principal, IdentityRealm realm, string scheme, CancellationToken ct)
     {
         switch (scheme)
         {
             case "Bearer" or "BearerAdfs":
                 return IsAdfsToken(principal, scheme)
                     ? FromClaims(principal, AdfsGroupClaimTypes, requirePipelineIssuer: false, IdentityGroupMetrics.SourceAdfs, "adfs", isToken: true)
-                    : await ResolveEntraAsync(principal, realm, tenant, ct).ConfigureAwait(false);
+                    : await ResolveEntraAsync(principal, realm, ct).ConfigureAwait(false);
             case "Negotiate":
                 return _isWindowsHost
                     ? FromClaims(principal, [ClaimTypes.GroupSid], requirePipelineIssuer: false, IdentityGroupMetrics.SourceNegotiate, "negotiate-pac", isToken: false)
-                    : await ResolveFromChainAsync(principal, realm, tenant, ct: ct).ConfigureAwait(false);
+                    : await ResolveFromChainAsync(principal, realm, ct: ct).ConfigureAwait(false);
             case "Basic" or "BasicSession":
                 return FromPipelineClaims(principal, IdentityGroupMetrics.SourceBasic, "basic");
             case "ForwardAuth":
@@ -235,7 +235,7 @@ public sealed class GroupSidResolver : IGroupSidResolver
         }
     }
 
-    private async ValueTask<Outcome> ResolveEntraAsync(ClaimsPrincipal principal, IdentityRealm realm, TenantId tenant, CancellationToken ct)
+    private async ValueTask<Outcome> ResolveEntraAsync(ClaimsPrincipal principal, IdentityRealm realm, CancellationToken ct)
     {
         var tokenIssuer = principal.FindFirst("iss")?.Value;
         var validTid = Autheris.Domain.Tenancy.TenantClaimReader.TryReadEntraDirectoryId(principal, out var tokenTid);
@@ -249,7 +249,7 @@ public sealed class GroupSidResolver : IGroupSidResolver
         {
             // The group list of the token is incomplete or omitted: ignore partial token groups and answer from Graph for the validated oid only.
             var graph = _providers.FirstOrDefault(p => string.Equals(p.ProviderId, Providers.GraphRoleProvider.Id, StringComparison.OrdinalIgnoreCase));
-            var identity = BuildIdentity(principal, realm, tenant);
+            var identity = BuildIdentity(principal, realm);
             if (graph is null || identity is null || !allowCloudSids)
             {
                 return new Outcome(sids, "entra+graph", true, true, null);
@@ -338,7 +338,6 @@ public sealed class GroupSidResolver : IGroupSidResolver
     }
 
     private async ValueTask<Outcome> ApplyScimSupplementAsync(
-        TenantId tenant,
         IdentityRealm realm,
         string scimUserKey,
         Outcome baseOutcome,
@@ -351,11 +350,11 @@ public sealed class GroupSidResolver : IGroupSidResolver
             return Outcome.Failed("scim-unconfigured");
         }
 
-        var syncState = await _scimProvisioningStore.GetRealmSyncStateAsync(tenant, realm.Id, ct).ConfigureAwait(false);
+        var syncState = await _scimProvisioningStore.GetRealmSyncStateAsync(realm.Id, ct).ConfigureAwait(false);
         var epoch = syncState?.DeprovisionEpoch ?? 0;
 
         bool isStale = _syncStateTracker is not null
-            ? await _syncStateTracker.IsSyncStaleAsync(tenant, realm, syncState, ct).ConfigureAwait(false)
+            ? await _syncStateTracker.IsSyncStaleAsync(realm, syncState, ct).ConfigureAwait(false)
             : syncState?.LastContactAt is not { } lastContact || (now - lastContact) > TimeSpan.FromMinutes(Math.Max(1, realm.ScimSettings.MaxSyncAgeMinutes));
 
         if (isStale && realm.ScimSettings.StaleSyncBehavior == ScimStaleSyncBehavior.Degrade)
@@ -363,7 +362,7 @@ public sealed class GroupSidResolver : IGroupSidResolver
             return Outcome.Failed("scim-stale");
         }
 
-        var scimSids = await ResolveScimEffectiveSidsAsync(tenant, realm, scimUserKey, epoch, now, expiresAt, ct).ConfigureAwait(false);
+        var scimSids = await ResolveScimEffectiveSidsAsync(realm, scimUserKey, epoch, now, expiresAt, ct).ConfigureAwait(false);
         if (scimSids is null)
         {
             return Outcome.Failed("scim-groups");
@@ -374,7 +373,7 @@ public sealed class GroupSidResolver : IGroupSidResolver
             if (scimSids.Count > 0)
             {
                 if (_denyInspector is null
-                    || await _denyInspector.AnyGroupCarriesDenyAsync(tenant, scimSids, ct).ConfigureAwait(false))
+                    || await _denyInspector.AnyGroupCarriesDenyAsync(scimSids, ct).ConfigureAwait(false))
                 {
                     return Outcome.Failed("scim-stale-deny");
                 }
@@ -394,7 +393,6 @@ public sealed class GroupSidResolver : IGroupSidResolver
     }
 
     private async ValueTask<HashSet<Sid>?> ResolveScimEffectiveSidsAsync(
-        TenantId tenant,
         IdentityRealm realm,
         string scimUserKey,
         long epoch,
@@ -427,7 +425,7 @@ public sealed class GroupSidResolver : IGroupSidResolver
         }
 
         var effective = await _scimGroupStore!.GetEffectiveGroupSidsForUserAsync(
-            tenant, realmId, scimUserKey, DefaultMaxGroupNestingDepth, ct).ConfigureAwait(false);
+realmId, scimUserKey, DefaultMaxGroupNestingDepth, ct).ConfigureAwait(false);
 
         if (effective.MaxDepthExceeded || effective.HasNonCanonicalSid
             || !ScimStoreRoleProvider.TryProjectRealmBoundGroupSids(effective, realm, out var projected))
@@ -463,9 +461,9 @@ public sealed class GroupSidResolver : IGroupSidResolver
         SidFormat.IsValidGroupIdentifierForRealm(
             value, realm.Kind, realm.Id, SidFormat.HasTenantBoundEntraIssuers(realm));
 
-    private async ValueTask<Outcome> ResolveFromChainAsync(ClaimsPrincipal principal, IdentityRealm realm, TenantId tenant, string? correlatedUserKey = null, CancellationToken ct = default)
+    private async ValueTask<Outcome> ResolveFromChainAsync(ClaimsPrincipal principal, IdentityRealm realm, string? correlatedUserKey = null, CancellationToken ct = default)
     {
-        var identity = BuildIdentity(principal, realm, tenant, correlatedUserKey);
+        var identity = BuildIdentity(principal, realm, correlatedUserKey);
         if (_roleResolver is null || identity is null)
         {
             return Outcome.Failed("resolver");
@@ -503,7 +501,7 @@ public sealed class GroupSidResolver : IGroupSidResolver
     }
 
     /// <summary>The user key comes from the validated subject only (oid, sub, user SID), never from upn, name or email.</summary>
-    private static ResolvedIdentity? BuildIdentity(ClaimsPrincipal principal, IdentityRealm realm, TenantId tenant, string? correlatedUserKey = null)
+    private static ResolvedIdentity? BuildIdentity(ClaimsPrincipal principal, IdentityRealm realm, string? correlatedUserKey = null)
     {
         var userKey = RealmUserKeyResolver.Resolve(principal, realm, correlatedUserKey);
         if (string.IsNullOrWhiteSpace(userKey) || userKey.Length > 256)
@@ -516,7 +514,6 @@ public sealed class GroupSidResolver : IGroupSidResolver
             principal.FindFirst("upn")?.Value ?? principal.FindFirst(ClaimTypes.Upn)?.Value,
             principal.FindFirst("name")?.Value ?? principal.FindFirst(ClaimTypes.Name)?.Value,
             principal.FindFirst("email")?.Value ?? principal.FindFirst(ClaimTypes.Email)?.Value,
-            tenant,
             realm.Id,
             principal.Claims.ToList());
     }

@@ -46,7 +46,6 @@ public interface IConsentEventOutbox
         CancellationToken ct = default);
 
     Task<ConsentEventFeedPage> ReadFeedAsync(
-        TenantId tenantId,
         long sinceSeq,
         int pageSize,
         Guid? externalSystemId = null,

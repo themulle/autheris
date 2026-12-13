@@ -38,7 +38,7 @@ internal static class TestIdentityPipeline
         var realm = new IdentityRealm(
             "token-realm",
             kind,
-            new TenantBindingSpecification(TenantBindingKind.Fixed, FixedTenantId: new TenantId("tenant-a")),
+            new TenantBindingSpecification(TenantBindingKind.Fixed),
             groupSource: RealmGroupSource.Token,
             allowedGatewayRoles: allowedGatewayRoles.Length == 0 ? null : new HashSet<GatewayRole>(allowedGatewayRoles));
         return new FakeIdentityRealmRegistry(realm);

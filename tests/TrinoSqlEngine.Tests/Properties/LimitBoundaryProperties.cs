@@ -98,7 +98,7 @@ public class LimitBoundaryProperties(ITestOutputHelper output)
 
     internal static IEnumerable<Violation> Check(Shape shape, CompileFn compile)
     {
-        var ctx = new CaseCtx(shape.Dialect, true, "TNT1_acme", "POL1_eu");
+        var ctx = new CaseCtx(shape.Dialect, true, "POL1_eu");
         int max = shape.MaxBind ?? DialectCapabilityTable.Default.Get(shape.Dialect).MaxBindParameters;
         int fixedCount = FixedParameters(shape, ctx, compile);
 
@@ -187,7 +187,7 @@ public class LimitBoundaryProperties(ITestOutputHelper output)
     [Fact]
     public void OracleInList_IsExact_At1000()
     {
-        var ctx = new CaseCtx(TargetSqlDialect.Oracle, true, "TNT1_acme", "POL1_eu");
+        var ctx = new CaseCtx(TargetSqlDialect.Oracle, true, "POL1_eu");
         string Sql(int n) => "SELECT id FROM orders WHERE id IN (" + string.Join(",", Enumerable.Range(1, n)) + ")";
         Production(Sql(1000), ctx, StatementPermissions.ReadOnly);
         var ex = Assert.Throws<SqlLimitExceededException>(() => Production(Sql(1001), ctx, StatementPermissions.ReadOnly));

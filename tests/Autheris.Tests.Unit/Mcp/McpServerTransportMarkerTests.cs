@@ -16,7 +16,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class McpServerTransportMarkerTests
 {
-    private const string Tenant = "00000000-0000-0000-0000-000000000001";
 
     private sealed class ObservingGuardrail(HttpContext http, Action<bool> observe, Exception? toThrow) : IAiDataGuardrailService
     {

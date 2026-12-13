@@ -108,7 +108,7 @@ public sealed class SecurityContextResolutionMiddleware(RequestDelegate next)
 
         var guard = ResolveGuard(context);
         var unresolved = guard == null;
-        if (!unresolved && (!guard!.HasCollisions || !guard.IsDenied(securityContext.ResolvedTenant?.Value ?? securityContext.TenantId.Value)))
+        if (!unresolved && (!guard!.HasCollisions || !guard.IsDenied()))
         {
             return false;
         }
@@ -143,8 +143,8 @@ public sealed class SecurityContextResolutionMiddleware(RequestDelegate next)
             // M-A2: a tenant that a ClusterAdmin selected by header is looked up only. A header can never register a tenant or mark a
             // collision (which would lock the tenant's whole spelling group); an unknown tenant is refused.
             result = securityContext.TenantSelectedByHeader
-                ? await registry.TryGetAsync(securityContext.TenantId, context.RequestAborted).ConfigureAwait(false)
-                : await registry.RegisterOrGetAsync(securityContext.TenantId, BudgetKey(context.User), context.RequestAborted).ConfigureAwait(false);
+                ? await registry.TryGetAsync(context.RequestAborted).ConfigureAwait(false)
+                : await registry.RegisterOrGetAsync(BudgetKey(context.User), context.RequestAborted).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -194,7 +194,6 @@ public sealed class SecurityContextResolutionMiddleware(RequestDelegate next)
             var audit = context.RequestServices.GetRequiredService<Autheris.Application.Audit.IAuditWriter>();
             await audit.RecordBestEffortAsync(new AuditLogEntry
             {
-                TenantId = securityContext.ResolvedTenant ?? TenantId.Platform,
                 EventType = AuditEventTypes.TenantCollisionDenied,
                 ActorSid = securityContext.UserSid,
                 TargetTable = string.Empty,
@@ -240,7 +239,6 @@ public sealed class SecurityContextResolutionMiddleware(RequestDelegate next)
             var template = (context.GetEndpoint() as Microsoft.AspNetCore.Routing.RouteEndpoint)?.RoutePattern.RawText;
             await audit.RecordBestEffortAsync(new AuditLogEntry
             {
-                TenantId = denied.HomeTenant ?? TenantId.Platform,
                 EventType = AuditEventTypes.CrossTenantAccessDenied,
                 ActorSid = denied.UserSid,
                 TargetTable = string.Empty,
@@ -342,7 +340,6 @@ public sealed class SecurityContextResolutionMiddleware(RequestDelegate next)
         {
             var pluginContext = new PluginSecurityContext
             {
-                TenantId = pluginTenant,
                 UserSid = securityContext.UserSid,
                 GroupSids = securityContext.GroupSids,
                 ExistingTenantRoles = securityContext.TenantRoles,
@@ -377,7 +374,7 @@ public sealed class SecurityContextResolutionMiddleware(RequestDelegate next)
             AccessAuditMiddleware.ResolveSecurityContext(context, requestAuditContext);
         }
 
-        using (securityContext.ResolvedTenant is { } telemetryTenant ? TelemetryTenantContext.Enter(telemetryTenant) : NoopScope.Instance)
+        using (securityContext.ResolvedTenant is { } telemetryTenant ? TelemetryTenantContext.Enter() : NoopScope.Instance)
         {
             if (securityContext.ResolvedTenant is { } tagTenant &&
                 System.Diagnostics.Activity.Current != null && System.Diagnostics.Activity.Current.IsAllDataRequested)

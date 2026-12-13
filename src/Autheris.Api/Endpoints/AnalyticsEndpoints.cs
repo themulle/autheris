@@ -367,20 +367,16 @@ public static class AnalyticsEndpoints
         string? dataset = null,
         CancellationToken ct = default)
     {
-        // A1-3 / A1-6 (d): the caller's own partition and its own version only; no SID or no tenant standing sees an empty catalog.
-        // Only metrics whose semantic models the caller can discover are listed: the same decision as MCP list_metrics (no discovery = nothing).
-        var tenant = semanticTenancy.ResolveCallerTenant(httpContext.User) is null ? (TenantId?)null : EndpointSecurity.GetRequestTenant(httpContext);
         IReadOnlyList<DbtMetric> metrics = tenant is { } t
             ? await SemanticMetricDiscoverability.FilterAsync(
-                await semanticCatalog.ListMetricsAsync(string.IsNullOrWhiteSpace(dataset) ? null : dataset, t, ct).ConfigureAwait(false),
+                await semanticCatalog.ListMetricsAsync(string.IsNullOrWhiteSpace(dataset) ? null : dataset, ct).ConfigureAwait(false),
                 semanticCatalog,
-                t,
                 httpContext.User,
                 SemanticMetricDiscoverability.For(discovery, httpContext.User, CatalogChannel.Rest),
                 ct).ConfigureAwait(false)
             : [];
         var version = tenant is { } vt
-            ? await semanticCatalog.GetManifestVersionAsync(vt, ct).ConfigureAwait(false)
+            ? await semanticCatalog.GetManifestVersionAsync(ct).ConfigureAwait(false)
             : "1.0";
         return Results.Ok(new
         {

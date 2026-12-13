@@ -18,7 +18,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class ContainerVisibilitySnapshotProviderTests
 {
-    private static readonly TenantId Tenant = Wp0.TenantA;
     private static readonly Sid Group = new("S-1-5-21-111-222-333-4001");
 
     private sealed class Harness : IDisposable
@@ -54,7 +53,7 @@ public sealed class ContainerVisibilitySnapshotProviderTests
     }
 
     private static ClaimsPrincipal User(string sid = "S-1-5-21-1001", Sid? group = null) =>
-        Wp0.User(sid, Tenant.Value, extra: group is { } g
+        Wp0.User(sid, extra: group is { } g
             ?
             [
                 new Claim(ClaimTypes.GroupSid, g.Value, ClaimValueTypes.String, IdentityClaimIssuers.Pipeline),
@@ -64,7 +63,7 @@ public sealed class ContainerVisibilitySnapshotProviderTests
             : []);
 
     private static ClaimsPrincipal Degraded(string sid = "S-1-5-21-1001") =>
-        Wp0.User(sid, Tenant.Value, extra:
+        Wp0.User(sid, extra:
         [
             GroupResolutionClaims.CreateMarker(),
             GroupResolutionClaims.CreateStatus(GroupResolutionStatus.Degraded)
@@ -74,10 +73,10 @@ public sealed class ContainerVisibilitySnapshotProviderTests
     public async Task Open_container_visible_and_on_request_not()
     {
         using var h = new Harness();
-        var open = h.Domains.Add(Tenant, "open", CatalogVisibilityMode.Open);
-        var closed = h.Domains.Add(Tenant, "closed", CatalogVisibilityMode.OnRequest);
+        var open = h.Domains.Add("open", CatalogVisibilityMode.Open);
+        var closed = h.Domains.Add("closed", CatalogVisibilityMode.OnRequest);
 
-        var snapshot = await h.Sut.GetAsync(Tenant, User());
+        var snapshot = await h.Sut.GetAsync(User());
 
         snapshot.IsAvailable.ShouldBeTrue();
         snapshot.IsContainerVisible(new ContainerRef(ContainerKind.Domain, open.Id)).ShouldBeTrue();
@@ -90,12 +89,12 @@ public sealed class ContainerVisibilitySnapshotProviderTests
     public async Task Catalog_grant_of_user_or_current_group_makes_container_visible()
     {
         using var h = new Harness();
-        var closed = h.Domains.Add(Tenant, "closed", CatalogVisibilityMode.OnRequest);
+        var closed = h.Domains.Add("closed", CatalogVisibilityMode.OnRequest);
         var reference = new ContainerRef(ContainerKind.Domain, closed.Id);
-        h.Grants.Add(Tenant, reference, Group);
+        h.Grants.Add(reference, Group);
 
-        (await h.Sut.GetAsync(Tenant, User())).IsContainerVisible(reference).ShouldBeFalse();
-        var member = await h.Sut.GetAsync(Tenant, User(group: Group));
+        (await h.Sut.GetAsync(User())).IsContainerVisible(reference).ShouldBeFalse();
+        var member = await h.Sut.GetAsync(User(group: Group));
 
         member.IsContainerVisible(reference).ShouldBeTrue();
         member.AccessState(reference).ShouldBe("GRANTED");
@@ -105,30 +104,30 @@ public sealed class ContainerVisibilitySnapshotProviderTests
     public async Task Owner_group_member_sees_own_container()
     {
         using var h = new Harness();
-        var owned = h.Domains.Add(Tenant, "owned", CatalogVisibilityMode.OnRequest, owner: Group);
+        var owned = h.Domains.Add("owned", CatalogVisibilityMode.OnRequest, owner: Group);
         var reference = new ContainerRef(ContainerKind.Domain, owned.Id);
 
-        (await h.Sut.GetAsync(Tenant, User())).IsContainerVisible(reference).ShouldBeFalse();
-        (await h.Sut.GetAsync(Tenant, User(group: Group))).IsContainerVisible(reference).ShouldBeTrue();
+        (await h.Sut.GetAsync(User())).IsContainerVisible(reference).ShouldBeFalse();
+        (await h.Sut.GetAsync(User(group: Group))).IsContainerVisible(reference).ShouldBeTrue();
     }
 
     [Fact]
     public async Task Tables_with_active_data_grants_are_listed_and_governance_sees_everything()
     {
         using var h = new Harness();
-        var closed = h.Domains.Add(Tenant, "closed", CatalogVisibilityMode.OnRequest);
+        var closed = h.Domains.Add("closed", CatalogVisibilityMode.OnRequest);
         var reference = new ContainerRef(ContainerKind.Domain, closed.Id);
         var table = new TableIdentifier("sales", "dbo", "orders");
-        await h.Consents.CreateConsentAsync(Wp0.Allow(table, "S-1-5-21-1001", Tenant, "id"));
+        await h.Consents.CreateConsentAsync(Wp0.Allow(table, "S-1-5-21-1001", "id"));
 
-        var snapshot = await h.Sut.GetAsync(Tenant, User());
+        var snapshot = await h.Sut.GetAsync(User());
 
         snapshot.DataGrantedTables.ShouldContain(table);
         snapshot.IsTableVisible(reference, table).ShouldBeTrue();
         snapshot.IsTableVisible(reference, new TableIdentifier("sales", "dbo", "other")).ShouldBeFalse();
 
         using var governance = new Harness(governance: true);
-        var all = await governance.Sut.GetAsync(Tenant, User());
+        var all = await governance.Sut.GetAsync(User());
         all.SeesEverything.ShouldBeTrue();
         all.IsContainerVisible(reference).ShouldBeTrue();
     }
@@ -137,10 +136,10 @@ public sealed class ContainerVisibilitySnapshotProviderTests
     public async Task Failure_resolves_to_nothing_visible()
     {
         using var h = new Harness();
-        var open = h.Domains.Add(Tenant, "open", CatalogVisibilityMode.Open);
+        var open = h.Domains.Add("open", CatalogVisibilityMode.Open);
         h.Domains.ListFailure = new InvalidOperationException("store down");
 
-        var snapshot = await h.Sut.GetAsync(Tenant, User());
+        var snapshot = await h.Sut.GetAsync(User());
 
         snapshot.IsAvailable.ShouldBeFalse();
         snapshot.IsContainerVisible(new ContainerRef(ContainerKind.Domain, open.Id)).ShouldBeFalse();
@@ -150,11 +149,11 @@ public sealed class ContainerVisibilitySnapshotProviderTests
     public async Task Degraded_groups_yield_no_grants_and_no_ownership()
     {
         using var h = new Harness();
-        var owned = h.Domains.Add(Tenant, "owned", CatalogVisibilityMode.OnRequest, owner: new Sid("S-1-5-21-1001"));
+        var owned = h.Domains.Add("owned", CatalogVisibilityMode.OnRequest, owner: new Sid("S-1-5-21-1001"));
         var reference = new ContainerRef(ContainerKind.Domain, owned.Id);
-        h.Grants.Add(Tenant, reference, new Sid("S-1-5-21-1001"));
+        h.Grants.Add(reference, new Sid("S-1-5-21-1001"));
 
-        var snapshot = await h.Sut.GetAsync(Tenant, Degraded());
+        var snapshot = await h.Sut.GetAsync(Degraded());
 
         snapshot.GroupsComplete.ShouldBeFalse();
         snapshot.IsContainerVisible(reference).ShouldBeFalse();
@@ -165,27 +164,27 @@ public sealed class ContainerVisibilitySnapshotProviderTests
     public async Task Cached_until_epoch_changes_and_revoke_invalidates()
     {
         using var h = new Harness();
-        var closed = h.Domains.Add(Tenant, "closed", CatalogVisibilityMode.OnRequest);
+        var closed = h.Domains.Add("closed", CatalogVisibilityMode.OnRequest);
         var reference = new ContainerRef(ContainerKind.Domain, closed.Id);
-        h.Grants.Add(Tenant, reference, new Sid("S-1-5-21-1001"));
+        h.Grants.Add(reference, new Sid("S-1-5-21-1001"));
 
-        (await h.Sut.GetAsync(Tenant, User())).IsContainerVisible(reference).ShouldBeTrue();
-        (await h.Sut.GetAsync(Tenant, User())).IsContainerVisible(reference).ShouldBeTrue();
+        (await h.Sut.GetAsync(User())).IsContainerVisible(reference).ShouldBeTrue();
+        (await h.Sut.GetAsync(User())).IsContainerVisible(reference).ShouldBeTrue();
         h.Grants.ListCalls.ShouldBe(1);
 
         h.Grants.RevokeAll();
-        await h.ChangeNotifier.NotifyAsync(new GovernanceChangeEvent(Tenant.Value, 1, null, DateTimeOffset.UtcNow));
+        await h.ChangeNotifier.NotifyAsync(new GovernanceChangeEvent(1, null, DateTimeOffset.UtcNow));
 
-        (await h.Sut.GetAsync(Tenant, User())).IsContainerVisible(reference).ShouldBeFalse();
+        (await h.Sut.GetAsync(User())).IsContainerVisible(reference).ShouldBeFalse();
     }
 
     [Fact]
     public async Task Foreign_tenant_containers_never_appear()
     {
         using var h = new Harness();
-        h.Domains.Add(Wp0.TenantB, "foreign", CatalogVisibilityMode.Open);
+        h.Domains.Add("foreign", CatalogVisibilityMode.Open);
 
-        var snapshot = await h.Sut.GetAsync(Tenant, User());
+        var snapshot = await h.Sut.GetAsync(User());
 
         snapshot.Containers.ShouldBeEmpty();
     }

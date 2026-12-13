@@ -31,8 +31,6 @@ using Xunit;
 public sealed class CatalogDiscoveryServiceRelationSecurityTests
 {
     private const string HiddenTarget = "vault_secrets";
-
-    private static readonly TenantId Tenant = new("tenant-a");
     private static readonly Sid UserSid = new("S-1-5-21-USER-1185");
     private static readonly DateTimeOffset FixedNow = new(2026, 11, 27, 12, 0, 0, TimeSpan.Zero);
     private static readonly TableIdentifier Orders = new("crm", "dbo", "orders");
@@ -42,7 +40,6 @@ public sealed class CatalogDiscoveryServiceRelationSecurityTests
     private static TableMetadata Table(TableIdentifier id, string owner, string description, params string[] columns) => new()
     {
         Identifier = id,
-        OwnerTenantId = owner,
         Table = new Table { Id = Guid.NewGuid(), SourceName = "crm", SchemaName = "dbo", TableName = id.TableName, DisplayName = id.TableName, Description = description, IsActive = true },
         Columns = columns.Select(c => new TableColumn { Id = Guid.NewGuid(), ColumnName = c, DataType = "int", DisplayName = c }).ToList()
     };
@@ -58,7 +55,6 @@ public sealed class CatalogDiscoveryServiceRelationSecurityTests
     {
         TableId = table.Table.Id,
         TableIdentifier = table.Identifier,
-        TenantId = Tenant,
         Effect = ConsentEffect.Allow,
         GranteeType = GranteeType.User,
         GranteeSid = UserSid,
@@ -127,7 +123,7 @@ public sealed class CatalogDiscoveryServiceRelationSecurityTests
     private static async Task<(CatalogSearchHit Hit, string Json)> SearchOrdersAsync(bool discoveryPath)
     {
         var service = await CreateAsync(discoveryPath);
-        var context = new RequestContext(Tenant, UserSid, User: DiscoveryTestBuilder.User(UserSid.Value, Tenant.Value));
+        var context = new RequestContext(UserSid, User: DiscoveryTestBuilder.User(UserSid.Value));
 
         var hits = await service.SearchCatalogDetailedAsync(new CatalogSearchQuery("orders", Mode: CatalogSearchMode.KeywordBm25), context);
 

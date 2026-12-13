@@ -31,7 +31,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class DbtSemanticModelProductSecurityTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly DateTimeOffset FixedNow = new(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
     private const string ProductOwnerGroupSid = "S-1-5-21-9001-100";
     private const string OtherOwnerGroupSid = "S-1-5-21-9001-200";
@@ -68,7 +67,7 @@ public sealed class DbtSemanticModelProductSecurityTests
         var harness = new SecurityHarness();
         harness.AddBaseTable("analytics", "public", "orders");
 
-        var dbtOnlyPrincipal = Principal(DbtAdminUserSid, "tenant-a", "DbtAdmin");
+        var dbtOnlyPrincipal = Principal(DbtAdminUserSid, "DbtAdmin");
         var ctx = HttpCtx(dbtOnlyPrincipal, BuildManifestJson(ProductOwnerGroupSid));
 
         var result = await DbtEndpoints.HandleImportSemanticManifestAsync(
@@ -80,8 +79,8 @@ public sealed class DbtSemanticModelProductSecurityTests
         var responseJson = await new StreamReader(ctx.Response.Body).ReadToEndAsync();
         responseJson.ShouldContain("OWNER_NOT_AUTHORIZED");
 
-        (await harness.Products.GetProductAsync(TenantA, SemanticVirtualTables.Domain, "orders_cube")).ShouldBeNull();
-        var vTable = await harness.Tables.GetTableMetadataAsync(SemanticVirtualTables.IdentifierFor(TenantA, "orders_cube"));
+        (await harness.Products.GetProductAsync(SemanticVirtualTables.Domain, "orders_cube")).ShouldBeNull();
+        var vTable = await harness.Tables.GetTableMetadataAsync(SemanticVirtualTables.IdentifierFor("orders_cube"));
         vTable.ShouldNotBeNull();
         vTable!.Table.DiscoveryHidden.ShouldBeTrue();
         harness.Outbox.Events.ShouldBeEmpty();
@@ -94,18 +93,18 @@ public sealed class DbtSemanticModelProductSecurityTests
         var govHarness = new SecurityHarness();
         govHarness.AddBaseTable("analytics", "public", "orders");
 
-        var govPrincipal = Principal(GovernanceAdminUserSid, "tenant-a", "GovernanceAdmin");
+        var govPrincipal = Principal(GovernanceAdminUserSid, "GovernanceAdmin");
         var govCtx = HttpCtx(govPrincipal, BuildManifestJson(ProductOwnerGroupSid));
         var govResult = await DbtEndpoints.HandleImportSemanticManifestAsync(
             govCtx, new ModuleRequestContext(), govHarness.Service, govHarness.Tenancy);
         await govResult.ExecuteAsync(govCtx);
 
         govCtx.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
-        var govProd = await govHarness.Products.GetProductAsync(TenantA, SemanticVirtualTables.Domain, "orders_cube");
+        var govProd = await govHarness.Products.GetProductAsync(SemanticVirtualTables.Domain, "orders_cube");
         govProd.ShouldNotBeNull();
         govProd!.OwnerGroupSid.ShouldBe(new Sid(ProductOwnerGroupSid));
         govProd.Authority.ShouldBe(ProductCreatorAuthority.DataProductAdmin);
-        var govVTable = await govHarness.Tables.GetTableMetadataAsync(SemanticVirtualTables.IdentifierFor(TenantA, "orders_cube"));
+        var govVTable = await govHarness.Tables.GetTableMetadataAsync(SemanticVirtualTables.IdentifierFor("orders_cube"));
         govVTable!.Table.DiscoveryHidden.ShouldBeFalse();
         govHarness.Outbox.Events.ShouldNotBeEmpty();
 
@@ -113,14 +112,14 @@ public sealed class DbtSemanticModelProductSecurityTests
         var ownerHarness = new SecurityHarness(ownedByActor: [new TableIdentifier("analytics", "public", "orders")]);
         ownerHarness.AddBaseTable("analytics", "public", "orders");
 
-        var ownerPrincipal = Principal(DbtAdminUserSid, "tenant-a", "DbtAdmin");
+        var ownerPrincipal = Principal(DbtAdminUserSid, "DbtAdmin");
         var ownerCtx = HttpCtx(ownerPrincipal, BuildManifestJson(ProductOwnerGroupSid));
         var ownerResult = await DbtEndpoints.HandleImportSemanticManifestAsync(
             ownerCtx, new ModuleRequestContext(), ownerHarness.Service, ownerHarness.Tenancy);
         await ownerResult.ExecuteAsync(ownerCtx);
 
         ownerCtx.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
-        var ownerProd = await ownerHarness.Products.GetProductAsync(TenantA, SemanticVirtualTables.Domain, "orders_cube");
+        var ownerProd = await ownerHarness.Products.GetProductAsync(SemanticVirtualTables.Domain, "orders_cube");
         ownerProd.ShouldNotBeNull();
         ownerProd!.Authority.ShouldBe(ProductCreatorAuthority.BaseOwner);
         ownerProd.OwnerGroupSid.ShouldBe(new Sid(ProductOwnerGroupSid));
@@ -132,13 +131,13 @@ public sealed class DbtSemanticModelProductSecurityTests
         var harness = new SecurityHarness();
         harness.AddBaseTable("analytics", "public", "orders");
 
-        var govPrincipal = Principal(GovernanceAdminUserSid, "tenant-a", "GovernanceAdmin");
+        var govPrincipal = Principal(GovernanceAdminUserSid, "GovernanceAdmin");
         var createCtx = HttpCtx(govPrincipal, BuildManifestJson(ProductOwnerGroupSid));
         var createResult = await DbtEndpoints.HandleImportSemanticManifestAsync(
             createCtx, new ModuleRequestContext(), harness.Service, harness.Tenancy);
         await createResult.ExecuteAsync(createCtx);
 
-        var created = await harness.Products.GetProductAsync(TenantA, SemanticVirtualTables.Domain, "orders_cube");
+        var created = await harness.Products.GetProductAsync(SemanticVirtualTables.Domain, "orders_cube");
         created.ShouldNotBeNull();
 
         // GovernanceAdmin attempts to assign themselves as product_owner on re-import -> OWNER_MUST_DIFFER
@@ -151,12 +150,12 @@ public sealed class DbtSemanticModelProductSecurityTests
         var selfOwnBody = await new StreamReader(selfOwnCtx.Response.Body).ReadToEndAsync();
         selfOwnBody.ShouldContain("OWNER_MUST_DIFFER");
 
-        var afterSelfOwn = await harness.Products.GetProductAsync(TenantA, SemanticVirtualTables.Domain, "orders_cube");
+        var afterSelfOwn = await harness.Products.GetProductAsync(SemanticVirtualTables.Domain, "orders_cube");
         afterSelfOwn!.OwnerGroupSid.ShouldBe(new Sid(ProductOwnerGroupSid));
         afterSelfOwn.Version.ShouldBe(created!.Version);
 
         // Unauthorized DbtAdmin-only attempts to change product_owner -> OWNER_NOT_AUTHORIZED
-        var dbtPrincipal = Principal(DbtAdminUserSid, "tenant-a", "DbtAdmin");
+        var dbtPrincipal = Principal(DbtAdminUserSid, "DbtAdmin");
         var hijackCtx = HttpCtx(dbtPrincipal, BuildManifestJson(OtherOwnerGroupSid));
         var hijackResult = await DbtEndpoints.HandleImportSemanticManifestAsync(
             hijackCtx, new ModuleRequestContext(), harness.Service, harness.Tenancy);
@@ -166,12 +165,12 @@ public sealed class DbtSemanticModelProductSecurityTests
         var hijackBody = await new StreamReader(hijackCtx.Response.Body).ReadToEndAsync();
         hijackBody.ShouldContain("OWNER_NOT_AUTHORIZED");
 
-        var afterHijack = await harness.Products.GetProductAsync(TenantA, SemanticVirtualTables.Domain, "orders_cube");
+        var afterHijack = await harness.Products.GetProductAsync(SemanticVirtualTables.Domain, "orders_cube");
         afterHijack!.OwnerGroupSid.ShouldBe(new Sid(ProductOwnerGroupSid));
         afterHijack.Version.ShouldBe(created.Version);
     }
 
-    private static ClaimsPrincipal Principal(string sid, string tenant, params string[] roles)
+    private static ClaimsPrincipal Principal(string sid, params string[] roles)
     {
         var claims = new List<Claim>
         {
@@ -216,7 +215,7 @@ public sealed class DbtSemanticModelProductSecurityTests
             var opts = new GatewayOptions { Tenancy = TenancyShape.Multi.Options() };
             var wrappedOpts = Microsoft.Extensions.Options.Options.Create(opts);
             Catalog = new InMemorySemanticCatalog(wrappedOpts);
-            Tenancy = new SemanticTenancy(TenancyShape.Multi.Owner());
+            Tenancy = new SemanticTenancy();
             Ownership = new RecordingOwnership(ownedByActor ?? []);
             var capabilities = new GovernanceCapabilities(productRepository: _products);
             var authority = new ProductAuthorityService(
@@ -241,7 +240,6 @@ public sealed class DbtSemanticModelProductSecurityTests
             _tables.UpsertTableMetadataAsync(new TableMetadata
             {
                 Identifier = id,
-                OwnerTenantId = TenantA.Value,
                 Table = new Table
                 {
                     Id = Guid.NewGuid(),
@@ -303,11 +301,11 @@ public sealed class DbtSemanticModelProductSecurityTests
         private readonly Dictionary<(string Tenant, string Schema, string Name), DataProduct> _byKey = [];
         private readonly Dictionary<(string Tenant, Guid Id), DataProduct> _byId = [];
 
-        public Task<DataProduct?> GetProductAsync(TenantId tenant, string schema, string name, CancellationToken ct = default) =>
+        public Task<DataProduct?> GetProductAsync(string schema, string name, CancellationToken ct = default) =>
             Task.FromResult(_byKey.GetValueOrDefault((tenant.Value!, schema.ToLowerInvariant(), name.ToLowerInvariant())));
-        public Task<DataProduct?> GetProductByIdAsync(TenantId tenant, Guid productId, CancellationToken ct = default) =>
+        public Task<DataProduct?> GetProductByIdAsync(Guid productId, CancellationToken ct = default) =>
             Task.FromResult(_byId.GetValueOrDefault((tenant.Value!, productId)));
-        public Task<IReadOnlyList<DataProduct>> ListProductsAsync(TenantId tenant, string? afterKey, int limit, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<DataProduct>> ListProductsAsync(string? afterKey, int limit, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<DataProduct>>(_byId.Values.Where(p => p.Tenant == tenant).Take(limit).ToList());
         public Task<IReadOnlyList<DataProduct>> ListScheduledProductsAsync(DataProduct? after, int limit, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<DataProduct>>([]);
@@ -323,11 +321,11 @@ public sealed class DbtSemanticModelProductSecurityTests
             _byId[(updated.Tenant.Value!, updated.Id)] = updated;
             return Task.FromResult(new ProductWriteOutcome(ProductWriteStatus.Replaced, updated));
         }
-        public Task<IReadOnlyList<DataProductVersion>> GetProductVersionsAsync(TenantId tenant, Guid productId, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<DataProductVersion>> GetProductVersionsAsync(Guid productId, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<DataProductVersion>>([]);
-        public Task<bool> DeleteCreatedProductAsync(TenantId tenant, Guid productId, int version, CancellationToken ct = default) =>
+        public Task<bool> DeleteCreatedProductAsync(Guid productId, int version, CancellationToken ct = default) =>
             Task.FromResult(false);
-        public Task<bool> RevertReplacedProductAsync(TenantId tenant, DataProduct previous, int currentVersion, int? removeRevisionVersion, CancellationToken ct = default) =>
+        public Task<bool> RevertReplacedProductAsync(DataProduct previous, int currentVersion, int? removeRevisionVersion, CancellationToken ct = default) =>
             Task.FromResult(false);
     }
 
@@ -344,7 +342,7 @@ public sealed class DbtSemanticModelProductSecurityTests
         public Task MarkDeliveredAsync(Guid eventId, Guid externalSystemId, string leaseOwner, DateTimeOffset deliveredAt, CancellationToken ct = default) => Task.CompletedTask;
         public Task RescheduleDeliveryAsync(Guid eventId, Guid externalSystemId, string leaseOwner, DateTimeOffset nextAttemptAt, CancellationToken ct = default) => Task.CompletedTask;
         public Task MarkDeadLetteredAsync(Guid eventId, Guid externalSystemId, string leaseOwner, DateTimeOffset deadLetteredAt, CancellationToken ct = default) => Task.CompletedTask;
-        public Task<ConsentEventFeedPage> ReadFeedAsync(TenantId tenantId, long sinceSeq, int pageSize, Guid? externalSystemId = null, DateTimeOffset? retentionCutoff = null, CancellationToken ct = default) =>
+        public Task<ConsentEventFeedPage> ReadFeedAsync(long sinceSeq, int pageSize, Guid? externalSystemId = null, DateTimeOffset? retentionCutoff = null, CancellationToken ct = default) =>
             Task.FromResult(new ConsentEventFeedPage([], 0L, false));
         public Task<int> PurgeExpiredEventsAsync(DateTimeOffset olderThan, CancellationToken ct = default) => Task.FromResult(0);
     }

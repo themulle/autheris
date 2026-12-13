@@ -34,7 +34,6 @@ using Doubles = GovernedSqlExecutorResultByteBudgetAndStreamTests;
 /// <summary>The overall statement deadline covers the streaming of the rows to a slow caller, not only the driver calls.</summary>
 public sealed class GovernedSqlExecutorStatementDeadlineTests
 {
-    private const string Tenant = "tenant_a";
     private const string DataSource = "sales";
 
     private static ClaimsPrincipal CreateUser() =>
@@ -130,7 +129,7 @@ public sealed class GovernedSqlExecutorStatementDeadlineTests
         var (executor, audit) = CreateExecutor(TimeSpan.FromMilliseconds(200));
 
         var run = executor.ExecuteGovernedQueryAsync(
-            new GovernedSqlQueryRequest("SELECT id FROM items"), CreateUser(), new TenantId(Tenant), SlowClient);
+            new GovernedSqlQueryRequest("SELECT id FROM items"), CreateUser(), SlowClient);
         var ex = await Should.ThrowAsync<Exception>(() => run.WaitAsync(TimeSpan.FromSeconds(10)));
         run.IsCompleted.ShouldBeTrue("the deadline must end the stalled stream");
 
@@ -147,7 +146,7 @@ public sealed class GovernedSqlExecutorStatementDeadlineTests
         using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(200));
 
         await Should.ThrowAsync<OperationCanceledException>(() => executor.ExecuteGovernedQueryAsync(
-            new GovernedSqlQueryRequest("SELECT id FROM items"), CreateUser(), new TenantId(Tenant), SlowClient, cts.Token)
+            new GovernedSqlQueryRequest("SELECT id FROM items"), CreateUser(), SlowClient, cts.Token)
             .WaitAsync(TimeSpan.FromSeconds(10)));
     }
 
@@ -158,8 +157,7 @@ public sealed class GovernedSqlExecutorStatementDeadlineTests
         int rows = 0;
 
         await executor.ExecuteGovernedQueryAsync(
-            new GovernedSqlQueryRequest("SELECT id FROM items"), CreateUser(), new TenantId(Tenant),
-            async (reader, _, ct) =>
+            new GovernedSqlQueryRequest("SELECT id FROM items"), CreateUser(),             async (reader, _, ct) =>
             {
                 while (await reader.ReadAsync(ct))
                 {

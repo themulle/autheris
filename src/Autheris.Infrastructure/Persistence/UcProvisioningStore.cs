@@ -112,9 +112,8 @@ public sealed class UcProvisioningStore(
 
     private readonly int _pageSize = consentPageSize > 0 ? consentPageSize : throw new ArgumentOutOfRangeException(nameof(consentPageSize));
 
-    public async Task<IReadOnlyList<Consent>> ListTableConsentsAsync(TenantId tenant, string dataSource, DateTimeOffset now, CancellationToken ct)
+    public async Task<IReadOnlyList<Consent>> ListTableConsentsAsync(string dataSource, DateTimeOffset now, CancellationToken ct)
     {
-        var tenantValue = RequireTenant(tenant);
         var source = RequireDataSource(dataSource);
 
         // Consents that ended more than a day ago are skipped in SQL (a one-day margin); the caller
@@ -167,32 +166,6 @@ public sealed class UcProvisioningStore(
         for (var i = 0; i < result.Count; i += ConsentPageSize)
         {
             await ConsentSqlCore.HydrateConsentsBatchAsync(conn, result.GetRange(i, Math.Min(ConsentPageSize, result.Count - i)), ct).ConfigureAwait(false);
-        }
-
-        return result;
-    }
-
-    public async Task<IReadOnlyList<TenantId>> ListConsentTenantsAsync(string dataSource, DateTimeOffset now, CancellationToken ct)
-    {
-        var source = RequireDataSource(dataSource);
-        var endedBefore = UtcTimestamp.ToDb(now).AddDays(-1);
-        await using var conn = await _repository.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using var cmd = conn.CreateCommand();
-        cmd.CommandText =
-            "SELECT DISTINCT c.tenant_id FROM CONSENTS c LEFT JOIN TABLES t ON c.table_id = t.id" +
-            " WHERE c.is_revoked = 0 AND c.valid_to > @endedBefore" +
-            " AND (c.object_pattern IS NOT NULL OR LOWER(t.source_name) = @dataSource)" +
-            " ORDER BY c.tenant_id";
-        cmd.AddBound("@dataSource", source);
-        cmd.AddBound("@endedBefore", endedBefore);
-        var result = new List<TenantId>();
-        await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        while (await reader.ReadAsync(ct).ConfigureAwait(false))
-        {
-            if (!reader.IsDBNull(0) && TenantId.TryParse(reader.GetString(0), out var tenant) && !TenantId.IsReserved(tenant))
-            {
-                result.Add(tenant);
-            }
         }
 
         return result;
@@ -283,7 +256,6 @@ public sealed class UcProvisioningStore(
         ArgumentNullException.ThrowIfNull(intent);
         ArgumentNullException.ThrowIfNull(audit);
         var source = RequireDataSource(dataSource);
-        var tenantValue = RequireTenant(intent.Tenant);
         if (!string.Equals(RequireDataSource(intent.DataSource), source, StringComparison.Ordinal))
         {
             throw new ArgumentException("The revert intent must belong to the data source.", nameof(intent));
@@ -414,9 +386,8 @@ public sealed class UcProvisioningStore(
     private static string KeyText(UcLedgerEntry e) =>
         e.SecurableType.ToStored() + "|" + e.FullName + "|" + e.PrincipalExternalId + "|" + e.Privilege;
 
-    public async Task<IReadOnlyList<UcGrantFeedback>> ListFeedbackAsync(TenantId tenant, string dataSource, CancellationToken ct)
+    public async Task<IReadOnlyList<UcGrantFeedback>> ListFeedbackAsync(string dataSource, CancellationToken ct)
     {
-        var tenantValue = RequireTenant(tenant);
         var source = RequireDataSource(dataSource);
         await using var conn = await _repository.OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
@@ -433,32 +404,9 @@ public sealed class UcProvisioningStore(
         return result;
     }
 
-    public async Task<IReadOnlyList<TenantId>> ListFeedbackTenantsAsync(string dataSource, CancellationToken ct)
-    {
-        var source = RequireDataSource(dataSource);
-        await using var conn = await _repository.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using var cmd = conn.CreateCommand();
-        cmd.CommandText = "SELECT DISTINCT tenant_id FROM " + Feedback + " WHERE data_source = @dataSource AND state <> @revoked ORDER BY tenant_id";
-        cmd.AddBound("@dataSource", source);
-        cmd.AddBound("@revoked", UcGrantState.Revoked.ToStored());
-        var result = new List<TenantId>();
-        await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        while (await reader.ReadAsync(ct).ConfigureAwait(false))
-        {
-            // A stored tenant that is not a valid, writable tenant is never acted on.
-            if (TenantId.TryParse(reader.GetString(0), out var tenant) && !TenantId.IsReserved(tenant))
-            {
-                result.Add(tenant);
-            }
-        }
-
-        return result;
-    }
-
-    public async Task<IReadOnlyDictionary<Guid, UcGrantFeedback>> GetFeedbackAsync(TenantId tenant, IReadOnlyCollection<Guid> consentIds, CancellationToken ct)
+    public async Task<IReadOnlyDictionary<Guid, UcGrantFeedback>> GetFeedbackAsync(IReadOnlyCollection<Guid> consentIds, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(consentIds);
-        var tenantValue = RequireTenant(tenant);
         var result = new Dictionary<Guid, UcGrantFeedback>();
         if (consentIds.Count == 0)
         {
@@ -484,13 +432,12 @@ public sealed class UcProvisioningStore(
     }
 
     public Task SaveFeedbackAsync(
-        TenantId tenant, string dataSource, long fencingToken, IReadOnlyList<UcGrantFeedback> rows, IReadOnlyList<AuditLogEntry> audit,
+string dataSource, long fencingToken, IReadOnlyList<UcGrantFeedback> rows, IReadOnlyList<AuditLogEntry> audit,
         IReadOnlyList<UcFeedbackEvent> events, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(rows);
         ArgumentNullException.ThrowIfNull(audit);
         ArgumentNullException.ThrowIfNull(events);
-        var tenantValue = RequireTenant(tenant);
         var source = RequireDataSource(dataSource);
         if (rows.Any(r => r.Tenant != tenant) || audit.Any(a => a.TenantId != tenant))
         {
@@ -521,7 +468,7 @@ public sealed class UcProvisioningStore(
             await FenceAsync(conn, tx, source, fencingToken, ct).ConfigureAwait(false);
             foreach (var row in rows.OrderBy(r => r.ConsentId))
             {
-                await UpsertFeedbackAsync(conn, tx, tenantValue, row with { DataSource = source }, ct).ConfigureAwait(false);
+                await UpsertFeedbackAsync(conn, tx, row with { DataSource = source }, ct).ConfigureAwait(false);
             }
         }
 
@@ -551,7 +498,7 @@ public sealed class UcProvisioningStore(
                 e.Table,
                 e.OccurredAt))
             .ToList();
-        return _repository.WriteWithAuditAndConsentEventsAsync(WriteAsync, audit, tenant, writes, ct);
+        return _repository.WriteWithAuditAndConsentEventsAsync(WriteAsync, audit, writes, ct);
     }
 
     // ---- writes ----
@@ -648,11 +595,11 @@ public sealed class UcProvisioningStore(
         await insert.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
-    private async Task UpsertFeedbackAsync(DbConnection conn, DbTransaction tx, string tenant, UcGrantFeedback row, CancellationToken ct)
+    private async Task UpsertFeedbackAsync(DbConnection conn, DbTransaction tx, UcGrantFeedback row, CancellationToken ct)
     {
         await using (var update = Command(conn, tx, "UPDATE " + Feedback + FeedbackUpdateSet))
         {
-            BindFeedback(update, tenant, row);
+            BindFeedback(update, row);
             if (await update.ExecuteNonQueryAsync(ct).ConfigureAwait(false) > 0)
             {
                 return;
@@ -660,7 +607,7 @@ public sealed class UcProvisioningStore(
         }
 
         await using var insert = Command(conn, tx, "INSERT INTO " + Feedback + FeedbackInsertValues);
-        BindFeedback(insert, tenant, row);
+        BindFeedback(insert, row);
         await insert.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
@@ -693,7 +640,7 @@ public sealed class UcProvisioningStore(
         cmd.AddBound("@updatedAt", entry.UpdatedAt.ToUniversalTime(), DbType.DateTimeOffset);
     }
 
-    private static void BindFeedback(DbCommand cmd, string tenant, UcGrantFeedback row)
+    private static void BindFeedback(DbCommand cmd, UcGrantFeedback row)
     {
         cmd.AddBound("@tenantId", tenant);
         cmd.AddBound("@consentId", row.ConsentId.ToString("D"));
@@ -722,7 +669,6 @@ public sealed class UcProvisioningStore(
             UtcTimestamp.Read(reader, 6),
             UtcTimestamp.Read(reader, 7),
             reader.GetInt32(8) == 1,
-            StoredTenant.Parse(reader.IsDBNull(12) ? null : reader.GetString(12)),
             reader,
             14,
             renewalCount: reader.GetInt32(13));
@@ -757,7 +703,6 @@ public sealed class UcProvisioningStore(
     }
 
     private static UcGrantFeedback ReadFeedback(DbDataReader reader) => new(
-        StoredTenant.Parse(reader.GetString(0)),
         Guid.Parse(reader.GetString(1)),
         reader.GetString(2),
         UcProvisioningStoreNames.ParseGrantState(reader.GetString(3)),
@@ -771,7 +716,6 @@ public sealed class UcProvisioningStore(
         return new UcRevertIntent(
             Guid.Parse(reader.GetString(0)),
             reader.GetString(1),
-            StoredTenant.Parse(reader.GetString(2)),
             reader.GetString(3),
             pairs,
             reader.GetInt64(5),
@@ -805,8 +749,8 @@ public sealed class UcProvisioningStore(
             ? dataSource.Trim().ToLowerInvariant()
             : throw new ArgumentException("A data source name of 1 to 128 characters is required.", nameof(dataSource));
 
-    private static string RequireTenant(TenantId tenant) =>
-        TenantId.TryParse(TenantScope.RequireTenant(tenant, GovernanceTable.Consents.ToSqlName()).Value, out var valid)
+    private static string RequireTenant() =>
+        TenantId.TryParse(TenantScope.RequireTenant(GovernanceTable.Consents.ToSqlName()).Value, out var valid)
             ? valid.Value
             : throw new ArgumentException("A valid non-reserved TenantId is required.", nameof(tenant));
 }

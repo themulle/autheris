@@ -35,7 +35,7 @@ public sealed class TenantSelectionDeclarationTests
 
     private static DefaultHttpContext Request(Endpoint? endpoint, string role, string? header = null, string method = "GET")
     {
-        var ctx = TenantOverrideTestSupport.Context(Services, role, "tenant-a", header);
+        var ctx = TenantOverrideTestSupport.Context(Services, role, header);
         ctx.Request.Method = method;
         if (endpoint is not null)
         {
@@ -224,7 +224,7 @@ public sealed class TenantSelectionDeclarationTests
         // A non-admin principal whose request tenant differs from its claim (or a forged selection flag) never resolves a tenant.
         var ctx = Request(null, "GovernanceAdmin");
         var resolved = (SecurityPrincipalContext)ctx.Items[SecurityPrincipalContext.ItemKey]!;
-        ctx.Items[SecurityPrincipalContext.ItemKey] = resolved with { ResolvedTenant = new TenantId("tenant-b"), TenantSelectedByHeader = true };
+        ctx.Items[SecurityPrincipalContext.ItemKey] = resolved with { };
 
         ProductGraphQlNameScope.ResolveHttpTenant(ctx.User, ctx).Value.ShouldBeNull();
     }

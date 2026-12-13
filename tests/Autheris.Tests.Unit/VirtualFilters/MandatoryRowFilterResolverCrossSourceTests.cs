@@ -16,7 +16,6 @@ using Xunit;
 /// </summary>
 public sealed class MandatoryRowFilterResolverCrossSourceTests
 {
-    private static readonly TenantId Tenant = MandatoryRowFilterResolverTests.Tenant;
     private static readonly Sid David = MandatoryRowFilterResolverTests.David;
 
     private static readonly TableMetadata HttpCustomers = new()
@@ -50,7 +49,7 @@ public sealed class MandatoryRowFilterResolverCrossSourceTests
     }
 
     private static ValueTask<MandatoryFilterOutcome> ResolveAsync(MandatoryRowFilterResolver resolver) =>
-        resolver.ResolveAsync(new MandatoryFilterQuery(David, new HashSet<Sid>(), new HashSet<string>(), Tenant, HttpCustomers));
+        resolver.ResolveAsync(new MandatoryFilterQuery(David, new HashSet<Sid>(), new HashSet<string>(), HttpCustomers));
 
     [Theory]
     [InlineData("regex:^crm_api\\.(public")]   // invalid regex written directly to the repository

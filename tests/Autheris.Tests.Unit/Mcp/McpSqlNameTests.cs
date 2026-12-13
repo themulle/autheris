@@ -35,14 +35,12 @@ using Xunit;
 
 public sealed class McpSqlNameTests
 {
-    private const string Tenant = "tenant-a";
     private static readonly TableIdentifier MixedCaseId = new("salesdb", "SalesSchema", "OrdersView");
     private static readonly TableIdentifier SecretId = new("salesdb", "PrivateSchema", "HiddenSalaries");
 
     private static readonly McpSessionContext Session = new(
         "s1",
         "agent",
-        Tenant,
         DateTimeOffset.UtcNow,
         DateTimeOffset.UtcNow,
         UserSid: "S-1-USER");
@@ -72,7 +70,6 @@ public sealed class McpSqlNameTests
             IsActive = true,
             DiscoveryHidden = discoveryHidden
         },
-        OwnerTenantId = Tenant,
         PrimaryKeyColumns = ["OrderId"],
         Columns =
         [
@@ -94,7 +91,6 @@ public sealed class McpSqlNameTests
         {
             Id = Guid.NewGuid(),
             GranteeSid = new Sid("S-1-USER"),
-            TenantId = new TenantId(Tenant),
             TableIdentifier = MixedCaseId,
             Effect = ConsentEffect.Allow,
             ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
@@ -159,7 +155,7 @@ public sealed class McpSqlNameTests
     public async Task ListDatasets_And_DescribeDataset_PreserveMixedCaseSqlName_OnDatasetAndColumns(bool withDiscovery)
     {
         var (catalog, _, _) = CreateHarness(withDiscovery: withDiscovery);
-        var user = DiscoveryTestBuilder.User("S-1-USER", Tenant);
+        var user = DiscoveryTestBuilder.User("S-1-USER");
 
         var list = await catalog.ListDatasetsAsync(user);
         var summary = list.Datasets.ShouldHaveSingleItem();
@@ -176,7 +172,7 @@ public sealed class McpSqlNameTests
     public async Task DescribeDataset_BySqlName_ResolvesMixedCaseDataset_AndHidesInvisibleOnes(bool withDiscovery)
     {
         var (catalog, _, _) = CreateHarness(withDiscovery: withDiscovery);
-        var user = DiscoveryTestBuilder.User("S-1-USER", Tenant);
+        var user = DiscoveryTestBuilder.User("S-1-USER");
 
         var described = await catalog.DescribeDatasetAsync(
             user,
@@ -213,7 +209,7 @@ public sealed class McpSqlNameTests
     public async Task DescribeMyAccess_BySqlName_ExplainsAccessAndRejectsConflictingArgs()
     {
         var (catalog, _, _) = CreateHarness();
-        var user = DiscoveryTestBuilder.User("S-1-USER", Tenant);
+        var user = DiscoveryTestBuilder.User("S-1-USER");
 
         var access = await catalog.DescribeMyAccessAsync(
             user,

@@ -249,7 +249,7 @@ public sealed class SecurityAttackVectorTests
 
         ex.Message.ShouldContain("salary");
         ex.Message.ShouldContain("oracle inference");
-        await governed.DidNotReceiveWithAnyArgs().ExecuteQueryBufferedAsync(default!, default!, default, default);
+        await governed.DidNotReceiveWithAnyArgs().ExecuteQueryBufferedAsync(default!, default!, default);
     }
 
     [Fact]

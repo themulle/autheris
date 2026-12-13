@@ -103,7 +103,6 @@ public sealed class GrantEffectPreviewService(
 
         foreach (var group in entries.Where(e => e.Subject.ResolvedTenant is { Value: not null }).GroupBy(e => e.Subject.ResolvedTenant!.Value))
         {
-            var tenant = group.Key;
             var allSids = new HashSet<Sid>();
             foreach (var entry in group)
             {
@@ -111,8 +110,8 @@ public sealed class GrantEffectPreviewService(
                 foreach (var g in entry.Subject.GroupSids) allSids.Add(g);
             }
 
-            consentsByTenant[tenant] = await LoadConsentsForSubjectsAsync(allSids, now, tenant, ct).ConfigureAwait(false);
-            tablesByTenant[tenant] = FilterTenantTables(allTables, tenant);
+            consentsByTenant[tenant] = await LoadConsentsForSubjectsAsync(allSids, now, ct).ConfigureAwait(false);
+            tablesByTenant[tenant] = FilterTenantTables(allTables);
         }
 
         foreach (var entry in entries)
@@ -125,7 +124,7 @@ public sealed class GrantEffectPreviewService(
                 continue;
             }
 
-            results[entry.RequestId] = EvaluateForSubject(tenantTables, snapshot, consentsByTenant[tenant], entry.Subject, entry.RequestedItems, tenant, now);
+            results[entry.RequestId] = EvaluateForSubject(tenantTables, snapshot, consentsByTenant[tenant], entry.Subject, entry.RequestedItems, now);
         }
 
         await RecordBatchPreviewAuditAsync(actor, entries.Count, ct).ConfigureAwait(false);
@@ -160,14 +159,14 @@ public sealed class GrantEffectPreviewService(
             return new GrantEffectPreviewResult(0, includesFutureObjects, Array.Empty<RedundantGrantFlag>(), false, Array.Empty<string>());
         }
 
-        var tenantTables = FilterTenantTables(allTables, tenant);
+        var tenantTables = FilterTenantTables(allTables);
         var now = _time.GetUtcNow();
-        var existingConsents = await LoadConsentsForSubjectsAsync(BuildSubjectSids(subject), now, tenant, ct).ConfigureAwait(false);
+        var existingConsents = await LoadConsentsForSubjectsAsync(BuildSubjectSids(subject), now, ct).ConfigureAwait(false);
         var snapshot = await LoadSnapshotAsync(ct).ConfigureAwait(false);
-        return EvaluateForSubject(tenantTables, snapshot, existingConsents, subject, requestedItems, tenant, now);
+        return EvaluateForSubject(tenantTables, snapshot, existingConsents, subject, requestedItems, now);
     }
 
-    private static List<TableMetadata> FilterTenantTables(IReadOnlyList<TableMetadata> allTables, TenantId tenant) =>
+    private static List<TableMetadata> FilterTenantTables(IReadOnlyList<TableMetadata> allTables) =>
         allTables
             .Where(t => !t.Table.DiscoveryHidden &&
                         (t.OwnerTenantId is null || string.Equals(t.OwnerTenantId, tenant.Value, StringComparison.Ordinal)))
@@ -175,11 +174,11 @@ public sealed class GrantEffectPreviewService(
             .ToList();
 
     private async Task<IReadOnlyList<Consent>> LoadConsentsForSubjectsAsync(
-        IReadOnlySet<Sid> subjectSids, DateTimeOffset now, TenantId tenant, CancellationToken ct)
+        IReadOnlySet<Sid> subjectSids, DateTimeOffset now, CancellationToken ct)
     {
         try
         {
-            return await _consents.GetAllActiveConsentsForSubjectsAsync(subjectSids, roles: null, now, tenant, ct).ConfigureAwait(false);
+            return await _consents.GetAllActiveConsentsForSubjectsAsync(subjectSids, roles: null, now, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -200,7 +199,6 @@ public sealed class GrantEffectPreviewService(
         IReadOnlyList<Consent> existingConsents,
         SecurityPrincipalContext subject,
         IReadOnlyList<GrantPreviewRequestedItem> requestedItems,
-        TenantId tenant,
         DateTimeOffset now)
     {
         bool includesFutureObjects = requestedItems.Any(static item =>
@@ -217,19 +215,19 @@ public sealed class GrantEffectPreviewService(
             foreach (var item in requestedItems)
             {
                 if (!MatchesRequestedTarget(item.Target, table.Identifier, out var isPattern)) continue;
-                matchingSynthetics.Add(ToSyntheticConsent(item, table.Identifier, tenant, subject.UserSid, isPattern, now));
+                matchingSynthetics.Add(ToSyntheticConsent(item, table.Identifier, subject.UserSid, isPattern, now));
             }
 
             if (matchingSynthetics.Count == 0) continue;
 
             affectedNames.Add(table.Identifier.ToString());
-            var activeForTable = FilterTableAllows(existingConsents, subjectSids, subject.UserSid, table.Identifier, tenant, now);
+            var activeForTable = FilterTableAllows(existingConsents, subjectSids, subject.UserSid, table.Identifier, now);
             foreach (var flag in EffectiveAccessAnalyzer.FindRedundantAgainstExisting(matchingSynthetics, activeForTable, table))
             {
                 if (seenRedundant.Add((flag.GrantId, flag.CoveredBy))) redundantFlags.Add(flag);
             }
 
-            var (_, tableEmptyIntersection) = EffectiveAccessAnalyzer.AnalyzeHardPoliciesForObject(snapshot, tenant, subject, table);
+            var (_, tableEmptyIntersection) = EffectiveAccessAnalyzer.AnalyzeHardPoliciesForObject(snapshot, subject, table);
             if (tableEmptyIntersection) emptyHardIntersection = true;
         }
 
@@ -241,7 +239,6 @@ public sealed class GrantEffectPreviewService(
         IReadOnlySet<Sid> subjectSids,
         Sid userSid,
         TableIdentifier table,
-        TenantId tenant,
         DateTimeOffset now) =>
         source
             .Where(c =>
@@ -272,14 +269,12 @@ public sealed class GrantEffectPreviewService(
     private static Consent ToSyntheticConsent(
         GrantPreviewRequestedItem item,
         TableIdentifier table,
-        TenantId tenant,
         Sid subjectSid,
         bool isPattern,
         DateTimeOffset now) =>
         new()
         {
             Id = item.ItemId ?? Guid.NewGuid(),
-            TenantId = tenant,
             TableIdentifier = isPattern ? default : table,
             ObjectPattern = isPattern ? item.Target : null,
             ColumnSetMode = item.ColumnSetMode,
@@ -328,7 +323,6 @@ public sealed class GrantEffectPreviewService(
 
         return _audit.RecordAsync(new AuditLogEntry
         {
-            TenantId = actor.ResolvedTenant ?? subject.ResolvedTenant ?? default,
             OccurredAt = _time.GetUtcNow(),
             EventType = AuditEventTypes.AuthzEffectPreview,
             ActorSid = actor.UserSid,
@@ -341,7 +335,6 @@ public sealed class GrantEffectPreviewService(
     private Task RecordBatchPreviewAuditAsync(SecurityPrincipalContext actor, int entryCount, CancellationToken ct) =>
         _audit.RecordAsync(new AuditLogEntry
         {
-            TenantId = actor.ResolvedTenant ?? default,
             OccurredAt = _time.GetUtcNow(),
             EventType = AuditEventTypes.AuthzEffectPreview,
             ActorSid = actor.UserSid,

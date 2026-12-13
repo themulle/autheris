@@ -109,20 +109,20 @@ public sealed class CachedConsentEnvelopeTests
         // Positive control: a current-layout entry with the matching fingerprint and non-expired ValidUntil is served on both read paths.
         var (okCache, okDb) = Create(null);
         ServeL2(okCache, okDb, CachedConsentEnvelope.FromDecision(Restricted(), 1, DefaultFingerprint, DateTimeOffset.UtcNow.AddMinutes(5)));
-        (await okCache.GetCachedDecisionAsync(new TenantId("t1"), User, Table)).ShouldNotBeNull();
-        (await okCache.GetCachedDecisionsAsync(new TenantId("t1"), User, [Table]))[Table].ShouldNotBeNull();
+        (await okCache.GetCachedDecisionAsync(User, Table)).ShouldNotBeNull();
+        (await okCache.GetCachedDecisionsAsync(User, [Table]))[Table].ShouldNotBeNull();
 
         // Legacy layout (written before the restriction fields existed), both paths.
         var (cache, db) = Create(null);
         ServeL2(cache, db, LegacyEnvelope());
-        (await cache.GetCachedDecisionAsync(new TenantId("t1"), User, Table)).ShouldBeNull();
-        (await cache.GetCachedDecisionsAsync(new TenantId("t1"), User, [Table]))[Table].ShouldBeNull();
+        (await cache.GetCachedDecisionAsync(User, Table)).ShouldBeNull();
+        (await cache.GetCachedDecisionsAsync(User, [Table]))[Table].ShouldBeNull();
 
         // Entry written by an instance with another restricted list (rolling deploy), both paths.
         var (foreign, foreignDb) = Create(RestrictedScopePolicy.FromOptions(new RestrictedScopeOptions { Scopes = ["Data.Restricted"] }));
         ServeL2(foreign, foreignDb, CachedConsentEnvelope.FromDecision(Restricted(), 1, DefaultFingerprint, DateTimeOffset.UtcNow.AddMinutes(5)));
-        (await foreign.GetCachedDecisionAsync(new TenantId("t1"), User, Table)).ShouldBeNull();
-        (await foreign.GetCachedDecisionsAsync(new TenantId("t1"), User, [Table]))[Table].ShouldBeNull();
+        (await foreign.GetCachedDecisionAsync(User, Table)).ShouldBeNull();
+        (await foreign.GetCachedDecisionsAsync(User, [Table]))[Table].ShouldBeNull();
     }
 
     [Fact]
@@ -134,9 +134,9 @@ public sealed class CachedConsentEnvelopeTests
         var scopelessHash = IConsentCacheService.ComputeSubjectContextHash(null, null, null);
         restrictedHash.ShouldNotBe(scopelessHash);
 
-        await cache.SetCachedDecisionAsync(new TenantId("t1"), User, Table, Restricted(), TimeSpan.FromMinutes(1), restrictedHash);
+        await cache.SetCachedDecisionAsync(User, Table, Restricted(), TimeSpan.FromMinutes(1), restrictedHash);
 
-        (await cache.GetCachedDecisionAsync(new TenantId("t1"), User, Table, scopelessHash)).ShouldBeNull();
-        (await cache.GetCachedDecisionAsync(new TenantId("t1"), User, Table, restrictedHash))!.ScopeClearance.ShouldNotBeNull();
+        (await cache.GetCachedDecisionAsync(User, Table, scopelessHash)).ShouldBeNull();
+        (await cache.GetCachedDecisionAsync(User, Table, restrictedHash))!.ScopeClearance.ShouldNotBeNull();
     }
 }

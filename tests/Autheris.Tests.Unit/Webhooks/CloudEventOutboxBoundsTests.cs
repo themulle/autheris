@@ -9,10 +9,10 @@ using Xunit;
 public sealed class CloudEventOutboxBoundsTests
 {
     private static CloudEventWebhookSubscription Sub(string id = "sub-1") =>
-        new(id, "tenant-a", "https://example.test/hook", "*", [], "secret");
+        new(id, "https://example.test/hook", "*", [], "secret");
 
     private static CloudEventEnvelope Env(string id = "cdc-1", string source = "/autheris/cdc/a/b/c", string type = "autheris.cdc.insert", object? data = null) =>
-        new("1.0", id, source, type, DateTimeOffset.UtcNow, "application/json", "tenant-a", data ?? new { a = 1 });
+        new("1.0", id, source, type, DateTimeOffset.UtcNow, "application/json", data ?? new { a = 1 });
 
     [Fact]
     public void Create_WithinBounds_Succeeds() =>

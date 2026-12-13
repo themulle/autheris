@@ -111,7 +111,6 @@ public sealed class BreakGlassRemovalTests
         var profile = new AccessProfile
         {
             ProfileId = "p-1",
-            TenantId = new TenantId("tenant-a"),
             Name = "Profile 1",
             MaskingMode = MaskingPolicyMode.Default,
             TargetTables = ["sales.public.orders"],

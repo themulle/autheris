@@ -62,12 +62,10 @@ public static class TokenRevocationEndpoints
         // key that matches tokens of their own tenant only and never a canonical ClusterAdmin.
         // In a single-tenant deployment the scope is the legacy tenant, i.e. all non-ClusterAdmin tokens.
         bool isClusterAdmin = EndpointSecurity.IsCanonicalClusterAdmin(context.User);
-        TenantId? resolvedTenant = context.GetSecurityContext()?.ResolvedTenant;
         if (!isClusterAdmin && resolvedTenant is null)
         {
             try
             {
-                resolvedTenant = context.User.GetTenantId();
             }
             catch (Exception ex) when (ex is System.Security.SecurityException or Autheris.Domain.Exceptions.GatewaySecurityException)
             {
@@ -75,23 +73,20 @@ public static class TokenRevocationEndpoints
             }
         }
 
-        TenantId tenantId = resolvedTenant ?? TenantId.Platform;
-
         string revocationKey = isClusterAdmin
             ? request.SubjectOrJti
-            : TokenRevocationKeys.TenantScoped(tenantId, request.SubjectOrJti);
+            : TokenRevocationKeys.TenantScoped(request.SubjectOrJti);
 
         await revocationService.RevokeAsync(revocationKey, until, ct).ConfigureAwait(false);
 
         await auditWriter.RecordAsync(new AuditLogEntry
         {
-            TenantId = tenantId,
             EventType = AuditEventTypes.TokenRevoked,
             ActorSid = context.User.GetUserSid() ?? new Sid("S-1-5-21-UNKNOWN"),
             TargetTable = string.Empty,
             Decision = "DENY",
             TraceId = context.TraceIdentifier,
-            DetailsJson = JsonSerializer.Serialize(new { subjectOrJti = request.SubjectOrJti, until, scope = isClusterAdmin ? "global" : "tenant", tenant = isClusterAdmin ? null : tenantId.Value })
+            DetailsJson = JsonSerializer.Serialize(new { subjectOrJti = request.SubjectOrJti, until, scope = isClusterAdmin ? "global" : "tenant"})
         }, CancellationToken.None).ConfigureAwait(false);   // the revocation is already committed: never take the request token
         context.Features.Get<AuditContext>()?.MarkHandled();
 
@@ -102,7 +97,6 @@ public static class TokenRevocationEndpoints
             revoked = request.SubjectOrJti,
             until,
             scope = isClusterAdmin ? "global" : "tenant",
-            tenant = isClusterAdmin ? null : tenantId.Value,
             note = isClusterAdmin ? null : "Applies to tokens of this tenant only. Use a ClusterAdmin to revoke across tenants."
         });
     }

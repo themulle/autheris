@@ -76,7 +76,7 @@ public static partial class CatalogApiEndpoints
 
         // Same answer for "not allowed for this tenant" and "not configured": no existence oracle.
         const string dataSourceNotConfiguredMessage = "The specified dataSource is not configured.";
-        if (!DataSourceAllowlistGuard.IsAllowed(gatewayOptions.Value, EndpointSecurity.GetRequestTenant(httpContext), tableId.Domain))
+        if (!DataSourceAllowlistGuard.IsAllowed(gatewayOptions.Value, tableId.Domain))
         {
             return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, dataSourceNotConfiguredMessage, httpContext);
         }
@@ -276,7 +276,6 @@ public static partial class CatalogApiEndpoints
         var actorSid = httpContext.User.GetUserSid()?.Value ?? httpContext.User.Identity?.Name ?? "system-admin";
         await auditWriter.RecordRequiredAsync(new AuditLogEntry
         {
-            TenantId = EndpointSecurity.GetRequestTenant(httpContext),
             EventType = AuditEventTypes.CatalogKeyDefinitionChanged,
             ActorSid = actorSid,
             TargetTable = tableId.ToString(),

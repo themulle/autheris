@@ -31,9 +31,7 @@ public sealed class TransportDenialRecorderTests
     private static AuditContext Context() => new()
     {
         TraceId = "trace-1",
-        ActorSid = new Sid("S-1-5-21-1"),
-        TenantId = new TenantId("tenant-a")
-    };
+        ActorSid = new Sid("S-1-5-21-1")    };
 
     [Fact]
     public async Task Denial_WritesExactlyOneAuditEventWithRequiredFields()

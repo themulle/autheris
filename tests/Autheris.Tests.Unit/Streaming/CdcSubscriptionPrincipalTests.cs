@@ -20,8 +20,8 @@ public sealed class CdcSubscriptionPrincipalTests
     private readonly CdcWebhooksOptions _options = new();
 
     private static CloudEventWebhookSubscription Sub(
-        string? sid = "S-1-5-21-1", string[]? groups = null, string[]? roles = null, DateTimeOffset? createdAt = null, string tenant = "tenant-a") =>
-        new("sub-1", tenant, "https://example.test/h", "*", [], "secret",
+        string? sid = "S-1-5-21-1", string[]? groups = null, string[]? roles = null, DateTimeOffset? createdAt = null) =>
+        new("sub-1", "https://example.test/h", "*", [], "secret",
             CreatedBySid: sid, CreatedByGroupSids: groups ?? ["S-1-5-21-1-2-3-3101", "S-1-5-21-1-2-3-3102"], CreatedByRoles: roles ?? ["Admin"], CreatedAt: createdAt ?? Now);
 
     [Fact]
@@ -38,7 +38,7 @@ public sealed class CdcSubscriptionPrincipalTests
     [Fact]
     public void TryBuild_TenantClaimComesFromSubscription_NeverFromSnapshot()
     {
-        var p = CdcSubscriptionPrincipal.TryBuild(Sub(tenant: "tenant-a", roles: ["Admin"]), _time, _options)!;
+        var p = CdcSubscriptionPrincipal.TryBuild(Sub(roles: ["Admin"]), _time, _options)!;
 
         p.FindFirst("tenant_id")!.Value.ShouldBe("tenant-a");
         p.Claims.Count(c => c.Type == "tenant_id").ShouldBe(1);

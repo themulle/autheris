@@ -11,7 +11,7 @@ using Autheris.Domain.Model;
 
 public sealed partial class GovernedProcedureExecutionService
 {
-    private void RecordUnknownProcedureUsage(string? name, ClaimsPrincipal user, TenantId tenantId)
+    private void RecordUnknownProcedureUsage(string? name, ClaimsPrincipal user)
     {
         if (_usageRecorder == null)
         {
@@ -30,7 +30,6 @@ public sealed partial class GovernedProcedureExecutionService
         var tableId = ResolveProcedureTableId(dataSource, target);
         _usageRecorder.Record(
             new UsageFact(tableId, dataSource, UsageOutcome.DenyAccess, 0, false, 0, Array.Empty<GrantRef>(), default),
-            tenantId,
             sid.Value);
     }
 
@@ -61,7 +60,6 @@ public sealed partial class GovernedProcedureExecutionService
 
     private void RecordProcedureUsage(
         ProcedureDefinition definition,
-        TenantId tenantId,
         Sid userSid,
         UsageOutcome outcome,
         long rows,
@@ -79,7 +77,6 @@ public sealed partial class GovernedProcedureExecutionService
         var tableId = ResolveProcedureTableId(dataSource, definition.ProcedureName);
         _usageRecorder.Record(
             new UsageFact(tableId, dataSource, outcome, rows, rowsMeasured, 0, grants ?? Array.Empty<GrantRef>(), default),
-            tenantId,
             userSid);
     }
 

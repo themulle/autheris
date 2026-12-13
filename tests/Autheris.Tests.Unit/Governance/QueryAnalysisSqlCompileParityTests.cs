@@ -191,7 +191,7 @@ public sealed class QueryAnalysisSqlCompileParityTests
         var realm = new Autheris.Domain.Identity.IdentityRealm(
             "workforce-ad",
             Autheris.Domain.Identity.IdentityRealmKind.EntraWorkforce,
-            new Autheris.Domain.Identity.TenantBindingSpecification(Autheris.Domain.Identity.TenantBindingKind.Fixed, SqlCompileParityHarness.TenantA),
+            new Autheris.Domain.Identity.TenantBindingSpecification(Autheris.Domain.Identity.TenantBindingKind.Fixed),
             Autheris.Domain.Identity.RealmGroupSource.Resolver);
         var registry = Substitute.For<Autheris.Application.Identity.IIdentityRealmRegistry>();
         registry.GetDefaultRealm().Returns(realm);
@@ -224,7 +224,7 @@ public sealed class QueryAnalysisSqlCompileParityTests
         var realm = new Autheris.Domain.Identity.IdentityRealm(
             "workforce-ad",
             Autheris.Domain.Identity.IdentityRealmKind.EntraWorkforce,
-            new Autheris.Domain.Identity.TenantBindingSpecification(Autheris.Domain.Identity.TenantBindingKind.Fixed, SqlCompileParityHarness.TenantA),
+            new Autheris.Domain.Identity.TenantBindingSpecification(Autheris.Domain.Identity.TenantBindingKind.Fixed),
             Autheris.Domain.Identity.RealmGroupSource.Resolver);
         var registry = Substitute.For<Autheris.Application.Identity.IIdentityRealmRegistry>();
         registry.GetDefaultRealm().Returns(realm);
@@ -251,7 +251,7 @@ public sealed class QueryAnalysisSqlCompileParityTests
     [Trait("Category", "Security")]
     public void CreateSimulatedTargetPrincipal_NeverMintsPipelineMarker()
     {
-        var target = QueryAnalysisService.CreateSimulatedTargetPrincipal("S-1-TARGET", ["Analyst"], "tenant-a");
+        var target = QueryAnalysisService.CreateSimulatedTargetPrincipal("S-1-TARGET", ["Analyst"]);
 
         Autheris.Domain.Identity.GroupResolutionClaims.HasPipelineMarker(target).ShouldBeFalse();
         Autheris.Domain.Identity.GroupResolutionClaims.Read(target).ShouldBe(Autheris.Domain.Identity.GroupResolutionStatus.Degraded);
@@ -263,7 +263,7 @@ public sealed class QueryAnalysisSqlCompileParityTests
     {
         var check = new FakeCompileParityCheck();
         var h = new SqlCompileParityHarness(check, SqlCompileParityHarness.AllowConsent());
-        var target = QueryAnalysisService.CreateSimulatedTargetPrincipal("S-1-TARGET", null, "tenant-a");
+        var target = QueryAnalysisService.CreateSimulatedTargetPrincipal("S-1-TARGET", null);
 
         await Should.ThrowAsync<UnauthorizedAccessException>(() => h.AnalyzeAsync("SELECT id FROM demo.main.t", SqlCompileParityHarness.Caller(), target));
 
@@ -277,7 +277,7 @@ public sealed class QueryAnalysisSqlCompileParityTests
         var check = new FakeCompileParityCheck();
         var h = new SqlCompileParityHarness(check, SqlCompileParityHarness.AllowConsent());
         var caller = SqlCompileParityHarness.Caller(roles: "governance:simulate");
-        var target = QueryAnalysisService.CreateSimulatedTargetPrincipal("S-1-TARGET", null, "tenant-b");
+        var target = QueryAnalysisService.CreateSimulatedTargetPrincipal("S-1-TARGET", null);
 
         await Should.ThrowAsync<UnauthorizedAccessException>(() => h.AnalyzeAsync("SELECT id FROM demo.main.t", caller, target));
 

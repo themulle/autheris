@@ -37,7 +37,6 @@ using Xunit;
 
 public sealed class AccessProfileDistributedStateTests
 {
-    private static readonly TenantId TenantTest = new("tenant-dist");
 
     private sealed class TestTimeProvider : TimeProvider
     {
@@ -128,7 +127,6 @@ public sealed class AccessProfileDistributedStateTests
         var initialProfile = new AccessProfile
         {
             ProfileId = "prof-init",
-            TenantId = TenantTest,
             Name = "InitialProfile",
             MaskingMode = MaskingPolicyMode.Strict,
             TargetTables = ["tem.*"],
@@ -138,7 +136,7 @@ public sealed class AccessProfileDistributedStateTests
         await repo.UpsertProfileAsync(initialProfile);
 
         var meta = CreateTableMetadata();
-        var query = new TableAccessQuery(new Sid(subject), TenantTest, new HashSet<Sid>(), new HashSet<string>(), meta);
+        var query = new TableAccessQuery(new Sid(subject), new HashSet<Sid>(), new HashSet<string>(), meta);
 
         // Node A and Node B both load and cache initial profile
         var decisionA1 = await policyA.DecideAsync(query, CancellationToken.None);
@@ -151,7 +149,6 @@ public sealed class AccessProfileDistributedStateTests
         var updatedProfile = new AccessProfile
         {
             ProfileId = initialProfile.ProfileId,
-            TenantId = TenantTest,
             Name = "UpdatedProfile",
             MaskingMode = MaskingPolicyMode.Default,
             TargetTables = ["tem.*"],
@@ -161,7 +158,7 @@ public sealed class AccessProfileDistributedStateTests
         await repo.UpsertProfileAsync(updatedProfile);
 
         // Node A invalidates tenant
-        await cacheA.InvalidateTenantAsync(TenantTest, CancellationToken.None);
+        await cacheA.InvalidateTenantAsync(CancellationToken.None);
 
         // Advance TestTimeProvider past 1000ms epoch cache window
         fakeTime.Advance(TimeSpan.FromMilliseconds(1500));
@@ -186,7 +183,6 @@ public sealed class AccessProfileDistributedStateTests
         var staleProfile = new AccessProfile
         {
             ProfileId = "prof-stale",
-            TenantId = TenantTest,
             Name = "StaleProfile",
             MaskingMode = MaskingPolicyMode.Strict,
             TargetTables = ["tem.*"],
@@ -197,7 +193,6 @@ public sealed class AccessProfileDistributedStateTests
         var freshProfile = new AccessProfile
         {
             ProfileId = "prof-fresh",
-            TenantId = TenantTest,
             Name = "FreshProfile",
             MaskingMode = MaskingPolicyMode.Default,
             TargetTables = ["tem.*"],
@@ -207,7 +202,7 @@ public sealed class AccessProfileDistributedStateTests
 
         // First call to DB blocks
         int callCount = 0;
-        mockRepo.GetProfilesForSubjectAsync(TenantTest, subject, Arg.Any<CancellationToken>())
+        mockRepo.GetProfilesForSubjectAsync(subject, Arg.Any<CancellationToken>())
             .Returns(async _ =>
             {
                 if (Interlocked.Increment(ref callCount) == 1)
@@ -221,11 +216,11 @@ public sealed class AccessProfileDistributedStateTests
         var cache = new AccessProfileCache(mockRepo, sharedStore, l1, options, eventBus: null, timeProvider: fakeTime, logger: NullLogger<AccessProfileCache>.Instance);
 
         // Request 1 starts loading from DB (blocked)
-        var pendingTask = cache.GetProfilesAsync(TenantTest, subject, CancellationToken.None).AsTask();
+        var pendingTask = cache.GetProfilesAsync(subject, CancellationToken.None).AsTask();
 
         // Invalidation runs concurrently while Request 1 is waiting on DB
         fakeTime.Advance(TimeSpan.FromSeconds(2));
-        await cache.InvalidateTenantAsync(TenantTest, CancellationToken.None);
+        await cache.InvalidateTenantAsync(CancellationToken.None);
 
         // Now Request 1 DB completes with stale data
         slowTcs.SetResult([staleProfile]);
@@ -235,7 +230,7 @@ public sealed class AccessProfileDistributedStateTests
         fakeTime.Advance(TimeSpan.FromSeconds(2));
 
         // Follow-up Request 2 MUST NOT be served the stale result
-        var result2 = await cache.GetProfilesAsync(TenantTest, subject, CancellationToken.None);
+        var result2 = await cache.GetProfilesAsync(subject, CancellationToken.None);
         result2.Count.ShouldBe(1);
         result2[0].Name.ShouldBe("FreshProfile");
     }
@@ -251,9 +246,9 @@ public sealed class AccessProfileDistributedStateTests
             .Returns(ValueTask.FromException<long>(new InvalidOperationException("Redis down")));
 
         var failingRepo = Substitute.For<IAccessProfileRepository>();
-        failingRepo.GetProfilesForSubjectAsync(Arg.Any<TenantId>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+        failingRepo.GetProfilesForSubjectAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromException<IReadOnlyList<AccessProfile>>(new IOException("Database connection timeout")));
-        failingRepo.GetProfilesForSubjectsAsync(Arg.Any<TenantId>(), Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+        failingRepo.GetProfilesForSubjectsAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromException<IReadOnlyList<AccessProfile>>(new IOException("Database connection timeout")));
 
         var l1 = new MemoryCache(new MemoryCacheOptions());
@@ -263,12 +258,12 @@ public sealed class AccessProfileDistributedStateTests
         var policy = CreatePolicyWithCache(cache, failingRepo, l1);
 
         var meta = CreateTableMetadata();
-        var query = new TableAccessQuery(new Sid("charlie"), TenantTest, new HashSet<Sid>(), new HashSet<string>(), meta);
+        var query = new TableAccessQuery(new Sid("charlie"), new HashSet<Sid>(), new HashSet<string>(), meta);
 
         // Cache lookup directly throws AccessProfileSourceUnavailableException
         await Should.ThrowAsync<AccessProfileSourceUnavailableException>(async () =>
         {
-            await cache.GetProfilesAsync(TenantTest, "charlie", CancellationToken.None);
+            await cache.GetProfilesAsync("charlie", CancellationToken.None);
         });
 
         // Policy evaluation must catch AccessProfileSourceUnavailableException and return Denied (fail-closed)
@@ -282,7 +277,7 @@ public sealed class AccessProfileDistributedStateTests
     {
         // AR-01: GovernanceEndpoints.CreateBulkConsentAsync or RevokeAccessProfileAsync returns 503 and records PROFILE_INVALIDATION_FAILED audit when invalidation fails.
         var failingCache = Substitute.For<IAccessProfileCache>();
-        failingCache.InvalidateTenantAsync(Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        failingCache.InvalidateTenantAsync(Arg.Any<CancellationToken>())
             .Returns(Task.FromException(new InvalidOperationException("Cluster state provider connection lost")));
 
         var auditRepo = Substitute.For<IAuditLogRepository>();
@@ -302,10 +297,8 @@ public sealed class AccessProfileDistributedStateTests
         httpContext.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext
         {
             UserSid = new Sid("S-1-5-21-ADMIN"),
-            TenantId = TenantTest,
             GroupSids = new HashSet<Sid>(),
             TenantRoles = new HashSet<string>(),
-            ClusterRoles = new HashSet<string> { "GovernanceAdmin" },
             AuthenticationScheme = "Test"
         };
         var claims = new List<Claim>

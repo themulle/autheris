@@ -126,8 +126,8 @@ public sealed class DbtSyncDryRunContractValidationTests
         ]
     };
 
-    private static DbtGovernanceImportCaller CallerOf(string tenant) =>
-        new(new VirtualFilterActor(new Sid("S-1-5-21-LWE-GOVADMIN"), IsSync: false), new TenantId(tenant));
+    private static DbtGovernanceImportCaller CallerOf() =>
+        new(new VirtualFilterActor(new Sid("S-1-5-21-LWE-GOVADMIN"), IsSync: false));
 
     private static (DbtMetadataIngestionService Service, InMemoryDbtProposalRepository Proposals) Create()
     {
@@ -161,7 +161,7 @@ public sealed class DbtSyncDryRunContractValidationTests
         // The caller's own tenant: the dropped column is reported, nothing is written.
         using (var own = new MemoryStream(Encoding.UTF8.GetBytes(SampleDbtManifestJson)))
         {
-            var result = await service.IngestManifestStreamAsync(own, CallerOf("postgres"), dryRun: true);
+            var result = await service.IngestManifestStreamAsync(own, CallerOf(), dryRun: true);
 
             result.Success.ShouldBeTrue();
             var validation = result.ContractValidation.ShouldNotBeNull();
@@ -173,7 +173,7 @@ public sealed class DbtSyncDryRunContractValidationTests
         // Another tenant's caller: the models are rejected, so their catalog metadata is never read or reported.
         using (var foreign = new MemoryStream(Encoding.UTF8.GetBytes(SampleDbtManifestJson)))
         {
-            var result = await service.IngestManifestStreamAsync(foreign, CallerOf("other_tenant"), dryRun: true);
+            var result = await service.IngestManifestStreamAsync(foreign, CallerOf(), dryRun: true);
 
             var validation = result.ContractValidation.ShouldNotBeNull();
             validation.ValidatedModelsCount.ShouldBe(0);
@@ -188,7 +188,7 @@ public sealed class DbtSyncDryRunContractValidationTests
         var (service, _) = Create();
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(SampleDbtManifestJson));
 
-        var result = await service.IngestManifestStreamAsync(stream, CallerOf("postgres"), dryRun: false);
+        var result = await service.IngestManifestStreamAsync(stream, CallerOf(), dryRun: false);
 
         result.ContractValidation.ShouldBeNull();
     }

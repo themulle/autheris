@@ -24,13 +24,13 @@ public abstract class FunctionalRightContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
         var group = Group();
-        await Repo.CreateMappingAsync(Mapping(Store.TenantA, group, FunctionalRight.DataExport, "approver"));
+        await Repo.CreateMappingAsync(Mapping(group, FunctionalRight.DataExport, "approver"));
 
-        (await Repo.GetMappingsAsync(Store.TenantA, Realm)).ShouldHaveSingleItem().GroupOrRole.ShouldBe(group);
-        (await Repo.GetMappingsAsync(Store.TenantB, Realm)).ShouldBeEmpty();
-        (await Repo.GetMappingAsync(Store.TenantB, Realm, group, FunctionalRight.DataExport)).ShouldBeNull();
-        (await Repo.GetApprovedMappingsForGroupsAndRolesAsync(Store.TenantB, Realm, [group])).ShouldBeEmpty();
-        (await Repo.GetMappingsAsync(Store.TenantA, "realm-other")).ShouldBeEmpty();
+        (await Repo.GetMappingsAsync(Realm)).ShouldHaveSingleItem().GroupOrRole.ShouldBe(group);
+        (await Repo.GetMappingsAsync(Realm)).ShouldBeEmpty();
+        (await Repo.GetMappingAsync(Realm, group, FunctionalRight.DataExport)).ShouldBeNull();
+        (await Repo.GetApprovedMappingsForGroupsAndRolesAsync(Realm, [group])).ShouldBeEmpty();
+        (await Repo.GetMappingsAsync("realm-other")).ShouldBeEmpty();
     }
 
     [RequiresContainerRuntimeFact]
@@ -39,15 +39,15 @@ public abstract class FunctionalRightContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
         var group = Group();
-        await Repo.CreateMappingAsync(Mapping(Store.TenantA, group, FunctionalRight.DataExport, "approver-a"));
-        await Repo.CreateMappingAsync(Mapping(Store.TenantB, group, FunctionalRight.DataExport, "approver-b"));
+        await Repo.CreateMappingAsync(Mapping(group, FunctionalRight.DataExport, "approver-a"));
+        await Repo.CreateMappingAsync(Mapping(group, FunctionalRight.DataExport, "approver-b"));
 
-        await Repo.CreateMappingAsync(Mapping(Store.TenantB, group, FunctionalRight.DataExport, "someone-else"));
-        await Repo.DeleteMappingAsync(Store.TenantB, Realm, group, FunctionalRight.DataExport);
+        await Repo.CreateMappingAsync(Mapping(group, FunctionalRight.DataExport, "someone-else"));
+        await Repo.DeleteMappingAsync(Realm, group, FunctionalRight.DataExport);
 
-        var kept = (await Repo.GetMappingAsync(Store.TenantA, Realm, group, FunctionalRight.DataExport)).ShouldNotBeNull();
+        var kept = (await Repo.GetMappingAsync(Realm, group, FunctionalRight.DataExport)).ShouldNotBeNull();
         kept.ApprovedBy.ShouldBe("approver-a");
-        (await Repo.GetMappingAsync(Store.TenantB, Realm, group, FunctionalRight.DataExport)).ShouldBeNull();
+        (await Repo.GetMappingAsync(Realm, group, FunctionalRight.DataExport)).ShouldBeNull();
     }
 
     [RequiresContainerRuntimeFact]
@@ -58,13 +58,13 @@ public abstract class FunctionalRightContract : GovernanceContractBase
         var group = Group();
 
         Should.Throw<ArgumentException>(() => { _ = new TenantId("invalid tenant!"); });
-        await Should.ThrowAsync<ArgumentException>(() => Repo.CreateMappingAsync(Mapping(default, group, FunctionalRight.DataExport, "approver")));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.GetMappingsAsync(default, Realm));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.GetMappingAsync(default, Realm, group, FunctionalRight.DataExport));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.GetApprovedMappingsForGroupsAndRolesAsync(default, Realm, [group]));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.DeleteMappingAsync(default, Realm, group, FunctionalRight.DataExport));
+        await Should.ThrowAsync<ArgumentException>(() => Repo.CreateMappingAsync(Mapping(group, FunctionalRight.DataExport, "approver")));
+        await Should.ThrowAsync<ArgumentException>(() => Repo.GetMappingsAsync(Realm));
+        await Should.ThrowAsync<ArgumentException>(() => Repo.GetMappingAsync(Realm, group, FunctionalRight.DataExport));
+        await Should.ThrowAsync<ArgumentException>(() => Repo.GetApprovedMappingsForGroupsAndRolesAsync(Realm, [group]));
+        await Should.ThrowAsync<ArgumentException>(() => Repo.DeleteMappingAsync(Realm, group, FunctionalRight.DataExport));
 
-        (await Repo.GetMappingsAsync(Store.TenantA, Realm)).ShouldBeEmpty();
+        (await Repo.GetMappingsAsync(Realm)).ShouldBeEmpty();
     }
 
     [RequiresContainerRuntimeFact]
@@ -72,13 +72,13 @@ public abstract class FunctionalRightContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
         var group = Group();
-        var created = Mapping(Store.TenantA, group, FunctionalRight.DataExport, "first-approver", "creator", createdAt: Now);
+        var created = Mapping(group, FunctionalRight.DataExport, "first-approver", "creator", createdAt: Now);
         await Repo.CreateMappingAsync(created);
 
         await Repo.CreateMappingAsync(created with { ApprovedBy = "second-approver", ApprovedAt = Now.AddHours(1), CreatedBy = "other", CreatedAt = Now.AddDays(1) });
         await Repo.CreateMappingAsync(created with { ApprovedBy = "second-approver", ApprovedAt = Now.AddHours(1), CreatedBy = "other", CreatedAt = Now.AddDays(1) });
 
-        var read = (await Repo.GetMappingsAsync(Store.TenantA, Realm)).ShouldHaveSingleItem();
+        var read = (await Repo.GetMappingsAsync(Realm)).ShouldHaveSingleItem();
         read.ApprovedBy.ShouldBe("second-approver");
         read.ApprovedAt.ShouldBe(Now.AddHours(1));
         read.CreatedBy.ShouldBe("creator");
@@ -93,15 +93,15 @@ public abstract class FunctionalRightContract : GovernanceContractBase
 
         // The key (tenant, realm, group or role, right) is an upsert target: a repeated create never raises a unique violation, and the
         // same group may hold different rights, the same right in another realm and the same key in another tenant.
-        await Repo.CreateMappingAsync(Mapping(Store.TenantA, group, FunctionalRight.DataExport, "approver"));
-        await Repo.CreateMappingAsync(Mapping(Store.TenantA, group, FunctionalRight.DataExport, "approver"));
-        await Repo.CreateMappingAsync(Mapping(Store.TenantA, group, FunctionalRight.McpUse, "approver"));
-        await Repo.CreateMappingAsync(Mapping(Store.TenantA, group, FunctionalRight.DataExport, "approver", realm: "realm-2"));
-        await Repo.CreateMappingAsync(Mapping(Store.TenantB, group, FunctionalRight.DataExport, "approver"));
+        await Repo.CreateMappingAsync(Mapping(group, FunctionalRight.DataExport, "approver"));
+        await Repo.CreateMappingAsync(Mapping(group, FunctionalRight.DataExport, "approver"));
+        await Repo.CreateMappingAsync(Mapping(group, FunctionalRight.McpUse, "approver"));
+        await Repo.CreateMappingAsync(Mapping(group, FunctionalRight.DataExport, "approver", realm: "realm-2"));
+        await Repo.CreateMappingAsync(Mapping(group, FunctionalRight.DataExport, "approver"));
 
-        (await Repo.GetMappingsAsync(Store.TenantA, Realm)).Count.ShouldBe(2);
-        (await Repo.GetMappingsAsync(Store.TenantA, "realm-2")).Count.ShouldBe(1);
-        (await Repo.GetMappingsAsync(Store.TenantB, Realm)).Count.ShouldBe(1);
+        (await Repo.GetMappingsAsync(Realm)).Count.ShouldBe(2);
+        (await Repo.GetMappingsAsync("realm-2")).Count.ShouldBe(1);
+        (await Repo.GetMappingsAsync(Realm)).Count.ShouldBe(1);
     }
 
     [RequiresContainerRuntimeFact]
@@ -111,11 +111,11 @@ public abstract class FunctionalRightContract : GovernanceContractBase
         var groups = Enumerable.Range(0, 5).Select(_ => Group()).ToArray();
         foreach (var group in groups)
         {
-            await Repo.CreateMappingAsync(Mapping(Store.TenantA, group, FunctionalRight.DataExport, "approver"));
+            await Repo.CreateMappingAsync(Mapping(group, FunctionalRight.DataExport, "approver"));
         }
 
-        var first = await Repo.GetMappingsAsync(Store.TenantA, Realm);
-        var second = await Repo.GetMappingsAsync(Store.TenantA, Realm);
+        var first = await Repo.GetMappingsAsync(Realm);
+        var second = await Repo.GetMappingsAsync(Realm);
 
         // The list read has no paging and no guaranteed order: it is complete and holds the same set on every call.
         first.Select(m => m.GroupOrRole).ToArray().ShouldBe(groups, ignoreOrder: true);
@@ -131,14 +131,14 @@ public abstract class FunctionalRightContract : GovernanceContractBase
         var groups = Enumerable.Range(0, 120).Select(i => $"batch-{i:D3}").ToArray();
         foreach (var group in new[] { groups[0], groups[55], groups[119] })
         {
-            await Repo.CreateMappingAsync(Mapping(Store.TenantA, group, FunctionalRight.DataExport, "approver"));
+            await Repo.CreateMappingAsync(Mapping(group, FunctionalRight.DataExport, "approver"));
         }
 
         // The approved read is chunked (50 names per statement): a request above the chunk size loses no name.
-        var approved = await Repo.GetApprovedMappingsForGroupsAndRolesAsync(Store.TenantA, Realm, groups);
+        var approved = await Repo.GetApprovedMappingsForGroupsAndRolesAsync(Realm, groups);
 
         approved.Select(m => m.GroupOrRole).ToArray().ShouldBe([groups[0], groups[55], groups[119]], ignoreOrder: true);
-        (await Repo.GetApprovedMappingsForGroupsAndRolesAsync(Store.TenantA, Realm, [])).ShouldBeEmpty();
+        (await Repo.GetApprovedMappingsForGroupsAndRolesAsync(Realm, [])).ShouldBeEmpty();
     }
 
     [RequiresContainerRuntimeFact]
@@ -148,15 +148,15 @@ public abstract class FunctionalRightContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
         var group = Group();
         var keep = Group();
-        await Repo.CreateMappingAsync(Mapping(Store.TenantA, group, FunctionalRight.DataExport, "approver"));
-        await Repo.CreateMappingAsync(Mapping(Store.TenantA, keep, FunctionalRight.DataExport, "approver"));
+        await Repo.CreateMappingAsync(Mapping(group, FunctionalRight.DataExport, "approver"));
+        await Repo.CreateMappingAsync(Mapping(keep, FunctionalRight.DataExport, "approver"));
 
-        await Repo.DeleteMappingAsync(Store.TenantA, Realm, group, FunctionalRight.DataExport);
-        await Repo.DeleteMappingAsync(Store.TenantA, Realm, group, FunctionalRight.DataExport); // deleting a missing mapping is a no-op
+        await Repo.DeleteMappingAsync(Realm, group, FunctionalRight.DataExport);
+        await Repo.DeleteMappingAsync(Realm, group, FunctionalRight.DataExport); // deleting a missing mapping is a no-op
 
-        (await Repo.GetMappingAsync(Store.TenantA, Realm, group, FunctionalRight.DataExport)).ShouldBeNull();
-        (await Repo.GetMappingsAsync(Store.TenantA, Realm)).ShouldHaveSingleItem().GroupOrRole.ShouldBe(keep);
-        (await Repo.GetApprovedMappingsForGroupsAndRolesAsync(Store.TenantA, Realm, [group, keep])).ShouldHaveSingleItem().GroupOrRole.ShouldBe(keep);
+        (await Repo.GetMappingAsync(Realm, group, FunctionalRight.DataExport)).ShouldBeNull();
+        (await Repo.GetMappingsAsync(Realm)).ShouldHaveSingleItem().GroupOrRole.ShouldBe(keep);
+        (await Repo.GetApprovedMappingsForGroupsAndRolesAsync(Realm, [group, keep])).ShouldHaveSingleItem().GroupOrRole.ShouldBe(keep);
     }
 
     [RequiresContainerRuntimeFact]
@@ -164,11 +164,11 @@ public abstract class FunctionalRightContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
         var group = Group();
-        var created = Mapping(Store.TenantA, group, FunctionalRight.DataExport, "approver");
+        var created = Mapping(group, FunctionalRight.DataExport, "approver");
 
         await Repo.CreateMappingAsync(created);
 
-        var read = (await Repo.GetMappingAsync(Store.TenantA, Realm, group, FunctionalRight.DataExport)).ShouldNotBeNull();
+        var read = (await Repo.GetMappingAsync(Realm, group, FunctionalRight.DataExport)).ShouldNotBeNull();
         read.ApprovedBy.ShouldBe("approver");
         read.ApprovedAt.ShouldBe(created.ApprovedAt);
         read.CreatedAt.ShouldBe(created.CreatedAt);
@@ -181,10 +181,10 @@ public abstract class FunctionalRightContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
         var group = Group();
-        await Repo.CreateMappingAsync(Mapping(Store.TenantA, group, FunctionalRight.DataExport, "same-person", "same-person"));
-        await Repo.CreateMappingAsync(Mapping(Store.TenantA, group, FunctionalRight.McpUse, "approver", "creator"));
+        await Repo.CreateMappingAsync(Mapping(group, FunctionalRight.DataExport, "same-person", "same-person"));
+        await Repo.CreateMappingAsync(Mapping(group, FunctionalRight.McpUse, "approver", "creator"));
 
-        var approved = await Repo.GetApprovedMappingsForGroupsAndRolesAsync(Store.TenantA, Realm, [group]);
+        var approved = await Repo.GetApprovedMappingsForGroupsAndRolesAsync(Realm, [group]);
 
         approved.Select(m => m.FunctionalRight).ShouldBe([FunctionalRight.DataExport, FunctionalRight.McpUse], ignoreOrder: true);
     }
@@ -194,9 +194,9 @@ public abstract class FunctionalRightContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
         var group = Group("Grp");
-        await Repo.CreateMappingAsync(Mapping(Store.TenantA, group, FunctionalRight.DataExport, "approver"));
+        await Repo.CreateMappingAsync(Mapping(group, FunctionalRight.DataExport, "approver"));
 
-        var approved = await Repo.GetApprovedMappingsForGroupsAndRolesAsync(Store.TenantA, Realm, [group.ToLowerInvariant()]);
+        var approved = await Repo.GetApprovedMappingsForGroupsAndRolesAsync(Realm, [group.ToLowerInvariant()]);
 
         approved.ShouldContain(m => m.GroupOrRole == group);
     }
@@ -206,14 +206,14 @@ public abstract class FunctionalRightContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
         var group = Group();
-        await Repo.CreateMappingAsync(Mapping(Store.TenantA, group, FunctionalRight.DataExport, approvedBy: null));
+        await Repo.CreateMappingAsync(Mapping(group, FunctionalRight.DataExport, approvedBy: null));
 
-        var read = (await Repo.GetMappingAsync(Store.TenantA, Realm, group, FunctionalRight.DataExport)).ShouldNotBeNull();
+        var read = (await Repo.GetMappingAsync(Realm, group, FunctionalRight.DataExport)).ShouldNotBeNull();
         read.ApprovedBy.ShouldBeNull();
         read.ApprovedAt.ShouldBeNull();
         read.CreatedBy.ShouldBe("creator");
 
-        var listed = (await Repo.GetMappingsAsync(Store.TenantA, Realm)).ShouldHaveSingleItem();
+        var listed = (await Repo.GetMappingsAsync(Realm)).ShouldHaveSingleItem();
         listed.ApprovedBy.ShouldBeNull();
         listed.ApprovedAt.ShouldBeNull();
     }
@@ -224,11 +224,11 @@ public abstract class FunctionalRightContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
         var group = Group();
-        await Repo.CreateMappingAsync(Mapping(Store.TenantA, group, FunctionalRight.DataExport, approvedBy: null));
-        await Repo.CreateMappingAsync(Mapping(Store.TenantA, group, FunctionalRight.SecurityAdmin, approvedBy: null));
-        await Repo.CreateMappingAsync(Mapping(Store.TenantA, group, FunctionalRight.Consumer, approvedBy: "approver"));
+        await Repo.CreateMappingAsync(Mapping(group, FunctionalRight.DataExport, approvedBy: null));
+        await Repo.CreateMappingAsync(Mapping(group, FunctionalRight.SecurityAdmin, approvedBy: null));
+        await Repo.CreateMappingAsync(Mapping(group, FunctionalRight.Consumer, approvedBy: "approver"));
 
-        var approved = await Repo.GetApprovedMappingsForGroupsAndRolesAsync(Store.TenantA, Realm, [group]);
+        var approved = await Repo.GetApprovedMappingsForGroupsAndRolesAsync(Realm, [group]);
 
         approved.ShouldNotContain(m => m.FunctionalRight == FunctionalRight.DataExport);
         approved.ShouldNotContain(m => m.FunctionalRight == FunctionalRight.SecurityAdmin);
@@ -241,15 +241,15 @@ public abstract class FunctionalRightContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
         var group = Group();
-        await Repo.CreateMappingAsync(Mapping(Store.TenantA, group, FunctionalRight.SecurityAdmin, approvedBy: "approver", createdBy: "creator"));
-        (await Repo.GetApprovedMappingsForGroupsAndRolesAsync(Store.TenantA, Realm, [group])).ShouldHaveSingleItem();
+        await Repo.CreateMappingAsync(Mapping(group, FunctionalRight.SecurityAdmin, approvedBy: "approver", createdBy: "creator"));
+        (await Repo.GetApprovedMappingsForGroupsAndRolesAsync(Realm, [group])).ShouldHaveSingleItem();
 
-        await Repo.CreateMappingAsync(Mapping(Store.TenantA, group, FunctionalRight.SecurityAdmin, approvedBy: null, createdBy: "creator-2"));
+        await Repo.CreateMappingAsync(Mapping(group, FunctionalRight.SecurityAdmin, approvedBy: null, createdBy: "creator-2"));
 
-        var read = (await Repo.GetMappingAsync(Store.TenantA, Realm, group, FunctionalRight.SecurityAdmin)).ShouldNotBeNull();
+        var read = (await Repo.GetMappingAsync(Realm, group, FunctionalRight.SecurityAdmin)).ShouldNotBeNull();
         read.ApprovedBy.ShouldBeNull();
         read.ApprovedAt.ShouldBeNull();
-        (await Repo.GetApprovedMappingsForGroupsAndRolesAsync(Store.TenantA, Realm, [group])).ShouldBeEmpty();
+        (await Repo.GetApprovedMappingsForGroupsAndRolesAsync(Realm, [group])).ShouldBeEmpty();
     }
 
     private const string Realm = "realm-1";
@@ -260,8 +260,8 @@ public abstract class FunctionalRightContract : GovernanceContractBase
     private static string Group(string prefix = "grp") => prefix + "-" + Guid.NewGuid().ToString("N")[..8];
 
     private static FunctionalRightMapping Mapping(
-        TenantId tenant, string groupOrRole, FunctionalRight right, string? approvedBy, string createdBy = "creator", string realm = Realm, DateTimeOffset? createdAt = null) =>
-        new(tenant, realm, groupOrRole, right, approvedBy, approvedBy is null ? null : Now, "Standard", createdBy, createdAt ?? Now);
+string groupOrRole, FunctionalRight right, string? approvedBy, string createdBy = "creator", string realm = Realm, DateTimeOffset? createdAt = null) =>
+        new(realm, groupOrRole, right, approvedBy, approvedBy is null ? null : Now, "Standard", createdBy, createdAt ?? Now);
 }
 
 [Collection(GovernancePostgresCollection.Name)]

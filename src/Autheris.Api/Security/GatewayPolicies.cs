@@ -109,7 +109,7 @@ public static class GatewayPolicies
     /// respecting role hierarchy (e.g. ClusterAdmin implies TenantAdmin/SecurityAuditor)
     /// and tenant-bound role prefixes for non-cluster roles.
     /// </summary>
-    public static bool HasRole(ClaimsPrincipal? principal, GatewayRole role, string? tenantId = null)
+    public static bool HasRole(ClaimsPrincipal? principal, GatewayRole role)
     {
         if (principal?.Identity?.IsAuthenticated != true)
         {
@@ -128,24 +128,24 @@ public static class GatewayPolicies
             return isCanonicalClusterAdmin;
         }
 
-        if (!TryResolvePrincipalTenantScope(claim, tenantId, isCanonicalClusterAdmin, out var effectiveTenant))
+        if (!TryResolvePrincipalTenantScope(claim, tenantId, isCanonicalClusterAdmin))
         {
             return false;
         }
 
         if (GatewayRole.GovernanceAdmin.Implies(role) &&
-            GatewayRoleEvaluator.HasTenantBoundRole(principal, nameof(GatewayRole.GovernanceAdmin), effectiveTenant))
+            GatewayRoleEvaluator.HasTenantBoundRole(principal, nameof(GatewayRole.GovernanceAdmin)))
         {
             return true;
         }
 
         if (GatewayRole.TenantAdmin.Implies(role) &&
-            GatewayRoleEvaluator.HasTenantBoundRole(principal, nameof(GatewayRole.TenantAdmin), effectiveTenant))
+            GatewayRoleEvaluator.HasTenantBoundRole(principal, nameof(GatewayRole.TenantAdmin)))
         {
             return true;
         }
 
-        return HasEffectiveGatewayRole(principal, role, effectiveTenant);
+        return HasEffectiveGatewayRole(principal, role);
     }
 
     /// <summary>
@@ -154,7 +154,7 @@ public static class GatewayPolicies
     public static bool HasRequestRole(HttpContext context, GatewayRole role)
     {
         ArgumentNullException.ThrowIfNull(context);
-        if (!TryResolveHttpContextRoleScope(context, out var effectiveTenant, out var security))
+        if (!TryResolveHttpContextRoleScope(context, out var security))
         {
             return false;
         }
@@ -164,18 +164,18 @@ public static class GatewayPolicies
             return true;
         }
 
-        return HasRole(context.User, role, effectiveTenant);
+        return HasRole(context.User, role);
     }
 
     /// <summary>
     /// Checks if principal satisfies any of the strongly-typed GatewayRoles.
     /// </summary>
-    public static bool HasAnyRole(ClaimsPrincipal? principal, IEnumerable<GatewayRole> roles, string? tenantId = null)
+    public static bool HasAnyRole(ClaimsPrincipal? principal, IEnumerable<GatewayRole> roles)
     {
         ArgumentNullException.ThrowIfNull(roles);
         foreach (var role in roles)
         {
-            if (HasRole(principal, role, tenantId))
+            if (HasRole(principal, role))
             {
                 return true;
             }
@@ -191,14 +191,14 @@ public static class GatewayPolicies
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(roles);
-        if (!TryResolveHttpContextRoleScope(context, out var effectiveTenant, out var security))
+        if (!TryResolveHttpContextRoleScope(context, out var security))
         {
             return false;
         }
 
         foreach (var role in roles)
         {
-            if ((security != null && security.HasRole(role)) || HasRole(context.User, role, effectiveTenant))
+            if ((security != null && security.HasRole(role)) || HasRole(context.User, role))
             {
                 return true;
             }
@@ -211,7 +211,7 @@ public static class GatewayPolicies
     /// True when the principal carries any of the given roles by exact name (unprefixed or scoped to the
     /// resolved tenant claim, excluding wildcard prefixes and ForwardAuth ClusterAdmin escalation).
     /// </summary>
-    public static bool HasAnyRole(ClaimsPrincipal? principal, IReadOnlyList<string> roles, string? tenantId = null)
+    public static bool HasAnyRole(ClaimsPrincipal? principal, IReadOnlyList<string> roles)
     {
         ArgumentNullException.ThrowIfNull(roles);
         if (principal?.Identity?.IsAuthenticated != true || roles.Count == 0)
@@ -226,12 +226,12 @@ public static class GatewayPolicies
         }
 
         bool isCanonicalClusterAdmin = ClusterAdminPolicy.IsCanonicalClusterAdmin(principal);
-        if (!TryResolvePrincipalTenantScope(claim, tenantId, isCanonicalClusterAdmin, out var effectiveTenant))
+        if (!TryResolvePrincipalTenantScope(claim, tenantId, isCanonicalClusterAdmin))
         {
             return false;
         }
 
-        return HasAnyExactRoleCore(principal, roles, effectiveTenant);
+        return HasAnyExactRoleCore(principal, roles);
     }
 
     /// <summary>
@@ -242,12 +242,12 @@ public static class GatewayPolicies
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(roles);
-        if (roles.Count == 0 || !TryResolveHttpContextRoleScope(context, out var effectiveTenant, out var security))
+        if (roles.Count == 0 || !TryResolveHttpContextRoleScope(context, out var security))
         {
             return false;
         }
 
-        if (HasAnyExactRoleCore(context.User, roles, effectiveTenant))
+        if (HasAnyExactRoleCore(context.User, roles))
         {
             return true;
         }
@@ -364,9 +364,7 @@ public static class GatewayPolicies
                 {
                     return false;
                 }
-
-                var tenantId = claim.Kind == Autheris.Domain.Tenancy.ClaimTenantKind.Valid ? claim.Tenant.Value : null;
-                return HasAnyRole(ctx.User, [GatewayRole.CatalogArtifactUploader], tenantId);
+                return HasAnyRole(ctx.User, [GatewayRole.CatalogArtifactUploader]);
             }));
 
         // Security review: previously RequireAuthorization(GatewayAuthSchemes.Scim) referenced a non-existent policy.
@@ -570,8 +568,6 @@ public static class GatewayPolicies
             {
                 return false;
             }
-
-            var resolvedTenant = security.ResolvedTenant?.Value;
             if (claim.Kind == Autheris.Domain.Tenancy.ClaimTenantKind.Valid &&
                 !string.IsNullOrEmpty(resolvedTenant) &&
                 !string.Equals(claim.Tenant.Value, resolvedTenant, StringComparison.OrdinalIgnoreCase))
@@ -615,10 +611,8 @@ public static class GatewayPolicies
             {
                 return true;
             }
-
-            var resolvedTenant = security.ResolvedTenant?.Value;
             return !string.IsNullOrEmpty(resolvedTenant) &&
-                   HasAnyRole(ctx.User, gatewayRoles, resolvedTenant);
+                   HasAnyRole(ctx.User, gatewayRoles);
         }
 
         var claim = Autheris.Domain.Tenancy.TenantClaimReader.Read(ctx.User);
@@ -626,9 +620,7 @@ public static class GatewayPolicies
         {
             return false;
         }
-
-        var claimTenant = claim.Kind == Autheris.Domain.Tenancy.ClaimTenantKind.Valid ? claim.Tenant.Value : null;
-        if (HasAnyRole(ctx.User, gatewayRoles, claimTenant))
+        if (HasAnyRole(ctx.User, gatewayRoles))
         {
             return true;
         }
@@ -659,9 +651,9 @@ public static class GatewayPolicies
                 return false;
             }
 
-            bool hasSync = security.HasRole(GatewayRole.DataProductSync) || Evaluator.HasExactRole(ctx.User, nameof(GatewayRole.DataProductSync), security.ResolvedTenant?.Value);
+            bool hasSync = security.HasRole(GatewayRole.DataProductSync) || Evaluator.HasExactRole(ctx.User, nameof(GatewayRole.DataProductSync));
             bool hasAdmin = security.HasRole(GatewayRole.DataProductAdmin)
-                || Evaluator.HasExactRole(ctx.User, nameof(GatewayRole.DataProductAdmin), security.ResolvedTenant?.Value)
+                || Evaluator.HasExactRole(ctx.User, nameof(GatewayRole.DataProductAdmin))
                 || EndpointSecurity.IsCanonicalClusterAdmin(ctx.User);
             return !hasSync || hasAdmin;
         }
@@ -679,8 +671,7 @@ public static class GatewayPolicies
     private static bool TryResolvePrincipalTenantScope(
         Autheris.Domain.Tenancy.ClaimTenant claim,
         string? explicitTenantId,
-        bool isCanonicalClusterAdmin,
-        out string? effectiveTenant)
+        bool isCanonicalClusterAdmin)
     {
         var trimmedTenant = string.IsNullOrWhiteSpace(explicitTenantId) ? null : explicitTenantId.Trim();
         if (claim.Kind == Autheris.Domain.Tenancy.ClaimTenantKind.Valid)
@@ -689,25 +680,18 @@ public static class GatewayPolicies
                 !string.Equals(claim.Tenant.Value, trimmedTenant, StringComparison.OrdinalIgnoreCase) &&
                 !isCanonicalClusterAdmin)
             {
-                effectiveTenant = null;
                 return false;
             }
-
-            effectiveTenant = trimmedTenant ?? claim.Tenant.Value;
             return true;
         }
-
-        effectiveTenant = trimmedTenant;
         return true;
     }
 
     private static bool TryResolveHttpContextRoleScope(
         HttpContext context,
-        out string? effectiveTenant,
         out SecurityPrincipalContext? security)
     {
         security = null;
-        effectiveTenant = null;
 
         var principal = context.User;
         if (principal?.Identity?.IsAuthenticated != true)
@@ -739,9 +723,6 @@ public static class GatewayPolicies
             }
 
             security = sec;
-            effectiveTenant = !string.IsNullOrEmpty(resolved)
-                ? resolved
-                : (claim.Kind == Autheris.Domain.Tenancy.ClaimTenantKind.Valid ? claim.Tenant.Value : null);
             return true;
         }
 
@@ -753,33 +734,26 @@ public static class GatewayPolicies
             {
                 return false;
             }
-
-            effectiveTenant = itemTenant.Value;
             return true;
         }
 
         if (context.Request.Headers.TryGetValue(SecurityContextFactory.TenantHeaderName, out var hv) && !string.IsNullOrWhiteSpace(hv))
         {
-            var headerTenant = hv.ToString().Trim();
             if (!isCanonicalClusterAdmin &&
                 (claim.Kind != Autheris.Domain.Tenancy.ClaimTenantKind.Valid ||
                  !string.Equals(claim.Tenant.Value, headerTenant, StringComparison.OrdinalIgnoreCase)))
             {
                 return false;
             }
-
-            effectiveTenant = headerTenant;
             return true;
         }
-
-        effectiveTenant = claim.Kind == Autheris.Domain.Tenancy.ClaimTenantKind.Valid ? claim.Tenant.Value : null;
         return true;
     }
 
-    private static bool HasEffectiveGatewayRole(ClaimsPrincipal principal, GatewayRole required, string? effectiveTenant)
+    private static bool HasEffectiveGatewayRole(ClaimsPrincipal principal, GatewayRole required)
     {
         bool isForwardAuth = IsForwardAuthPrincipal(principal);
-        foreach (var granted in Evaluator.GetEffectiveRoles(principal, effectiveTenant))
+        foreach (var granted in Evaluator.GetEffectiveRoles(principal))
         {
             if (isForwardAuth && granted == GatewayRole.ClusterAdmin)
             {
@@ -795,7 +769,7 @@ public static class GatewayPolicies
         return false;
     }
 
-    private static bool HasAnyExactRoleCore(ClaimsPrincipal principal, IReadOnlyList<string> roles, string? effectiveTenant)
+    private static bool HasAnyExactRoleCore(ClaimsPrincipal principal, IReadOnlyList<string> roles)
     {
         bool isCanonicalClusterAdmin = ClusterAdminPolicy.IsCanonicalClusterAdmin(principal);
         bool isForwardAuth = IsForwardAuthPrincipal(principal);
@@ -809,7 +783,7 @@ public static class GatewayPolicies
             }
 
             var trimmed = raw.Trim();
-            if (GatewayRoleExtensions.TryParseGatewayRoleValue(trimmed, out _, out var parsedGatewayRole))
+            if (GatewayRoleExtensions.TryParseGatewayRoleValue(trimmed, out var parsedGatewayRole))
             {
                 if (isForwardAuth && parsedGatewayRole == GatewayRole.ClusterAdmin)
                 {
@@ -852,8 +826,6 @@ public static class GatewayPolicies
             {
                 continue;
             }
-
-            var roleTenant = trimmed[..firstColon];
             var parsedRoleName = trimmed[(firstColon + 1)..];
             if (roleTenant == "*" ||
                 !string.Equals(roleTenant, effectiveTenant, StringComparison.OrdinalIgnoreCase) ||
@@ -879,7 +851,7 @@ public static class GatewayPolicies
                 continue;
             }
 
-            if (GatewayRoleExtensions.TryParseGatewayRoleValue(roleName, out _, out var requiredGatewayRole) &&
+            if (GatewayRoleExtensions.TryParseGatewayRoleValue(roleName, out var requiredGatewayRole) &&
                 ((isForwardAuth && requiredGatewayRole == GatewayRole.ClusterAdmin) ||
                  (hasAllowed && !allowedRoles.Contains(requiredGatewayRole))))
             {

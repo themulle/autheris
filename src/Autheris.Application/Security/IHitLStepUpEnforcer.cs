@@ -20,7 +20,6 @@ public sealed record HitLStepUpTableTarget(
 public sealed record HitLStepUpRequest(
     string Surface,
     ClaimsPrincipal? Principal,
-    string? TenantId,
     string? RequesterSid,
     IReadOnlyList<HitLStepUpTableTarget> Tables,
     string? SuppliedTicketId = null,
@@ -47,7 +46,6 @@ public interface IHitLStepUpEnforcer
         TableIdentifier table,
         TableAccessDecision? decision,
         TableMetadata? metadata,
-        string? tenantId,
         CancellationToken ct = default);
 
     ValueTask<HitLStepUpOutcome> EnforceAsync(
@@ -64,6 +62,5 @@ public interface IHitLStepUpApplicability
     ValueTask<bool> AppliesAsync(
         HitLStepUpTableTarget target,
         ClaimsPrincipal? principal,
-        string? tenantId,
         CancellationToken ct = default);
 }

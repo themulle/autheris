@@ -38,7 +38,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed partial class MaskedCatalogTextTests
 {
-    private static readonly TenantId Tenant = new("tenant-a");
     private static readonly Sid UserSid = new("S-1-5-21-USER-4B");
     private static readonly TableIdentifier CustomersId = new("crm", "dbo", "customers");
     private static readonly DateTimeOffset FixedNow = new(2026, 11, 15, 12, 0, 0, TimeSpan.Zero);
@@ -50,7 +49,6 @@ public sealed partial class MaskedCatalogTextTests
         IReadOnlyDictionary<string, IReadOnlyList<ColumnMaskOverride>>? colOverrides = null) => new()
     {
         Identifier = CustomersId,
-        OwnerTenantId = Tenant.Value,
         Table = new Table
         {
             Id = Guid.NewGuid(),
@@ -110,7 +108,6 @@ public sealed partial class MaskedCatalogTextTests
         return new Consent
         {
             Id = id,
-            TenantId = Tenant,
             TableIdentifier = CustomersId,
             GranteeType = GranteeType.User,
             GranteeSid = UserSid,
@@ -127,7 +124,7 @@ public sealed partial class MaskedCatalogTextTests
         bool unmask = false)
     {
         var time = new AdjustableClassificationTimeProvider(FixedNow);
-        var classStore = new TestInMemoryClassificationStore(Tenant.Value);
+        var classStore = new TestInMemoryClassificationStore();
         await classStore.UpsertClassificationMaskRuleAsync(new ClassificationMaskRule
         {
             Scope = ClassificationScopes.Global,
@@ -181,7 +178,7 @@ public sealed partial class MaskedCatalogTextTests
 
         var pdp = new FakeAccessDecisionPoint(req =>
             policy.DecideAsync(
-                new TableAccessQuery(UserSid, Tenant, new HashSet<Sid>(), new HashSet<string>(), req.Object, Claims: req.Subject.Principal?.Claims ?? []),
+                new TableAccessQuery(UserSid, new HashSet<Sid>(), new HashSet<string>(), req.Object, Claims: req.Subject.Principal?.Claims ?? []),
                 CancellationToken.None).GetAwaiter().GetResult());
 
         return new DiscoveryService(
@@ -210,10 +207,10 @@ public sealed partial class MaskedCatalogTextTests
         var consents = new[] { BuildAllowConsent() };
         var (policy, classStore) = await CreatePolicyAsync(consents, CatalogTextVisibility.Hidden);
         var statsJson = """{"schemaVersion":1,"columns":{"ssn":{"minValue":"100","maxValue":"999","nullRatio":0.05,"approxDistinctCount":50,"topValues":["111","222"]},"id":{"approxDistinctCount":500}}}""";
-        var artifacts = new DiscoveryArtifacts(table.Table.Id, Tenant.Value, null, statsJson, "abc", "owner", FixedNow);
+        var artifacts = new DiscoveryArtifacts(table.Table.Id, null, statsJson, "abc", "owner", FixedNow);
         var discovery = CreateDiscovery(table, policy, classStore, consents, artifacts);
-        var principal = DiscoveryTestBuilder.User(UserSid.Value, Tenant.Value);
-        var caller = DiscoveryTestBuilder.Caller(principal, Tenant);
+        var principal = DiscoveryTestBuilder.User(UserSid.Value);
+        var caller = DiscoveryTestBuilder.Caller(principal);
 
         var obj = await discovery.GetAsync(CustomersId, caller);
         obj.ShouldNotBeNull();
@@ -277,9 +274,9 @@ public sealed partial class MaskedCatalogTextTests
         var table = BuildTable(Guid.NewGuid(), Guid.NewGuid());
         var consents = new[] { BuildAllowConsent() };
         var (policy, classStore) = await CreatePolicyAsync(consents, CatalogTextVisibility.Hidden);
-        var artifacts = new DiscoveryArtifacts(table.Table.Id, Tenant.Value, null, null, "abc", "owner", FixedNow);
+        var artifacts = new DiscoveryArtifacts(table.Table.Id, null, null, "abc", "owner", FixedNow);
         var discovery = CreateDiscovery(table, policy, classStore, consents, artifacts);
-        var principal = DiscoveryTestBuilder.User(UserSid.Value, Tenant.Value);
+        var principal = DiscoveryTestBuilder.User(UserSid.Value);
 
         var mcp = new McpDatasetCatalog(
             new FakeDiscoveryTableRepository { Tables = { table } },
@@ -301,9 +298,9 @@ public sealed partial class MaskedCatalogTextTests
         var table = BuildTable(Guid.NewGuid(), Guid.NewGuid());
         var consents = new[] { BuildAllowConsent() };
         var (policy, classStore) = await CreatePolicyAsync(consents, CatalogTextVisibility.Hidden);
-        var artifacts = new DiscoveryArtifacts(table.Table.Id, Tenant.Value, null, null, "abc", "owner", FixedNow);
+        var artifacts = new DiscoveryArtifacts(table.Table.Id, null, null, "abc", "owner", FixedNow);
         var discovery = CreateDiscovery(table, policy, classStore, consents, artifacts);
-        var caller = DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User(UserSid.Value, Tenant.Value), Tenant);
+        var caller = DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User(UserSid.Value));
 
         var obj = await discovery.GetAsync(CustomersId, caller);
         obj.ShouldNotBeNull();
@@ -320,7 +317,7 @@ public sealed partial class MaskedCatalogTextTests
 
     private static async Task<TestInMemoryClassificationStore> HiddenRuleStoreAsync()
     {
-        var classStore = new TestInMemoryClassificationStore(Tenant.Value);
+        var classStore = new TestInMemoryClassificationStore();
         await classStore.UpsertClassificationMaskRuleAsync(new ClassificationMaskRule
         {
             Scope = ClassificationScopes.Global,
@@ -385,9 +382,9 @@ public sealed partial class MaskedCatalogTextTests
             consentRepository: consentRepo,
             classificationRepository: classStore,
             timeProvider: new AdjustableClassificationTimeProvider(FixedNow));
-        var principal = DiscoveryTestBuilder.User(UserSid.Value, Tenant.Value);
+        var principal = DiscoveryTestBuilder.User(UserSid.Value);
 
-        var detail = await service.GetDatasetDetailAsync(CustomersId, new RequestContext(Tenant, UserSid, User: principal));
+        var detail = await service.GetDatasetDetailAsync(CustomersId, new RequestContext(UserSid, User: principal));
 
         detail.ShouldNotBeNull();
         var ssn = detail.Columns.Single(c => c.Name == "ssn");
@@ -404,7 +401,7 @@ public sealed partial class MaskedCatalogTextTests
         var consents = new[] { BuildAllowConsent() };
         var (policy, classStore) = await CreatePolicyAsync(consents, CatalogTextVisibility.Hidden);
         var discovery = CreateDiscovery(table, policy, classStore, consents);
-        var principal = DiscoveryTestBuilder.User(UserSid.Value, Tenant.Value);
+        var principal = DiscoveryTestBuilder.User(UserSid.Value);
 
         var opts = Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options(), Mcp = new McpOptions { Enabled = true } });
         var golden = new GoldenQueryService(opts, NullLogger<GoldenQueryService>.Instance);
@@ -462,13 +459,13 @@ public sealed partial class MaskedCatalogTextTests
             ]);
 
         var decision = await policy.DecideAsync(
-            new TableAccessQuery(UserSid, Tenant, new HashSet<Sid>(), new HashSet<string>(), table, Claims: []),
+            new TableAccessQuery(UserSid, new HashSet<Sid>(), new HashSet<string>(), table, Claims: []),
             CancellationToken.None);
         decision.IsAllowed.ShouldBeTrue();
         decision.IsCatalogTextHidden("ssn").ShouldBeTrue();
 
         var discovery = CreateDiscovery(table, policy, classStore, consents);
-        var obj = await discovery.GetAsync(CustomersId, DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User(UserSid.Value, Tenant.Value), Tenant));
+        var obj = await discovery.GetAsync(CustomersId, DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User(UserSid.Value)));
         obj.ShouldNotBeNull();
         obj.Columns.Single(c => c.Name == "ssn").Description.ShouldBeNull();
     }
@@ -480,9 +477,9 @@ public sealed partial class MaskedCatalogTextTests
         var consents = new[] { BuildAllowConsent() };
         var (policy, classStore) = await CreatePolicyAsync(consents, CatalogTextVisibility.Hidden, unmask: true);
         var discovery = CreateDiscovery(table, policy, classStore, consents);
-        var principal = DiscoveryTestBuilder.User(UserSid.Value, Tenant.Value);
+        var principal = DiscoveryTestBuilder.User(UserSid.Value);
 
-        var obj = await discovery.GetAsync(CustomersId, DiscoveryTestBuilder.Caller(principal, Tenant));
+        var obj = await discovery.GetAsync(CustomersId, DiscoveryTestBuilder.Caller(principal));
         obj.ShouldNotBeNull();
         var ssn = obj.Columns.Single(c => c.Name == "ssn");
         ssn.State.ShouldBe(DiscoveryColumnState.Clear);
@@ -497,9 +494,9 @@ public sealed partial class MaskedCatalogTextTests
         var consents = new[] { BuildAllowConsent() };
         var (policy, classStore) = await CreatePolicyAsync(consents, CatalogTextVisibility.Visible);
         var discovery = CreateDiscovery(table, policy, classStore, consents);
-        var principal = DiscoveryTestBuilder.User(UserSid.Value, Tenant.Value);
+        var principal = DiscoveryTestBuilder.User(UserSid.Value);
 
-        var obj = await discovery.GetAsync(CustomersId, DiscoveryTestBuilder.Caller(principal, Tenant));
+        var obj = await discovery.GetAsync(CustomersId, DiscoveryTestBuilder.Caller(principal));
         obj.ShouldNotBeNull();
         var ssn = obj.Columns.Single(c => c.Name == "ssn");
         ssn.State.ShouldBe(DiscoveryColumnState.Masked);
@@ -510,7 +507,7 @@ public sealed partial class MaskedCatalogTextTests
     [Fact]
     public async Task Search_does_not_match_hidden_column_text()
     {
-        var classStore = new TestInMemoryClassificationStore(Tenant.Value);
+        var classStore = new TestInMemoryClassificationStore();
         await classStore.UpsertClassificationMaskRuleAsync(new ClassificationMaskRule
         {
             Scope = ClassificationScopes.Global,
@@ -575,8 +572,8 @@ public sealed partial class MaskedCatalogTextTests
                 }
             });
 
-        var restrictedUser = DiscoveryTestBuilder.User(UserSid.Value, Tenant.Value, scopes: "Agent.Read");
-        var restrictedCaller = DiscoveryTestBuilder.Caller(restrictedUser, Tenant);
+        var restrictedUser = DiscoveryTestBuilder.User(UserSid.Value, scopes: "Agent.Read");
+        var restrictedCaller = DiscoveryTestBuilder.Caller(restrictedUser);
         var restrictedObj = await discovery.GetAsync(CustomersId, restrictedCaller);
         restrictedObj.ShouldNotBeNull();
 
@@ -657,8 +654,8 @@ public sealed partial class MaskedCatalogTextTests
         }
 
         // 4. Unrestricted caller always sees catalog text even when HideMaskedColumnCatalogTextForRestrictedScopes is true
-        var unrestrictedUser = DiscoveryTestBuilder.User(UserSid.Value, Tenant.Value);
-        var unrestrictedObj = await discovery.GetAsync(CustomersId, DiscoveryTestBuilder.Caller(unrestrictedUser, Tenant));
+        var unrestrictedUser = DiscoveryTestBuilder.User(UserSid.Value);
+        var unrestrictedObj = await discovery.GetAsync(CustomersId, DiscoveryTestBuilder.Caller(unrestrictedUser));
         unrestrictedObj!.Columns.Single(c => c.Name == "ssn").Description.ShouldBe("Secret government tax number issued to taxpayers.");
     }
 
@@ -670,8 +667,8 @@ public sealed partial class MaskedCatalogTextTests
         var (policy, classStore) = await CreatePolicyAsync(consents, CatalogTextVisibility.Hidden, unmask: true);
         var discovery = CreateDiscovery(table, policy, classStore, consents);
 
-        var restrictedUser = DiscoveryTestBuilder.User(UserSid.Value, Tenant.Value, scopes: "Agent.Read");
-        var obj = await discovery.GetAsync(CustomersId, DiscoveryTestBuilder.Caller(restrictedUser, Tenant));
+        var restrictedUser = DiscoveryTestBuilder.User(UserSid.Value, scopes: "Agent.Read");
+        var obj = await discovery.GetAsync(CustomersId, DiscoveryTestBuilder.Caller(restrictedUser));
         obj.ShouldNotBeNull();
 
         var ssn = obj!.Columns.Single(c => c.Name == "ssn");
@@ -703,10 +700,10 @@ public sealed partial class MaskedCatalogTextTests
         public Task<string?> GetRootFieldAsync(TableIdentifier table, CancellationToken ct = default) =>
             Task.FromResult<string?>(table.Equals(id) ? "crm_dbo_customers" : null);
 
-        public Task<TableIdentifier?> ResolveRootFieldAsync(string field, Autheris.Domain.Common.TenantId tenant, CancellationToken ct = default) =>
+        public Task<TableIdentifier?> ResolveRootFieldAsync(string field, CancellationToken ct = default) =>
             Task.FromResult<TableIdentifier?>(field == "crm_dbo_customers" ? id : null);
 
-        public Task<IReadOnlyList<TableIdentifier>?> ResolveDocumentTablesAsync(string document, Autheris.Domain.Common.TenantId tenant, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<TableIdentifier>?> ResolveDocumentTablesAsync(string document, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<TableIdentifier>?>([id]);
     }
 
@@ -714,9 +711,9 @@ public sealed partial class MaskedCatalogTextTests
     {
         public Task RecordAuditEventAsync(AuditLogEntry entry, CancellationToken ct = default) => Task.CompletedTask;
         public Task RecordAuditEventAsync(AuditLogEntry entry, System.Data.Common.DbTransaction existingTx, CancellationToken ct = default) => Task.CompletedTask;
-        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, TenantId? tenantId = null, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<AuditLogEntry>>([]);
-        public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(string? targetTable = null, Sid? actorSid = null, DateTimeOffset? since = null, int limit = 1000, TenantId? tenantId = null, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(string? targetTable = null, Sid? actorSid = null, DateTimeOffset? since = null, int limit = 1000, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<AuditLogEntry>>([]);
         public Task<bool> VerifyAuditHashChainAsync(CancellationToken ct = default) => Task.FromResult(true);
     }
@@ -747,7 +744,7 @@ public sealed partial class MaskedCatalogTextTests
     private sealed class WholeTableUnmask : Autheris.Application.Policy.Protection.IUnmaskGrantResolver
     {
         public ValueTask<Autheris.Application.Policy.Protection.UnmaskCoverage> ResolveAsync(
-            TenantId tenant, IReadOnlyCollection<Sid> subjects, bool groupsComplete, TableIdentifier table, CancellationToken ct = default) =>
+IReadOnlyCollection<Sid> subjects, bool groupsComplete, TableIdentifier table, CancellationToken ct = default) =>
             ValueTask.FromResult(new Autheris.Application.Policy.Protection.UnmaskCoverage(wholeTable: true, new HashSet<string>()));
     }
 }

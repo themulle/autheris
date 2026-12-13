@@ -39,7 +39,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class ReadOnlyReadSessionTests
 {
-    private const string Tenant = "tenant_a";
     private const string DataSource = "default";
 
     private static ClaimsPrincipal Caller() =>
@@ -123,7 +122,6 @@ public sealed class ReadOnlyReadSessionTests
         await executor.ExecuteRewrittenAsync(
             new GovernedSqlQueryRequest("SELECT id FROM orders"),
             Caller(),
-            new TenantId(Tenant),
             new GovernedRewrite(compiled, [], DataSource),
             new DmlAuditContext(),
             new Dictionary<string, object?>(),
@@ -158,7 +156,6 @@ public sealed class ReadOnlyReadSessionTests
         await executor.ExecuteRewrittenAsync(
             new GovernedSqlQueryRequest("SELECT id FROM orders"),
             Caller(),
-            new TenantId(Tenant),
             new GovernedRewrite(compiled, [], DataSource),
             new DmlAuditContext(),
             new Dictionary<string, object?>(),
@@ -186,7 +183,6 @@ public sealed class ReadOnlyReadSessionTests
         await executor.ExecuteRewrittenAsync(
             new GovernedSqlQueryRequest("SELECT id FROM orders"),
             Caller(),
-            new TenantId(Tenant),
             new GovernedRewrite(compiled, [], DataSource),
             new DmlAuditContext(),
             new Dictionary<string, object?>(),
@@ -221,7 +217,6 @@ public sealed class ReadOnlyReadSessionTests
         var ex = await Should.ThrowAsync<GovernedSqlException>(() => executor.ExecuteRewrittenAsync(
             new GovernedSqlQueryRequest("SELECT nextval('md.side_effect')"),
             Caller(),
-            new TenantId(Tenant),
             new GovernedRewrite(compiled, [], DataSource),
             new DmlAuditContext(),
             new Dictionary<string, object?>(),
@@ -250,7 +245,6 @@ public sealed class ReadOnlyReadSessionTests
         await executor.ExecuteRewrittenAsync(
             new GovernedSqlQueryRequest("SELECT id FROM orders"),
             Caller(),
-            new TenantId(Tenant),
             new GovernedRewrite(CompiledSelect(dialect), [], DataSource),
             new DmlAuditContext(),
             new Dictionary<string, object?>(),
@@ -267,7 +261,6 @@ public sealed class ReadOnlyReadSessionTests
         await executor.ExecuteRewrittenAsync(
             new GovernedSqlQueryRequest("UPDATE orders SET amount = 1 WHERE id = 1"),
             Caller(),
-            new TenantId(Tenant),
             new GovernedRewrite(CompiledUpdate(dialect), [], DataSource),
             dmlContext,
             new Dictionary<string, object?>(),
@@ -299,7 +292,6 @@ public sealed class ReadOnlyReadSessionTests
         await using var tx = await sut.InitializeSessionAsync(
             conn,
             dialect,
-            new TenantId(Tenant),
             userSid: "S-1-5-21-1",
             purpose: null,
             requireTransaction: dialect == DatabaseDialect.PostgreSql);
@@ -326,7 +318,6 @@ public sealed class ReadOnlyReadSessionTests
         await Should.ThrowAsync<InvalidOperationException>(() => executor.ExecuteRewrittenAsync(
             new GovernedSqlQueryRequest("SELECT id FROM orders"),
             Caller(),
-            new TenantId(Tenant),
             new GovernedRewrite(CompiledSelect(dialect, "SELECT \"id\" FROM \"orders\""), [], DataSource),
             new DmlAuditContext(),
             new Dictionary<string, object?>(),
@@ -355,7 +346,6 @@ public sealed class ReadOnlyReadSessionTests
         await executor.ExecuteRewrittenAsync(
             new GovernedSqlQueryRequest("SELECT id FROM orders"),
             Caller(),
-            new TenantId(Tenant),
             new GovernedRewrite(CompiledSelect(TargetSqlDialect.Oracle, "SELECT \"ID\" FROM \"ORDERS\""), [], DataSource),
             new DmlAuditContext(),
             new Dictionary<string, object?>(),
@@ -404,7 +394,7 @@ public sealed class ReadOnlyReadSessionTests
         await using var conn = backend.RentConnection();
         var sut = new DbSessionContextInitializer();
 
-        await using var tx = await sut.InitializeSessionAsync(conn, dialect, new TenantId(Tenant), AccessMode.ReadOnly, userSid: "S-1-5-21-1");
+        await using var tx = await sut.InitializeSessionAsync(conn, dialect, AccessMode.ReadOnly, userSid: "S-1-5-21-1");
 
         tx.ShouldNotBeNull();
         var rental = backend.Rentals.ShouldHaveSingleItem();
@@ -431,9 +421,9 @@ public sealed class ReadOnlyReadSessionTests
         await using var conn = backend.RentConnection();
 
         await Should.ThrowAsync<NotSupportedException>(() =>
-            sut.InitializeSessionAsync(conn, dialect, new TenantId(Tenant), AccessMode.ReadOnly));
+            sut.InitializeSessionAsync(conn, dialect, AccessMode.ReadOnly));
         await Should.ThrowAsync<NotSupportedException>(() =>
-            sut.InitializeSessionAsync(conn, "mysql", new TenantId(Tenant), AccessMode.ReadOnly));
+            sut.InitializeSessionAsync(conn, "mysql", AccessMode.ReadOnly));
     }
 
     private sealed class SimulatedReadOnlyTransactionViolationException(string message) : DbException(message);

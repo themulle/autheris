@@ -157,7 +157,6 @@ public sealed class PostgreSqlGovernanceLeastPrivilegeTests : IClassFixture<Post
         await new PostgreSqlGovernanceMigrationRunner(repository, options).RunAsync();
         await repository.InitializeAsync();
         var table = new TableIdentifier("lpsource", "dbo", "usage_" + Guid.NewGuid().ToString("N")[..8]);
-        var tenant = new TenantId("tenant-lp");
         var day = DateTimeOffset.UtcNow.ToString("yyyy-MM-dd");
 
         var aggregator = new Autheris.Application.Usage.UsageAggregator();
@@ -165,23 +164,23 @@ public sealed class PostgreSqlGovernanceLeastPrivilegeTests : IClassFixture<Post
         var caller = new Autheris.Domain.Security.CallerContext("powerbi", "1.0", ClientId: "c1");
         var actor = new Sid("S-1-5-21-lp");
         using (var scope = Autheris.Application.Usage.UsageRequestScope.Begin(
-            new Autheris.Application.Usage.UsageIdentity(tenant, actor, new System.Collections.Generic.HashSet<Sid>()),
+            new Autheris.Application.Usage.UsageIdentity(actor, new System.Collections.Generic.HashSet<Sid>()),
             Autheris.Domain.Options.DataSources.DataSourceTransportFlags.Rest, caller, aggregator))
         {
-            recorder.Record(new Autheris.Application.Usage.UsageFact(table, "lpsource", Autheris.Application.Usage.UsageOutcome.Allow, 20, true, 0, Array.Empty<Autheris.Application.Usage.GrantRef>(), default), tenant, actor);
-            recorder.Record(new Autheris.Application.Usage.UsageFact(table, "lpsource", Autheris.Application.Usage.UsageOutcome.Allow, 30, true, 0, Array.Empty<Autheris.Application.Usage.GrantRef>(), default), tenant, actor);
-            recorder.Record(new Autheris.Application.Usage.UsageFact(table, "lpsource", Autheris.Application.Usage.UsageOutcome.DenyAccess, 0, false, 0, Array.Empty<Autheris.Application.Usage.GrantRef>(), default), tenant, actor);
-            recorder.Record(new Autheris.Application.Usage.UsageFact(table, "lpsource", Autheris.Application.Usage.UsageOutcome.Allow, 0, false, 0, Array.Empty<Autheris.Application.Usage.GrantRef>(), default), tenant, actor);
-            recorder.Record(new Autheris.Application.Usage.UsageFact(table, "lpsource", Autheris.Application.Usage.UsageOutcome.Allow, 0, false, 0, Array.Empty<Autheris.Application.Usage.GrantRef>(), default), tenant, actor);
+            recorder.Record(new Autheris.Application.Usage.UsageFact(table, "lpsource", Autheris.Application.Usage.UsageOutcome.Allow, 20, true, 0, Array.Empty<Autheris.Application.Usage.GrantRef>(), default), actor);
+            recorder.Record(new Autheris.Application.Usage.UsageFact(table, "lpsource", Autheris.Application.Usage.UsageOutcome.Allow, 30, true, 0, Array.Empty<Autheris.Application.Usage.GrantRef>(), default), actor);
+            recorder.Record(new Autheris.Application.Usage.UsageFact(table, "lpsource", Autheris.Application.Usage.UsageOutcome.DenyAccess, 0, false, 0, Array.Empty<Autheris.Application.Usage.GrantRef>(), default), actor);
+            recorder.Record(new Autheris.Application.Usage.UsageFact(table, "lpsource", Autheris.Application.Usage.UsageOutcome.Allow, 0, false, 0, Array.Empty<Autheris.Application.Usage.GrantRef>(), default), actor);
+            recorder.Record(new Autheris.Application.Usage.UsageFact(table, "lpsource", Autheris.Application.Usage.UsageOutcome.Allow, 0, false, 0, Array.Empty<Autheris.Application.Usage.GrantRef>(), default), actor);
             scope.Complete(10, 100, 200);
         }
 
         await repository.AccumulateAsync(aggregator.Swap());
-        await repository.RecordQueryNameAsync(table, tenant, day, "powerbi", "GetReadings", 4);
-        await repository.RecordQueryNameAsync(table, tenant, day, "powerbi", "GetReadings", 1);
+        await repository.RecordQueryNameAsync(table, day, "powerbi", "GetReadings", 4);
+        await repository.RecordQueryNameAsync(table, day, "powerbi", "GetReadings", 1);
 
-        var rows = await repository.QueryConsumerAppDailyAsync(table, tenant, DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
-        var actors = await repository.QueryDistinctActorCountsAsync(table, tenant, DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+        var rows = await repository.QueryConsumerAppDailyAsync(table, DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+        var actors = await repository.QueryDistinctActorCountsAsync(table, DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
         await repository.PurgeExpiredConsumerMetricsAsync(400, DateTimeOffset.UtcNow);
 
         var row = rows.ShouldHaveSingleItem();
@@ -362,12 +361,9 @@ public sealed class PostgreSqlGovernanceLeastPrivilegeTests : IClassFixture<Post
         using var repository = GovernanceSchemaTestSupport.UnmigratedPostgreSql(options);
         await new PostgreSqlGovernanceMigrationRunner(repository, options).RunAsync();
         await repository.InitializeAsync();
-
-        var tenant = new TenantId("tenant-lp-audit");
         var traceId = "lp-audit-" + Guid.NewGuid().ToString("N");
         await repository.RecordAuditEventAsync(new AuditLogEntry
         {
-            TenantId = tenant,
             EventType = AuditEventTypes.AuditConfigChanged,
             ActorSid = new Sid("S-1-5-21-lp"),
             TargetTable = "lpsource.dbo.audit_test",
@@ -375,7 +371,7 @@ public sealed class PostgreSqlGovernanceLeastPrivilegeTests : IClassFixture<Post
             TraceId = traceId
         });
 
-        var auditRows = await repository.GetAuditLogEntriesAsync(limit: 20, tenantId: tenant);
+        var auditRows = await repository.GetAuditLogEntriesAsync(limit: 20);
         auditRows.ShouldContain(e => e.TraceId == traceId);
 
         var domainTenant = "lp-0036-" + Guid.NewGuid().ToString("N")[..12];
@@ -482,7 +478,6 @@ public sealed class PostgreSqlGovernanceLeastPrivilegeTests : IClassFixture<Post
     [Trait("Category", "Security")]
     public async Task RuntimeLogin_CannotUpdateOrDeleteLedgers()
     {
-        var tenant = "lp-ledger-" + Guid.NewGuid().ToString("N")[..8];
         await ExecAsync(_runtimeConnectionString,
             "INSERT INTO grant_records (tenant_id, seq, id, record_type, grant_source, grantee_type, grantee_ref, object_id, scope_json, requested_by, decision_json, decided_at, recorded_at, prev_hash, record_hash, signature, key_id) " +
             $"VALUES ('{tenant}', 1, '{Guid.NewGuid()}', 'ISSUED', 'CONSENT_REQUEST', 'USER', 'S-1', 'src.dbo.t', '{{}}', 'S-1', '{{}}', now(), now(), repeat('0', 64), repeat('1', 64), 'sig', 'k1'); " +

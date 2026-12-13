@@ -48,11 +48,10 @@ public sealed class DeputyRelationStore(GovernanceRepository repository, IGovern
 
     private string Table => IsSqlServer ? SsTable : PgTable;
 
-    public async Task<IReadOnlyList<DeputyRelation>> ListAsync(TenantId tenant, DeputyRelationFilter filter, int max, CancellationToken ct = default)
+    public async Task<IReadOnlyList<DeputyRelation>> ListAsync(DeputyRelationFilter filter, int max, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(filter);
         ArgumentOutOfRangeException.ThrowIfLessThan(max, 1);
-        var tenantValue = RequireTenant(tenant);
         await using var conn = await OpenAsync(ct).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
         var where = new StringBuilder(" WHERE tenant_id = @tenantId");
@@ -103,11 +102,10 @@ public sealed class DeputyRelationStore(GovernanceRepository repository, IGovern
         return result;
     }
 
-    public Task<bool> ApplyAsync(TenantId tenant, DeputyRelationChanges changes, IReadOnlyList<AuditLogEntry> audit, CancellationToken ct = default)
+    public Task<bool> ApplyAsync(DeputyRelationChanges changes, IReadOnlyList<AuditLogEntry> audit, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(changes);
         ArgumentNullException.ThrowIfNull(audit);
-        var tenantValue = RequireTenant(tenant);
         if (changes.Inserts.Any(r => r.TenantId != tenant) || changes.Updates.Any(u => u.Before.TenantId != tenant || u.After.TenantId != tenant) ||
             changes.Deletes.Any(r => r.TenantId != tenant) || audit.Any(a => a.TenantId != tenant))
         {
@@ -119,15 +117,15 @@ public sealed class DeputyRelationStore(GovernanceRepository repository, IGovern
             return Task.FromResult(true);
         }
 
-        return _repository.WriteWithAuditAsync((conn, tx) => WriteAsync(conn, tx, tenantValue, changes, ct), static applied => applied, audit, ct);
+        return _repository.WriteWithAuditAsync((conn, tx) => WriteAsync(conn, tx, changes, ct), static applied => applied, audit, ct);
     }
 
-    private async Task<bool> WriteAsync(DbConnection conn, DbTransaction tx, string tenant, DeputyRelationChanges changes, CancellationToken ct)
+    private async Task<bool> WriteAsync(DbConnection conn, DbTransaction tx, DeputyRelationChanges changes, CancellationToken ct)
     {
         foreach (var before in changes.Deletes)
         {
             await using var cmd = Command(conn, tx, "DELETE FROM " + Table + CasWhere);
-            BindCas(cmd, tenant, before);
+            BindCas(cmd, before);
             if (await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false) != 1)
             {
                 return false;
@@ -144,7 +142,7 @@ public sealed class DeputyRelationStore(GovernanceRepository repository, IGovern
 
             await using var cmd = Command(conn, tx, "UPDATE " + Table + UpdateSet);
             BindValues(cmd, after);
-            BindCas(cmd, tenant, before);
+            BindCas(cmd, before);
             if (await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false) != 1)
             {
                 return false;
@@ -209,7 +207,7 @@ public sealed class DeputyRelationStore(GovernanceRepository repository, IGovern
         cmd.AddBound("@updatedAt", r.UpdatedAt is { } at ? at.ToUniversalTime() : DBNull.Value, DbType.DateTimeOffset);
     }
 
-    private static void BindCas(DbCommand cmd, string tenant, DeputyRelation before)
+    private static void BindCas(DbCommand cmd, DeputyRelation before)
     {
         cmd.AddBound("@tenantId", tenant);
         cmd.AddBound("@id", before.Id.ToString("D"));
@@ -243,7 +241,6 @@ public sealed class DeputyRelationStore(GovernanceRepository repository, IGovern
     private static DeputyRelation ReadRow(DbDataReader reader) => new()
     {
         Id = Guid.Parse(reader.GetString(0)),
-        TenantId = StoredTenant.Parse(reader.GetString(1)),
         Source = reader.GetString(2),
         ExternalId = reader.GetString(3),
         PrincipalRef = reader.GetString(4),
@@ -276,8 +273,8 @@ public sealed class DeputyRelationStore(GovernanceRepository repository, IGovern
         }
     }
 
-    private static string RequireTenant(TenantId tenant) =>
-        TenantId.TryParse(TenantScope.RequireTenant(tenant, GovernanceTable.GovernanceDeputyRelations.ToSqlName()).Value, out var valid)
+    private static string RequireTenant() =>
+        TenantId.TryParse(TenantScope.RequireTenant(GovernanceTable.GovernanceDeputyRelations.ToSqlName()).Value, out var valid)
             ? valid.Value
             : throw new ArgumentException("A valid non-reserved TenantId is required.", nameof(tenant));
 }

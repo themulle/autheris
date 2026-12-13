@@ -35,7 +35,6 @@ public sealed class DiscoveryContainerVisibilityTests
 {
     private const string Caller = "S-1-5-21-7001-1001";
     private const string Other = "S-1-5-21-7001-1002";
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly ContainerRef OpenDomain = new(ContainerKind.Domain, Guid.NewGuid());
     private static readonly ContainerRef ClosedDomain = new(ContainerKind.Domain, Guid.NewGuid());
     private static readonly ContainerRef GrantedDomain = new(ContainerKind.Domain, Guid.NewGuid());
@@ -88,7 +87,7 @@ public sealed class DiscoveryContainerVisibilityTests
     [Fact]
     public async Task Table_owned_by_another_tenant_stays_out_of_scope_in_an_open_container()
     {
-        var (service, table) = Build("foreign_owned", OpenDomain, ownerTenant: "tenant-b");
+        var (service, table) = Build("foreign_owned", OpenDomain);
 
         (await service.GetAsync(table, CallerOf(Caller))).ShouldBeNull();
     }
@@ -110,23 +109,23 @@ public sealed class DiscoveryContainerVisibilityTests
     }
 
     [Theory]
-    [InlineData(null)]
-    [InlineData("tenant-a")]
+    [InlineData()]
+    [InlineData()]
     public async Task Owner_and_non_owner_tenant_hide_on_request_unassigned_shared_and_other_user_grants_across_all_surfaces(
-        string? defaultTenantId)
+)
     {
         var tables = new FakeDiscoveryTableRepository();
         var consents = new FakeDiscoveryConsentRepository();
-        var closed = DiscoveryTestBuilder.MakeTable("dom", "in_closed", ownerTenantId: null);
-        var closedOwnTenant = DiscoveryTestBuilder.MakeTable("dom", "in_closed_own_tenant", ownerTenantId: TenantA.Value);
-        var closedShared = DiscoveryTestBuilder.MakeTable("dom", "in_closed_shared", ownerTenantId: null);
-        var closedOtherGrant = DiscoveryTestBuilder.MakeTable("dom", "in_closed_other", ownerTenantId: null);
-        var openUnassigned = DiscoveryTestBuilder.MakeTable("dom", "in_unassigned_open", ownerTenantId: null);
-        var foreignOwnedInOpen = DiscoveryTestBuilder.MakeTable("dom", "foreign_owned", ownerTenantId: "tenant-b");
-        var hiddenInOpen = DiscoveryTestBuilder.MakeTable("dom", "hidden_in_open", ownerTenantId: null, hidden: true);
+        var closed = DiscoveryTestBuilder.MakeTable("dom", "in_closed");
+        var closedOwnTenant = DiscoveryTestBuilder.MakeTable("dom", "in_closed_own_tenant");
+        var closedShared = DiscoveryTestBuilder.MakeTable("dom", "in_closed_shared");
+        var closedOtherGrant = DiscoveryTestBuilder.MakeTable("dom", "in_closed_other");
+        var openUnassigned = DiscoveryTestBuilder.MakeTable("dom", "in_unassigned_open");
+        var foreignOwnedInOpen = DiscoveryTestBuilder.MakeTable("dom", "foreign_owned");
+        var hiddenInOpen = DiscoveryTestBuilder.MakeTable("dom", "hidden_in_open", hidden: true);
         tables.Tables.AddRange([closed, closedOwnTenant, closedShared, closedOtherGrant, openUnassigned, foreignOwnedInOpen, hiddenInOpen]);
 
-        consents.Active.Add(AllowRead(closedOtherGrant, Other, TenantA));
+        consents.Active.Add(AllowRead(closedOtherGrant, Other));
 
         var protections = new StubProtection(
             new Dictionary<TableIdentifier, EffectiveProtection>
@@ -147,7 +146,6 @@ public sealed class DiscoveryContainerVisibilityTests
             new FakeDiscoveryOwnershipRepository(),
             protections,
             new StubContainers(available: true),
-            defaultTenantId,
             sharedTables: [closedShared.Identifier.ToString()]);
 
         var caller = CallerOf(Caller);
@@ -155,31 +153,31 @@ public sealed class DiscoveryContainerVisibilityTests
     }
 
     [Theory]
-    [InlineData(null)]
-    [InlineData("tenant-a")]
+    [InlineData()]
+    [InlineData()]
     public async Task Single_read_and_listings_agree_across_container_consent_ownership_unmask_and_hidden_rules(
-        string? defaultTenantId)
+)
     {
         var tables = new FakeDiscoveryTableRepository();
         var consents = new FakeDiscoveryConsentRepository();
         var owners = new FakeDiscoveryOwnershipRepository();
 
-        var inOpen = DiscoveryTestBuilder.MakeTable("dom", "in_open", ownerTenantId: null);
-        var inGranted = DiscoveryTestBuilder.MakeTable("dom", "in_granted", ownerTenantId: null);
-        var inOwnedDomain = DiscoveryTestBuilder.MakeTable("dom", "in_owned_domain", ownerTenantId: null);
-        var inClosedOwnedTable = DiscoveryTestBuilder.MakeTable("dom", "in_closed_owned_table", ownerTenantId: null);
-        var inClosedReadGrant = DiscoveryTestBuilder.MakeTable("dom", "in_closed_read", ownerTenantId: null);
-        var inClosedWriteGrant = DiscoveryTestBuilder.MakeTable("dom", "in_closed_write", ownerTenantId: null);
-        var inClosedPattern = DiscoveryTestBuilder.MakeTable("pat", "match_table", ownerTenantId: null);
-        var inClosedUnmask = DiscoveryTestBuilder.MakeTable("dom", "in_closed_unmask", ownerTenantId: null);
-        var inUnassignedUnmask = DiscoveryTestBuilder.MakeTable("dom", "in_unassigned_unmask", ownerTenantId: null);
-        var hiddenOwned = DiscoveryTestBuilder.MakeTable("dom", "hidden_owned", ownerTenantId: null, hidden: true);
-        var inClosedHiddenOwned = DiscoveryTestBuilder.MakeTable("dom", "in_closed_hidden_owned", ownerTenantId: null, hidden: true);
-        var inClosed = DiscoveryTestBuilder.MakeTable("dom", "in_closed", ownerTenantId: null);
-        var inUnassignedOpen = DiscoveryTestBuilder.MakeTable("dom", "in_unassigned", ownerTenantId: null);
-        var inForeignDomain = DiscoveryTestBuilder.MakeTable("dom", "in_foreign_domain", ownerTenantId: null);
-        var foreignOwned = DiscoveryTestBuilder.MakeTable("dom", "foreign_owned", ownerTenantId: "tenant-b");
-        var hiddenNotOwned = DiscoveryTestBuilder.MakeTable("dom", "hidden_not_owned", ownerTenantId: null, hidden: true);
+        var inOpen = DiscoveryTestBuilder.MakeTable("dom", "in_open");
+        var inGranted = DiscoveryTestBuilder.MakeTable("dom", "in_granted");
+        var inOwnedDomain = DiscoveryTestBuilder.MakeTable("dom", "in_owned_domain");
+        var inClosedOwnedTable = DiscoveryTestBuilder.MakeTable("dom", "in_closed_owned_table");
+        var inClosedReadGrant = DiscoveryTestBuilder.MakeTable("dom", "in_closed_read");
+        var inClosedWriteGrant = DiscoveryTestBuilder.MakeTable("dom", "in_closed_write");
+        var inClosedPattern = DiscoveryTestBuilder.MakeTable("pat", "match_table");
+        var inClosedUnmask = DiscoveryTestBuilder.MakeTable("dom", "in_closed_unmask");
+        var inUnassignedUnmask = DiscoveryTestBuilder.MakeTable("dom", "in_unassigned_unmask");
+        var hiddenOwned = DiscoveryTestBuilder.MakeTable("dom", "hidden_owned", hidden: true);
+        var inClosedHiddenOwned = DiscoveryTestBuilder.MakeTable("dom", "in_closed_hidden_owned", hidden: true);
+        var inClosed = DiscoveryTestBuilder.MakeTable("dom", "in_closed");
+        var inUnassignedOpen = DiscoveryTestBuilder.MakeTable("dom", "in_unassigned");
+        var inForeignDomain = DiscoveryTestBuilder.MakeTable("dom", "in_foreign_domain");
+        var foreignOwned = DiscoveryTestBuilder.MakeTable("dom", "foreign_owned");
+        var hiddenNotOwned = DiscoveryTestBuilder.MakeTable("dom", "hidden_not_owned", hidden: true);
 
         tables.Tables.AddRange([
             inOpen, inGranted, inOwnedDomain, inClosedOwnedTable, inClosedReadGrant, inClosedWriteGrant,
@@ -191,10 +189,10 @@ public sealed class DiscoveryContainerVisibilityTests
         owners.OwnedTables.Add(hiddenOwned.Identifier);
         owners.OwnedTables.Add(inClosedHiddenOwned.Identifier);
 
-        consents.Active.Add(AllowRead(inClosedReadGrant, Caller, TenantA));
-        consents.Active.Add(AllowWrite(inClosedWriteGrant, Caller, TenantA));
-        consents.Active.Add(AllowPattern("pat.dbo.match_*", Caller, TenantA));
-        consents.Active.Add(AllowRead(hiddenNotOwned, Caller, TenantA));
+        consents.Active.Add(AllowRead(inClosedReadGrant, Caller));
+        consents.Active.Add(AllowWrite(inClosedWriteGrant, Caller));
+        consents.Active.Add(AllowPattern("pat.dbo.match_*", Caller));
+        consents.Active.Add(AllowRead(hiddenNotOwned, Caller));
 
         var protections = new StubProtection(
             new Dictionary<TableIdentifier, EffectiveProtection>
@@ -225,7 +223,6 @@ public sealed class DiscoveryContainerVisibilityTests
             owners,
             protections,
             new StubContainers(available: true),
-            defaultTenantId,
             unmaskResolver: unmask);
 
         TableMetadata[] expectedVisible = [
@@ -241,10 +238,10 @@ public sealed class DiscoveryContainerVisibilityTests
     public async Task SeesEverything_subject_sees_closed_own_domain_but_still_excludes_unassigned_and_foreign_owned()
     {
         var tables = new FakeDiscoveryTableRepository();
-        var inClosed = DiscoveryTestBuilder.MakeTable("dom", "in_closed", ownerTenantId: null);
-        var inUnassigned = DiscoveryTestBuilder.MakeTable("dom", "in_unassigned", ownerTenantId: null);
-        var foreignOwned = DiscoveryTestBuilder.MakeTable("dom", "foreign_owned", ownerTenantId: "tenant-b");
-        var hiddenTable = DiscoveryTestBuilder.MakeTable("dom", "hidden_in_closed", ownerTenantId: null, hidden: true);
+        var inClosed = DiscoveryTestBuilder.MakeTable("dom", "in_closed");
+        var inUnassigned = DiscoveryTestBuilder.MakeTable("dom", "in_unassigned");
+        var foreignOwned = DiscoveryTestBuilder.MakeTable("dom", "foreign_owned");
+        var hiddenTable = DiscoveryTestBuilder.MakeTable("dom", "hidden_in_closed", hidden: true);
         tables.Tables.AddRange([inClosed, inUnassigned, foreignOwned, hiddenTable]);
 
         var protections = new StubProtection(
@@ -262,8 +259,7 @@ public sealed class DiscoveryContainerVisibilityTests
             new FakeDiscoveryConsentRepository(),
             new FakeDiscoveryOwnershipRepository(),
             protections,
-            new StubContainers(available: true, isItAdmin: true),
-            defaultTenantId: TenantA.Value);
+            new StubContainers(available: true, isItAdmin: true));
 
         await AssertVisibleSetAcrossSurfacesAsync(service, CallerOf(Caller), [inUnassigned, foreignOwned, hiddenTable], [inClosed]);
     }
@@ -272,8 +268,8 @@ public sealed class DiscoveryContainerVisibilityTests
     public async Task Unavailable_snapshot_hides_open_and_unassigned_across_all_surfaces()
     {
         var tables = new FakeDiscoveryTableRepository();
-        var inOpen = DiscoveryTestBuilder.MakeTable("dom", "in_open", ownerTenantId: null);
-        var inUnassigned = DiscoveryTestBuilder.MakeTable("dom", "in_unassigned", ownerTenantId: null);
+        var inOpen = DiscoveryTestBuilder.MakeTable("dom", "in_open");
+        var inUnassigned = DiscoveryTestBuilder.MakeTable("dom", "in_unassigned");
         tables.Tables.AddRange([inOpen, inUnassigned]);
 
         var service = CreateService(
@@ -287,8 +283,7 @@ public sealed class DiscoveryContainerVisibilityTests
                     [inUnassigned.Identifier] = ProtectionOf(UnassignedDomain)
                 },
                 OpenDomain),
-            new StubContainers(available: false, isItAdmin: true),
-            defaultTenantId: TenantA.Value);
+            new StubContainers(available: false, isItAdmin: true));
 
         await AssertVisibleSetAcrossSurfacesAsync(service, CallerOf(Caller), [inOpen, inUnassigned], []);
     }
@@ -300,19 +295,19 @@ public sealed class DiscoveryContainerVisibilityTests
         var consents = new FakeDiscoveryConsentRepository();
         var owners = new FakeDiscoveryOwnershipRepository();
 
-        var hiddenStart = DiscoveryTestBuilder.MakeTable("dom", "a_hidden_consented", ownerTenantId: null, hidden: true);
-        var vis1 = DiscoveryTestBuilder.MakeTable("dom", "b_visible_01", ownerTenantId: null);
-        var vis2 = DiscoveryTestBuilder.MakeTable("dom", "c_visible_02", ownerTenantId: null);
-        var hiddenMid = DiscoveryTestBuilder.MakeTable("dom", "d_hidden_consented", ownerTenantId: null, hidden: true);
-        var vis3 = DiscoveryTestBuilder.MakeTable("dom", "e_visible_03", ownerTenantId: null);
-        var hiddenOwned = DiscoveryTestBuilder.MakeTable("dom", "f_hidden_owned", ownerTenantId: null, hidden: true);
-        var hiddenEnd = DiscoveryTestBuilder.MakeTable("dom", "g_hidden_consented", ownerTenantId: null, hidden: true);
+        var hiddenStart = DiscoveryTestBuilder.MakeTable("dom", "a_hidden_consented", hidden: true);
+        var vis1 = DiscoveryTestBuilder.MakeTable("dom", "b_visible_01");
+        var vis2 = DiscoveryTestBuilder.MakeTable("dom", "c_visible_02");
+        var hiddenMid = DiscoveryTestBuilder.MakeTable("dom", "d_hidden_consented", hidden: true);
+        var vis3 = DiscoveryTestBuilder.MakeTable("dom", "e_visible_03");
+        var hiddenOwned = DiscoveryTestBuilder.MakeTable("dom", "f_hidden_owned", hidden: true);
+        var hiddenEnd = DiscoveryTestBuilder.MakeTable("dom", "g_hidden_consented", hidden: true);
 
         tables.Tables.AddRange([hiddenStart, vis1, vis2, hiddenMid, vis3, hiddenOwned, hiddenEnd]);
         owners.OwnedTables.Add(hiddenOwned.Identifier);
         foreach (var table in tables.Tables)
         {
-            consents.Active.Add(AllowRead(table, Caller, TenantA));
+            consents.Active.Add(AllowRead(table, Caller));
         }
 
         var protections = new StubProtection(
@@ -323,8 +318,7 @@ public sealed class DiscoveryContainerVisibilityTests
             consents,
             owners,
             protections,
-            new StubContainers(available: true),
-            defaultTenantId: TenantA.Value);
+            new StubContainers(available: true));
         var caller = CallerOf(Caller);
 
         foreach (var (access, search) in new (DiscoveryAccessState? Access, string? Search)[]
@@ -352,15 +346,15 @@ public sealed class DiscoveryContainerVisibilityTests
     public async Task CatalogChangeIndexer_indexes_own_non_unassigned_domain_tables_and_ignores_unassigned_and_foreign_owned()
     {
         var tables = new FakeDiscoveryTableRepository();
-        var inOpen = DiscoveryTestBuilder.MakeTable("dom", "in_open", ownerTenantId: null);
-        var inUnassigned = DiscoveryTestBuilder.MakeTable("dom", "in_unassigned", ownerTenantId: null);
-        var foreignOwned = DiscoveryTestBuilder.MakeTable("dom", "foreign_owned", ownerTenantId: "tenant-b");
+        var inOpen = DiscoveryTestBuilder.MakeTable("dom", "in_open");
+        var inUnassigned = DiscoveryTestBuilder.MakeTable("dom", "in_unassigned");
+        var foreignOwned = DiscoveryTestBuilder.MakeTable("dom", "foreign_owned");
         tables.Tables.AddRange([inOpen, inUnassigned, foreignOwned]);
 
         var domains = new StubDomainRepo(
         [
-            new GovernanceDomain(OpenDomain.Id, TenantA, "open-dom", null, null, null, ProtectionClass.Internal, CatalogVisibilityMode.Open, false, 1, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow),
-            new GovernanceDomain(UnassignedDomain.Id, TenantA, "Unassigned", null, null, null, ProtectionClass.Internal, CatalogVisibilityMode.Open, true, 1, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow)
+            new GovernanceDomain(OpenDomain.Id, "open-dom", null, null, null, ProtectionClass.Internal, CatalogVisibilityMode.Open, false, 1, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow),
+            new GovernanceDomain(UnassignedDomain.Id, "Unassigned", null, null, null, ProtectionClass.Internal, CatalogVisibilityMode.Open, true, 1, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow)
         ]);
         var protections = new StubProtection(
             new Dictionary<TableIdentifier, EffectiveProtection>
@@ -381,7 +375,7 @@ public sealed class DiscoveryContainerVisibilityTests
             protectionProvider: protections,
             domainRepository: domains);
 
-        var written = await indexer.IndexTenantAsync(TenantA);
+        var written = await indexer.IndexTenantAsync();
         written.ShouldBe(1);
         changeStore.Versions.Keys.ShouldBe([inOpen.Identifier.ToString()]);
     }
@@ -423,7 +417,7 @@ public sealed class DiscoveryContainerVisibilityTests
     }
 
     private static CatalogCaller CallerOf(string sid) =>
-        DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User(sid, TenantA.Value), TenantA);
+        DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User(sid));
 
     private static DiscoveryService CreateService(
         ITableMetadataRepository tables,
@@ -431,7 +425,6 @@ public sealed class DiscoveryContainerVisibilityTests
         Autheris.Application.Governance.Ownership.IContainerOwnership owners,
         IProtectionSnapshotProvider protections,
         IContainerVisibilitySnapshotProvider containers,
-        string? defaultTenantId = null,
         IReadOnlyList<string>? sharedTables = null,
         IUnmaskGrantResolver? unmaskResolver = null) =>
         new(
@@ -453,12 +446,11 @@ public sealed class DiscoveryContainerVisibilityTests
             containerVisibility: containers,
             unmaskResolver: unmaskResolver);
 
-    private static Consent AllowRead(TableMetadata table, string granteeSid, TenantId tenant) => new()
+    private static Consent AllowRead(TableMetadata table, string granteeSid) => new()
     {
         Id = Guid.NewGuid(),
         TableId = table.Table.Id,
         TableIdentifier = table.Identifier,
-        TenantId = tenant,
         Effect = ConsentEffect.Allow,
         GranteeType = GranteeType.User,
         GranteeSid = new Sid(granteeSid),
@@ -467,12 +459,11 @@ public sealed class DiscoveryContainerVisibilityTests
         ColumnRules = [new ConsentColumnRule { ColumnName = "id", AccessLevel = ColumnAccessLevel.Clear }]
     };
 
-    private static Consent AllowWrite(TableMetadata table, string granteeSid, TenantId tenant) => new()
+    private static Consent AllowWrite(TableMetadata table, string granteeSid) => new()
     {
         Id = Guid.NewGuid(),
         TableId = table.Table.Id,
         TableIdentifier = table.Identifier,
-        TenantId = tenant,
         Effect = ConsentEffect.Allow,
         GranteeType = GranteeType.User,
         GranteeSid = new Sid(granteeSid),
@@ -481,11 +472,10 @@ public sealed class DiscoveryContainerVisibilityTests
         WriteRules = [new WriteRule(Guid.NewGuid(), WriteOperation.Insert, ["id"], WriteRowScope.AllRows)]
     };
 
-    private static Consent AllowPattern(string pattern, string granteeSid, TenantId tenant) => new()
+    private static Consent AllowPattern(string pattern, string granteeSid) => new()
     {
         Id = Guid.NewGuid(),
         ObjectPattern = pattern,
-        TenantId = tenant,
         Effect = ConsentEffect.Allow,
         GranteeType = GranteeType.User,
         GranteeSid = new Sid(granteeSid),
@@ -495,10 +485,10 @@ public sealed class DiscoveryContainerVisibilityTests
     };
 
     private static (DiscoveryService Service, TableIdentifier Table) Build(
-        string name, ContainerRef container, string? ownerTenant = null, bool snapshotAvailable = true, bool protectionFails = false)
+        string name, ContainerRef container, bool snapshotAvailable = true, bool protectionFails = false)
     {
         var tables = new FakeDiscoveryTableRepository();
-        var meta = DiscoveryTestBuilder.MakeTable("dom", name, ownerTenantId: ownerTenant);
+        var meta = DiscoveryTestBuilder.MakeTable("dom", name);
         tables.Tables.Add(meta);
         var service = CreateService(
             tables,
@@ -536,7 +526,7 @@ public sealed class DiscoveryContainerVisibilityTests
             _fallback = fallback;
         }
 
-        public ValueTask<EffectiveProtection> GetAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default) =>
+        public ValueTask<EffectiveProtection> GetAsync(TableIdentifier table, CancellationToken ct = default) =>
             _fails
                 ? throw new InvalidOperationException("protection store down")
                 : ValueTask.FromResult(_byTable is not null && _byTable.TryGetValue(table, out var p) ? p : ProtectionOf(_fallback));
@@ -544,7 +534,7 @@ public sealed class DiscoveryContainerVisibilityTests
 
     private sealed class StubContainers(bool available, bool isItAdmin = false) : IContainerVisibilitySnapshotProvider
     {
-        public ValueTask<ContainerVisibilitySnapshot> GetAsync(TenantId tenant, ClaimsPrincipal principal, CancellationToken ct = default)
+        public ValueTask<ContainerVisibilitySnapshot> GetAsync(ClaimsPrincipal principal, CancellationToken ct = default)
         {
             if (!available || tenant != TenantA)
             {
@@ -575,7 +565,7 @@ public sealed class DiscoveryContainerVisibilityTests
     private sealed class StubUnmaskResolver(IReadOnlySet<TableIdentifier> tables) : IUnmaskGrantResolver
     {
         public ValueTask<UnmaskCoverage> ResolveAsync(
-            TenantId tenant, IReadOnlyCollection<Sid> subjects, bool groupsComplete, TableIdentifier table, CancellationToken ct = default) =>
+IReadOnlyCollection<Sid> subjects, bool groupsComplete, TableIdentifier table, CancellationToken ct = default) =>
             ValueTask.FromResult(groupsComplete && tables.Contains(table)
                 ? new UnmaskCoverage(wholeTable: true, columns: new HashSet<string>(StringComparer.OrdinalIgnoreCase))
                 : UnmaskCoverage.None);
@@ -583,28 +573,28 @@ public sealed class DiscoveryContainerVisibilityTests
 
     private sealed class StubDomainRepo(IReadOnlyList<GovernanceDomain> domains) : IGovernanceDomainRepository
     {
-        public Task<IReadOnlyList<GovernanceDomain>> ListAsync(TenantId tenant, int limit = 100, int offset = 0, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<GovernanceDomain>> ListAsync(int limit = 100, int offset = 0, CancellationToken ct = default) =>
             Task.FromResult(domains);
-        public Task<GovernanceDomain?> GetAsync(TenantId tenant, Guid domainId, CancellationToken ct = default) => Task.FromResult<GovernanceDomain?>(null);
+        public Task<GovernanceDomain?> GetAsync(Guid domainId, CancellationToken ct = default) => Task.FromResult<GovernanceDomain?>(null);
         public Task<GovernanceDomainUpsertResult> UpsertAsync(GovernanceDomain domain, int expectedVersion, Sid actor, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<bool> DeleteAsync(TenantId tenant, Guid domainId, int expectedVersion, CancellationToken ct = default) => Task.FromResult(false);
-        public Task<GovernanceDomain> EnsureUnassignedAsync(TenantId tenant, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task AssignTablesAsync(TenantId tenant, Guid domainId, IReadOnlyList<Guid> tableIds, Sid actor, CancellationToken ct = default) => Task.CompletedTask;
-        public Task<(ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns)> GetProtectionAsync(TenantId tenant, Guid tableId, CancellationToken ct = default) =>
+        public Task<bool> DeleteAsync(Guid domainId, int expectedVersion, CancellationToken ct = default) => Task.FromResult(false);
+        public Task<GovernanceDomain> EnsureUnassignedAsync(CancellationToken ct = default) => throw new NotSupportedException();
+        public Task AssignTablesAsync(Guid domainId, IReadOnlyList<Guid> tableIds, Sid actor, CancellationToken ct = default) => Task.CompletedTask;
+        public Task<(ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns)> GetProtectionAsync(Guid tableId, CancellationToken ct = default) =>
             Task.FromResult<(ObjectProtection?, IReadOnlyDictionary<string, ObjectProtection>)>((null, new Dictionary<string, ObjectProtection>()));
-        public Task SetProtectionAsync(TenantId tenant, Guid tableId, string column, ObjectProtection protection, Sid actor, CancellationToken ct = default) => Task.CompletedTask;
-        public Task SetTableProtectionAsync(TenantId tenant, Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default) => Task.CompletedTask;
-        public Task<ContainerDefaults> GetContainerForTableAsync(TenantId tenant, Guid tableId, CancellationToken ct = default) => Task.FromResult(ContainerDefaults.Unassigned);
+        public Task SetProtectionAsync(Guid tableId, string column, ObjectProtection protection, Sid actor, CancellationToken ct = default) => Task.CompletedTask;
+        public Task SetTableProtectionAsync(Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default) => Task.CompletedTask;
+        public Task<ContainerDefaults> GetContainerForTableAsync(Guid tableId, CancellationToken ct = default) => Task.FromResult(ContainerDefaults.Unassigned);
     }
 
     private sealed class InMemoryChangeStore : ICatalogChangeStore
     {
         public Dictionary<string, CatalogObjectVersionRow> Versions { get; } = new(StringComparer.OrdinalIgnoreCase);
 
-        public Task<IReadOnlyDictionary<string, CatalogObjectVersionRow>> GetObjectVersionsAsync(TenantId tenantId, CancellationToken ct = default) =>
+        public Task<IReadOnlyDictionary<string, CatalogObjectVersionRow>> GetObjectVersionsAsync(CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyDictionary<string, CatalogObjectVersionRow>>(Versions);
 
-        public Task<long> ApplyVersionChangesAsync(TenantId tenantId, IReadOnlyList<CatalogVersionUpsert> upserts, DateTimeOffset changedAt, CancellationToken ct = default)
+        public Task<long> ApplyVersionChangesAsync(IReadOnlyList<CatalogVersionUpsert> upserts, DateTimeOffset changedAt, CancellationToken ct = default)
         {
             long seq = Versions.Count;
             foreach (var upsert in upserts)
@@ -616,10 +606,7 @@ public sealed class DiscoveryContainerVisibilityTests
             return Task.FromResult(seq);
         }
 
-        public Task<CatalogChangesFeedResult> ReadCatalogChangesAsync(TenantId tenantId, long sinceSeq, int limit, CancellationToken ct = default) =>
+        public Task<CatalogChangesFeedResult> ReadCatalogChangesAsync(long sinceSeq, int limit, CancellationToken ct = default) =>
             Task.FromResult(new CatalogChangesFeedResult([], 0));
-
-        public Task<IReadOnlyList<TenantId>> ListKnownTenantIdsAsync(CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<TenantId>>([TenantA]);
     }
 }

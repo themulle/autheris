@@ -22,7 +22,6 @@ public sealed partial class GovernedChangeDetectionService
     public string IssueCursor(
         TableIdentifier table,
         ClaimsPrincipal user,
-        TenantId tenantId,
         long syncVersion,
         DateTimeOffset? issuedAtUtc = null)
     {
@@ -30,7 +29,6 @@ public sealed partial class GovernedChangeDetectionService
         var subjectId = ResolveSubjectId(user);
 
         var payload = new ChangesSinceCursorPayload(
-            TenantId: tenantId.Value,
             SubjectId: subjectId,
             TableIdentifier: table.ToString(),
             SyncVersion: syncVersion,
@@ -47,7 +45,6 @@ public sealed partial class GovernedChangeDetectionService
         string cursor,
         TableIdentifier expectedTable,
         ClaimsPrincipal user,
-        TenantId tenantId,
         long? minValidVersion = null)
     {
         ArgumentNullException.ThrowIfNull(user);
@@ -139,8 +136,7 @@ public sealed partial class GovernedChangeDetectionService
         IReadOnlyDictionary<string, object?>? preImage,
         HashSet<CompositeKey> knownKeySet,
         TableMetadata metadata,
-        TableAccessDecision decision,
-        TenantId tenantId)
+        TableAccessDecision decision)
     {
         if (knownKeySet.Count > 0 && !knownKeySet.Contains(pk))
         {
@@ -149,12 +145,12 @@ public sealed partial class GovernedChangeDetectionService
 
         if (IsScopedTable(metadata, decision))
         {
-            return preImage != null && PassesCallerGovernance(preImage, metadata, decision, tenantId);
+            return preImage != null && PassesCallerGovernance(preImage, metadata, decision);
         }
 
         return metadata.DeletedKeyPolicy == DeletedKeyPolicy.AllDeletedKeys
                || knownKeySet.Contains(pk)
-               || (preImage != null && PassesCallerGovernance(preImage, metadata, decision, tenantId));
+               || (preImage != null && PassesCallerGovernance(preImage, metadata, decision));
     }
 
     /// <summary>
@@ -190,7 +186,7 @@ public sealed partial class GovernedChangeDetectionService
         return (accepted, lastVersion);
     }
 
-    private string ComputeChangeToken(TenantId tenantId, TableIdentifier table, long version)
+    private string ComputeChangeToken(TableIdentifier table, long version)
     {
         var raw = $"{tenantId.Value}|{table}|{version}";
         var sig = ComputeHmacBase64Url(raw);
@@ -314,11 +310,10 @@ public sealed partial class GovernedChangeDetectionService
     private static bool PassesCallerGovernance(
         IReadOnlyDictionary<string, object?> row,
         TableMetadata metadata,
-        TableAccessDecision decision,
-        TenantId tenantId)
+        TableAccessDecision decision)
     {
         // VF-03: a row of a tenanted table without a tenant value, or with another tenant, never passes (ordinal comparison).
-        if (!TenantRowGuard.Matches(row, metadata.TenantColumnName, tenantId))
+        if (!TenantRowGuard.Matches(row, metadata.TenantColumnName))
         {
             return false;
         }
@@ -360,8 +355,7 @@ public sealed partial class GovernedChangeDetectionService
         IReadOnlyDictionary<string, object?> rawRow,
         IReadOnlyList<string> columnsToProject,
         TableMetadata metadata,
-        TableAccessDecision decision,
-        TenantId tenantId)
+        TableAccessDecision decision)
     {
         var projected = new Dictionary<string, object?>(columnsToProject.Count, StringComparer.OrdinalIgnoreCase);
 
@@ -382,7 +376,7 @@ public sealed partial class GovernedChangeDetectionService
             if (access == ColumnAccessLevel.Mask)
             {
                 var rule = metadata.ColumnMaskingRules.TryGetValue(colName, out var r) ? r : DefaultRedactRule;
-                var scopedRule = GatewayExecutionService.ScopeRuleForTenant(rule, tenantId.Value, _maskingProvider.DefaultHmacKeyId);
+                var scopedRule = GatewayExecutionService.ScopeRuleForTenant(rule, _maskingProvider.DefaultHmacKeyId);
                 projected[colName] = _maskingProvider.MaskValue(colName, val, scopedRule);
             }
             else

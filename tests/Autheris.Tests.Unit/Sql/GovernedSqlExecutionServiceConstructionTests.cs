@@ -105,7 +105,7 @@ public sealed class GovernedSqlExecutionServiceConstructionTests
         var request = new GovernedSqlQueryRequest(
             "SELECT o.id, s.status FROM crm.public.orders o JOIN logistics.v1.shipments s ON o.tracking_id = s.id", Transport: "WebSql");
 
-        var ex = await Should.ThrowAsync<WebSqlPolicyException>(() => service.ExecuteQueryBufferedAsync(request, user, new TenantId("tenant_test")));
+        var ex = await Should.ThrowAsync<WebSqlPolicyException>(() => service.ExecuteQueryBufferedAsync(request, user));
         ex.Message.ShouldContain("not configured");
     }
 }

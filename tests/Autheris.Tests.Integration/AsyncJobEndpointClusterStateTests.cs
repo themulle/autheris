@@ -53,15 +53,14 @@ public sealed class AsyncJobEndpointClusterStateTests : IClassFixture<AsyncJobEn
 
     private sealed class UnavailableJobManager : IAsyncQueryJobManager
     {
-        public Task<AsyncJobDescriptor> SubmitJobAsync(AsyncQueryJobRequest request, ClaimsPrincipal user, TenantId tenantId, Autheris.Domain.Options.DataSources.DataSourceTransportFlags ingress = Autheris.Domain.Options.DataSources.DataSourceTransportFlags.None, CancellationToken ct = default) =>
+        public Task<AsyncJobDescriptor> SubmitJobAsync(AsyncQueryJobRequest request, ClaimsPrincipal user, Autheris.Domain.Options.DataSources.DataSourceTransportFlags ingress = Autheris.Domain.Options.DataSources.DataSourceTransportFlags.None, CancellationToken ct = default) =>
             request.Query == "limit" ? throw new AsyncJobQueueLimitExceededException(50) : throw new ClusterStateUnavailableException();
 
-        public Task<AsyncJobDescriptor?> GetJobAsync(string jobId, TenantId tenantId, string userSid, CancellationToken ct = default) =>
+        public Task<AsyncJobDescriptor?> GetJobAsync(string jobId, string userSid, CancellationToken ct = default) =>
             throw new ClusterStateUnavailableException();
 
         public Task<Stream?> GetJobResultStreamAsync(
             string jobId,
-            TenantId tenantId,
             ClaimsPrincipal user,
             Autheris.Application.Policy.Pdp.IAccessDecisionPoint decisionPoint,
             Autheris.Application.Common.Interfaces.ITableMetadataRepository metadataRepository,
@@ -69,12 +68,12 @@ public sealed class AsyncJobEndpointClusterStateTests : IClassFixture<AsyncJobEn
             CancellationToken ct = default) =>
             jobId.StartsWith("nodelocal", StringComparison.Ordinal) ? throw new AsyncJobResultUnavailableException() : throw new ClusterStateUnavailableException();
 
-        public Task<System.Collections.Generic.IReadOnlyList<AsyncJobDescriptor>> ListOwnJobsAsync(TenantId tenantId, string userSid, CancellationToken ct = default) =>
+        public Task<System.Collections.Generic.IReadOnlyList<AsyncJobDescriptor>> ListOwnJobsAsync(string userSid, CancellationToken ct = default) =>
 
             throw new ClusterStateUnavailableException();
 
 
-        public Task<bool> CancelJobAsync(string jobId, TenantId tenantId, string userSid, CancellationToken ct = default) =>
+        public Task<bool> CancelJobAsync(string jobId, string userSid, CancellationToken ct = default) =>
             throw new ClusterStateUnavailableException();
 
         public Task PurgeExpiredJobsAsync(TimeSpan retentionPeriod, CancellationToken ct = default) => Task.CompletedTask;

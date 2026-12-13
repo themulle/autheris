@@ -34,9 +34,7 @@ public abstract class SchemaContract : GovernanceContractBase
             EventType = "SchemaReadIsoA",
             ActorSid = SchemaActor,
             TargetTable = "schema.dbo.iso",
-            Decision = "ALLOW",
-            TenantId = Store.TenantA
-        });
+            Decision = "ALLOW"        });
         await Store.Repository.RecordAuditEventAsync(new AuditLogEntry
         {
             Id = Guid.NewGuid(),
@@ -44,11 +42,9 @@ public abstract class SchemaContract : GovernanceContractBase
             EventType = "SchemaReadIsoB",
             ActorSid = SchemaActor,
             TargetTable = "schema.dbo.iso",
-            Decision = "ALLOW",
-            TenantId = Store.TenantB
-        });
+            Decision = "ALLOW"        });
 
-        var logsA = await Store.Repository.GetAuditLogEntriesAsync(limit: 50, tenantId: Store.TenantA);
+        var logsA = await Store.Repository.GetAuditLogEntriesAsync(limit: 50);
         logsA.Should().OnlyContain(e => e.TenantId == Store.TenantA);
     }
 
@@ -89,11 +85,9 @@ public abstract class SchemaContract : GovernanceContractBase
             GranteeType = GranteeType.User,
             GranteeSid = SchemaActor,
             ValidFrom = DateTimeOffset.UtcNow.AddMinutes(-5),
-            ValidTo = DateTimeOffset.UtcNow.AddDays(5),
-            TenantId = Store.TenantA
-        });
+            ValidTo = DateTimeOffset.UtcNow.AddDays(5)        });
 
-        var pageB = await Store.Repository.GetConsentPageAsync(new ConsentPageQuery(Store.TenantB, Table: id));
+        var pageB = await Store.Repository.GetConsentPageAsync(new ConsentPageQuery(Table: id));
         pageB.Items.Should().BeEmpty();
         (await Store.Repository.GetConsentByIdAsync(consentA.Id))!.TenantId.Should().Be(Store.TenantA);
     }
@@ -111,9 +105,7 @@ public abstract class SchemaContract : GovernanceContractBase
             EventType = "MissingTenant",
             ActorSid = SchemaActor,
             TargetTable = "schema.dbo.t",
-            Decision = "DENY",
-            TenantId = default
-        });
+            Decision = "DENY"        });
         await act.Should().ThrowAsync<ArgumentException>();
     }
 
@@ -193,7 +185,7 @@ public abstract class SchemaContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
 
         var page = await Store.Repository.QueryAuditLogPageAsync(
-            new AuditLogPageQuery(Store.TenantA, PageSize: AuditLogPageQuery.MaxPageSize + 2000));
+            new AuditLogPageQuery(PageSize: AuditLogPageQuery.MaxPageSize + 2000));
         page.Items.Count.Should().BeLessOrEqualTo(AuditLogPageQuery.MaxPageSize);
     }
 
@@ -214,9 +206,7 @@ public abstract class SchemaContract : GovernanceContractBase
             EventType = "BeforeInit",
             ActorSid = SchemaActor,
             TargetTable = "schema.dbo.uninit",
-            Decision = "DENY",
-            TenantId = Store.TenantA
-        });
+            Decision = "DENY"        });
         await act.Should().ThrowAsync<GovernanceStoreNotReadyException>();
     }
 

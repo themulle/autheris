@@ -69,7 +69,6 @@ public sealed class WriteTransportTests : IClassFixture<WriteTransportTests.Fixt
             {
                 TableId = meta.Table.Id,
                 TableIdentifier = id,
-                TenantId = new TenantId("default"),
                 Effect = ConsentEffect.Allow,
                 GranteeType = GranteeType.User,
                 GranteeSid = new Sid(CallerSid),

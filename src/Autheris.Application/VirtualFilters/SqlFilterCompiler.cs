@@ -286,7 +286,7 @@ public static partial class SqlFilterCompiler
         try
         {
             // The translation check runs on the definition with harmless values for the sentinels; the stored definition keeps the placeholders.
-            Compile(validated with { Sql = Substitute(CallerPlaceholders.WithHarmlessValues(fragment), "validation") }, dialect);
+            Compile(validated with { Sql = Substitute(CallerPlaceholders.WithHarmlessValues(fragment)) }, dialect);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException and not ArgumentException)
         {
@@ -311,7 +311,7 @@ public static partial class SqlFilterCompiler
 
         foreach (var (name, inList, column) in uses)
         {
-            if (!attributes.TryGetDefinition(filter.TenantId, name, out var definition))
+            if (!attributes.TryGetDefinition(name, out var definition))
             {
                 throw Reject(filter, "a caller attribute of the definition is not registered and active.");
             }
@@ -453,7 +453,7 @@ public static partial class SqlFilterCompiler
         string.Equals(text, TenantPlaceholder, StringComparison.Ordinal);
 
     /// <summary>The definition with the reserved tenant value replaced by the quoted <paramref name="tenant"/> (escaped; the typed form binds it).</summary>
-    private static string Substitute(string fragment, string tenant) =>
+    private static string Substitute(string fragment) =>
         fragment.Replace($"'{TenantPlaceholder}'", "'" + tenant.Replace("'", "''", StringComparison.Ordinal) + "'", StringComparison.Ordinal);
 
     /// <summary>
@@ -507,7 +507,7 @@ public static partial class SqlFilterCompiler
             }
         }
 
-        return filter with { Sql = Substitute(fragment, tenant.Tenant) };
+        return filter with { Sql = Substitute(fragment) };
     }
 
     private static void ValidateAstPredicates(Expression expr, VirtualFilter filter)

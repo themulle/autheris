@@ -73,7 +73,7 @@ public static class ProvisioningEndpoints
         }
 
         var ledger = await store.ListLedgerAsync(found.Name, ct).ConfigureAwait(false);
-        var feedback = await store.ListFeedbackAsync(tenant, found.Name, ct).ConfigureAwait(false);
+        var feedback = await store.ListFeedbackAsync(found.Name, ct).ConfigureAwait(false);
         var status = new DatabricksProvisioningStatusDto(
             found.Name,
             found.Provisioning.Mode.ToString(),
@@ -107,11 +107,10 @@ public static class ProvisioningEndpoints
 
             var target = "databricks:" + found.Name;
             var now = TimeProvider.System.GetUtcNow();
-            var tenant = UcProvisioningPlanner.ProvisioningTenant(found.Provisioning);
             var own = bySource.Where(g => tenant is { } t && g.TenantId == t).ToList();
             var rows = own.Count == 0 || tenant is null
                 ? new Dictionary<Guid, UcGrantFeedback>()
-                : await store.GetFeedbackAsync(tenant.Value, own.Select(g => g.Id).ToList(), ct).ConfigureAwait(false);
+                : await store.GetFeedbackAsync(own.Select(g => g.Id).ToList(), ct).ConfigureAwait(false);
             foreach (var grant in bySource)
             {
                 result[grant.Id] = grant.IsPatternGrant

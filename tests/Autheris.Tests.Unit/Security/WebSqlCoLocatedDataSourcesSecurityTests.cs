@@ -316,7 +316,7 @@ public sealed class WebSqlCoLocatedDataSourcesSecurityTests
         var user = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-USER"), new Claim("tenant_id", "t1")], "Test"));
         var budget = new FederationBudget(10, 10000, 100000, 10_000_000, 50_000_000, 30, 4);
 
-        await stagingService.StageAsync(tables, user, new TenantId("t1"), budget);
+        await stagingService.StageAsync(tables, user, budget);
 
         // Verify dual-tier audit: both per-table reads and statement-level subtree read emitted
         auditEntries.Any(e => e.EventType == AuditEventTypes.WebSqlCrossSourceSourceRead && e.TargetTable.Contains("Orders")).ShouldBeTrue();

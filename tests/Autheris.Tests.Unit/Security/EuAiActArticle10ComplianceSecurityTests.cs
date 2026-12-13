@@ -23,8 +23,6 @@ public sealed class EuAiActArticle10ComplianceSecurityTests
     [Fact]
     public async Task GenerateCertificateAsync_ProducesTamperEvidentCertificateWithArticle10Fields()
     {
-        // Arrange
-        var tenantId = "tenant-fintech-01";
         var auditTailHash = "d8e8fca2dc0f896fd7cb4cb0031ba249";
 
         _auditSource.GetVerifiedChainAnchor()
@@ -33,7 +31,7 @@ public sealed class EuAiActArticle10ComplianceSecurityTests
         var exporter = new EuAiActAuditExporter(global::Autheris.Tests.Unit.TestDoubles.NullAuditLogRepository.Instance, _auditSource);
 
         // Act
-        var certificate = await exporter.GenerateCertificateAsync(tenantId);
+        var certificate = await exporter.GenerateCertificateAsync();
 
         // Assert
         certificate.ShouldNotBeNull();
@@ -53,8 +51,6 @@ public sealed class EuAiActArticle10ComplianceSecurityTests
     [Fact]
     public async Task GenerateCertificateAsync_WhenAuditTailMissing_UsesGenesisAnchorFallback()
     {
-        // Arrange
-        var tenantId = "tenant-health-02";
 
         _auditSource.GetVerifiedChainAnchor()
             .Returns((AuditChainAnchor?)null);
@@ -62,7 +58,7 @@ public sealed class EuAiActArticle10ComplianceSecurityTests
         var exporter = new EuAiActAuditExporter(global::Autheris.Tests.Unit.TestDoubles.NullAuditLogRepository.Instance, _auditSource);
 
         // Act
-        var certificate = await exporter.GenerateCertificateAsync(tenantId);
+        var certificate = await exporter.GenerateCertificateAsync();
 
         // Assert
         certificate.AuditChainTailHash.ShouldStartWith("GENESIS_");

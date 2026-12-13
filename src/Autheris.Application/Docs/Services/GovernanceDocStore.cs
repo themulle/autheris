@@ -66,7 +66,7 @@ public sealed class GovernanceDocStore : IUniversalDocStore
         var candidateApps = new HashSet<string>(appDocs.Keys, StringComparer.OrdinalIgnoreCase);
         foreach (var manifestKey in _manifests.Keys)
         {
-            if (IsManifestVisible(manifestKey.TenantKey, scope))
+            if (IsManifestVisible(scope))
             {
                 candidateApps.Add(manifestKey.AppId);
             }
@@ -113,13 +113,13 @@ public sealed class GovernanceDocStore : IUniversalDocStore
     {
         ValidateIdentifier(appId, nameof(appId), DocumentRules.MaxAppIdLength);
 
-        if (_manifests.TryGetValue(new ManifestKey(string.Empty, appId), out var official))
+        if (_manifests.TryGetValue(new ManifestKey(appId), out var official))
         {
             return Task.FromResult<DocAppManifest?>(official);
         }
 
         if (scope.TenantId is not null &&
-            _manifests.TryGetValue(new ManifestKey(scope.TenantId, appId), out var tenantManifest))
+            _manifests.TryGetValue(new ManifestKey(appId), out var tenantManifest))
         {
             return Task.FromResult<DocAppManifest?>(tenantManifest);
         }
@@ -141,14 +141,14 @@ public sealed class GovernanceDocStore : IUniversalDocStore
 
         if (scope.TenantId is not null)
         {
-            var own = await _repository.GetAsync(new DocKey(scope.TenantId, appId, category, docId), ct).ConfigureAwait(false);
+            var own = await _repository.GetAsync(new DocKey(appId, category, docId), ct).ConfigureAwait(false);
             if (own is { IsDeleted: false } && (!own.DiscoveryHidden || scope.HiddenTenantVisible))
             {
                 return own;
             }
         }
 
-        var official = await _repository.GetAsync(new DocKey(null, appId, category, docId), ct).ConfigureAwait(false);
+        var official = await _repository.GetAsync(new DocKey(appId, category, docId), ct).ConfigureAwait(false);
         return official is { IsDeleted: false } && (!official.DiscoveryHidden || scope.HiddenOfficialVisible) ? official : null;
     }
 
@@ -223,7 +223,7 @@ public sealed class GovernanceDocStore : IUniversalDocStore
         }
 
         var saved = outcome.Record;
-        await _searchService.RemoveDocumentAsync(new DocKey(saved.TenantId, saved.AppId, saved.Category, saved.DocId), ct).ConfigureAwait(false);
+        await _searchService.RemoveDocumentAsync(new DocKey(saved.AppId, saved.Category, saved.DocId), ct).ConfigureAwait(false);
         var firstChunkId = await IndexSavedRecordAsync(saved, ct).ConfigureAwait(false);
 
         return new DepositDocResult(
@@ -299,7 +299,6 @@ public sealed class GovernanceDocStore : IUniversalDocStore
             foreach (var entry in parsed.Entries)
             {
                 records.Add(new DocRecord(
-                    TenantId: writer.TenantId,
                     AppId: appId,
                     Category: entry.Category,
                     DocId: entry.DocId,
@@ -349,7 +348,6 @@ public sealed class GovernanceDocStore : IUniversalDocStore
         foreach (var entry in parsed.Entries)
         {
             officialRecords.Add(new DocRecord(
-                TenantId: null,
                 AppId: appId,
                 Category: entry.Category,
                 DocId: entry.DocId,
@@ -378,13 +376,13 @@ public sealed class GovernanceDocStore : IUniversalDocStore
 
         if (parsed.Manifest is not null)
         {
-            _manifests[new ManifestKey(string.Empty, appId)] = parsed.Manifest;
+            _manifests[new ManifestKey(appId)] = parsed.Manifest;
         }
 
         var officialChunks = new List<DocChunk>();
         foreach (var record in officialRecords)
         {
-            await _searchService.RemoveDocumentAsync(new DocKey(null, appId, record.Category, record.DocId), ct).ConfigureAwait(false);
+            await _searchService.RemoveDocumentAsync(new DocKey(appId, record.Category, record.DocId), ct).ConfigureAwait(false);
             officialChunks.AddRange(await BuildChunksAsync(record, ct).ConfigureAwait(false));
         }
 
@@ -401,7 +399,7 @@ public sealed class GovernanceDocStore : IUniversalDocStore
             Sanitized: anySanitized);
     }
 
-    public async Task<int> PurgeTenantAsync(string tenantId, CancellationToken ct = default)
+    public async Task<int> PurgeTenantAsync(CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(tenantId))
         {
@@ -409,8 +407,8 @@ public sealed class GovernanceDocStore : IUniversalDocStore
         }
 
         var normalized = tenantId.Trim();
-        var purged = await _repository.PurgeTenantAsync(normalized, ct).ConfigureAwait(false);
-        await _searchService.RemoveTenantAsync(normalized, ct).ConfigureAwait(false);
+        var purged = await _repository.PurgeTenantAsync(ct).ConfigureAwait(false);
+        await _searchService.RemoveTenantAsync(ct).ConfigureAwait(false);
 
         foreach (var key in _manifests.Keys)
         {
@@ -471,7 +469,6 @@ public sealed class GovernanceDocStore : IUniversalDocStore
         var utf8Bytes = Encoding.UTF8.GetBytes(sanitized.Text);
         var sha256 = Convert.ToHexString(SHA256.HashData(utf8Bytes)).ToLowerInvariant();
         var record = new DocRecord(
-            TenantId: writer.TenantId,
             AppId: request.AppId.Trim(),
             Category: request.Category,
             DocId: docId,
@@ -533,7 +530,6 @@ public sealed class GovernanceDocStore : IUniversalDocStore
 
             enriched.Add(chunk with
             {
-                TenantId = record.TenantId,
                 AuthorSid = record.AuthorSid,
                 DiscoveryHidden = record.DiscoveryHidden,
                 ErrorCodes = errorCodes
@@ -582,13 +578,13 @@ public sealed class GovernanceDocStore : IUniversalDocStore
         }
     }
 
-    private static bool IsManifestVisible(string tenantKey, DocAccessScope scope) =>
+    private static bool IsManifestVisible(DocAccessScope scope) =>
         string.IsNullOrEmpty(tenantKey) ||
         (scope.TenantId is not null && string.Equals(tenantKey, scope.TenantId, StringComparison.Ordinal));
 
     private sealed record PreparedRecord(DocRecord Record, bool WasSanitized);
 
-    private readonly record struct ManifestKey(string TenantKey, string AppId);
+    private readonly record struct ManifestKey(string AppId);
 
     private sealed class ManifestKeyComparer : IEqualityComparer<ManifestKey>
     {

@@ -61,7 +61,6 @@ internal sealed class StubGrantApplier(ConsentRequestKind kind, bool fail = fals
 /// <summary>Wires the real engine, resolver, eligibility, SoD and grant policy around in-memory fakes for self-grant and renewal tests.</summary>
 internal sealed class SelfGrantHarness
 {
-    public static readonly TenantId Tenant = new("tenant-a");
     public static readonly TableIdentifier Orders = new("sales", "dbo", "orders");
     public static readonly DateTimeOffset Now = DateTimeOffset.Parse("2026-11-22T12:00:00Z");
 
@@ -75,7 +74,6 @@ internal sealed class SelfGrantHarness
     public List<Consent> CreatedConsents { get; } = [];
     public List<Guid> RevokedConsents { get; } = [];
     public Func<Guid, bool>? RevokeReturnsFalse { get; set; }
-    public List<TenantId> RevokedForTenants { get; } = [];
     public Func<Guid, bool>? FailRevokeConsent { get; set; }
     public List<SystemRevocationKind> RevocationKinds { get; } = [];
     public List<Guid?> RenewedConsentIds { get; } = [];
@@ -190,7 +188,7 @@ internal sealed class SelfGrantHarness
 
                     var revokedId = (Guid)args[1]!;
                     var through = RevokeThrough.RevokeSystemConsentByIdAsync(
-                        (TenantId)args[0]!, revokedId, (Sid)args[2]!, (string)args[3]!, (SystemRevocationKind)args[4]!, (Guid?)args[5], (CancellationToken)args[6]!);
+revokedId, (Sid)args[2]!, (string)args[3]!, (SystemRevocationKind)args[4]!, (Guid?)args[5], (CancellationToken)args[6]!);
                     if (ThrowAfterRevokeThrough is null || !ThrowAfterRevokeThrough(revokedId))
                     {
                         return through;
@@ -241,7 +239,6 @@ internal sealed class SelfGrantHarness
         RequestedValidFrom = r.RequestedValidFrom,
         RequestedValidTo = record.ApprovedValidTo,
         UpdatedAt = record.DecidedAt,
-        TenantId = r.TenantId,
         Version = r.Version + 1,
         WorkflowMode = r.WorkflowMode,
         ExternalSystemId = r.ExternalSystemId,
@@ -278,11 +275,9 @@ internal sealed class SelfGrantHarness
         return new SecurityPrincipalContext
         {
             UserSid = new Sid(sid),
-            TenantId = Tenant,
             GroupSids = groupSids,
             GroupResolutionStatus = GroupResolutionStatus.Complete,
             TenantRoles = new HashSet<string>([role], StringComparer.OrdinalIgnoreCase),
-            ClusterRoles = new HashSet<string>(),
             AuthenticationScheme = "Bearer",
             Principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"))
         };
@@ -300,12 +295,12 @@ internal sealed class SelfGrantHarness
     private sealed class HarnessCapabilities(Sid? ownerGroup) : IGovernanceCapabilities
     {
         private readonly GovernanceCapabilities _inner = new();
-        public bool IsGovernance(ClaimsPrincipal? principal, TenantId tenant) => _inner.IsGovernance(principal, tenant);
-        public bool IsItAdmin(ClaimsPrincipal? principal, TenantId tenant) => _inner.IsItAdmin(principal, tenant);
+        public bool IsGovernance(ClaimsPrincipal? principal) => _inner.IsGovernance(principal);
+        public bool IsItAdmin(ClaimsPrincipal? principal) => _inner.IsItAdmin(principal);
         public ValueTask<bool> IsOwnerMemberAsync(SecurityPrincipalContext principal, ContainerRef container, CancellationToken ct) =>
             ValueTask.FromResult(ownerGroup is { } og && principal.GroupSids.Contains(og));
-        public ValueTask<bool> CanClassifyAsync(SecurityPrincipalContext principal, ContainerRef container, TenantId objectTenant, CancellationToken ct) =>
-            _inner.CanClassifyAsync(principal, container, objectTenant, ct);
-        public bool CanEditPolicy(ClaimsPrincipal? principal, TenantId objectTenant) => _inner.CanEditPolicy(principal, objectTenant);
+        public ValueTask<bool> CanClassifyAsync(SecurityPrincipalContext principal, ContainerRef container, CancellationToken ct) =>
+            _inner.CanClassifyAsync(principal, container, ct);
+        public bool CanEditPolicy(ClaimsPrincipal? principal) => _inner.CanEditPolicy(principal);
     }
 }

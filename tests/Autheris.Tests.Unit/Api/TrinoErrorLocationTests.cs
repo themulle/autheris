@@ -29,7 +29,6 @@ using Xunit;
 
 public sealed class TrinoErrorLocationTests
 {
-    private static readonly TenantId TestTenant = new("tenant-trino");
     private static readonly ClaimsPrincipal TestUser = new(new ClaimsIdentity([
         new Claim(ClaimTypes.PrimarySid, "user-trino"),
         new Claim("tenant_id", "tenant-trino"),
@@ -114,7 +113,6 @@ public sealed class TrinoErrorLocationTests
             Arg.Any<GovernedSqlQueryRequest>(),
             Arg.Any<ClaimsPrincipal>(),
             Arg.Any<Sid>(),
-            Arg.Any<TenantId>(),
             Arg.Any<TimeSpan>(),
             Arg.Any<DataSourceTransportFlags>(),
             Arg.Any<CancellationToken>())
@@ -150,7 +148,6 @@ public sealed class TrinoErrorLocationTests
             Arg.Any<GovernedSqlQueryRequest>(),
             Arg.Any<ClaimsPrincipal>(),
             Arg.Any<Sid>(),
-            Arg.Any<TenantId>(),
             Arg.Any<TimeSpan>(),
             Arg.Any<DataSourceTransportFlags>(),
             Arg.Any<CancellationToken>())
@@ -181,7 +178,6 @@ public sealed class TrinoErrorLocationTests
             Arg.Any<GovernedSqlQueryRequest>(),
             Arg.Any<ClaimsPrincipal>(),
             Arg.Any<Sid>(),
-            Arg.Any<TenantId>(),
             Arg.Any<TimeSpan>(),
             Arg.Any<DataSourceTransportFlags>(),
             Arg.Any<CancellationToken>())
@@ -211,7 +207,6 @@ public sealed class TrinoErrorLocationTests
             Arg.Any<GovernedSqlQueryRequest>(),
             Arg.Any<ClaimsPrincipal>(),
             Arg.Any<Sid>(),
-            Arg.Any<TenantId>(),
             Arg.Any<TimeSpan>(),
             Arg.Any<DataSourceTransportFlags>(),
             Arg.Any<CancellationToken>())
@@ -240,7 +235,6 @@ public sealed class TrinoErrorLocationTests
             Arg.Any<GovernedSqlQueryRequest>(),
             Arg.Any<ClaimsPrincipal>(),
             Arg.Any<Sid>(),
-            Arg.Any<TenantId>(),
             Arg.Any<TimeSpan>(),
             Arg.Any<DataSourceTransportFlags>(),
             Arg.Any<CancellationToken>())
@@ -274,7 +268,6 @@ public sealed class TrinoErrorLocationTests
             "stmt-poll-err",
             Arg.Any<ClaimsPrincipal>(),
             Arg.Any<Sid>(),
-            Arg.Any<TenantId>(),
             Arg.Any<TimeSpan>(),
             Arg.Any<DataSourceTransportFlags>(),
             Arg.Any<CancellationToken>())

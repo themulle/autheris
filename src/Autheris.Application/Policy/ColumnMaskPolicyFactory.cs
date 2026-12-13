@@ -32,7 +32,6 @@ public sealed class ColumnMaskPolicyFactory
     public IColumnMaskPolicy? ForDecision(
         TableAccessDecision decision,
         TableMetadata metadata,
-        TenantId tenant,
         IColumnMaskPolicy? preResolved = null)
     {
         ArgumentNullException.ThrowIfNull(decision);
@@ -54,7 +53,7 @@ public sealed class ColumnMaskPolicyFactory
             }
 
             var rule = metadata.ColumnMaskingRules.TryGetValue(column.ColumnName, out var found) ? found : null;
-            specs[column.ColumnName] = _masks.GetMaskSpec(rule, column.ColumnName, column.DataType, metadata.Dialect, tenant);
+            specs[column.ColumnName] = _masks.GetMaskSpec(rule, column.ColumnName, column.DataType, metadata.Dialect);
         }
 
         // A masked level for a column that the catalog does not list still needs a typed mask, otherwise the decision would be
@@ -69,7 +68,7 @@ public sealed class ColumnMaskPolicyFactory
                     continue;
                 }
 
-                specs[name] = _masks.GetMaskSpec(null, name, null, metadata.Dialect, tenant);
+                specs[name] = _masks.GetMaskSpec(null, name, null, metadata.Dialect);
             }
         }
 

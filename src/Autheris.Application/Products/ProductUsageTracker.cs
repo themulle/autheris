@@ -34,9 +34,9 @@ public sealed class ProductUsageTracker(TimeProvider? timeProvider = null)
 
     public int TrackedProducts => _counters.Count;
 
-    public void RecordRead(TenantId tenant, Guid productId, long rows)
+    public void RecordRead(Guid productId, long rows)
     {
-        if (Slot(tenant, productId) is not { } c)
+        if (Slot(productId) is not { } c)
         {
             return;
         }
@@ -46,9 +46,9 @@ public sealed class ProductUsageTracker(TimeProvider? timeProvider = null)
         Interlocked.Exchange(ref c.LastReadTicks, _time.GetUtcNow().UtcTicks);
     }
 
-    public void RecordLoad(TenantId tenant, Guid productId, bool succeeded, long rows, long durationMs)
+    public void RecordLoad(Guid productId, bool succeeded, long rows, long durationMs)
     {
-        if (Slot(tenant, productId) is not { } c)
+        if (Slot(productId) is not { } c)
         {
             return;
         }
@@ -65,7 +65,7 @@ public sealed class ProductUsageTracker(TimeProvider? timeProvider = null)
         }
     }
 
-    public ProductUsageSnapshot Snapshot(TenantId tenant, Guid productId)
+    public ProductUsageSnapshot Snapshot(Guid productId)
     {
         if (string.IsNullOrWhiteSpace(tenant.Value) || !_counters.TryGetValue((tenant.Value, productId), out var c))
         {
@@ -78,7 +78,7 @@ public sealed class ProductUsageTracker(TimeProvider? timeProvider = null)
             Interlocked.Read(ref c.LastLoadRows), Interlocked.Read(ref c.LastLoadDurationMs), ticks == 0 ? null : new DateTimeOffset(ticks, TimeSpan.Zero));
     }
 
-    private Counters? Slot(TenantId tenant, Guid productId)
+    private Counters? Slot(Guid productId)
     {
         if (string.IsNullOrWhiteSpace(tenant.Value))
         {

@@ -103,6 +103,6 @@ public sealed class AstCompilerDuckDbDmlExecutionTests : AstCompilerDmlContract,
         using var probe = _conn.CreateCommand();
         probe.CommandText = "SELECT count(*) FROM \"Orders\" WHERE \"TenantId\" = 'acme'";
         Convert.ToInt32(probe.ExecuteScalar()).ShouldBe(5);
-        (await ExecAsync("UPDATE orders SET status = 'z' WHERE id > 0", "acme")).ShouldBe(3);
+        (await ExecAsync("UPDATE orders SET status = 'z' WHERE id > 0")).ShouldBe(3);
     }
 }

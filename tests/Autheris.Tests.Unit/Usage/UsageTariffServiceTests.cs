@@ -50,14 +50,14 @@ public sealed class UsageTariffServiceTests
         var (svc, repo, audit, _) = CreateService();
 
         var v1 = await svc.AddVersionAsync(new CreateUsageTariffVersionRequest(
-            "t1", "pg-main", Tomorrow, 1.0m, 0m, 0m, 0m, 0m, 0m, null, "credits", 0, "S-1-5-21-1", "initial"));
+"pg-main", Tomorrow, 1.0m, 0m, 0m, 0m, 0m, 0m, null, "credits", 0, "S-1-5-21-1", "initial"));
 
         var v2 = await svc.AddVersionAsync(new CreateUsageTariffVersionRequest(
-            "t1", "pg-main", Tomorrow.AddDays(5), 2.0m, 0m, 0m, 0m, 0m, 0m, null, "credits", 0, "S-1-5-21-1", "price update"));
+"pg-main", Tomorrow.AddDays(5), 2.0m, 0m, 0m, 0m, 0m, 0m, null, "credits", 0, "S-1-5-21-1", "price update"));
 
         v1.Version.ShouldBe(1);
         v2.Version.ShouldBe(2);
-        var stored = await repo.GetTariffsAsync(new TenantId("t1"), DateOnly.MinValue, DateOnly.MaxValue);
+        var stored = await repo.GetTariffsAsync(DateOnly.MinValue, DateOnly.MaxValue);
         stored.Single(v => v.Version == 1).ValidUntil.ShouldBe(Tomorrow.AddDays(5));
         stored.Single(v => v.Version == 2).ValidUntil.ShouldBeNull();
         audit.Entries.Count.ShouldBe(2);
@@ -70,11 +70,11 @@ public sealed class UsageTariffServiceTests
         var (svc, repo, audit, _) = CreateService();
 
         var exToday = await Should.ThrowAsync<UsageTariffValidationException>(() => svc.AddVersionAsync(
-            new CreateUsageTariffVersionRequest("t1", "pg-main", Today, 1m, 0m, 0m, 0m, 0m, 0m, null, "credits", 0, "S-1-5-21-1", "today")));
+            new CreateUsageTariffVersionRequest("pg-main", Today, 1m, 0m, 0m, 0m, 0m, 0m, null, "credits", 0, "S-1-5-21-1", "today")));
         exToday.Message.ShouldContain("ValidFrom");
 
         var exPast = await Should.ThrowAsync<UsageTariffValidationException>(() => svc.AddVersionAsync(
-            new CreateUsageTariffVersionRequest("t1", "pg-main", Today.AddDays(-2), 1m, 0m, 0m, 0m, 0m, 0m, null, "credits", 0, "S-1-5-21-1", "past")));
+            new CreateUsageTariffVersionRequest("pg-main", Today.AddDays(-2), 1m, 0m, 0m, 0m, 0m, 0m, null, "credits", 0, "S-1-5-21-1", "past")));
         exPast.Message.ShouldContain("ValidFrom");
 
         repo.Versions.ShouldBeEmpty();
@@ -82,19 +82,18 @@ public sealed class UsageTariffServiceTests
     }
 
     [Theory]
-    [InlineData("invalid tenant!", "pg-main", -1, 0, 0, 0, 0, 0, null, "credits", 0, "reason", "TenantId")]
-    [InlineData("t1", "unknown-src", 1, 0, 0, 0, 0, 0, null, "credits", 0, "reason", "configured data source")]
-    [InlineData("t1", "pg-main", 1000000001, 0, 0, 0, 0, 0, null, "credits", 0, "reason", "BasePerQuery")]
-    [InlineData("t1", "pg-main", 0, 0, 0, 0, 0, 0, null, "credits", 0, "reason", "greater than 0")]
-    [InlineData("t1", "dbx-prod", 0, 0, 0, 0, 0, 1, null, "credits", 0, "reason", "SourceCostUnit")]
-    [InlineData("t1", "pg-main", 1, 0, 0, 0, 0, 0, "DBU", "credits", 0, "reason", "SourceCostUnit")]
-    [InlineData("t1", "dbx-prod", 0, 0, 0, 0, 0, 1, "USD", "credits", 0, "reason", "collector's unit")]
-    [InlineData("t1", "pg-main", 1, 0, 0, 0, 0, 0, null, "bad/label!", 0, "reason", "UnitLabel")]
-    [InlineData("t1", "pg-main", 1, 0, 0, 0, 0, 0, null, "   ", 0, "reason", "UnitLabel")]
-    [InlineData("t1", "pg-main", 1, 0, 0, 0, 0, 0, null, "credits", 2, "reason", "ComputeBasis")]
-    [InlineData("t1", "pg-main", 1, 0, 0, 0, 0, 0, null, "credits", 0, "  ", "Reason")]
+    [InlineData("pg-main", -1, 0, 0, 0, 0, 0, null, "credits", 0, "reason", "TenantId")]
+    [InlineData("unknown-src", 1, 0, 0, 0, 0, 0, null, "credits", 0, "reason", "configured data source")]
+    [InlineData("pg-main", 1000000001, 0, 0, 0, 0, 0, null, "credits", 0, "reason", "BasePerQuery")]
+    [InlineData("pg-main", 0, 0, 0, 0, 0, 0, null, "credits", 0, "reason", "greater than 0")]
+    [InlineData("dbx-prod", 0, 0, 0, 0, 0, 1, null, "credits", 0, "reason", "SourceCostUnit")]
+    [InlineData("pg-main", 1, 0, 0, 0, 0, 0, "DBU", "credits", 0, "reason", "SourceCostUnit")]
+    [InlineData("dbx-prod", 0, 0, 0, 0, 0, 1, "USD", "credits", 0, "reason", "collector's unit")]
+    [InlineData("pg-main", 1, 0, 0, 0, 0, 0, null, "bad/label!", 0, "reason", "UnitLabel")]
+    [InlineData("pg-main", 1, 0, 0, 0, 0, 0, null, "   ", 0, "reason", "UnitLabel")]
+    [InlineData("pg-main", 1, 0, 0, 0, 0, 0, null, "credits", 2, "reason", "ComputeBasis")]
+    [InlineData("pg-main", 1, 0, 0, 0, 0, 0, null, "credits", 0, "  ", "Reason")]
     public async Task Validation_rules(
-        string tenantId,
         string dataSource,
         decimal basePerQuery,
         decimal perRow,
@@ -112,7 +111,7 @@ public sealed class UsageTariffServiceTests
 
         var ex = await Should.ThrowAsync<UsageTariffValidationException>(() => svc.AddVersionAsync(
             new CreateUsageTariffVersionRequest(
-                tenantId, dataSource, Tomorrow,
+dataSource, Tomorrow,
                 basePerQuery, perRow, perMib, perComputeSecond, perAnalysisCost,
                 sourceCostFactor, sourceCostUnit, unitLabel, computeBasis,
                 "S-1-5-21-1", reason)));
@@ -129,7 +128,6 @@ public sealed class UsageTariffServiceTests
             [
                 new InitialTariffConfig
                 {
-                    TenantId = "t1",
                     DataSource = "pg-main",
                     ValidFrom = Today.AddDays(-10),
                     BasePerQuery = 0.5m,
@@ -138,7 +136,6 @@ public sealed class UsageTariffServiceTests
                 },
                 new InitialTariffConfig
                 {
-                    TenantId = "*",
                     DataSource = "*",
                     ValidFrom = Today.AddDays(-5),
                     BasePerQuery = 0.1m,
@@ -152,7 +149,7 @@ public sealed class UsageTariffServiceTests
 
         // Pre-populate ("*", "*") so it is NOT empty -> must be skipped with warning, while ("t1", "pg-main") IS seeded.
         await repo.AddTariffVersionAsync(new UsageTariffVersion(
-            "*", "*", 0, Today.AddDays(-30), null, 0.2m, 0m, 0m, 0m, 0m, 0m, null, "credits", 0, "admin", Now, "existing"), null);
+"*", 0, Today.AddDays(-30), null, 0.2m, 0m, 0m, 0m, 0m, 0m, null, "credits", 0, "admin", Now, "existing"), null);
 
         int firstSeed = await svc.SeedInitialTariffsAsync();
         firstSeed.ShouldBe(1);
@@ -171,7 +168,7 @@ public sealed class UsageTariffServiceTests
         private int _nextVersion;
         public List<UsageTariffVersion> Versions { get; } = [];
 
-        public Task<IReadOnlyList<UsageTariffVersion>> GetTariffsAsync(TenantId tenant, DateOnly fromUtc, DateOnly toUtc, CancellationToken ct = default)
+        public Task<IReadOnlyList<UsageTariffVersion>> GetTariffsAsync(DateOnly fromUtc, DateOnly toUtc, CancellationToken ct = default)
         {
             var result = Versions
                 .Where(v => (string.Equals(v.TenantId, tenant.Value, StringComparison.OrdinalIgnoreCase) || v.TenantId == "*")
@@ -203,12 +200,11 @@ public sealed class UsageTariffServiceTests
         public Task AccumulateAsync(UsageGenerationSnapshot snapshot, CancellationToken ct = default) => Task.CompletedTask;
         public Task<UsageReportPage> QueryAsync(UsageReportQuery query, CancellationToken ct = default) => Task.FromResult(new UsageReportPage([], null));
         public Task<int> PurgeAsync(DateOnly cutoffExclusive, int batchSize = 10_000, CancellationToken ct = default) => Task.FromResult(0);
-        public Task<int> EraseUserAsync(TenantId tenant, string userKey, CancellationToken ct = default) => Task.FromResult(0);
-        public Task<UsageGrantRefRecord?> GetGrantRefAsync(TenantId tenant, string grantId, CancellationToken ct = default) => Task.FromResult<UsageGrantRefRecord?>(null);
-        public Task<IReadOnlyList<ConsumerAppDailySummary>> QueryConsumerAppDailyAsync(TableIdentifier tableId, TenantId tenantId, DateTimeOffset fromUtc, DateTimeOffset toUtc, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ConsumerAppDailySummary>>([]);
-        public Task<IReadOnlyDictionary<string, int>> QueryDistinctActorCountsAsync(TableIdentifier tableId, TenantId tenantId, DateTimeOffset fromUtc, DateTimeOffset toUtc, CancellationToken ct = default) => Task.FromResult<IReadOnlyDictionary<string, int>>(new Dictionary<string, int>());
-        public Task<UsageQuotaTenantSnapshot> GetQuotaSnapshotAsync(TenantId tenant, DateOnly fromUtc, DateOnly toUtc, CancellationToken ct = default) => Task.FromResult(UsageQuotaTenantSnapshot.Empty);
-        public Task<IReadOnlyList<TenantId>> GetActiveUsageTenantsAsync(DateOnly fromUtc, DateOnly toUtc, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<TenantId>>([]);
+        public Task<int> EraseUserAsync(string userKey, CancellationToken ct = default) => Task.FromResult(0);
+        public Task<UsageGrantRefRecord?> GetGrantRefAsync(string grantId, CancellationToken ct = default) => Task.FromResult<UsageGrantRefRecord?>(null);
+        public Task<IReadOnlyList<ConsumerAppDailySummary>> QueryConsumerAppDailyAsync(TableIdentifier tableId, DateTimeOffset fromUtc, DateTimeOffset toUtc, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ConsumerAppDailySummary>>([]);
+        public Task<IReadOnlyDictionary<string, int>> QueryDistinctActorCountsAsync(TableIdentifier tableId, DateTimeOffset fromUtc, DateTimeOffset toUtc, CancellationToken ct = default) => Task.FromResult<IReadOnlyDictionary<string, int>>(new Dictionary<string, int>());
+        public Task<UsageQuotaTenantSnapshot> GetQuotaSnapshotAsync(DateOnly fromUtc, DateOnly toUtc, CancellationToken ct = default) => Task.FromResult(UsageQuotaTenantSnapshot.Empty);
     }
 
     private sealed class RecordingAuditWriter : IAuditWriter

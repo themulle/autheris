@@ -26,7 +26,6 @@ using Xunit;
 public sealed class DbtNonPersonalClassificationGateTests
 {
     private static readonly TableIdentifier TargetTable = new("warehouse", "analytics", "orders_mart");
-    private static readonly TenantId TenantA = new("warehouse");
 
     private static GatewayOptions BuildOptions(bool activateNewTables = false)
     {
@@ -71,8 +70,6 @@ public sealed class DbtNonPersonalClassificationGateTests
         bool isGovernanceAdmin = true) =>
         new(
             new VirtualFilterActor(new Sid(actorSid), IsSync: false, null),
-            TenantA,
-            IsClusterAdmin: isClusterAdmin,
             IsGovernanceAdmin: isGovernanceAdmin);
 
     private static string BuildFirstImportManifest(
@@ -397,7 +394,6 @@ public sealed class DbtNonPersonalClassificationGateTests
             storedMinGroupSize: null,
             storedNonPersonal: false,
             auditWriter,
-            TenantA,
             hasStanding: true,
             warnings,
             NullLogger.Instance,
@@ -445,7 +441,6 @@ public sealed class DbtNonPersonalClassificationGateTests
         var seeded = new TableMetadata
         {
             Identifier = TargetTable,
-            OwnerTenantId = TenantA.Value,
             Table = new Table
             {
                 Id = tableId,

@@ -50,10 +50,10 @@ public sealed partial class AdvisoryRegressionTests
                 await fixture.ResolveAsync();
                 await fixture.ResolveAsync();
                 fixture.Provider.Calls.ShouldBe(1);
-                fixture.Resolver.InvalidateAttribute(Tenant, "cost_center");
+                fixture.Resolver.InvalidateAttribute("cost_center");
                 await fixture.ResolveAsync();
                 fixture.Provider.Calls.ShouldBe(2);
-                fixture.Resolver.InvalidateSubject(Tenant, UserOid);
+                fixture.Resolver.InvalidateSubject(UserOid);
                 await fixture.ResolveAsync();
                 fixture.Provider.Calls.ShouldBe(3);
                 break;
@@ -73,7 +73,7 @@ public sealed partial class AdvisoryRegressionTests
                 await handler($"A|{Tenant.Value}|");
                 await fixture.ResolveAsync();
                 fixture.Provider.Calls.ShouldBe(2);
-                fixture.Resolver.InvalidateAttribute(Tenant, "cost_center");
+                fixture.Resolver.InvalidateAttribute("cost_center");
                 await bus.Received().PublishAsync(CallerAttributeResolver.InvalidationChannel, $"A|{Tenant.Value}|cost_center", Arg.Any<CancellationToken>());
                 break;
             }
@@ -90,7 +90,7 @@ public sealed partial class AdvisoryRegressionTests
             case "case_06":
             {
                 var repository = Substitute.For<ICallerAttributeRepository>();
-                repository.SaveServiceSetAsync(default, default!, default!, default!, default!, default, default).ReturnsForAnyArgs(CallerAttributeChangeResult.Applied);
+                repository.SaveServiceSetAsync(default!, default!, default!, default!, default, default).ReturnsForAnyArgs(CallerAttributeChangeResult.Applied);
                 repository.LoadCallerAttributeSnapshotAsync(default).ReturnsForAnyArgs(CallerAttributeStoreSnapshot.Empty);
                 var registry = Substitute.For<ICallerAttributeRegistry>();
                 registry.GetAsync(default).ReturnsForAnyArgs(new CallerAttributeSnapshot(1, [ClaimsDefinition()], []));
@@ -98,8 +98,8 @@ public sealed partial class AdvisoryRegressionTests
                 var service = new CallerAttributeAdministrationService(
                     repository, registry, Substitute.For<Autheris.Application.Common.Interfaces.IAuditLogRepository>(),
                     Microsoft.Extensions.Options.Options.Create(new GatewayOptions { CallerAttributes = Options() }), TimeProvider.System, [], invalidator);
-                await service.SaveServiceSetAsync(Tenant, "app-1", "cost_center", ["a"], new CallerAttributeActor("oid-bob", true, [], []));
-                invalidator.Received(1).InvalidateAttribute(Tenant, "cost_center");
+                await service.SaveServiceSetAsync("app-1", "cost_center", ["a"], new CallerAttributeActor("oid-bob", true, [], []));
+                invalidator.Received(1).InvalidateAttribute("cost_center");
                 break;
             }
             case "case_07":
@@ -140,22 +140,21 @@ public sealed partial class AdvisoryRegressionTests
         }
 
         public async Task ResolveAsync() =>
-            await Resolver.ResolveAsync(CallerSubjectFactory.Create(Principal(Bearer, [("oid", UserOid)]), Tenant, Options()), ["cost_center"], CancellationToken.None);
+            await Resolver.ResolveAsync(CallerSubjectFactory.Create(Principal(Bearer, [("oid", UserOid)]), Options()), ["cost_center"], CancellationToken.None);
 
         public void Dispose() => Resolver.Dispose();
     }
 
     private static async Task CacheScenarioAsync(long epochAfterFlush)
     {
-        var tenant = new TenantId("tenant-replay");
         var served = new Queue<long>([5, epochAfterFlush, 5]);
         var state = Substitute.For<IDistributedClusterStateProvider>();
         state.GetAsync<long>(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ => ValueTask.FromResult<long>(served.Dequeue()));
         state.IncrementAsync(default!, default, default, default).ReturnsForAnyArgs(ValueTask.FromResult<long?>(1));
 
         var repository = Substitute.For<IAccessProfileRepository>();
-        var profile = new AccessProfile { ProfileId = "p-1", TenantId = tenant, Name = "P", MaskingMode = MaskingPolicyMode.Default, TargetTables = ["a.b.c"], CreatedBy = "admin", CreatedAt = DateTimeOffset.UtcNow };
-        repository.GetProfilesForSubjectAsync(tenant, "alice", Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<AccessProfile>>([profile]));
+        var profile = new AccessProfile { ProfileId = "p-1", Name = "P", MaskingMode = MaskingPolicyMode.Default, TargetTables = ["a.b.c"], CreatedBy = "admin", CreatedAt = DateTimeOffset.UtcNow };
+        repository.GetProfilesForSubjectAsync("alice", Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<AccessProfile>>([profile]));
 
         var options = Microsoft.Extensions.Options.Options.Create(new GatewayOptions
         {
@@ -164,10 +163,10 @@ public sealed partial class AdvisoryRegressionTests
         using var l1 = new MemoryCache(new MemoryCacheOptions { SizeLimit = 1024 * 1024 });
         using var cache = new AccessProfileCache(repository, state, l1, options);
 
-        (await cache.GetProfilesAsync(tenant, "alice")).Count.ShouldBe(1);
+        (await cache.GetProfilesAsync("alice")).Count.ShouldBe(1);
 
-        repository.GetProfilesForSubjectAsync(tenant, "alice", Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<AccessProfile>>([]));
-        (await cache.GetProfilesAsync(tenant, "alice")).ShouldBeEmpty();
-        (await cache.GetProfilesAsync(tenant, "alice")).ShouldBeEmpty();
+        repository.GetProfilesForSubjectAsync("alice", Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<AccessProfile>>([]));
+        (await cache.GetProfilesAsync("alice")).ShouldBeEmpty();
+        (await cache.GetProfilesAsync("alice")).ShouldBeEmpty();
     }
 }

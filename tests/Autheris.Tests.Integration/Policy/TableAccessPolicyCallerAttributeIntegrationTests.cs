@@ -30,7 +30,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class TableAccessPolicyCallerAttributeIntegrationTests
 {
-    private static readonly TenantId Tenant = new("acme");
     private static readonly TableIdentifier Orders = new("d", "public", "orders");
     private static readonly Sid AnalystGroup = new("S-analyst-group");
     private const string OidA = "11111111-1111-1111-1111-111111111111";
@@ -63,7 +62,7 @@ public sealed class TableAccessPolicyCallerAttributeIntegrationTests
             await setup.ExecuteNonQueryAsync();
         }
 
-        var def = CallerAttributeTestSupport.Definition("cost_center", "claims", CallerAttributeType.Text, CallerAttributeCardinality.List, 50, 60) with { Tenant = Tenant };
+        var def = CallerAttributeTestSupport.Definition("cost_center", "claims", CallerAttributeType.Text, CallerAttributeCardinality.List, 50, 60) with { };
         using var resolver = new CallerAttributeResolver(
             new StaticRegistry(def),
             [new MapProvider(new Dictionary<string, string[]> { [OidA] = ["CC100"], [OidB] = ["CC200"] })],
@@ -71,7 +70,6 @@ public sealed class TableAccessPolicyCallerAttributeIntegrationTests
         var consent = new Consent
         {
             TableIdentifier = Orders,
-            TenantId = Tenant,
             GranteeType = GranteeType.Group,
             GranteeSid = AnalystGroup,
             Effect = ConsentEffect.Allow,
@@ -91,7 +89,7 @@ public sealed class TableAccessPolicyCallerAttributeIntegrationTests
         async Task<int[]> Rows(string oid)
         {
             var decision = await policy.DecideAsync(
-                new TableAccessQuery(new Sid(oid), Tenant, new HashSet<Sid> { AnalystGroup }, new HashSet<string>(), Meta(), Principal: Person(oid)),
+                new TableAccessQuery(new Sid(oid), new HashSet<Sid> { AnalystGroup }, new HashSet<string>(), Meta(), Principal: Person(oid)),
                 CancellationToken.None);
             await using var cmd = connection.CreateCommand();
             cmd.CommandText = $"SELECT id FROM public.orders AS {RowFilterAliases.Target} WHERE " + decision.CombinedRowFilterSql;
@@ -134,10 +132,10 @@ public sealed class TableAccessPolicyCallerAttributeIntegrationTests
 
     private sealed class StaticConsentRepository(Consent consent) : IConsentRepository
     {
-        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, TenantId? tenantId, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<Consent>>([consent]);
 
-        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, TenantId? tenantId, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<Consent>>([consent]);
 
         public Task<Consent> CreateConsentAsync(Consent item, CancellationToken ct = default) => Task.FromResult(item);

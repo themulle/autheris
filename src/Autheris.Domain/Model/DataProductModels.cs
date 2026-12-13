@@ -59,7 +59,6 @@ public sealed record ProductLimits(long MaxRows = 0, long MaxBytes = 0, int MaxR
 /// </summary>
 public sealed record DataProduct(
     Guid Id,
-    TenantId Tenant,
     string Schema,
     string Name,
     DataProductKind Kind,

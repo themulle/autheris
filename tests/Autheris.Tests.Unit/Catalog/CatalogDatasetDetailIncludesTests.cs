@@ -46,7 +46,7 @@ public sealed class CatalogDatasetDetailIncludesTests
             discovery,
             context,
             _ => null,
-            (ctx, _) => new RequestContext(ctx.User, new TenantId("tenant-a")),
+            (ctx, _) => new RequestContext(ctx.User),
             CancellationToken.None);
         await result.ExecuteAsync(context);
         context.Response.Body.Position = 0;
@@ -130,7 +130,7 @@ public sealed class CatalogDatasetDetailIncludesTests
     public async Task IncludeLineage_ListsOnlyVisibleDownstream()
     {
         var lineage = new InMemoryLineageStore(new LineageNode(
-            "sales.dbo.orders", "Orders", LineageNodeType.Table, ["sales.dbo.invoices", "hr.dbo.salaries"], OwnerTeam: "sales", TenantId: "tenant-a"));
+            "sales.dbo.orders", "Orders", LineageNodeType.Table, ["sales.dbo.invoices", "hr.dbo.salaries"], OwnerTeam: "sales"));
 
         var (status, body) = await GetAsync("sales.dbo.orders", "?include=lineage", new VisibleDatasetsDiscovery("sales.dbo.orders", "sales.dbo.invoices"), lineage: lineage);
 
@@ -146,9 +146,9 @@ public sealed class CatalogDatasetDetailIncludesTests
     public async Task IncludeLineage_ListsOnlyVisibleUpstream()
     {
         var lineage = new InMemoryLineageStore(
-            new LineageNode("sales.dbo.raw", "Raw", LineageNodeType.Table, ["sales.dbo.orders"], TenantId: "tenant-a"),
-            new LineageNode("hr.dbo.payroll", "PayrollFeed", LineageNodeType.Table, ["sales.dbo.orders"], TenantId: "tenant-a"),
-            new LineageNode("sales.dbo.orders", "Orders", LineageNodeType.Table, [], TenantId: "tenant-a"));
+            new LineageNode("sales.dbo.raw", "Raw", LineageNodeType.Table, ["sales.dbo.orders"]),
+            new LineageNode("hr.dbo.payroll", "PayrollFeed", LineageNodeType.Table, ["sales.dbo.orders"]),
+            new LineageNode("sales.dbo.orders", "Orders", LineageNodeType.Table, []));
 
         var (status, body) = await GetAsync("sales.dbo.orders", "?include=lineage", new VisibleDatasetsDiscovery("sales.dbo.orders", "sales.dbo.raw"), lineage: lineage);
 

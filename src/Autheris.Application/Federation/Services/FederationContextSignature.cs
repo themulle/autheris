@@ -19,7 +19,6 @@ public static class FederationContextSignature
     public static string HashBody(ReadOnlySpan<byte> body) => Convert.ToHexStringLower(SHA256.HashData(body));
 
     public static string BuildCanonicalV2(
-        string tenant,
         string? userSid,
         string timestamp,
         string nonce,

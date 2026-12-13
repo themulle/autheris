@@ -90,7 +90,6 @@ public sealed partial class ProcedureInvoker : IProcedureInvoker
                         connection,
                         tx: null,
                         dialect,
-                        validatedTenantId,
                         userSid: security.UserSid,
                         purpose: security.Purpose,
                         ct: ct).ConfigureAwait(false);
@@ -100,7 +99,6 @@ public sealed partial class ProcedureInvoker : IProcedureInvoker
                     transaction = await _sessionInitializer.InitializeSessionAsync(
                         connection,
                         dialect,
-                        validatedTenantId,
                         userSid: security.UserSid,
                         purpose: security.Purpose,
                         requireTransaction: true,

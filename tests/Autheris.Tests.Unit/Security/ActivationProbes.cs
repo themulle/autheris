@@ -135,7 +135,7 @@ internal static class ActivationProbes
         yield return new("TenantRegistryGate_StoreUnavailable_Throws_NeverRegistered", "tenant-registry", () =>
         {
             var gate = new TenantRegistryGate(new ThrowingRegistry(), new TenantRegistryGateOptions());
-            Assert.ThrowsAsync<InvalidOperationException>(async () => await gate.RegisterOrGetAsync(new TenantId("acme"), "issuer", CancellationToken.None)).GetAwaiter().GetResult();
+            Assert.ThrowsAsync<InvalidOperationException>(async () => await gate.RegisterOrGetAsync("issuer", CancellationToken.None)).GetAwaiter().GetResult();
         });
 
         // ---- X0c: a catalog load failure denies the table (SEC-X1-09) ------------------------------------------------------------
@@ -159,7 +159,7 @@ internal static class ActivationProbes
 
     private sealed class ThrowingRegistry : ITenantRegistry
     {
-        public ValueTask<TenantRegistration> RegisterOrGetAsync(TenantId tenant, string? issuer, CancellationToken ct) =>
+        public ValueTask<TenantRegistration> RegisterOrGetAsync(string? issuer, CancellationToken ct) =>
             throw new InvalidOperationException("registry store down");
 
         public ValueTask PreseedAsync(IEnumerable<string> configuredTenantIds, CancellationToken ct) => ValueTask.CompletedTask;

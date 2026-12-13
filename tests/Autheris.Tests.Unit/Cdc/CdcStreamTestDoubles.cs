@@ -151,7 +151,7 @@ internal sealed class FakeCdcStreamStore : ICdcStreamStore
                 }
                 else
                 {
-                    s.Images[key] = new CdcRowImageRecord(w.KeyFingerprint, w.TenantScope, w.TenantId, w.Image, w.Offset);
+                    s.Images[key] = new CdcRowImageRecord(w.KeyFingerprint, w.TenantScope, w.Image, w.Offset);
                 }
             }
         }
@@ -287,7 +287,7 @@ internal sealed class TestCdcCrypto : ICdcStreamCrypto
 
     public bool KeysUnavailable { get; set; }
 
-    public ValueTask<CdcProtectedBlob> ProtectEventAsync(CdcStreamId id, long offset, CdcStreamEventKind kind, CdcTenantScope scope, string? tenantId, string? priorTenantId, ReadOnlyMemory<byte> plaintext, CancellationToken ct = default) =>
+    public ValueTask<CdcProtectedBlob> ProtectEventAsync(CdcStreamId id, long offset, CdcStreamEventKind kind, CdcTenantScope scope, string? priorTenantId, ReadOnlyMemory<byte> plaintext, CancellationToken ct = default) =>
         ValueTask.FromResult(Seal($"evt|{id.Value}|{offset}|{kind}|{scope}|{tenantId}|{priorTenantId}", plaintext.Span));
 
     public ValueTask<byte[]> UnprotectEventAsync(CdcStreamEventRecord record, CancellationToken ct = default) =>

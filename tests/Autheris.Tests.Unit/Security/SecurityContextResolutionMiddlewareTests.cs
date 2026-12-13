@@ -54,7 +54,7 @@ public sealed class SecurityContextResolutionMiddlewareTests
         return new Harness(audit, time, middleware, () => called, services);
     }
 
-    private static DefaultHttpContext Request(Harness h, string sid, string role, string homeTenant, string headerValue)
+    private static DefaultHttpContext Request(Harness h, string sid, string role, string headerValue)
     {
         var ctx = new DefaultHttpContext { RequestServices = h.Services };
         ctx.Request.Headers["X-Tenant-ID"] = headerValue;
@@ -76,7 +76,7 @@ public sealed class SecurityContextResolutionMiddlewareTests
     {
         // SEC-1625-05, SEC-1625-09
         var h = CreateHarness();
-        var ctx = Request(h, "S-1-5-21-A", "TenantAdmin", "tenant-a", "tenant-b");
+        var ctx = Request(h, "S-1-5-21-A", "TenantAdmin", "tenant-b");
 
         await h.Middleware.InvokeAsync(ctx);
 
@@ -100,7 +100,7 @@ public sealed class SecurityContextResolutionMiddlewareTests
         var answers = new List<(int, string, string)>();
         foreach (var header in new[] { "tenant-b", "no-such-tenant", "bad id!;DROP" })
         {
-            var ctx = Request(h, "S-1-5-21-A", "TenantAdmin", "tenant-a", header);
+            var ctx = Request(h, "S-1-5-21-A", "TenantAdmin", header);
             await h.Middleware.InvokeAsync(ctx);
             answers.Add(Read(ctx));
         }
@@ -114,7 +114,7 @@ public sealed class SecurityContextResolutionMiddlewareTests
     {
         // SEC-1625-09
         var h = CreateHarness();
-        var ctx = Request(h, "S-1-5-21-A", "TenantAdmin", "tenant-a", "evil-SECRETVALUE\"}");
+        var ctx = Request(h, "S-1-5-21-A", "TenantAdmin", "evil-SECRETVALUE\"}");
 
         await h.Middleware.InvokeAsync(ctx);
 
@@ -129,15 +129,15 @@ public sealed class SecurityContextResolutionMiddlewareTests
         // SEC-1625-10
         var h = CreateHarness();
 
-        await h.Middleware.InvokeAsync(Request(h, "S-1-5-21-A", "TenantAdmin", "tenant-a", "tenant-b"));
-        await h.Middleware.InvokeAsync(Request(h, "S-1-5-21-A", "TenantAdmin", "tenant-a", "tenant-c"));
+        await h.Middleware.InvokeAsync(Request(h, "S-1-5-21-A", "TenantAdmin", "tenant-b"));
+        await h.Middleware.InvokeAsync(Request(h, "S-1-5-21-A", "TenantAdmin", "tenant-c"));
         h.Audit.Entries.Count.ShouldBe(1);
 
-        await h.Middleware.InvokeAsync(Request(h, "S-1-5-21-B", "TenantAdmin", "tenant-a", "tenant-b"));
+        await h.Middleware.InvokeAsync(Request(h, "S-1-5-21-B", "TenantAdmin", "tenant-b"));
         h.Audit.Entries.Count.ShouldBe(2);
 
         h.Time.Advance(TimeSpan.FromSeconds(61));
-        await h.Middleware.InvokeAsync(Request(h, "S-1-5-21-A", "TenantAdmin", "tenant-a", "tenant-b"));
+        await h.Middleware.InvokeAsync(Request(h, "S-1-5-21-A", "TenantAdmin", "tenant-b"));
         h.Audit.Entries.Count.ShouldBe(3);
     }
 
@@ -147,7 +147,7 @@ public sealed class SecurityContextResolutionMiddlewareTests
         // SEC-1625-09
         var h = CreateHarness();
         h.Audit.Fail = true;
-        var ctx = Request(h, "S-1-5-21-A", "TenantAdmin", "tenant-a", "tenant-b");
+        var ctx = Request(h, "S-1-5-21-A", "TenantAdmin", "tenant-b");
 
         await h.Middleware.InvokeAsync(ctx);
 
@@ -162,7 +162,7 @@ public sealed class SecurityContextResolutionMiddlewareTests
         var h = CreateHarness();
         foreach (var header in new[] { "_platform", "bad id!" })
         {
-            var ctx = Request(h, "S-1-5-21-ROOT", "ClusterAdmin", "tenant-a", header);
+            var ctx = Request(h, "S-1-5-21-ROOT", "ClusterAdmin", header);
             await h.Middleware.InvokeAsync(ctx);
             Read(ctx).Code.ShouldBe("INVALID_TENANT_ID");
             ctx.Response.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);

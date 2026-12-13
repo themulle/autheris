@@ -18,7 +18,7 @@ public sealed class WebhookOutboxSqlCoreGoldenTests
     public static TheoryData<string> Dialects() => DialectKit.Names();
 
     private static WebhookOutboxMessage Message(string? owner = "tenant-a", string? eventTenant = "tenant-b") =>
-        new("w1", WebhookSubscriptionSource.CloudEvent, "sub1", owner, eventTenant, "ev1", "type.x", "src", Now, "{\"p\":1}", 0, 8,
+        new("w1", WebhookSubscriptionSource.CloudEvent, "sub1", eventTenant, "ev1", "type.x", "src", Now, "{\"p\":1}", 0, 8,
             WebhookOutboxState.Pending, Later, null, null, null, null, Now.AddSeconds(-5));
 
     private static string Resolve(string fragment) => fragment switch
@@ -243,7 +243,7 @@ public sealed class WebhookOutboxSqlCoreGoldenTests
     {
         var kit = DialectKit.Of(dialect);
         using var conn = kit.NewConnection();
-        var scope = new WebhookOwnerScope("tenant-a", false);
+        var scope = new WebhookOwnerScope(false);
 
         await GovernanceRepository.WebhookOutboxSql.ListDeadLettersAsync(conn, ListSql(dialect, scope), scope, 0, CancellationToken.None);
 
@@ -260,7 +260,7 @@ public sealed class WebhookOutboxSqlCoreGoldenTests
     {
         var kit = DialectKit.Of(dialect);
         using var conn = kit.NewConnection();
-        var scope = new WebhookOwnerScope(null, true);
+        var scope = new WebhookOwnerScope(true);
 
         await GovernanceRepository.WebhookOutboxSql.ListDeadLettersAsync(conn, ListSql(dialect, scope), scope, 50, CancellationToken.None);
 

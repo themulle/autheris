@@ -43,9 +43,9 @@ public sealed class FederatedStagingRowFilterRegressionTests
         var resolved = new ResolvedSourceTable(metadata.ReferencedTables[0], Tickets.Identifier, Tickets, "crm_api");
         var decisions = new Dictionary<TableIdentifier, TableAccessDecision> { [Tickets.Identifier] = decision };
 
-        var plan = new CrossSourcePlanner(Engine).Plan(sql, metadata, [resolved], decisions, new CrossSourceOptions { Enabled = true }, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.Tenant);
+        var plan = new CrossSourcePlanner(Engine).Plan(sql, metadata, [resolved], decisions, new CrossSourceOptions { Enabled = true }, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User);
 
-        return await Staging(StubRegistry.For((Tickets, stub))).StageAsync(plan.StagingRequests, User(), Tenant, Budget());
+        return await Staging(StubRegistry.For((Tickets, stub))).StageAsync(plan.StagingRequests, User(), Budget());
     }
 
     [Fact]
@@ -110,7 +110,7 @@ public sealed class FederatedStagingRowFilterRegressionTests
                 new ResolvedSourceTable(metadata.ReferencedTables[1], orders.Identifier, orders, "erp")
             ],
             decisions,
-            new CrossSourceOptions { Enabled = true }, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.Tenant);
+            new CrossSourceOptions { Enabled = true }, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User);
 
         plan.StagingRequests.Count.ShouldBe(2);
         foreach (var request in plan.StagingRequests)
@@ -150,7 +150,7 @@ public sealed class FederatedStagingRowFilterRegressionTests
         var plan = new Autheris.Application.VirtualFilters.Federation.VirtualFilterTablePlan(
             enforcement, Autheris.Application.VirtualFilters.Federation.VirtualFilterTier.FullFetch, skipUpstream: false, "full_fetch");
 
-        var staged = await Staging(StubRegistry.For((Customers, stub))).StageAsync([Request(Customers, decision, plan)], User(), Tenant, Budget());
+        var staged = await Staging(StubRegistry.For((Customers, stub))).StageAsync([Request(Customers, decision, plan)], User(), Budget());
 
         stub.UpstreamCalls.ShouldBe(1);
         staged.ShouldHaveSingleItem().GovernedRows.ShouldHaveSingleItem()["id"].ShouldBe("2");
@@ -165,7 +165,7 @@ public sealed class FederatedStagingRowFilterRegressionTests
         var plan = new Autheris.Application.VirtualFilters.Federation.VirtualFilterTablePlan(
             enforcement, Autheris.Application.VirtualFilters.Federation.VirtualFilterTier.EmptyKeySet, skipUpstream: true, "empty_key_set");
 
-        var staged = await Staging(StubRegistry.For((Customers, stub))).StageAsync([Request(Customers, decision, plan)], User(), Tenant, Budget());
+        var staged = await Staging(StubRegistry.For((Customers, stub))).StageAsync([Request(Customers, decision, plan)], User(), Budget());
 
         stub.UpstreamCalls.ShouldBe(0);
         var table = staged.ShouldHaveSingleItem();
@@ -182,7 +182,7 @@ public sealed class FederatedStagingRowFilterRegressionTests
         var emptyRegistry = NSubstitute.Substitute.For<Autheris.Application.DataSources.Connectors.IAutherisConnectorRegistry>();
 
         var ex = await Should.ThrowAsync<GatewaySecurityException>(() =>
-            Staging(emptyRegistry).StageAsync([Request(Customers, decision, plan)], User(), Tenant, Budget()));
+            Staging(emptyRegistry).StageAsync([Request(Customers, decision, plan)], User(), Budget()));
 
         ex.ErrorCode.ShouldBe("CONNECTOR_UNAVAILABLE");
     }
@@ -218,7 +218,7 @@ public sealed class FederatedStagingRowFilterRegressionTests
             enforcement, Autheris.Application.VirtualFilters.Federation.VirtualFilterTier.EmptyKeySet, skipUpstream: true, "empty_key_set");
 
         var ex = await Should.ThrowAsync<GatewaySecurityException>(() =>
-            Staging(StubRegistry.For((table, stub))).StageAsync([Request(table, decision, plan)], User(), Tenant, Budget()));
+            Staging(StubRegistry.For((table, stub))).StageAsync([Request(table, decision, plan)], User(), Budget()));
 
         ex.ErrorCode.ShouldBe(forwardBearer ? "AUTH_MODE_UNSUPPORTED" : "INCOMPLETE_HTTP_RESPONSE");
         stub.UpstreamCalls.ShouldBe(0);

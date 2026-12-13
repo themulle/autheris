@@ -27,7 +27,6 @@ using Xunit;
 /// </summary>
 public sealed class Issue1431PersistenceHoldlockAndCorrectnessTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly DateTimeOffset T0 = new(2026, 12, 3, 6, 0, 0, TimeSpan.Zero);
     private static readonly string SampleHash = new('a', 64);
 
@@ -40,8 +39,8 @@ public sealed class Issue1431PersistenceHoldlockAndCorrectnessTests
         await using var repo = new GovernanceRepository(dialect);
         IIdentityStoreRepository identityRepo = repo;
 
-        await identityRepo.UpsertRealmSyncStateAsync(TenantA, "realm-1", T0, T0);
-        await identityRepo.IncrementRealmDeprovisionEpochAsync(TenantA, "realm-1");
+        await identityRepo.UpsertRealmSyncStateAsync("realm-1", T0, T0);
+        await identityRepo.IncrementRealmDeprovisionEpochAsync("realm-1");
 
         var user = new ScimUser(
             Id: "user-1",
@@ -53,7 +52,7 @@ public sealed class Issue1431PersistenceHoldlockAndCorrectnessTests
             DeactivatedAt: null,
             CreatedAt: T0,
             UpdatedAt: T0);
-        await identityRepo.UpsertUserAsync(user, TenantA, "realm-1");
+        await identityRepo.UpsertUserAsync(user, "realm-1");
 
         var group = new ScimGroup(
             Id: "group-1",
@@ -62,10 +61,9 @@ public sealed class Issue1431PersistenceHoldlockAndCorrectnessTests
             Members: null,
             CreatedAt: T0,
             UpdatedAt: T0);
-        await identityRepo.UpsertGroupAsync(group, TenantA, "realm-1");
+        await identityRepo.UpsertGroupAsync(group, "realm-1");
 
         var lockEntry = new ScimLock(
-            TenantId: TenantA,
             RealmId: "realm-1",
             UserKey: "user-1",
             Reason: "deprovisioned",
@@ -98,7 +96,6 @@ public sealed class Issue1431PersistenceHoldlockAndCorrectnessTests
         IFunctionalRightRepository rightsRepo = repo;
 
         var mapping = new FunctionalRightMapping(
-            TenantId: TenantA,
             RealmId: "realm-1",
             GroupOrRole: "GovernanceAdmin",
             FunctionalRight: FunctionalRight.CatalogCurate,
@@ -126,7 +123,6 @@ public sealed class Issue1431PersistenceHoldlockAndCorrectnessTests
         IProfileAssignmentStore assignmentStore = repo;
 
         var item = new ProfileAssignmentItemRow(
-            TenantId: TenantA,
             RequestId: Guid.NewGuid(),
             ItemNo: 1,
             ObjectRef: "sales.public.orders",

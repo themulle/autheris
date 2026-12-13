@@ -45,7 +45,6 @@ public static class KeysetCursorContextFactory
     /// <param name="request">The stream request; only its filter and projection are bound (never the cursor or the slice limit).</param>
     /// <param name="keyDirections">The declared directions of <paramref name="keyColumns"/> (empty or null = all ascending).</param>
     public static KeysetCursorContext ForBulkStream(
-        string? tenantId,
         TableMetadata metadata,
         IReadOnlyList<string> keyColumns,
         string? callerSid,
@@ -58,7 +57,6 @@ public static class KeysetCursorContextFactory
 
         var table = metadata.Identifier;
         return new KeysetCursorContext(
-            TenantId: tenantId ?? string.Empty,
             DataSource: table.Domain ?? string.Empty,
             TableName: table.TableName ?? string.Empty,
             Direction: DirectionSignature(keyDirections),
@@ -77,7 +75,6 @@ public static class KeysetCursorContextFactory
     /// <param name="select">The selected columns under node.</param>
     /// <param name="keyDirections">The declared directions of <paramref name="keyColumns"/> (empty or null = all ascending).</param>
     public static KeysetCursorContext ForGraphQl(
-        string? tenantId,
         TableMetadata metadata,
         IReadOnlyList<string> keyColumns,
         string? callerSid,
@@ -90,7 +87,6 @@ public static class KeysetCursorContextFactory
 
         var table = metadata.Identifier;
         return new KeysetCursorContext(
-            TenantId: tenantId ?? string.Empty,
             DataSource: table.Domain ?? string.Empty,
             TableName: table.TableName ?? string.Empty,
             Direction: DirectionSignature(keyDirections),
@@ -112,7 +108,6 @@ public static class KeysetCursorContextFactory
     /// <param name="select">The requested projection (order-insensitive, case-insensitive).</param>
     /// <param name="keyDirections">The declared directions of <paramref name="keyColumns"/> (empty or null = all ascending).</param>
     public static KeysetCursorContext ForDataApi(
-        string? tenantId,
         TableMetadata metadata,
         IReadOnlyList<string> keyColumns,
         string? callerSid,
@@ -125,7 +120,6 @@ public static class KeysetCursorContextFactory
 
         var table = metadata.Identifier;
         return new KeysetCursorContext(
-            TenantId: tenantId ?? string.Empty,
             DataSource: table.Domain ?? string.Empty,
             TableName: table.TableName ?? string.Empty,
             Direction: DirectionSignature(keyDirections),
@@ -148,7 +142,6 @@ public static class KeysetCursorContextFactory
     /// <param name="select">The requested <c>$select</c> projection (order-insensitive, case-insensitive).</param>
     /// <param name="keyDirections">The declared directions of <paramref name="keyColumns"/> (empty or null = all ascending).</param>
     public static KeysetCursorContext ForOData(
-        string? tenantId,
         TableMetadata metadata,
         IReadOnlyList<string> keyColumns,
         string? callerSid,
@@ -161,7 +154,6 @@ public static class KeysetCursorContextFactory
 
         var table = metadata.Identifier;
         return new KeysetCursorContext(
-            TenantId: tenantId ?? string.Empty,
             DataSource: table.Domain ?? string.Empty,
             TableName: table.TableName ?? string.Empty,
             Direction: DirectionSignature(keyDirections),

@@ -36,7 +36,6 @@ public sealed class RedisCdcEventChannelTests
             id,
             new TableIdentifier("default", "public", "orders"),
             CdcOperation.Insert,
-            "tenant-a",
             null,
             new Dictionary<string, object?> { ["id"] = 42L, ["status"] = "open" },
             DateTimeOffset.UtcNow);
@@ -211,7 +210,6 @@ public sealed class RedisCdcEventChannelTests
             "evt-types",
             new TableIdentifier("default", "public", "orders"),
             CdcOperation.Update,
-            "tenant-a",
             new Dictionary<string, object?> { ["amount"] = 1.10m },
             new Dictionary<string, object?>
             {
@@ -361,7 +359,6 @@ public sealed class RedisCdcEventChannelTests
             .Returns(new ResolvedTableAccess(
                 new TableMetadata { Identifier = tableId },
                 TableAccessDecision.Allowed(tableId, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true),
-                new TenantId("tenant-a"),
                 new Sid("S-1-5-21-100"),
                 principal));
 

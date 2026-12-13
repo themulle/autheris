@@ -29,8 +29,6 @@ public sealed class ProductDefiner
     /// <summary>The effective limits of the load (product limit lowered to the global cap).</summary>
     public ProductLimits Limits { get; }
 
-    public TenantId Tenant => Product.Tenant;
-
     /// <summary>The service principal the load is audited and metered under; it carries no roles and no groups.</summary>
     public ClaimsPrincipal Principal { get; }
 }

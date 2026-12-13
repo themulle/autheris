@@ -26,7 +26,7 @@ public sealed class SubjectRoleMappingTests
         new(
             "workload",
             kind,
-            tenant ?? TenantBindingSpecification.Fixed(new TenantId("tenant-a")),
+            tenant ?? TenantBindingSpecification.Fixed(),
             RealmGroupSource.Resolver,
             RealmProvisioningMode.None,
             issuers: [Issuer],

@@ -27,9 +27,8 @@ public sealed class KeyVaultWebhookSecretProtector(IKeyVaultSecretProvider secre
 
     public bool IsAvailable => ResolveKey() is not null;
 
-    public string Protect(string tenantId, string subscriptionId, string secret)
+    public string Protect(string subscriptionId, string secret)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
         ArgumentException.ThrowIfNullOrWhiteSpace(subscriptionId);
         ArgumentNullException.ThrowIfNull(secret);
 
@@ -55,9 +54,8 @@ public sealed class KeyVaultWebhookSecretProtector(IKeyVaultSecretProvider secre
         }
     }
 
-    public string Unprotect(string tenantId, string subscriptionId, string protectedValue)
+    public string Unprotect(string subscriptionId, string protectedValue)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
         ArgumentException.ThrowIfNullOrWhiteSpace(subscriptionId);
 
         if (protectedValue is null || !protectedValue.StartsWith(Prefix, StringComparison.Ordinal))

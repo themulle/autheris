@@ -183,7 +183,6 @@ public sealed partial class ColumnAddressEndpointSecurityTests
         f.Tables.Add(new TableMetadata
         {
             Identifier = Orders,
-            OwnerTenantId = "tenant-a",
             Table = new Table { Id = f.TableId, SourceName = "crm", SchemaName = "public", TableName = "orders", IsActive = true },
             Columns =
             [

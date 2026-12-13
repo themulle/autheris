@@ -57,7 +57,7 @@ public sealed class GrantRecordChainTests
         using var tx = new FakeDbTransaction();
 
         var consent = CreateSampleConsent();
-        var input = new GrantRecordInput("tenant-a", "{\"columns\":[\"id\"]}", "alice", "{\"mode\":\"auto\"}", FixedNow);
+        var input = new GrantRecordInput("{\"columns\":[\"id\"]}", "alice", "{\"mode\":\"auto\"}", FixedNow);
 
         var r1 = await writer.GrantAsync(tx, consent, input);
         var r2 = await writer.RevokeAsync(tx, consent, input);
@@ -76,7 +76,7 @@ public sealed class GrantRecordChainTests
         r4.PrevHash.ShouldBe(r3.RecordHash);
 
         store.ConsentGrantSeqs[consent.Id].ShouldBe(1);
-        var verification = await verifier.VerifyTenantChainAsync("tenant-a");
+        var verification = await verifier.VerifyTenantChainAsync();
         verification.IsValid.ShouldBeTrue();
         verification.VerifiedCount.ShouldBe(4);
         verification.LastSeq.ShouldBe(4);
@@ -93,13 +93,13 @@ public sealed class GrantRecordChainTests
         using var tx = new FakeDbTransaction();
 
         var consent = CreateSampleConsent();
-        var input = new GrantRecordInput("tenant-a", "{}", "alice", "{}", FixedNow);
+        var input = new GrantRecordInput("{}", "alice", "{}", FixedNow);
         await writer.GrantAsync(tx, consent, input);
         await writer.RevokeAsync(tx, consent, input);
 
         store.Records[1] = store.Records[1] with { GranteeRef = "attacker" };
 
-        var result = await new GrantChainVerifier(store, signer).VerifyTenantChainAsync("tenant-a");
+        var result = await new GrantChainVerifier(store, signer).VerifyTenantChainAsync();
         result.IsValid.ShouldBeFalse();
         result.BrokenAtSeq.ShouldBe(2);
     }
@@ -114,14 +114,14 @@ public sealed class GrantRecordChainTests
         using var tx = new FakeDbTransaction();
 
         var consent = CreateSampleConsent();
-        var input = new GrantRecordInput("tenant-a", "{}", "alice", "{}", FixedNow);
+        var input = new GrantRecordInput("{}", "alice", "{}", FixedNow);
         await writer.GrantAsync(tx, consent, input);
         await writer.GrantAsync(tx, consent, input);
         await writer.RevokeAsync(tx, consent, input);
 
         store.Records.RemoveAt(1);
 
-        var result = await new GrantChainVerifier(store, signer).VerifyTenantChainAsync("tenant-a");
+        var result = await new GrantChainVerifier(store, signer).VerifyTenantChainAsync();
         result.IsValid.ShouldBeFalse();
         result.BrokenAtSeq.ShouldBe(3);
     }
@@ -136,9 +136,9 @@ public sealed class GrantRecordChainTests
         var writer = new GrantWriter(store, signerA, new FixedTimeProvider(FixedNow));
         using var tx = new FakeDbTransaction();
 
-        await writer.GrantAsync(tx, CreateSampleConsent(), new GrantRecordInput("tenant-a", "{}", "alice", "{}", FixedNow));
+        await writer.GrantAsync(tx, CreateSampleConsent(), new GrantRecordInput("{}", "alice", "{}", FixedNow));
 
-        var result = await new GrantChainVerifier(store, signerB).VerifyTenantChainAsync("tenant-a");
+        var result = await new GrantChainVerifier(store, signerB).VerifyTenantChainAsync();
         result.IsValid.ShouldBeFalse();
         result.BrokenAtSeq.ShouldBe(1);
     }
@@ -153,14 +153,14 @@ public sealed class GrantRecordChainTests
         using var tx = new FakeDbTransaction();
 
         await Should.ThrowAsync<GrantRecordUnavailableException>(() =>
-            writer.GrantAsync(tx, CreateSampleConsent(), new GrantRecordInput("tenant-a", "{}", "alice", "{}", FixedNow)));
+            writer.GrantAsync(tx, CreateSampleConsent(), new GrantRecordInput("{}", "alice", "{}", FixedNow)));
 
         store.Records.ShouldBeEmpty();
         store.ConsentGrantSeqs.ShouldBeEmpty();
 
         var failingWriter = new GrantWriter(store, new ThrowingGrantSigner(), new FixedTimeProvider(FixedNow));
         await Should.ThrowAsync<GrantRecordUnavailableException>(() =>
-            failingWriter.GrantAsync(tx, CreateSampleConsent(), new GrantRecordInput("tenant-a", "{}", "alice", "{}", FixedNow)));
+            failingWriter.GrantAsync(tx, CreateSampleConsent(), new GrantRecordInput("{}", "alice", "{}", FixedNow)));
 
         store.Records.ShouldBeEmpty();
         store.ConsentGrantSeqs.ShouldBeEmpty();
@@ -219,7 +219,7 @@ public sealed class GrantRecordChainTests
         var store = new InMemoryGrantRecordStore();
         using var tx = new FakeDbTransaction();
         var consent = CreateSampleConsent();
-        var input = new GrantRecordInput("tenant-a", "{}", "alice", "{}", FixedNow);
+        var input = new GrantRecordInput("{}", "alice", "{}", FixedNow);
 
         using (var signerV1 = EcdsaGrantRecordSigner.FromPem(keyV1.ExportPkcs8PrivateKeyPem(), "key-v1"))
         {
@@ -238,7 +238,7 @@ public sealed class GrantRecordChainTests
         store.Records[0].KeyId.ShouldBe("key-v1");
         r2.KeyId.ShouldBe("key-v2");
 
-        var result = await new GrantChainVerifier(store, signerV2).VerifyTenantChainAsync("tenant-a");
+        var result = await new GrantChainVerifier(store, signerV2).VerifyTenantChainAsync();
         result.IsValid.ShouldBeTrue();
         result.VerifiedCount.ShouldBe(2);
 
@@ -253,7 +253,7 @@ public sealed class GrantRecordChainTests
             .Build();
         UnknownGatewayKeyGuard.FindUnknownKeys(rotatedConfig).ShouldBeEmpty();
         using var configSigner = GrantRecordKeyStartupCheck.CreateSigner(rotatedConfig, null, new TestHostEnvironment("Production"));
-        (await new GrantChainVerifier(store, configSigner).VerifyTenantChainAsync("tenant-a")).IsValid.ShouldBeTrue();
+        (await new GrantChainVerifier(store, configSigner).VerifyTenantChainAsync()).IsValid.ShouldBeTrue();
     }
 
     [Fact]
@@ -264,7 +264,7 @@ public sealed class GrantRecordChainTests
         var store = new InMemoryGrantRecordStore();
         var verifier = new GrantChainVerifier(store, signer);
 
-        var result = await verifier.VerifyTenantChainAsync("tenant-a");
+        var result = await verifier.VerifyTenantChainAsync();
         result.IsValid.ShouldBeTrue();
         result.VerifiedCount.ShouldBe(0);
         result.LastSeq.ShouldBe(0);
@@ -275,7 +275,6 @@ public sealed class GrantRecordChainTests
         new()
         {
             Id = Guid.NewGuid(),
-            TenantId = new TenantId("tenant-a"),
             TableId = Guid.NewGuid(),
             TableIdentifier = TableIdentifier.Parse("sales.customers"),
             GranteeType = GranteeType.User,
@@ -287,7 +286,7 @@ public sealed class GrantRecordChainTests
         };
 
     private static GrantRecord CreateSampleRecord(long seq, string prevHash, string scopeJson, string decisionJson) =>
-        new("tenant-a", seq, Guid.NewGuid(), GrantRecordType.Issued, Guid.NewGuid(), null, ConsentGrantSource.ConsentRequest,
+        new(seq, Guid.NewGuid(), GrantRecordType.Issued, Guid.NewGuid(), null, ConsentGrantSource.ConsentRequest,
             null, "USER", "alice", "sales.customers", scopeJson, FixedNow, FixedNow.AddDays(30), "admin", decisionJson, FixedNow, FixedNow, prevHash);
 
     private sealed class InMemoryGrantRecordStore : IGrantRecordStore
@@ -296,7 +295,7 @@ public sealed class GrantRecordChainTests
         public Dictionary<Guid, long> ConsentGrantSeqs { get; } = [];
         private readonly Dictionary<string, (long LastSeq, string LastHash)> _heads = new(StringComparer.Ordinal);
 
-        public Task<(long LastSeq, string LastHash)> LockAndReadHeadAsync(DbTransaction transaction, string tenantId, CancellationToken ct = default) =>
+        public Task<(long LastSeq, string LastHash)> LockAndReadHeadAsync(DbTransaction transaction, CancellationToken ct = default) =>
             Task.FromResult(_heads.TryGetValue(tenantId, out var head) ? head : (0L, GrantRecordChain.GenesisHash));
 
         public Task AppendRecordAndAdvanceHeadAsync(DbTransaction transaction, GrantRecord record, CancellationToken ct = default)
@@ -306,13 +305,13 @@ public sealed class GrantRecordChainTests
             return Task.CompletedTask;
         }
 
-        public Task UpdateConsentGrantRecordSeqAsync(DbTransaction transaction, string tenantId, Guid consentId, long seq, CancellationToken ct = default)
+        public Task UpdateConsentGrantRecordSeqAsync(DbTransaction transaction, Guid consentId, long seq, CancellationToken ct = default)
         {
             ConsentGrantSeqs[consentId] = seq;
             return Task.CompletedTask;
         }
 
-        public Task<IReadOnlyList<GrantRecord>> ReadTenantChainAsync(string tenantId, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<GrantRecord>> ReadTenantChainAsync(CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<GrantRecord>>(Records.Where(r => r.TenantId == tenantId).OrderBy(r => r.Seq).ToList());
     }
 

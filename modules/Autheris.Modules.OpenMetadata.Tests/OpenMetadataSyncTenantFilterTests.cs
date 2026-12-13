@@ -26,8 +26,6 @@ using Xunit;
 public sealed class OpenMetadataSyncTenantFilterTests
 {
     private static readonly Guid PolicyId = new("6c1f2b0e-3a4d-4e5f-8a9b-0c1d2e3f4a5b");
-    private static readonly TenantId TenantA = new("tenant-a");
-    private static readonly TenantId TenantB = new("tenant-b");
 
     private static OpenMetadataTable OmTable(string service, string name) => new()
     {
@@ -104,7 +102,7 @@ public sealed class OpenMetadataSyncTenantFilterTests
     {
         var f = Create();
 
-        var result = await f.Service.SyncPermissionsAsync(dryRun: false, restrictToTenant: TenantA);
+        var result = await f.Service.SyncPermissionsAsync(dryRun: false);
 
         f.Upserted.Select(m => m.Identifier.TableName).ShouldBe(["orders"]);
         result.SyncedTables.ShouldBe(1);
@@ -133,14 +131,13 @@ public sealed class OpenMetadataSyncTenantFilterTests
             GranteeType = GranteeType.Group,
             GranteeSid = new Sid("ReaderRole"),
             Effect = ConsentEffect.Allow,
-            TenantId = TenantB,
             GrantSource = ConsentGrantSource.OpenMetadataSync,
             ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
             ValidTo = DateTimeOffset.UtcNow.AddDays(1)
         };
         var f = Create([foreign]);
 
-        await f.Service.SyncPermissionsAsync(dryRun: false, restrictToTenant: TenantA);
+        await f.Service.SyncPermissionsAsync(dryRun: false);
 
         f.Revoked.ShouldNotContain(foreign.Id);
     }

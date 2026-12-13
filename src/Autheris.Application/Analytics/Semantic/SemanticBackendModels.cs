@@ -200,7 +200,6 @@ public interface ISemanticQueryBackend
 
     Task<SemanticBackendResult> ExecuteAsync(
         ClaimsPrincipal principal,
-        TenantId tenantId,
         SemanticQueryPlan plan,
         CancellationToken ct = default);
 }

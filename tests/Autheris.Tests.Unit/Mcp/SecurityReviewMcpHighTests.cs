@@ -85,7 +85,7 @@ public sealed class SecurityReviewMcpHighTests
     }
 
     private static McpSessionContext Session(IReadOnlyList<string>? roles = null, bool readOnly = false) =>
-        new("s1", "agent", "tenant-a", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER", Roles: roles, IsReadOnly: readOnly);
+        new("s1", "agent", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER", Roles: roles, IsReadOnly: readOnly);
 
     private static string SqlArgs(string sql) => JsonSerializer.Serialize(new { sql });
 
@@ -109,13 +109,13 @@ public sealed class SecurityReviewMcpHighTests
 
     // W0-C2: the administrator role never bypasses the inactive-table gate.
     [Theory]
-    [InlineData("tenant-a", "GovernanceAdmin", "SQL_POLICY_DENIED")]
-    [InlineData("default-tenant", "GovernanceAdmin", "SQL_POLICY_DENIED")]
-    [InlineData("tenant-a", "tenant:ClusterAdmin", "SQL_POLICY_DENIED")]
-    [InlineData("tenant-a", "ClusterAdmin", "SQL_POLICY_DENIED")]
-    public async Task QuerySql_CatalogVisibilityShortcut_FollowsTheCanonicalCallerClass(string tenant, string role, string expectedDenial)
+    [InlineData("GovernanceAdmin", "SQL_POLICY_DENIED")]
+    [InlineData("GovernanceAdmin", "SQL_POLICY_DENIED")]
+    [InlineData("tenant:ClusterAdmin", "SQL_POLICY_DENIED")]
+    [InlineData("ClusterAdmin", "SQL_POLICY_DENIED")]
+    public async Task QuerySql_CatalogVisibilityShortcut_FollowsTheCanonicalCallerClass(string role, string expectedDenial)
     {
-        var session = new McpSessionContext("s1", "agent", tenant, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-ADM", Roles: [role], GroupSids: []);
+        var session = new McpSessionContext("s1", "agent", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-ADM", Roles: [role], GroupSids: []);
         var guardrail = Guardrail(Executor(), consents: Autheris.Tests.Unit.Catalog.Wp0.Consents());
 
         var result = await guardrail.ExecuteToolWithGuardrailAsync(

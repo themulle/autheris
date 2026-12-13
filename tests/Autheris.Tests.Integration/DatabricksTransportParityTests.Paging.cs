@@ -37,7 +37,7 @@ public sealed partial class DatabricksTransportParityTests
     [SparkFact]
     public async Task WebSql_PagedOrderBy_OnDatabricks_ReturnsSecondPageViaNextToken()
     {
-        using var client = CreateTransportClient("acme", "Reader");
+        using var client = CreateTransportClient("Reader");
         const string sql = "SELECT id FROM dbx.default.orders ORDER BY id";
 
         var firstResp = await client.PostAsJsonAsync("/api/v1/sql", new { sql, dataSource = "dbx", page = new { size = 1 } });

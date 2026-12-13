@@ -9,7 +9,6 @@ public sealed record AnchorManifest
     public long TailSeq { get; init; }
     public required string TailHash { get; init; }
     public DateTimeOffset TimestampUtc { get; init; }
-    public required string TenantId { get; init; }
 
     /// <summary>
     /// Returns the canonical representation of the manifest used for signing and verification.

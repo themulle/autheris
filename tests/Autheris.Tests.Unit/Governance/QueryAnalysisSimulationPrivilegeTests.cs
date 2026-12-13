@@ -71,7 +71,6 @@ public sealed class QueryAnalysisSimulationPrivilegeTests
                 Arg.Any<IEnumerable<Sid>>(),
                 Arg.Any<IEnumerable<string>?>(),
                 Arg.Any<DateTimeOffset?>(),
-                Arg.Any<TenantId?>(),
                 Arg.Any<CancellationToken>())
             .Returns(Array.Empty<Consent>());
 
@@ -132,7 +131,7 @@ public sealed class QueryAnalysisSimulationPrivilegeTests
     public async Task Service_AdminCallerSimulatingItsOwnSid_HasNoAdminSemantics()
     {
         var admin = CreatePrincipal("admin-1", "GovernanceAdmin");
-        var target = QueryAnalysisService.CreateSimulatedTargetPrincipal("admin-1", ["GovernanceAdmin"], DefaultTenantCaller.Claim.Value);
+        var target = QueryAnalysisService.CreateSimulatedTargetPrincipal("admin-1", ["GovernanceAdmin"]);
 
         var result = await CreateService().AnalyzeQueriesAsync(Queries, admin, target);
 

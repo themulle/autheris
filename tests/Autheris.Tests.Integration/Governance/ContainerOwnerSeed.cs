@@ -19,7 +19,7 @@ internal static class ContainerOwnerSeed
         "VALUES (@cosTenant, @cosTable, @cosDomain, 'test-seed', CURRENT_TIMESTAMP)";
 
     /// <summary>Creates the owner domain and assigns <paramref name="tableId"/>; returns the domain id.</summary>
-    public static async Task<Guid> SeedAsync(DbConnection conn, string tenant, Guid tableId, string ownerGroupSid, DbTransaction? tx = null)
+    public static async Task<Guid> SeedAsync(DbConnection conn, Guid tableId, string ownerGroupSid, DbTransaction? tx = null)
     {
         ArgumentNullException.ThrowIfNull(conn);
         var domainId = Guid.NewGuid();
@@ -34,7 +34,7 @@ internal static class ContainerOwnerSeed
     /// Makes <paramref name="ownerGroupSid"/> the owner group of the container of <paramref name="tableId"/> in <paramref name="tenant"/>: the
     /// assigned domain's owner group is replaced (an ownership transfer), or a new owner domain is created when the table is unassigned.
     /// </summary>
-    public static async Task SetOwnerAsync(DbConnection conn, string tenant, Guid tableId, string ownerGroupSid)
+    public static async Task SetOwnerAsync(DbConnection conn, Guid tableId, string ownerGroupSid)
     {
         ArgumentNullException.ThrowIfNull(conn);
         await using var find = conn.CreateCommand();
@@ -44,7 +44,7 @@ internal static class ContainerOwnerSeed
         var domainId = Convert.ToString(await find.ExecuteScalarAsync());
         if (string.IsNullOrEmpty(domainId))
         {
-            await SeedAsync(conn, tenant, tableId, ownerGroupSid);
+            await SeedAsync(conn, tableId, ownerGroupSid);
             return;
         }
 

@@ -249,10 +249,6 @@ public sealed class Issue390ReadOrderDirectionTests
         planned.Sql.ShouldContain("ORDER BY \"ts\", \"device_id\"");
         planned.Sql.ShouldNotContain("\"ts\" DESC");
     }
-
-    // ---------------------------------------------------------------- bulk keyset stream
-
-    private const string Tenant = "tenant-1";
     private const string Caller = "S-1-5-21-caller";
 
     private static TableMetadata StreamMeta(IReadOnlyList<KeyColumnDirection>? directions, bool nullable = false) => new()
@@ -270,7 +266,7 @@ public sealed class Issue390ReadOrderDirectionTests
     };
 
     private static string Issue(KeysetCursorEncoder encoder, TableMetadata meta, BulkTableStreamRequest request, IReadOnlyDictionary<string, object?> values, IReadOnlyList<KeyColumnDirection>? directions) =>
-        encoder.EncodeCursor(values, KeysetCursorContextFactory.ForBulkStream(Tenant, meta, BulkStreamKey.TryResolve(meta)!.Columns, Caller, request, directions));
+        encoder.EncodeCursor(values, KeysetCursorContextFactory.ForBulkStream(meta, BulkStreamKey.TryResolve(meta)!.Columns, Caller, request, directions));
 
     [Fact]
     public void PlanKeysetStream_DescKeyColumn_SeeksLessThanAndOrdersDesc()
@@ -281,7 +277,7 @@ public sealed class Issue390ReadOrderDirectionTests
         var request = new BulkTableStreamRequest(Limit: 10);
         var cursor = Issue(encoder, meta, request, new Dictionary<string, object?> { ["grp"] = 2, ["ts"] = 7 }, [Asc, Desc]);
 
-        var planned = planner.PlanKeysetStream(request with { Cursor = cursor }, meta, AllClear(meta), Tenant, Caller);
+        var planned = planner.PlanKeysetStream(request with { Cursor = cursor }, meta, AllClear(meta), Caller);
 
         planned.Sql.ShouldContain("WHERE ((\"grp\" > @cursor_0) OR (\"grp\" = @cursor_0 AND \"ts\" < @cursor_1))");
         planned.Sql.ShouldContain("ORDER BY \"grp\" ASC, \"ts\" DESC");
@@ -296,13 +292,13 @@ public sealed class Issue390ReadOrderDirectionTests
         var request = new BulkTableStreamRequest(Limit: 10);
         var cursor = Issue(encoder, all, request, new Dictionary<string, object?> { ["grp"] = 2, ["ts"] = 7 }, [Desc, Desc]);
 
-        var planned = planner.PlanKeysetStream(request with { Cursor = cursor }, all, AllClear(all), Tenant, Caller);
+        var planned = planner.PlanKeysetStream(request with { Cursor = cursor }, all, AllClear(all), Caller);
         planned.Sql.ShouldContain("WHERE ((\"grp\" < @cursor_0) OR (\"grp\" = @cursor_0 AND \"ts\" < @cursor_1))");
         planned.Sql.ShouldContain("ORDER BY \"grp\" DESC, \"ts\" DESC");
 
         var single = StreamMeta([Desc]) with { PrimaryKeyColumns = ["ts"], PrimaryKeyDirections = [Desc] };
         var singleCursor = Issue(encoder, single, request, new Dictionary<string, object?> { ["ts"] = 7 }, [Desc]);
-        var singlePlanned = planner.PlanKeysetStream(request with { Cursor = singleCursor }, single, AllClear(single), Tenant, Caller);
+        var singlePlanned = planner.PlanKeysetStream(request with { Cursor = singleCursor }, single, AllClear(single), Caller);
         singlePlanned.Sql.ShouldContain("WHERE (\"ts\" < @cursor_0)");
         singlePlanned.Sql.ShouldContain("ORDER BY \"ts\" DESC");
     }
@@ -320,7 +316,7 @@ public sealed class Issue390ReadOrderDirectionTests
         var request = new BulkTableStreamRequest(Limit: 10);
         var cursor = Issue(encoder, meta, request, new Dictionary<string, object?> { ["grp"] = 2, ["ts"] = 7 }, [Desc, Asc]);
 
-        var planned = planner.PlanKeysetStream(request with { Cursor = cursor }, meta, AllClear(meta), Tenant, Caller);
+        var planned = planner.PlanKeysetStream(request with { Cursor = cursor }, meta, AllClear(meta), Caller);
 
         planned.Sql.ShouldContain("ORDER BY \"grp\" DESC, \"ts\" ASC");
         planned.Sql.ShouldContain("(\"grp\" < @cursor_0)");
@@ -340,12 +336,12 @@ public sealed class Issue390ReadOrderDirectionTests
         var descendingCursor = Issue(encoder, descendingMeta, request, values, [Asc, Desc]);
 
         // A cursor issued before the direction change fails (and the reverse): no restart fallback.
-        Should.Throw<InvalidCursorException>(() => planner.PlanKeysetStream(request with { Cursor = ascendingCursor }, descendingMeta, AllClear(descendingMeta), Tenant, Caller));
-        Should.Throw<InvalidCursorException>(() => planner.PlanKeysetStream(request with { Cursor = descendingCursor }, ascendingMeta, AllClear(ascendingMeta), Tenant, Caller));
+        Should.Throw<InvalidCursorException>(() => planner.PlanKeysetStream(request with { Cursor = ascendingCursor }, descendingMeta, AllClear(descendingMeta), Caller));
+        Should.Throw<InvalidCursorException>(() => planner.PlanKeysetStream(request with { Cursor = descendingCursor }, ascendingMeta, AllClear(ascendingMeta), Caller));
         // A different signature (desc,asc instead of asc,desc) is another context.
         var otherMeta = StreamMeta([Desc, Asc]);
-        Should.Throw<InvalidCursorException>(() => planner.PlanKeysetStream(request with { Cursor = descendingCursor }, otherMeta, AllClear(otherMeta), Tenant, Caller));
-        planner.PlanKeysetStream(request with { Cursor = descendingCursor }, descendingMeta, AllClear(descendingMeta), Tenant, Caller).Parameters["@cursor_1"].ShouldBe(7);
+        Should.Throw<InvalidCursorException>(() => planner.PlanKeysetStream(request with { Cursor = descendingCursor }, otherMeta, AllClear(otherMeta), Caller));
+        planner.PlanKeysetStream(request with { Cursor = descendingCursor }, descendingMeta, AllClear(descendingMeta), Caller).Parameters["@cursor_1"].ShouldBe(7);
     }
 
     [Trait("Category", "Security")]
@@ -360,7 +356,7 @@ public sealed class Issue390ReadOrderDirectionTests
 
         // The administrator flips the second column to ascending: the stored cursor is rejected, never silently re-seeked.
         var after = StreamMeta(null);
-        var ex = Should.Throw<InvalidCursorException>(() => planner.PlanKeysetStream(request with { Cursor = cursor }, after, AllClear(after), Tenant, Caller));
+        var ex = Should.Throw<InvalidCursorException>(() => planner.PlanKeysetStream(request with { Cursor = cursor }, after, AllClear(after), Caller));
         ex.Message.ShouldStartWith("INVALID_CURSOR");
     }
 
@@ -377,7 +373,7 @@ public sealed class Issue390ReadOrderDirectionTests
         // The direction lives in the HMAC'd context, not in the payload: editing the payload (or the signature) invalidates it.
         var dot = cursor.LastIndexOf('.');
         var tampered = cursor[..dot] + "." + new string(cursor[(dot + 1)..].Reverse().ToArray());
-        Should.Throw<InvalidCursorException>(() => planner.PlanKeysetStream(request with { Cursor = tampered }, meta, AllClear(meta), Tenant, Caller));
+        Should.Throw<InvalidCursorException>(() => planner.PlanKeysetStream(request with { Cursor = tampered }, meta, AllClear(meta), Caller));
         // A cursor signed for an all-ascending signature cannot be presented as 'asc,desc' (the context is built server-side only).
         KeysetCursorContextFactory.DirectionSignature([Asc, Desc]).ShouldBe("asc,desc");
         KeysetCursorContextFactory.DirectionSignature([Asc, Asc]).ShouldBe("asc");
@@ -394,14 +390,14 @@ public sealed class Issue390ReadOrderDirectionTests
         // Issued exactly as before issue #390: no directions at all.
         var legacy = encoder.EncodeCursor(
             new Dictionary<string, object?> { ["grp"] = 1, ["ts"] = 3 },
-            KeysetCursorContextFactory.ForBulkStream(Tenant, meta, meta.PrimaryKeyColumns, Caller, request));
+            KeysetCursorContextFactory.ForBulkStream(meta, meta.PrimaryKeyColumns, Caller, request));
 
-        var planned = planner.PlanKeysetStream(request with { Cursor = legacy }, meta, AllClear(meta), Tenant, Caller);
+        var planned = planner.PlanKeysetStream(request with { Cursor = legacy }, meta, AllClear(meta), Caller);
 
         planned.Sql.ShouldContain("ORDER BY \"grp\" ASC, \"ts\" ASC");
         planned.Sql.ShouldContain("(\"grp\" > @cursor_0) OR (\"grp\" = @cursor_0 AND \"ts\" > @cursor_1)");
         // An explicit all-ascending list is the same context as no list.
-        planner.PlanKeysetStream(request with { Cursor = legacy }, StreamMeta([Asc, Asc]), AllClear(meta), Tenant, Caller).Parameters.ShouldContainKey("@cursor_0");
+        planner.PlanKeysetStream(request with { Cursor = legacy }, StreamMeta([Asc, Asc]), AllClear(meta), Caller).Parameters.ShouldContainKey("@cursor_0");
     }
 
     [Trait("Category", "Security")]
@@ -415,12 +411,12 @@ public sealed class Issue390ReadOrderDirectionTests
 
         // A NULL key value can never be a cursor position: the cursor of such a row is refused (existing behaviour, direction independent).
         var nullCursor = Issue(encoder, meta, request, new Dictionary<string, object?> { ["grp"] = 1, ["ts"] = null }, [Asc, Desc]);
-        var ex = Should.Throw<InvalidCursorException>(() => planner.PlanKeysetStream(request with { Cursor = nullCursor }, meta, AllClear(meta), Tenant, Caller));
+        var ex = Should.Throw<InvalidCursorException>(() => planner.PlanKeysetStream(request with { Cursor = nullCursor }, meta, AllClear(meta), Caller));
         ex.Code.ShouldBe(InvalidCursorException.TypedErrorCode);
         ex.Message.ShouldStartWith("INVALID_CURSOR");
 
         // No NULLS FIRST/LAST clause is ever emitted: NULL placement is engine-defined (PostgreSQL DESC puts NULLs first, SQL Server and SQLite treat NULL as smallest).
-        var first = planner.PlanKeysetStream(request, meta, AllClear(meta), Tenant, Caller);
+        var first = planner.PlanKeysetStream(request, meta, AllClear(meta), Caller);
         first.Sql.ShouldNotContain("NULLS");
     }
 

@@ -119,7 +119,7 @@ public sealed class PluginEnrichmentTests
 
         // The MCP caller is built from the data-plane members of the security context.
         var session = new McpSessionContext(
-            "s", "principal", "tenant-a", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, context.UserSid.Value,
+            "s", "principal", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, context.UserSid.Value,
             context.TenantRoles.Concat(context.ClusterRoles).ToList(), context.GroupSids.Select(g => g.Value).ToList());
         var principal = McpProtocolHandler.BuildPrincipalFromSession(session)!;
 

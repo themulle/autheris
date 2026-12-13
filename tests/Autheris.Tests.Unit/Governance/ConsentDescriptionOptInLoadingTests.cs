@@ -26,7 +26,7 @@ public sealed class ConsentDescriptionOptInLoadingTests
 
     private static Consent Grant(GranteeType type, double validToDays, string sid) => new()
     {
-        Id = Guid.NewGuid(), TableIdentifier = Orders, TenantId = new TenantId(TenantName), Effect = ConsentEffect.Allow, GranteeType = type,
+        Id = Guid.NewGuid(), TableIdentifier = Orders, Effect = ConsentEffect.Allow, GranteeType = type,
         GranteeSid = new Sid(sid), ValidFrom = Start.AddDays(-1), ValidTo = Start.AddDays(validToDays),
         ColumnRules = [new ConsentColumnRule { ColumnName = "id", AccessLevel = ColumnAccessLevel.Clear }]
     };
@@ -42,9 +42,9 @@ public sealed class ConsentDescriptionOptInLoadingTests
     private static (IConsentRepository Repo, IConsentDescriptionRepository Descriptions) OptInRepo(List<Consent> consents, Dictionary<Guid, string> stored)
     {
         var repo = Substitute.For<IConsentRepository, IConsentDescriptionRepository>();
-        repo.GetActiveConsentsForSubjectsAsync(default!, default, default, default, default)
+        repo.GetActiveConsentsForSubjectsAsync(default!, default, default, default)
             .ReturnsForAnyArgs(_ => Task.FromResult<IReadOnlyList<Consent>>(consents.ToList()));
-        repo.GetAllActiveConsentsForSubjectsAsync(default!, default, default, default, default)
+        repo.GetAllActiveConsentsForSubjectsAsync(default!, default, default, default)
             .ReturnsForAnyArgs(_ => Task.FromResult<IReadOnlyList<Consent>>(consents.ToList()));
         var descriptions = (IConsentDescriptionRepository)repo;
         descriptions.LoadDescriptionsAsync(default!, default).ReturnsForAnyArgs(ci =>

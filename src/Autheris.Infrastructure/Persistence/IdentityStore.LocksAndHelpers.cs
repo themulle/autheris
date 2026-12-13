@@ -50,7 +50,7 @@ WHEN NOT MATCHED THEN INSERT (tenant_id, realm_id, user_key, reason, source, loc
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
-    public async Task<bool> IsSubjectLockedAsync(TenantId tenantId, string realmId, string userKey, CancellationToken ct = default)
+    public async Task<bool> IsSubjectLockedAsync(string realmId, string userKey, CancellationToken ct = default)
     {
         await using var scope = await open(false, ct).ConfigureAwait(false);
         await using var cmd = scope.Connection.CreateCommand();
@@ -63,7 +63,7 @@ WHEN NOT MATCHED THEN INSERT (tenant_id, realm_id, user_key, reason, source, loc
         return result != null;
     }
 
-    public async Task<IReadOnlyList<ScimLock>> GetLocksAsync(TenantId tenantId, string realmId, CancellationToken ct = default)
+    public async Task<IReadOnlyList<ScimLock>> GetLocksAsync(string realmId, CancellationToken ct = default)
     {
         await using var scope = await open(false, ct).ConfigureAwait(false);
         await using var cmd = scope.Connection.CreateCommand();
@@ -76,7 +76,6 @@ WHEN NOT MATCHED THEN INSERT (tenant_id, realm_id, user_key, reason, source, loc
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
             list.Add(new ScimLock(
-                new TenantId(reader.GetString(0)),
                 reader.GetString(1),
                 reader.GetString(2),
                 reader.GetString(3),
@@ -88,7 +87,6 @@ WHEN NOT MATCHED THEN INSERT (tenant_id, realm_id, user_key, reason, source, loc
     }
 
     public async Task<ScimLockWindow> CountLocksSinceAsync(
-        TenantId tenantId,
         string realmId,
         IReadOnlyList<string> sources,
         DateTimeOffset sinceUtc,
@@ -160,7 +158,7 @@ WHEN NOT MATCHED THEN INSERT (tenant_id, realm_id, user_key, reason, source, loc
         return new ScimLockWindow(count, oldest);
     }
 
-    public async Task RemoveLockAsync(TenantId tenantId, string realmId, string userKey, CancellationToken ct = default)
+    public async Task RemoveLockAsync(string realmId, string userKey, CancellationToken ct = default)
     {
         await using var scope = await open(true, ct).ConfigureAwait(false);
         await using var cmd = scope.Connection.CreateCommand();
@@ -172,7 +170,7 @@ WHEN NOT MATCHED THEN INSERT (tenant_id, realm_id, user_key, reason, source, loc
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
-    private async Task<ScimUser?> QuerySingleUserAsync(string sql, TenantId tenantId, string realmId, string paramName, string paramValue, CancellationToken ct)
+    private async Task<ScimUser?> QuerySingleUserAsync(string sql, string realmId, string paramName, string paramValue, CancellationToken ct)
     {
         await using var scope = await open(false, ct).ConfigureAwait(false);
         await using var cmd = scope.Connection.CreateCommand();
@@ -185,7 +183,7 @@ WHEN NOT MATCHED THEN INSERT (tenant_id, realm_id, user_key, reason, source, loc
         return await reader.ReadAsync(ct).ConfigureAwait(false) ? ReadUser(reader) : null;
     }
 
-    private async Task<IReadOnlyList<ScimUser>> QueryUsersAsync(string sql, TenantId tenantId, string realmId, string paramName, string paramValue, CancellationToken ct)
+    private async Task<IReadOnlyList<ScimUser>> QueryUsersAsync(string sql, string realmId, string paramName, string paramValue, CancellationToken ct)
     {
         await using var scope = await open(false, ct).ConfigureAwait(false);
         await using var cmd = scope.Connection.CreateCommand();
@@ -204,7 +202,7 @@ WHEN NOT MATCHED THEN INSERT (tenant_id, realm_id, user_key, reason, source, loc
         return users;
     }
 
-    private async Task<ScimGroup?> QuerySingleGroupAsync(string sql, TenantId tenantId, string realmId, string paramName, string paramValue, CancellationToken ct)
+    private async Task<ScimGroup?> QuerySingleGroupAsync(string sql, string realmId, string paramName, string paramValue, CancellationToken ct)
     {
         await using var scope = await open(false, ct).ConfigureAwait(false);
         await using var cmd = scope.Connection.CreateCommand();
@@ -236,48 +234,48 @@ WHEN NOT MATCHED THEN INSERT (tenant_id, realm_id, user_key, reason, source, loc
             ObjectSid = group.ResolvedObjectSid
         };
 
-    private async Task EnsureUserCorrelationUniqueAsync(DbConnection conn, TenantId tenantId, string realmId, string userKey, ScimUser user, CancellationToken ct)
+    private async Task EnsureUserCorrelationUniqueAsync(DbConnection conn, string realmId, string userKey, ScimUser user, CancellationToken ct)
     {
         if (!string.IsNullOrEmpty(user.ObjectSid))
         {
-            await CheckUserUniqueColumnAsync(conn, "SELECT user_key FROM IDENTITY_USERS WHERE tenant_id = @tenantId AND realm_id = @realmId AND object_sid = @val AND user_key <> @userKey", tenantId, realmId, userKey, user.ObjectSid, "objectSid", ct).ConfigureAwait(false);
+            await CheckUserUniqueColumnAsync(conn, "SELECT user_key FROM IDENTITY_USERS WHERE tenant_id = @tenantId AND realm_id = @realmId AND object_sid = @val AND user_key <> @userKey", realmId, userKey, user.ObjectSid, "objectSid", ct).ConfigureAwait(false);
         }
 
         if (!string.IsNullOrEmpty(user.OnPremisesImmutableId))
         {
-            await CheckUserUniqueColumnAsync(conn, "SELECT user_key FROM IDENTITY_USERS WHERE tenant_id = @tenantId AND realm_id = @realmId AND immutable_id = @val AND user_key <> @userKey", tenantId, realmId, userKey, user.OnPremisesImmutableId, "onPremisesImmutableId", ct).ConfigureAwait(false);
+            await CheckUserUniqueColumnAsync(conn, "SELECT user_key FROM IDENTITY_USERS WHERE tenant_id = @tenantId AND realm_id = @realmId AND immutable_id = @val AND user_key <> @userKey", realmId, userKey, user.OnPremisesImmutableId, "onPremisesImmutableId", ct).ConfigureAwait(false);
         }
 
         if (!string.IsNullOrEmpty(user.EntraObjectId))
         {
-            await CheckUserUniqueColumnAsync(conn, "SELECT user_key FROM IDENTITY_USERS WHERE tenant_id = @tenantId AND realm_id = @realmId AND entra_object_id = @val AND user_key <> @userKey", tenantId, realmId, userKey, user.EntraObjectId, "entraObjectId", ct).ConfigureAwait(false);
+            await CheckUserUniqueColumnAsync(conn, "SELECT user_key FROM IDENTITY_USERS WHERE tenant_id = @tenantId AND realm_id = @realmId AND entra_object_id = @val AND user_key <> @userKey", realmId, userKey, user.EntraObjectId, "entraObjectId", ct).ConfigureAwait(false);
         }
 
         if (!string.IsNullOrEmpty(user.UserPrincipalName))
         {
-            await CheckUserUniqueColumnAsync(conn, "SELECT user_key FROM IDENTITY_USERS WHERE tenant_id = @tenantId AND realm_id = @realmId AND upn = @val AND user_key <> @userKey", tenantId, realmId, userKey, user.UserPrincipalName, "userPrincipalName", ct).ConfigureAwait(false);
+            await CheckUserUniqueColumnAsync(conn, "SELECT user_key FROM IDENTITY_USERS WHERE tenant_id = @tenantId AND realm_id = @realmId AND upn = @val AND user_key <> @userKey", realmId, userKey, user.UserPrincipalName, "userPrincipalName", ct).ConfigureAwait(false);
         }
 
         if (!string.IsNullOrEmpty(user.ExternalId))
         {
-            await CheckUserUniqueColumnAsync(conn, "SELECT user_key FROM IDENTITY_USERS WHERE tenant_id = @tenantId AND realm_id = @realmId AND external_id = @val AND user_key <> @userKey", tenantId, realmId, userKey, user.ExternalId, "externalId", ct).ConfigureAwait(false);
+            await CheckUserUniqueColumnAsync(conn, "SELECT user_key FROM IDENTITY_USERS WHERE tenant_id = @tenantId AND realm_id = @realmId AND external_id = @val AND user_key <> @userKey", realmId, userKey, user.ExternalId, "externalId", ct).ConfigureAwait(false);
         }
     }
 
-    private async Task EnsureGroupCorrelationUniqueAsync(DbConnection conn, TenantId tenantId, string realmId, string groupId, ScimGroup group, CancellationToken ct)
+    private async Task EnsureGroupCorrelationUniqueAsync(DbConnection conn, string realmId, string groupId, ScimGroup group, CancellationToken ct)
     {
         if (!string.IsNullOrEmpty(group.ObjectSid))
         {
-            await CheckGroupUniqueColumnAsync(conn, "SELECT group_id FROM IDENTITY_GROUPS WHERE tenant_id = @tenantId AND realm_id = @realmId AND object_sid = @val AND group_id <> @groupId", tenantId, realmId, groupId, group.ObjectSid, "objectSid", ct).ConfigureAwait(false);
+            await CheckGroupUniqueColumnAsync(conn, "SELECT group_id FROM IDENTITY_GROUPS WHERE tenant_id = @tenantId AND realm_id = @realmId AND object_sid = @val AND group_id <> @groupId", realmId, groupId, group.ObjectSid, "objectSid", ct).ConfigureAwait(false);
         }
 
         if (!string.IsNullOrEmpty(group.ExternalId))
         {
-            await CheckGroupUniqueColumnAsync(conn, "SELECT group_id FROM IDENTITY_GROUPS WHERE tenant_id = @tenantId AND realm_id = @realmId AND external_id = @val AND group_id <> @groupId", tenantId, realmId, groupId, group.ExternalId, "externalId", ct).ConfigureAwait(false);
+            await CheckGroupUniqueColumnAsync(conn, "SELECT group_id FROM IDENTITY_GROUPS WHERE tenant_id = @tenantId AND realm_id = @realmId AND external_id = @val AND group_id <> @groupId", realmId, groupId, group.ExternalId, "externalId", ct).ConfigureAwait(false);
         }
     }
 
-    private async Task CheckUserUniqueColumnAsync(DbConnection conn, string sql, TenantId tenantId, string realmId, string userKey, string value, string attributeName, CancellationToken ct)
+    private async Task CheckUserUniqueColumnAsync(DbConnection conn, string sql, string realmId, string userKey, string value, string attributeName, CancellationToken ct)
     {
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = sql;
@@ -292,7 +290,7 @@ WHEN NOT MATCHED THEN INSERT (tenant_id, realm_id, user_key, reason, source, loc
         }
     }
 
-    private async Task CheckGroupUniqueColumnAsync(DbConnection conn, string sql, TenantId tenantId, string realmId, string groupId, string value, string attributeName, CancellationToken ct)
+    private async Task CheckGroupUniqueColumnAsync(DbConnection conn, string sql, string realmId, string groupId, string value, string attributeName, CancellationToken ct)
     {
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = sql;

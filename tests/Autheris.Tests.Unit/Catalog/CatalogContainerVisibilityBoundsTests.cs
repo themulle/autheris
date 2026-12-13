@@ -23,13 +23,12 @@ using Xunit;
 public sealed class CatalogContainerVisibilityBoundsTests
 {
     private const string UserSid = "S-1-5-21-1001";
-    private static readonly TenantId Tenant = Wp0.TenantA;
 
     private sealed class CountingProtection(ContainerRef container) : IProtectionSnapshotProvider
     {
         public int Calls { get; private set; }
 
-        public ValueTask<EffectiveProtection> GetAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default)
+        public ValueTask<EffectiveProtection> GetAsync(TableIdentifier table, CancellationToken ct = default)
         {
             Calls++;
             return ValueTask.FromResult(new EffectiveProtection(
@@ -51,7 +50,7 @@ public sealed class CatalogContainerVisibilityBoundsTests
             Levels.Add(logLevel);
     }
 
-    private static CatalogCaller Caller() => CatalogVisibilityTestFactory.Caller(Wp0.User(UserSid, Tenant.Value));
+    private static CatalogCaller Caller() => CatalogVisibilityTestFactory.Caller(Wp0.User(UserSid));
 
     private static TableMetadata[] Tables(int count) =>
         [.. Enumerable.Range(0, count).Select(i => Wp0.Table("sales", $"t{i}", "d", ["id"]))];
@@ -72,7 +71,7 @@ public sealed class CatalogContainerVisibilityBoundsTests
     {
         var domains = new FakeContainerDomainRepository();
         using var epochs = new GovernanceEpochProvider(domains, Options_(60));
-        domains.Add(Tenant, "closed", CatalogVisibilityMode.OnRequest);
+        domains.Add("closed", CatalogVisibilityMode.OnRequest);
         using var provider = new ContainerVisibilitySnapshotProvider(
             domains, new FakeCatalogGrantRepository(), new FakeConsentRepository(), new FakeGovernanceCapabilities(false), epochs);
         var protection = new CountingProtection(new ContainerRef(ContainerKind.Domain, Guid.NewGuid()));
@@ -91,7 +90,7 @@ public sealed class CatalogContainerVisibilityBoundsTests
     {
         var domains = new FakeContainerDomainRepository();
         using var epochs = new GovernanceEpochProvider(domains, Options_(60));
-        var open = domains.Add(Tenant, "open", CatalogVisibilityMode.Open);
+        var open = domains.Add("open", CatalogVisibilityMode.Open);
         using var provider = new ContainerVisibilitySnapshotProvider(
             domains, new FakeCatalogGrantRepository(), new FakeConsentRepository(), new FakeGovernanceCapabilities(false), epochs);
         var protection = new CountingProtection(new ContainerRef(ContainerKind.Domain, open.Id));
@@ -114,7 +113,7 @@ public sealed class CatalogContainerVisibilityBoundsTests
         using var epochs = new GovernanceEpochProvider(domains, Options_(60));
         for (var i = 0; i < 3; i++)
         {
-            domains.Add(Tenant, $"d{i}", CatalogVisibilityMode.Open);
+            domains.Add($"d{i}", CatalogVisibilityMode.Open);
         }
 
         var logger = new ListLogger<ContainerVisibilitySnapshotProvider>();
@@ -123,7 +122,7 @@ public sealed class CatalogContainerVisibilityBoundsTests
             accessPolicy: Microsoft.Extensions.Options.Options.Create(new AccessPolicyOptions { MaxPageSize = 2 }),
             logger: logger);
 
-        var snapshot = await provider.GetAsync(Tenant, Wp0.User(UserSid, Tenant.Value));
+        var snapshot = await provider.GetAsync(Wp0.User(UserSid));
 
         snapshot.Containers.Count.ShouldBe(2);
         logger.Levels.ShouldContain(LogLevel.Warning);
@@ -137,7 +136,7 @@ public sealed class CatalogContainerVisibilityBoundsTests
         var consents = new FakeConsentRepository();
         for (var i = 0; i < 4; i++)
         {
-            await consents.CreateConsentAsync(Wp0.Allow(new TableIdentifier("sales", "dbo", $"g{i}"), UserSid, Tenant, "id"));
+            await consents.CreateConsentAsync(Wp0.Allow(new TableIdentifier("sales", "dbo", $"g{i}"), UserSid, "id"));
         }
 
         var logger = new ListLogger<ContainerVisibilitySnapshotProvider>();
@@ -146,7 +145,7 @@ public sealed class CatalogContainerVisibilityBoundsTests
             accessPolicy: Microsoft.Extensions.Options.Options.Create(new AccessPolicyOptions { MaxTablesPerAssignment = 2 }),
             logger: logger);
 
-        var snapshot = await provider.GetAsync(Tenant, Wp0.User(UserSid, Tenant.Value));
+        var snapshot = await provider.GetAsync(Wp0.User(UserSid));
 
         snapshot.DataGrantedTables.Count.ShouldBe(2);
         logger.Levels.ShouldContain(LogLevel.Warning);

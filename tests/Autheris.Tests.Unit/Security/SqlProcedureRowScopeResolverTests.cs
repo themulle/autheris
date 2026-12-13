@@ -54,7 +54,7 @@ public sealed class SqlProcedureRowScopeResolverTests
     private static TableAccessDecision Decision(TableMetadata table, string? filter) =>
         TableAccessDecision.Allowed(table.Identifier, new Dictionary<string, ColumnAccessLevel>(), rowFilterSql: filter, hasUnconstrainedColumnAllow: true);
 
-    private static readonly ProcedureSecurityContext Caller = new("tenant-a", "S-1-5-21-1", null);
+    private static readonly ProcedureSecurityContext Caller = new("S-1-5-21-1", null);
 
     [Fact]
     public async Task CatalogDialectDifferentFromConnection_IsRejected()

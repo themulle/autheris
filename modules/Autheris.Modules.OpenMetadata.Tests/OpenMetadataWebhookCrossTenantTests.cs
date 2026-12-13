@@ -40,7 +40,6 @@ public sealed class OpenMetadataWebhookCrossTenantTests
         var existingMeta = new TableMetadata
         {
             Identifier = existingId,
-            OwnerTenantId = "tenant-b",
             Table = new Table
             {
                 SourceName = "shared_domain",
@@ -106,7 +105,6 @@ public sealed class OpenMetadataWebhookCrossTenantTests
         var existingMeta = new TableMetadata
         {
             Identifier = existingId,
-            OwnerTenantId = "tenant-a",
             Table = new Table
             {
                 SourceName = "shared_domain",
@@ -165,7 +163,6 @@ public sealed class OpenMetadataWebhookCrossTenantTests
         var existingMeta = new TableMetadata
         {
             Identifier = existingId,
-            OwnerTenantId = "acme",
             Table = new Table
             {
                 SourceName = "shared_domain",
@@ -218,12 +215,10 @@ public sealed class OpenMetadataWebhookCrossTenantTests
     public void SyncConsentKey_PreservesCaseDistinctionForOpaqueGranteeSids()
     {
         var table = new TableIdentifier("sales", "public", "orders");
-        var tenant = new TenantId("Acme");
 
         var upperOpaque = OpenMetadataSyncService.SyncConsentKey.From(new Consent
         {
             Id = Guid.NewGuid(),
-            TenantId = tenant,
             TableIdentifier = table,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("opaque-User-AbC"),
@@ -235,7 +230,6 @@ public sealed class OpenMetadataWebhookCrossTenantTests
         var lowerOpaque = OpenMetadataSyncService.SyncConsentKey.From(new Consent
         {
             Id = Guid.NewGuid(),
-            TenantId = tenant,
             TableIdentifier = table,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("opaque-user-abc"),

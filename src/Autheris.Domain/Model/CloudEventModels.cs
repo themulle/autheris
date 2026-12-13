@@ -14,7 +14,6 @@ public sealed record CloudEventEnvelope(
     [property: JsonPropertyName("type")] string Type,
     [property: JsonPropertyName("time")] DateTimeOffset Time,
     [property: JsonPropertyName("datacontenttype")] string DataContentType,
-    [property: JsonPropertyName("tenantid")] string? TenantId,
     [property: JsonPropertyName("data")] object? Data,
     [property: JsonPropertyName("subject")] string? Subject = null
 );
@@ -24,7 +23,6 @@ public sealed record CloudEventEnvelope(
 /// </summary>
 public sealed record CloudEventWebhookSubscription(
     string Id,
-    string TenantId,
     string TargetUrl,
     string FilterTable,
     IReadOnlyList<CdcOperation> FilterOperations,

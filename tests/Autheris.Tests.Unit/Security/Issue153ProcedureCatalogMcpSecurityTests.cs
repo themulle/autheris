@@ -85,7 +85,7 @@ public sealed class Issue153ProcedureCatalogMcpSecurityTests
         return new RegisteredProcedure(def, state, validation, DateTimeOffset.UtcNow, null);
     }
 
-    private static ClaimsPrincipal CreatePrincipal(string userSid = "S-1-USER", string tenant = TenantA, bool isReadOnly = false)
+    private static ClaimsPrincipal CreatePrincipal(string userSid = "S-1-USER", bool isReadOnly = false)
     {
         var identity = new ClaimsIdentity(
             [
@@ -105,11 +105,10 @@ public sealed class Issue153ProcedureCatalogMcpSecurityTests
         return new ClaimsPrincipal(identity);
     }
 
-    private static McpSessionContext CreateSession(string userSid = "S-1-USER", string tenant = TenantA, bool isReadOnly = false) =>
+    private static McpSessionContext CreateSession(string userSid = "S-1-USER", bool isReadOnly = false) =>
         new(
             SessionId: "session-153",
             ServicePrincipalId: userSid,
-            TenantId: tenant,
             CreatedAt: DateTimeOffset.UtcNow,
             LastActiveAt: DateTimeOffset.UtcNow,
             UserSid: userSid,
@@ -179,7 +178,7 @@ public sealed class Issue153ProcedureCatalogMcpSecurityTests
         // SEC-GOV153-01: An unconsented/invisible procedure and an unknown procedure must answer with identical 404 parity.
         var procUnconsented = CreateProcedure("ProcUnconsented");
         var procRegistry = CreateRegistry(procUnconsented);
-        var procService = new StubProcedureExecutionService(isVisible: (_, _, _) => false);
+        var procService = new StubProcedureExecutionService(isVisible: (_, _) => false);
         var catalog = CreateCatalog(procRegistry: procRegistry, procService: procService);
 
         var executor = new GatewayMcpQueryExecutor(
@@ -215,7 +214,7 @@ public sealed class Issue153ProcedureCatalogMcpSecurityTests
         var procDenied = CreateProcedure("ProcDenied");
         var procRegistry = CreateRegistry(procVisible, procDenied);
         var procService = new StubProcedureExecutionService(
-            isVisible: (p, _, _) => string.Equals(p.Definition.Name, "ProcVisible", StringComparison.Ordinal));
+            isVisible: (p, _) => string.Equals(p.Definition.Name, "ProcVisible", StringComparison.Ordinal));
         var visibility = new StubCatalogVisibilityService(tableOrder);
         var catalog = CreateCatalog(metaRepo, procRegistry: procRegistry, procService: procService, visibilityService: visibility);
 
@@ -240,7 +239,7 @@ public sealed class Issue153ProcedureCatalogMcpSecurityTests
             visibilityService: visibility,
             procedureCatalog: new ProcedureCatalog(procRegistry, procService));
 
-        var reqContext = Autheris.Domain.Model.RequestContext.FromCaller(new CallerSecurityContext(new Sid("S-1-USER"), [], ["DataAnalyst"], new TenantId(TenantA), false, false));
+        var reqContext = Autheris.Domain.Model.RequestContext.FromCaller(new CallerSecurityContext(new Sid("S-1-USER"), [], ["DataAnalyst"], false));
         reqContext = reqContext with { User = user };
 
         var searchDetailed = await discoveryService.SearchCatalogDetailedAsync(
@@ -263,13 +262,12 @@ public sealed class Issue153ProcedureCatalogMcpSecurityTests
         var metaRepo = new InMemoryTableMetadataRepository(tableCustomers);
         var proc = CreateProcedure("GetCustomerProfile", resultTable: "sales.dbo.customers");
         var procRegistry = CreateRegistry(proc);
-        var procService = new StubProcedureExecutionService(isVisible: (_, _, _) => true);
+        var procService = new StubProcedureExecutionService(isVisible: (_, _) => true);
 
         // Active consent: id=Clear, email=Mask (ssn is not granted -> Denied)
         var consentRepo = new InMemoryConsentRepository(new Consent
         {
             TableIdentifier = CustomersTableId,
-            TenantId = new TenantId(TenantA),
             Effect = ConsentEffect.Allow,
             GranteeSid = new Sid("S-1-USER"),
             ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
@@ -318,7 +316,7 @@ public sealed class Issue153ProcedureCatalogMcpSecurityTests
         var writeProc = CreateProcedure("ProcWrite", mode: ProcedureMode.Write);
         var procRegistry = CreateRegistry(readProc, writeProc);
         var procService = new StubProcedureExecutionService(
-            isVisible: (_, _, _) => true,
+            isVisible: (_, _) => true,
             execute: name => name == "ProcRead"
                 ? new GovernedProcedureResult(["id"], [new Dictionary<string, object?> { ["id"] = 100 }], 1, false, 10)
                 : throw new InvalidOperationException("Unexpected execution"));
@@ -361,7 +359,7 @@ public sealed class Issue153ProcedureCatalogMcpSecurityTests
             .Select(i => (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?> { ["id"] = i })
             .ToList();
         var procService = new StubProcedureExecutionService(
-            isVisible: (_, _, _) => true,
+            isVisible: (_, _) => true,
             execute: _ => new GovernedProcedureResult(["id"], rows, rowCount, false, 1, hasMaskedValues));
         var handler = CreateHandler(procRegistry, procService);
         var tool = McpDatasetTools.Definitions().First(t => t.Name == McpDatasetTools.CallProcedure);
@@ -386,7 +384,7 @@ public sealed class Issue153ProcedureCatalogMcpSecurityTests
             .ToList();
 
         var procService = new StubProcedureExecutionService(
-            isVisible: (_, _, _) => true,
+            isVisible: (_, _) => true,
             execute: _ => new GovernedProcedureResult(["id"], rows120, 120, false, 15));
 
         var handler = CreateHandler(procRegistry, procService);
@@ -416,7 +414,7 @@ public sealed class Issue153ProcedureCatalogMcpSecurityTests
         var procRegistry = CreateRegistry(procUnconsented);
         // the executor's own visibility stage answers a hidden procedure like an unknown one
         var procService = new StubProcedureExecutionService(
-            isVisible: (_, _, _) => false,
+            isVisible: (_, _) => false,
             execute: _ => throw new KeyNotFoundException("Procedure endpoint not found."));
 
         var handler = CreateHandler(procRegistry, procService);
@@ -474,12 +472,12 @@ public sealed class Issue153ProcedureCatalogMcpSecurityTests
         var procTenantA = CreateProcedure("ProcTenantA");
         var procRegistry = CreateRegistry(procTenantA);
         var procService = new StubProcedureExecutionService(
-            isVisible: (_, _, t) => t.Value == TenantA,
+            isVisible: (_, _) => t.Value == TenantA,
             execute: _ => throw new KeyNotFoundException("Procedure endpoint not found."));
         var visibility = new StubCatalogVisibilityService();
         var catalog = CreateCatalog(procRegistry: procRegistry, procService: procService, visibilityService: visibility);
 
-        var callerTenantB = CreatePrincipal(tenant: TenantB);
+        var callerTenantB = CreatePrincipal();
 
         // 1. Omitted from list_datasets for Tenant B
         var listTenantB = await catalog.ListDatasetsAsync(callerTenantB);
@@ -494,7 +492,7 @@ public sealed class Issue153ProcedureCatalogMcpSecurityTests
         var handler = CreateHandler(procRegistry, procService);
 
         var tool = McpDatasetTools.Definitions().First(t => t.Name == McpDatasetTools.CallProcedure);
-        var sessionTenantB = CreateSession(tenant: TenantB);
+        var sessionTenantB = CreateSession();
 
         var execResult = await handler.ExecuteToolAsync(
             tool,
@@ -513,13 +511,12 @@ public sealed class Issue153ProcedureCatalogMcpSecurityTests
             string name,
             IReadOnlyDictionary<string, object?>? rawInputs,
             ClaimsPrincipal user,
-            TenantId tenantId,
             CancellationToken ct = default)
             => execute is not null
                 ? Task.FromResult(execute(name))
                 : Task.FromResult(new GovernedProcedureResult([], [], 0, false, 0));
 
-        public Task<bool> IsVisibleAsync(RegisteredProcedure procedure, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default)
+        public Task<bool> IsVisibleAsync(RegisteredProcedure procedure, ClaimsPrincipal user, CancellationToken ct = default)
             => Task.FromResult(isVisible?.Invoke(procedure, user, tenantId) ?? false);
     }
 
@@ -541,7 +538,7 @@ public sealed class Issue153ProcedureCatalogMcpSecurityTests
     private static async Task<string> CallProcedureWith(Func<string, GovernedProcedureResult> execute)
     {
         var procRegistry = CreateRegistry(CreateProcedure("ProcRead", mode: ProcedureMode.Read));
-        var handler = CreateHandler(procRegistry, new StubProcedureExecutionService(isVisible: (_, _, _) => true, execute: execute));
+        var handler = CreateHandler(procRegistry, new StubProcedureExecutionService(isVisible: (_, _) => true, execute: execute));
         var tool = McpDatasetTools.Definitions().First(t => t.Name == McpDatasetTools.CallProcedure);
         return await handler.ExecuteToolAsync(tool, JsonSerializer.Serialize(new { procedure_name = "ProcRead" }), CreateSession());
     }

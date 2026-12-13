@@ -23,7 +23,6 @@ using Xunit;
 /// </summary>
 public sealed class VirtualFilterAdministrationServiceTests : IDisposable
 {
-    private static readonly TenantId Tenant = new("tenant_lwe");
     private static readonly VirtualFilterActor Admin = new(
         new Sid("S-1-5-21-ADMIN"),
         IsSync: false,
@@ -56,7 +55,7 @@ public sealed class VirtualFilterAdministrationServiceTests : IDisposable
     /// <summary>The store wrote the entry in the transaction of the change (never through the separate audit repository).</summary>
     private async Task AuditedAsync(string eventType)
     {
-        (await _repository.GetAuditLogEntriesAsync(500, Tenant)).ShouldContain(e => e.EventType == eventType);
+        (await _repository.GetAuditLogEntriesAsync(500)).ShouldContain(e => e.EventType == eventType);
         await _audit.DidNotReceive().RecordAuditEventAsync(Arg.Is<AuditLogEntry>(e => e.EventType == eventType), Arg.Any<CancellationToken>());
     }
 
@@ -82,7 +81,7 @@ public sealed class VirtualFilterAdministrationServiceTests : IDisposable
 
         await _service.SaveFilterAsync(changed, Admin);
 
-        (await _repository.GetAuditLogEntriesAsync(500, Tenant)).ShouldContain(e =>
+        (await _repository.GetAuditLogEntriesAsync(500)).ShouldContain(e =>
             e.EventType == "VIRTUAL_FILTER_UPDATED" &&
             e.DetailsJson.Contains(original.ComputeDefinitionHash()) &&
             e.DetailsJson.Contains(changed.ComputeDefinitionHash()));
@@ -94,7 +93,7 @@ public sealed class VirtualFilterAdministrationServiceTests : IDisposable
     {
         await _service.SaveFilterAsync(Autheris.Tests.Unit.VirtualFilters.VirtualFilterTestData.DavidFilter("only_filter"), Admin);
 
-        await _service.DeleteFilterAsync(Tenant, "only_filter", Admin);
+        await _service.DeleteFilterAsync("only_filter", Admin);
 
         (await _repository.LoadSnapshotAsync()).Filters.ShouldBeEmpty();
         await AuditedAsync("VIRTUAL_FILTER_DELETED");
@@ -109,7 +108,6 @@ public sealed class VirtualFilterAdministrationServiceTests : IDisposable
         await _service.SaveFilterAsync(Autheris.Tests.Unit.VirtualFilters.VirtualFilterTestData.DavidFilter("bump"), Admin);
         var entry = new AuditLogEntry
         {
-            TenantId = Tenant,
             EventType = "VIRTUAL_FILTER_DELETED_STALE",
             ActorSid = Admin.Sid,
             TargetTable = "virtual_filter:conflict_filter",
@@ -126,7 +124,7 @@ public sealed class VirtualFilterAdministrationServiceTests : IDisposable
         }));
 
         (await _repository.LoadSnapshotAsync()).Filters.ShouldContain(f => f.Name == "conflict_filter");
-        (await _repository.GetAuditLogEntriesAsync(500, Tenant)).ShouldNotContain(e => e.EventType == "VIRTUAL_FILTER_DELETED_STALE");
+        (await _repository.GetAuditLogEntriesAsync(500)).ShouldNotContain(e => e.EventType == "VIRTUAL_FILTER_DELETED_STALE");
     }
 
     [Fact]
@@ -145,7 +143,7 @@ public sealed class VirtualFilterAdministrationServiceTests : IDisposable
     [Fact]
     public async Task Profile_BindingAFilterOfAnotherTenant_IsRejected()
     {
-        await _service.SaveFilterAsync(Autheris.Tests.Unit.VirtualFilters.VirtualFilterTestData.DavidFilter() with { TenantId = new TenantId("other") }, Admin);
+        await _service.SaveFilterAsync(Autheris.Tests.Unit.VirtualFilters.VirtualFilterTestData.DavidFilter() with { }, Admin);
 
         await Should.ThrowAsync<ArgumentException>(() => _service.SaveProfileAsync(Autheris.Tests.Unit.VirtualFilters.VirtualFilterTestData.DavidProfile(), Admin));
     }
@@ -156,7 +154,7 @@ public sealed class VirtualFilterAdministrationServiceTests : IDisposable
         await _service.SaveFilterAsync(Autheris.Tests.Unit.VirtualFilters.VirtualFilterTestData.DavidFilter(), Admin);
         await _service.SaveProfileAsync(Autheris.Tests.Unit.VirtualFilters.VirtualFilterTestData.DavidProfile(), Admin);
 
-        var ex = await Should.ThrowAsync<VirtualFilterConflictException>(() => _service.DeleteFilterAsync(Tenant, "nicht_ausgelieferte_krane", Admin));
+        var ex = await Should.ThrowAsync<VirtualFilterConflictException>(() => _service.DeleteFilterAsync("nicht_ausgelieferte_krane", Admin));
         ex.Message.ShouldContain("david");
     }
 
@@ -180,7 +178,7 @@ public sealed class VirtualFilterAdministrationServiceTests : IDisposable
 
         await Should.ThrowAsync<ManagedResourceLockedException>(() =>
             _service.SaveFilterAsync(Autheris.Tests.Unit.VirtualFilters.VirtualFilterTestData.DavidFilter() with { ValidToColumn = "crane.date_of_delivery" }, Admin));
-        await Should.ThrowAsync<ManagedResourceLockedException>(() => _service.DeleteProfileAsync(Tenant, "david", Admin));
+        await Should.ThrowAsync<ManagedResourceLockedException>(() => _service.DeleteProfileAsync("david", Admin));
         await Should.ThrowAsync<ManagedResourceLockedException>(() =>
             _service.SaveProfileAsync(Autheris.Tests.Unit.VirtualFilters.VirtualFilterTestData.DavidProfile() with { Uncovered = UncoveredPolicy.Skip }, Admin));
     }
@@ -195,7 +193,6 @@ public sealed class VirtualFilterAdministrationServiceTests : IDisposable
     // ------------------------------------------------------------------ sync
 
     private static VirtualFilterSyncRequest Desired(string commit, params object[] items) => new(
-        Tenant,
         new ManagedBy("governance/access", commit),
         items.OfType<VirtualFilter>().ToList(),
         items.OfType<VirtualFilterAccessProfile>().ToList());
@@ -369,7 +366,6 @@ public sealed class VirtualFilterAdministrationServiceTests : IDisposable
         var filter = Autheris.Tests.Unit.VirtualFilters.VirtualFilterTestData.DavidFilter("filter_1");
         var profiles = Enumerable.Range(1, 3).Select(i => new VirtualFilterAccessProfile
         {
-            TenantId = Tenant,
             Name = $"profile_{i}",
             GranteeSid = new Sid($"S-1-5-21-USER{i}"),
             Scope = "lwetem_prod.*.*",
@@ -390,7 +386,6 @@ public sealed class VirtualFilterAdministrationServiceTests : IDisposable
 
     private static VirtualFilter SqlFilter(string sql) => new()
     {
-        TenantId = Tenant,
         Name = "letzter_tag",
         Source = "lwetem_prod",
         Sql = sql

@@ -107,7 +107,7 @@ public sealed class ConsentRequestWriteRulesIntegrationTests : IClassFixture<Con
             });
         }
 
-        await OpenDomainSeeder.AssignToOpenDomainAsync(_fixture.Services, TestTenants.Default, tableIdentifier);
+        await OpenDomainSeeder.AssignToOpenDomainAsync(_fixture.Services, tableIdentifier);
 
         var insertRuleId = Guid.NewGuid();
         var updateRuleId = Guid.NewGuid();

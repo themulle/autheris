@@ -17,7 +17,6 @@ namespace Autheris.Tests.Integration.Governance;
 [Trait("Category", "Security")]
 public sealed class ConsentAuditAnchorAckTests : IDisposable
 {
-    private static readonly TenantId Tenant = new("tenant-a");
     private static readonly Sid Admin = new("S-1-5-21-ADMIN");
 
     private readonly SwitchableAnchorStore _anchors = new();
@@ -63,7 +62,7 @@ public sealed class ConsentAuditAnchorAckTests : IDisposable
 
     private Consent UserConsent(string sid) => new()
     {
-        TableId = _tableId, TableIdentifier = _table, TenantId = Tenant, GranteeType = GranteeType.User, GranteeSid = new Sid(sid),
+        TableId = _tableId, TableIdentifier = _table, GranteeType = GranteeType.User, GranteeSid = new Sid(sid),
         ValidFrom = DateTimeOffset.UtcNow.AddDays(-1), ValidTo = DateTimeOffset.UtcNow.AddDays(30), CreatedBySid = Admin
     };
 
@@ -88,7 +87,7 @@ public sealed class ConsentAuditAnchorAckTests : IDisposable
 
         // the chain stays linear and re-anchors once the store is back
         _anchors.FailSave = false;
-        await _repo.RecordAuditEventAsync(new AuditLogEntry { TenantId = Tenant, EventType = AuditEventTypes.AuditConfigChanged, ActorSid = Admin, TargetTable = "x", Decision = "ALLOW", TraceId = "t" });
+        await _repo.RecordAuditEventAsync(new AuditLogEntry { EventType = AuditEventTypes.AuditConfigChanged, ActorSid = Admin, TargetTable = "x", Decision = "ALLOW", TraceId = "t" });
         (await _repo.VerifyAuditHashChainAsync()).ShouldBeTrue();
     }
 
@@ -111,12 +110,12 @@ public sealed class ConsentAuditAnchorAckTests : IDisposable
         var old = await _repo.CreateConsentAsync(UserConsent("S-1-5-21-Alice"));
         AuditLogEntry Applied(string reason) => new()
         {
-            TenantId = Tenant, EventType = "GITOPS_CONSENT_APPLY", ActorSid = Admin, TargetTable = _table.ToString(), Decision = "APPLIED", TraceId = reason
+EventType = "GITOPS_CONSENT_APPLY", ActorSid = Admin, TargetTable = _table.ToString(), Decision = "APPLIED", TraceId = reason
         };
         var duplicate = UserConsent("S-1-5-21-Bob");
         var clash = new Consent
         {
-            Id = old.Id, TableId = _tableId, TableIdentifier = _table, TenantId = Tenant, GranteeType = GranteeType.User, GranteeSid = new Sid("S-1-5-21-Bob"),
+            Id = old.Id, TableId = _tableId, TableIdentifier = _table, GranteeType = GranteeType.User, GranteeSid = new Sid("S-1-5-21-Bob"),
             ValidFrom = DateTimeOffset.UtcNow.AddDays(-1), ValidTo = DateTimeOffset.UtcNow.AddDays(5), CreatedBySid = Admin
         };
 

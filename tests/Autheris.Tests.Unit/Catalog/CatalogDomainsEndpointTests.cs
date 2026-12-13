@@ -24,7 +24,7 @@ public sealed class CatalogDomainsEndpointTests
         var repo = new FakeDiscoveryTableRepository();
         repo.Tables.Add(DiscoveryTestBuilder.MakeTable("sales", "orders", schema: "dbo"));
         repo.Tables.Add(DiscoveryTestBuilder.MakeTable("sales", "refunds", schema: "analytics"));
-        var hiddenForeign = DiscoveryTestBuilder.MakeTable("foreign", "secret", ownerTenantId: "tenant-b");
+        var hiddenForeign = DiscoveryTestBuilder.MakeTable("foreign", "secret");
         var options = Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() });
         var catalogService = new CatalogDiscoveryService(
             repo,
@@ -33,8 +33,8 @@ public sealed class CatalogDomainsEndpointTests
             visibilityService: new FakeCatalogVisibilityService([repo.Tables[0], repo.Tables[1]], [repo.Tables[0], repo.Tables[1], hiddenForeign]),
             discoveryService: null);
 
-        var principal = DiscoveryTestBuilder.User("S-1", "tenant-a");
-        var requestContext = new RequestContext(new TenantId("tenant-a"), new Sid("S-1"), User: principal);
+        var principal = DiscoveryTestBuilder.User("S-1");
+        var requestContext = new RequestContext(new Sid("S-1"), User: principal);
 
         var facets = await catalogService.ListFacetsAsync(requestContext);
 

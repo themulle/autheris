@@ -197,7 +197,6 @@ public sealed class DatasetSizeClassTests
             new Consent
             {
                 TableIdentifier = visibleId,
-                TenantId = new TenantId("tenant-a"),
                 Effect = ConsentEffect.Allow,
                 GranteeSid = new Sid("S-1-USER"),
                 ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
@@ -239,7 +238,7 @@ public sealed class DatasetSizeClassTests
             Options.Create(options),
             visibility);
 
-        var context = new RequestContext(new TenantId("tenant-a"), new Sid("S-1-USER"), User: user);
+        var context = new RequestContext(new Sid("S-1-USER"), User: user);
         var detail = await discoveryService.GetDatasetDetailAsync(invisibleId, context);
         detail.ShouldBeNull();
     }
@@ -281,7 +280,7 @@ public sealed class DatasetSizeClassTests
             visibilityService: visibility,
             switches: ReadPathSwitches.From(options));
 
-        var user = Wp0.User("S-GOV", null, ["GovernanceAdmin"]);
+        var user = Wp0.User("S-GOV", ["GovernanceAdmin"]);
 
         var list = await mcpCatalog.ListDatasetsAsync(user, null, null);
         list.Datasets.ShouldHaveSingleItem().Size?.SizeClass.ShouldBe("medium");

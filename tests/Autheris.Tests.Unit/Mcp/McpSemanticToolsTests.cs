@@ -34,7 +34,7 @@ public sealed class McpSemanticToolsTests
     {
         var single = Microsoft.Extensions.Options.Options.Create(new Autheris.Domain.Options.GatewayOptions { Tenancy = new Autheris.Domain.Options.TenancyOptions { DefaultTenantId = "default-tenant" } });
         var catalog = new InMemorySemanticCatalog(single);
-        var tenancy = new SemanticTenancy(Autheris.Tests.Common.TenancyShape.Single.Owner());
+        var tenancy = new SemanticTenancy();
         var admin = AdminPrincipal();
         var manifest = new DbtSemanticManifest(
             SemanticModels: new List<DbtSemanticModel>(),
@@ -52,7 +52,7 @@ public sealed class McpSemanticToolsTests
                     Meta: new Dictionary<string, string> { ["unit"] = "EUR" }
                 )
             });
-        await catalog.RegisterManifestAsync(manifest, Autheris.Tests.Common.TestTenants.Default);
+        await catalog.RegisterManifestAsync(manifest);
 
         // 1. List metrics
         var listJson = await McpSemanticTools.ExecuteListMetricsAsync(catalog, admin, tenancy, null);
@@ -71,7 +71,7 @@ public sealed class McpSemanticToolsTests
         notFoundJson.ShouldContain("not found");
     }
 
-    private static ClaimsPrincipal Analyst(string tenant) =>
+    private static ClaimsPrincipal Analyst() =>
         new(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, "S-1-5-21-" + tenant),
@@ -95,18 +95,18 @@ public sealed class McpSemanticToolsTests
     public async Task McpListMetrics_TenantScoped()
     {
         var catalog = new InMemorySemanticCatalog();
-        var tenancy = new SemanticTenancy(Autheris.Tests.Common.TenancyShape.Multi.Owner());
-        await catalog.RegisterManifestAsync(new DbtSemanticManifest([InternalModel()], [MetricWithFilter("a_metric")], "1.0"), new Autheris.Domain.Common.TenantId("tenant-a"));
-        await catalog.RegisterManifestAsync(new DbtSemanticManifest([InternalModel()], [MetricWithFilter("b_metric")], "1.0"), new Autheris.Domain.Common.TenantId("tenant-b"));
+        var tenancy = new SemanticTenancy();
+        await catalog.RegisterManifestAsync(new DbtSemanticManifest([InternalModel()], [MetricWithFilter("a_metric")], "1.0"));
+        await catalog.RegisterManifestAsync(new DbtSemanticManifest([InternalModel()], [MetricWithFilter("b_metric")], "1.0"));
 
-        var listA = await McpSemanticTools.ExecuteListMetricsAsync(catalog, Analyst("tenant-a"), tenancy, null, AllDiscoverable);
-        var listB = await McpSemanticTools.ExecuteListMetricsAsync(catalog, Analyst("tenant-b"), tenancy, null, AllDiscoverable);
+        var listA = await McpSemanticTools.ExecuteListMetricsAsync(catalog, Analyst(), tenancy, null, AllDiscoverable);
+        var listB = await McpSemanticTools.ExecuteListMetricsAsync(catalog, Analyst(), tenancy, null, AllDiscoverable);
 
         listA.ShouldContain("a_metric");
         listA.ShouldNotContain("b_metric");
         listB.ShouldContain("b_metric");
         listB.ShouldNotContain("a_metric");
-        var describeForeign = await McpSemanticTools.ExecuteDescribeMetricAsync(catalog, Analyst("tenant-a"), tenancy, """{ "metric": "b_metric" }""", AllDiscoverable);
+        var describeForeign = await McpSemanticTools.ExecuteDescribeMetricAsync(catalog, Analyst(), tenancy, """{ "metric": "b_metric" }""", AllDiscoverable);
         describeForeign.ShouldContain("not found");
     }
 
@@ -115,11 +115,11 @@ public sealed class McpSemanticToolsTests
     public async Task McpListMetrics_NoSid_IsEmpty_InBothModes()
     {
         var catalog = new InMemorySemanticCatalog();
-        await catalog.RegisterManifestAsync(new DbtSemanticManifest([InternalModel()], [MetricWithFilter("a_metric")], "1.0"), new Autheris.Domain.Common.TenantId("tenant-a"));
+        await catalog.RegisterManifestAsync(new DbtSemanticManifest([InternalModel()], [MetricWithFilter("a_metric")], "1.0"));
         var noSid = new ClaimsPrincipal(new ClaimsIdentity([new Claim("tenant_id", "tenant-a"), new Claim(ClaimTypes.Name, "x")], "TestAuth"));
 
-        (await McpSemanticTools.ExecuteListMetricsAsync(catalog, noSid, new SemanticTenancy(Autheris.Tests.Common.TenancyShape.Multi.Owner()), null, AllDiscoverable)).ShouldNotContain("a_metric");
-        (await McpSemanticTools.ExecuteListMetricsAsync(catalog, noSid, new SemanticTenancy(Autheris.Tests.Common.TenancyShape.Single.Owner()), null, AllDiscoverable)).ShouldNotContain("a_metric");
+        (await McpSemanticTools.ExecuteListMetricsAsync(catalog, noSid, new SemanticTenancy(), null, AllDiscoverable)).ShouldNotContain("a_metric");
+        (await McpSemanticTools.ExecuteListMetricsAsync(catalog, noSid, new SemanticTenancy(), null, AllDiscoverable)).ShouldNotContain("a_metric");
     }
 
     [Fact]
@@ -127,11 +127,11 @@ public sealed class McpSemanticToolsTests
     public async Task McpDescribeMetric_NonAdmin_NoFilterTemplate()
     {
         var catalog = new InMemorySemanticCatalog();
-        var tenancy = new SemanticTenancy(Autheris.Tests.Common.TenancyShape.Multi.Owner());
-        await catalog.RegisterManifestAsync(new DbtSemanticManifest([InternalModel()], [MetricWithFilter("a_metric")], "1.0"), new Autheris.Domain.Common.TenantId("tenant-a"));
+        var tenancy = new SemanticTenancy();
+        await catalog.RegisterManifestAsync(new DbtSemanticManifest([InternalModel()], [MetricWithFilter("a_metric")], "1.0"));
 
-        var analystList = await McpSemanticTools.ExecuteListMetricsAsync(catalog, Analyst("tenant-a"), tenancy, null, AllDiscoverable);
-        var analystDescribe = await McpSemanticTools.ExecuteDescribeMetricAsync(catalog, Analyst("tenant-a"), tenancy, """{ "metric": "a_metric" }""", AllDiscoverable);
+        var analystList = await McpSemanticTools.ExecuteListMetricsAsync(catalog, Analyst(), tenancy, null, AllDiscoverable);
+        var analystDescribe = await McpSemanticTools.ExecuteDescribeMetricAsync(catalog, Analyst(), tenancy, """{ "metric": "a_metric" }""", AllDiscoverable);
         var admin = new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ADMIN"), new Claim(ClaimTypes.Name, "admin"),
@@ -156,27 +156,26 @@ public sealed class McpSemanticToolsTests
         var open = MetricWithFilter("open_metric") with { Measures = ["open_m"], Meta = new Dictionary<string, string> { ["model"] = "open_model" } };
         var secret = MetricWithFilter("secret_metric") with { Measures = ["secret_m"], Meta = new Dictionary<string, string> { ["model"] = "secret_model" }, Label = "Secret label" };
         await catalog.RegisterManifestAsync(
-            new DbtSemanticManifest([InternalModel("open_model", "open_m"), InternalModel("secret_model", "secret_m")], [open, secret], "1.0"),
-            new Autheris.Domain.Common.TenantId("tenant-a"));
+            new DbtSemanticManifest([InternalModel("open_model", "open_m"), InternalModel("secret_model", "secret_m")], [open, secret], "1.0"));
         return catalog;
     }
 
     private static Autheris.Tests.Unit.TestDoubles.DiscoverableObjectsDiscoveryService HidingSecretModel() =>
         new(id => !string.Equals(id.TableName, "secret_model", System.StringComparison.Ordinal));
 
-    private static Autheris.Application.Catalog.Semantic.SemanticMetricDiscoverability.DiscoverableFilter Filter(Autheris.Tests.Unit.TestDoubles.DiscoverableObjectsDiscoveryService discovery, string tenant) =>
+    private static Autheris.Application.Catalog.Semantic.SemanticMetricDiscoverability.DiscoverableFilter Filter(Autheris.Tests.Unit.TestDoubles.DiscoverableObjectsDiscoveryService discovery) =>
         (candidates, ct) => discovery.FilterDiscoverableAsync(
-            candidates, new Autheris.Application.Catalog.Interfaces.CatalogCaller(Analyst(tenant), new Autheris.Domain.Common.TenantId(tenant), Autheris.Application.Catalog.Interfaces.CatalogChannel.Mcp), ct);
+            candidates, new Autheris.Application.Catalog.Interfaces.CatalogCaller(Analyst(), Autheris.Application.Catalog.Interfaces.CatalogChannel.Mcp), ct);
 
     [Fact]
     [Trait("Category", "Security")]
     public async Task ListMetrics_HiddenModel_IsAbsent()
     {
         var catalog = await TwoModelCatalogAsync();
-        var tenancy = new SemanticTenancy(Autheris.Tests.Common.TenancyShape.Multi.Owner());
+        var tenancy = new SemanticTenancy();
         var discovery = HidingSecretModel();
 
-        var json = await McpSemanticTools.ExecuteListMetricsAsync(catalog, Analyst("tenant-a"), tenancy, null, Filter(discovery, "tenant-a"));
+        var json = await McpSemanticTools.ExecuteListMetricsAsync(catalog, Analyst(), tenancy, null, Filter(discovery));
 
         json.ShouldContain("open_metric");
         json.ShouldNotContain("secret_metric");
@@ -190,12 +189,12 @@ public sealed class McpSemanticToolsTests
     public async Task DescribeMetric_HiddenModel_AnswersLikeUnknown()
     {
         var catalog = await TwoModelCatalogAsync();
-        var tenancy = new SemanticTenancy(Autheris.Tests.Common.TenancyShape.Multi.Owner());
-        var filter = Filter(HidingSecretModel(), "tenant-a");
+        var tenancy = new SemanticTenancy();
+        var filter = Filter(HidingSecretModel());
 
-        var hidden = await McpSemanticTools.ExecuteDescribeMetricAsync(catalog, Analyst("tenant-a"), tenancy, """{ "metric": "secret_metric" }""", filter);
-        var unknown = await McpSemanticTools.ExecuteDescribeMetricAsync(catalog, Analyst("tenant-a"), tenancy, """{ "metric": "secret_metric" }""".Replace("secret_metric", "no_such_metric"), filter);
-        var open = await McpSemanticTools.ExecuteDescribeMetricAsync(catalog, Analyst("tenant-a"), tenancy, """{ "metric": "open_metric" }""", filter);
+        var hidden = await McpSemanticTools.ExecuteDescribeMetricAsync(catalog, Analyst(), tenancy, """{ "metric": "secret_metric" }""", filter);
+        var unknown = await McpSemanticTools.ExecuteDescribeMetricAsync(catalog, Analyst(), tenancy, """{ "metric": "secret_metric" }""".Replace("secret_metric", "no_such_metric"), filter);
+        var open = await McpSemanticTools.ExecuteDescribeMetricAsync(catalog, Analyst(), tenancy, """{ "metric": "open_metric" }""", filter);
 
         hidden.ShouldBe(unknown);
         hidden.ShouldContain(McpErrorCodes.MetricNotFound);
@@ -207,12 +206,12 @@ public sealed class McpSemanticToolsTests
     public async Task ListMetrics_WithoutDiscovery_FailsClosed()
     {
         var catalog = await TwoModelCatalogAsync();
-        var tenancy = new SemanticTenancy(Autheris.Tests.Common.TenancyShape.Multi.Owner());
+        var tenancy = new SemanticTenancy();
 
-        var list = await McpSemanticTools.ExecuteListMetricsAsync(catalog, Analyst("tenant-a"), tenancy, null);
-        var describe = await McpSemanticTools.ExecuteDescribeMetricAsync(catalog, Analyst("tenant-a"), tenancy, """{ "metric": "open_metric" }""");
+        var list = await McpSemanticTools.ExecuteListMetricsAsync(catalog, Analyst(), tenancy, null);
+        var describe = await McpSemanticTools.ExecuteDescribeMetricAsync(catalog, Analyst(), tenancy, """{ "metric": "open_metric" }""");
         Autheris.Application.Catalog.Semantic.SemanticMetricDiscoverability.DiscoverableFilter failing = (_, _) => throw new System.InvalidOperationException("discovery down");
-        var failed = await McpSemanticTools.ExecuteListMetricsAsync(catalog, Analyst("tenant-a"), tenancy, null, failing);
+        var failed = await McpSemanticTools.ExecuteListMetricsAsync(catalog, Analyst(), tenancy, null, failing);
 
         list.ShouldNotContain("open_metric");
         failed.ShouldNotContain("open_metric");
@@ -223,13 +222,13 @@ public sealed class McpSemanticToolsTests
     public async Task ListMetrics_ManifestAdministrator_SeesEveryMetric()
     {
         var catalog = await TwoModelCatalogAsync();
-        var tenancy = new SemanticTenancy(Autheris.Tests.Common.TenancyShape.Multi.Owner());
+        var tenancy = new SemanticTenancy();
         var admin = new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ADMIN"), new Claim(ClaimTypes.Role, "GovernanceAdmin"), new Claim("tenant_id", "tenant-a")
         ], "TestAuth"));
 
-        var json = await McpSemanticTools.ExecuteListMetricsAsync(catalog, admin, tenancy, null, Filter(HidingSecretModel(), "tenant-a"));
+        var json = await McpSemanticTools.ExecuteListMetricsAsync(catalog, admin, tenancy, null, Filter(HidingSecretModel()));
 
         json.ShouldContain("secret_metric");
     }

@@ -130,7 +130,6 @@ internal sealed class ProbeEnv
     public DictMaskProvider Masks { get; } = new();
 
     public CompileRequest Request(
-        string tenant = "acme",
         SqlTokenSecurityOptions? guards = null,
         StatementPermissions statements = StatementPermissions.Insert | StatementPermissions.Update | StatementPermissions.Delete | StatementPermissions.Merge,
         int enforcedMaxRows = 0,
@@ -150,8 +149,8 @@ internal sealed class ProbeEnv
         }
     };
 
-    public CompiledSql Compile(string sql, string tenant = "acme") =>
-        Engine.Compile(sql.AsMemory(), Request(tenant).WithTestWritePermit(sql), CancellationToken.None);
+    public CompiledSql Compile(string sql) =>
+        Engine.Compile(sql.AsMemory(), Request().WithTestWritePermit(sql), CancellationToken.None);
 
     /// <summary>The row policy "Region = EU" on orders (a consent-style filter inside one tenant).</summary>
     public void RegionPolicy(string value = "EU")

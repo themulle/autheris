@@ -28,7 +28,7 @@ public class LiteralBindTypeTests
             new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("Code", "nvarchar(10)")), "TenantId", 1)
     }, "dbo");
 
-    private CompiledSql Compile(string sql, InMemoryTableCatalog catalog, TargetSqlDialect dialect = TargetSqlDialect.SqlServer, string tenant = "acme") =>
+    private CompiledSql Compile(string sql, InMemoryTableCatalog catalog, TargetSqlDialect dialect = TargetSqlDialect.SqlServer) =>
         _engine.Compile(sql.AsMemory(), new CompileRequest
         {
             TargetDialect = dialect,
@@ -219,8 +219,8 @@ public class LiteralBindTypeTests
     [Fact]
     public void CacheHit_KeepsTheLiteralColumnTypeAndRebindsTheTenant()
     {
-        var first = Compile("SELECT id FROM orders WHERE region = 'EU'", Catalog("varchar(20)"), tenant: "acme");
-        var hit = Compile("SELECT id FROM orders WHERE region = 'EU'", Catalog("varchar(20)"), tenant: "other");
+        var first = Compile("SELECT id FROM orders WHERE region = 'EU'", Catalog("varchar(20)"));
+        var hit = Compile("SELECT id FROM orders WHERE region = 'EU'", Catalog("varchar(20)"));
         Assert.True(_engine.CompileCache.Stats.Hits >= 1);
         Assert.Equal("varchar(20)", Assert.Single(Literals(hit)).ColumnType);
         _ = first;

@@ -341,7 +341,7 @@ public sealed class ModuleEndpointTests
         return context.Response.StatusCode;
     }
 
-    private static ClaimsPrincipal CreateAuthenticatedPrincipal(string sid = "S-1-5-21-900", string? role = null, string? tenantId = "tenant-a")
+    private static ClaimsPrincipal CreateAuthenticatedPrincipal(string sid = "S-1-5-21-900", string? role = null)
     {
         var claims = new List<Claim>
         {
@@ -391,7 +391,7 @@ public sealed class ModuleEndpointTests
         var (app, pingEndpoint, _) = BuildSampleModuleApp(auditWriter: auditWriter);
         await using (app)
         {
-            var user = CreateAuthenticatedPrincipal(sid: "S-1-5-21-777", tenantId: "tenant-audit");
+            var user = CreateAuthenticatedPrincipal(sid: "S-1-5-21-777");
             var statusCode = await InvokeEndpointAsync(app, pingEndpoint, user, "/modules/sample/ping");
 
             statusCode.ShouldBe(StatusCodes.Status200OK);
@@ -421,11 +421,11 @@ public sealed class ModuleEndpointTests
         var (app, pingEndpoint, _) = BuildSampleModuleApp();
         await using (app)
         {
-            var userWithoutTenant = CreateAuthenticatedPrincipal(tenantId: null);
+            var userWithoutTenant = CreateAuthenticatedPrincipal();
             var deniedStatus = await InvokeEndpointAsync(app, pingEndpoint, userWithoutTenant, "/modules/sample/ping");
             deniedStatus.ShouldBe(StatusCodes.Status403Forbidden);
 
-            var userWithTenant = CreateAuthenticatedPrincipal(tenantId: "tenant-verified");
+            var userWithTenant = CreateAuthenticatedPrincipal();
             var allowedStatus = await InvokeEndpointAsync(app, pingEndpoint, userWithTenant, "/modules/sample/ping");
             allowedStatus.ShouldBe(StatusCodes.Status200OK);
         }

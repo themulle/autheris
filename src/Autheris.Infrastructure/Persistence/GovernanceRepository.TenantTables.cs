@@ -13,9 +13,9 @@ public partial class GovernanceRepository
     /// SR-L-21: Tables on which <paramref name="tenantId"/> holds at least one non-revoked consent record (Allow or Deny,
     /// regardless of validity window or grantee). Used as the consent-derived tenant ownership signal for catalog isolation.
     /// </summary>
-    public async Task<IReadOnlyList<TableIdentifier>> GetTablesWithConsentsForTenantAsync(TenantId tenantId, CancellationToken ct = default)
+    public async Task<IReadOnlyList<TableIdentifier>> GetTablesWithConsentsForTenantAsync(CancellationToken ct = default)
     {
-        TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.Consents));
+        TenantScope.RequireTenant(nameof(GovernanceTable.Consents));
         const string sql = @"SELECT DISTINCT t.source_name, t.schema_name, t.table_name
                              FROM CONSENTS c
                              JOIN TABLES t ON c.table_id = t.id

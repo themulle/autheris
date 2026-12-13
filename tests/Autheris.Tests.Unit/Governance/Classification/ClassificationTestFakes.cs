@@ -30,25 +30,25 @@ internal sealed class NoOpMandatoryRowFilterResolver : IMandatoryRowFilterResolv
 {
     public ValueTask<MandatoryFilterOutcome> ResolveAsync(MandatoryFilterQuery query, CancellationToken ct = default) =>
         ValueTask.FromResult(MandatoryFilterOutcome.None);
-    public ValueTask<bool> HasActiveProfilesAsync(TenantId tenant, CancellationToken ct = default) =>
+    public ValueTask<bool> HasActiveProfilesAsync(CancellationToken ct = default) =>
         ValueTask.FromResult(false);
 }
 
 internal sealed class TestMemoryConsentCache : IConsentCacheService
 {
     private readonly Dictionary<string, TableAccessDecision> _cache = new(StringComparer.Ordinal);
-    private static string Key(TenantId t, Sid s, TableIdentifier id, string? ctx) => $"{t.Value}|{s.Value}|{id}|{ctx}";
+    private static string Key(Sid s, TableIdentifier id, string? ctx) => $"{t.Value}|{s.Value}|{id}|{ctx}";
 
-    public Task<TableAccessDecision?> GetCachedDecisionAsync(TenantId tenant, Sid userSid, TableIdentifier table, string? contextHash = null, CancellationToken ct = default) =>
-        Task.FromResult(_cache.TryGetValue(Key(tenant, userSid, table, contextHash), out var d) ? d : null);
+    public Task<TableAccessDecision?> GetCachedDecisionAsync(Sid userSid, TableIdentifier table, string? contextHash = null, CancellationToken ct = default) =>
+        Task.FromResult(_cache.TryGetValue(Key(userSid, table, contextHash), out var d) ? d : null);
 
-    public Task<IReadOnlyDictionary<TableIdentifier, TableAccessDecision?>> GetCachedDecisionsAsync(TenantId tenant, Sid userSid, IReadOnlyList<TableIdentifier> tables, string? contextHash = null, CancellationToken ct = default) =>
+    public Task<IReadOnlyDictionary<TableIdentifier, TableAccessDecision?>> GetCachedDecisionsAsync(Sid userSid, IReadOnlyList<TableIdentifier> tables, string? contextHash = null, CancellationToken ct = default) =>
         Task.FromResult<IReadOnlyDictionary<TableIdentifier, TableAccessDecision?>>(
-            tables.ToDictionary(t => t, t => _cache.TryGetValue(Key(tenant, userSid, t, contextHash), out var d) ? d : null));
+            tables.ToDictionary(t => t, t => _cache.TryGetValue(Key(userSid, t, contextHash), out var d) ? d : null));
 
-    public Task SetCachedDecisionAsync(TenantId tenant, Sid userSid, TableIdentifier table, TableAccessDecision decision, TimeSpan ttl, string? contextHash = null, CancellationToken ct = default)
+    public Task SetCachedDecisionAsync(Sid userSid, TableIdentifier table, TableAccessDecision decision, TimeSpan ttl, string? contextHash = null, CancellationToken ct = default)
     {
-        _cache[Key(tenant, userSid, table, contextHash)] = decision;
+        _cache[Key(userSid, table, contextHash)] = decision;
         return Task.CompletedTask;
     }
 
@@ -61,17 +61,17 @@ internal sealed class TestMemoryConsentCache : IConsentCacheService
 
 internal sealed class TestNoOpConsentCache : IConsentCacheService
 {
-    public Task<TableAccessDecision?> GetCachedDecisionAsync(TenantId tenant, Sid userSid, TableIdentifier table, string? contextHash = null, CancellationToken ct = default) =>
+    public Task<TableAccessDecision?> GetCachedDecisionAsync(Sid userSid, TableIdentifier table, string? contextHash = null, CancellationToken ct = default) =>
         Task.FromResult<TableAccessDecision?>(null);
-    public Task<IReadOnlyDictionary<TableIdentifier, TableAccessDecision?>> GetCachedDecisionsAsync(TenantId tenant, Sid userSid, IReadOnlyList<TableIdentifier> tables, string? contextHash = null, CancellationToken ct = default) =>
+    public Task<IReadOnlyDictionary<TableIdentifier, TableAccessDecision?>> GetCachedDecisionsAsync(Sid userSid, IReadOnlyList<TableIdentifier> tables, string? contextHash = null, CancellationToken ct = default) =>
         Task.FromResult<IReadOnlyDictionary<TableIdentifier, TableAccessDecision?>>(tables.ToDictionary(t => t, _ => (TableAccessDecision?)null));
-    public Task SetCachedDecisionAsync(TenantId tenant, Sid userSid, TableIdentifier table, TableAccessDecision decision, TimeSpan ttl, string? contextHash = null, CancellationToken ct = default) => Task.CompletedTask;
+    public Task SetCachedDecisionAsync(Sid userSid, TableIdentifier table, TableAccessDecision decision, TimeSpan ttl, string? contextHash = null, CancellationToken ct = default) => Task.CompletedTask;
     public Task ClearL1CacheAsync(CancellationToken ct = default) => Task.CompletedTask;
 }
 
 internal sealed class TestInMemoryConsentRepository(IReadOnlyList<Consent> consents, bool filterWindow = true) : IConsentRepository
 {
-    public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, TenantId? tenantId, CancellationToken ct = default)
+    public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default)
     {
         if (!filterWindow)
         {
@@ -86,18 +86,18 @@ internal sealed class TestInMemoryConsentRepository(IReadOnlyList<Consent> conse
             (c.GranteeSid is null || sids.Contains(c.GranteeSid.Value))).ToList());
     }
 
-    public Task<IReadOnlyList<Consent>> GetActivePatternConsentsAsync(TenantId tenantId, DateTimeOffset atTime, CancellationToken ct = default) =>
+    public Task<IReadOnlyList<Consent>> GetActivePatternConsentsAsync(DateTimeOffset atTime, CancellationToken ct = default) =>
         Task.FromResult<IReadOnlyList<Consent>>(consents.Where(c => c.IsPatternGrant && c.TenantId == tenantId && c.IsActive(atTime, IndividualGrantLimits.Unbounded)).ToList());
 
-    public Task<IReadOnlyList<Consent>> GetPatternConsentsWithPendingDeniesAsync(TenantId tenantId, DateTimeOffset atTime, CancellationToken ct = default) =>
+    public Task<IReadOnlyList<Consent>> GetPatternConsentsWithPendingDeniesAsync(DateTimeOffset atTime, CancellationToken ct = default) =>
         Task.FromResult<IReadOnlyList<Consent>>(consents.Where(c =>
             c.IsPatternGrant && c.TenantId == tenantId &&
             (c.IsActive(atTime, IndividualGrantLimits.Unbounded) || (c.Effect == ConsentEffect.Deny && c.ValidFrom > atTime))).ToList());
 
-    public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, TenantId? tenantId, CancellationToken ct = default) =>
+    public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, CancellationToken ct = default) =>
         Task.FromResult(consents);
 
-    public Task<DateTimeOffset?> GetNextScheduledAllowAsync(IEnumerable<Sid> subjects, DateTimeOffset atTime, TenantId tenantId, CancellationToken ct = default)
+    public Task<DateTimeOffset?> GetNextScheduledAllowAsync(IEnumerable<Sid> subjects, DateTimeOffset atTime, CancellationToken ct = default)
     {
         var sids = subjects.ToHashSet();
         var next = consents
@@ -127,9 +127,9 @@ internal sealed class TestInMemoryClassificationStore : IClassificationRepositor
     public List<ColumnMaskOverride> ColumnMaskOverrides { get; } = [];
     public HashSet<string> ReferencedCodes { get; } = new(StringComparer.Ordinal);
 
-    public TestInMemoryClassificationStore(string tenantId)
+    public TestInMemoryClassificationStore()
     {
-        var builtIn = ClassificationAccessResolver.BuiltInCatalog(tenantId);
+        var builtIn = ClassificationAccessResolver.BuiltInCatalog();
         Definitions = new Dictionary<string, DataClassification>(builtIn.Definitions, StringComparer.Ordinal);
         MaskRules = new Dictionary<string, ClassificationMaskRule>(builtIn.MaskRules, StringComparer.Ordinal);
     }

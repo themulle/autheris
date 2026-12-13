@@ -31,7 +31,7 @@ public sealed class McpAppOnlySessionSecurityTests
         new(
             id: "entra-workforce",
             kind: IdentityRealmKind.EntraWorkforce,
-            tenantBinding: TenantBindingSpecification.Fixed(new TenantId("t1")),
+            tenantBinding: TenantBindingSpecification.Fixed(),
             issuers: [$"https://login.microsoftonline.com/{TrustedTenantGuid}/v2.0"],
             audiences: ["api://autheris-gw"],
             allowedClientIds: allowedClientId is null ? null : [allowedClientId]);
@@ -40,7 +40,6 @@ public sealed class McpAppOnlySessionSecurityTests
         new(
             SessionId: "sess-app-1",
             ServicePrincipalId: spClientId,
-            TenantId: "t1",
             CreatedAt: DateTimeOffset.UtcNow,
             LastActiveAt: DateTimeOffset.UtcNow.AddMinutes(5),
             UserSid: null,
@@ -94,7 +93,7 @@ public sealed class McpAppOnlySessionSecurityTests
             GraphQlCallerPrincipal.BuildMcpSessionPrincipal(session)
         })
         {
-            var subject = SecurityPrincipalContext.FromPrincipal(principal, overrideTenant: new TenantId("t1"));
+            var subject = SecurityPrincipalContext.FromPrincipal(principal);
             InternalAudienceResolver.IsInternal(subject, policy, realm: WorkforceRealm()).ShouldBeFalse();
         }
     }
@@ -123,7 +122,7 @@ public sealed class McpAppOnlySessionSecurityTests
             GraphQlCallerPrincipal.BuildMcpSessionPrincipal(session)
         })
         {
-            var subject = SecurityPrincipalContext.FromPrincipal(principal, overrideTenant: new TenantId("t1"));
+            var subject = SecurityPrincipalContext.FromPrincipal(principal);
             InternalAudienceResolver.IsInternal(subject, policy, realm: WorkforceRealm(TrustedSpClientId)).ShouldBeTrue();
         }
     }
@@ -171,7 +170,6 @@ public sealed class McpAppOnlySessionSecurityTests
         var userSession = new McpSessionContext(
             SessionId: "sess-user-1",
             ServicePrincipalId: "S-1-5-21-ALICE",
-            TenantId: "t1",
             CreatedAt: DateTimeOffset.UtcNow,
             LastActiveAt: DateTimeOffset.UtcNow.AddMinutes(5),
             UserSid: "S-1-5-21-ALICE",

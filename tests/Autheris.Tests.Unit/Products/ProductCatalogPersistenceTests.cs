@@ -11,7 +11,7 @@ namespace Autheris.Tests.Unit.Products;
 [Trait("Category", "Security")]
 public sealed class ProductCatalogPersistenceTests
 {
-    private static readonly TableIdentifier ProductObject = ProductSource.ObjectOf(ProductHarness.Tenant, "sales", "orders_view");
+    private static readonly TableIdentifier ProductObject = ProductSource.ObjectOf("sales", "orders_view");
 
     private readonly ProductHarness _h = new();
     private readonly RecordingColumnClassificationService _classifications = new();
@@ -27,7 +27,7 @@ public sealed class ProductCatalogPersistenceTests
         var written = writer.Written.Single();
         written.Identifier.ShouldBe(ProductObject);
         written.Identifier.Domain.ShouldBe(ProductSource.Name);
-        Should.NotThrow(() => ProductSource.EnsureProductObject(ProductHarness.Tenant, written));
+        Should.NotThrow(() => ProductSource.EnsureProductObject(written));
     }
 
     [Fact]
@@ -46,14 +46,13 @@ public sealed class ProductCatalogPersistenceTests
         var product = await CreateAsync();
         var projected = ProductCatalogProjector.Project(product, null, DateTimeOffset.UnixEpoch);
         var writer = new RecordingCatalogObjectWriter();
-        var foreign = new TenantId("tenant-b");
         var regular = projected with
         {
             Identifier = new TableIdentifier("crm", projected.Identifier.Schema, projected.Identifier.TableName),
         };
 
-        await Should.ThrowAsync<ArgumentException>(() => writer.UpsertAsync(foreign, projected));
-        await Should.ThrowAsync<ArgumentException>(() => writer.UpsertAsync(ProductHarness.Tenant, regular));
+        await Should.ThrowAsync<ArgumentException>(() => writer.UpsertAsync(projected));
+        await Should.ThrowAsync<ArgumentException>(() => writer.UpsertAsync(regular));
         writer.Written.ShouldBeEmpty();
     }
 
@@ -64,23 +63,22 @@ public sealed class ProductCatalogPersistenceTests
         var projected = ProductCatalogProjector.Project(product, null, DateTimeOffset.UnixEpoch);
         var writer = new RecordingCatalogObjectWriter();
 
-        await Should.ThrowAsync<ArgumentException>(() => writer.UpsertAsync(ProductHarness.Tenant, projected with { OwnerTenantId = "tenant-b" }));
-        await Should.ThrowAsync<ArgumentException>(() => writer.UpsertAsync(ProductHarness.Tenant, projected with { OwnerTenantId = null }));
+        await Should.ThrowAsync<ArgumentException>(() => writer.UpsertAsync(projected with { }));
+        await Should.ThrowAsync<ArgumentException>(() => writer.UpsertAsync(projected with { }));
         writer.Written.ShouldBeEmpty();
     }
 
     [Fact]
     public void ProductCatalogWriter_ReservedName_IsRejected()
     {
-        var reserved = ProductSource.ObjectOf(ProductHarness.Tenant, "sales", "pg_orders");
+        var reserved = ProductSource.ObjectOf("sales", "pg_orders");
         var metadata = new TableMetadata
         {
             Identifier = reserved,
-            OwnerTenantId = ProductHarness.Tenant.Value,
             Table = new Table { SourceName = reserved.Domain, SchemaName = reserved.Schema, TableName = reserved.TableName, IsActive = true }
         };
 
-        Should.Throw<ArgumentException>(() => ProductSource.EnsureProductObject(ProductHarness.Tenant, metadata));
+        Should.Throw<ArgumentException>(() => ProductSource.EnsureProductObject(metadata));
     }
 
     private async Task<DataProduct> CreateAsync(string sql = "SELECT c.id, c.email, c.segment FROM crm.public.customers c")
@@ -120,7 +118,7 @@ public sealed class ProductCatalogPersistenceTests
         _h.CatalogObjects.Objects[ProductObject].Table.IsActive.ShouldBeTrue();
 
         await _h.Service.SetOwnerGroupAsync(_h.Caller(ProductHarness.Admin, admin: true), product.Schema, product.Name, ProductHarness.Carol);
-        (await _h.Store.GetProductAsync(product.Tenant, product.Schema, product.Name))!.OwnerGroupSid.ShouldBe(ProductHarness.Carol);
+        (await _h.Store.GetProductAsync(product.Schema, product.Name))!.OwnerGroupSid.ShouldBe(ProductHarness.Carol);
         _h.CatalogObjects.Objects[ProductObject].Table.IsActive.ShouldBeTrue();
     }
 

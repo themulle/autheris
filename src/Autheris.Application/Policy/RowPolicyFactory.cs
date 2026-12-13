@@ -35,7 +35,7 @@ public sealed class RowPolicyFactory
     public bool CanParseAdminPredicates => _parser != null;
 
     /// <summary>The tenant isolation predicate of <paramref name="tenantColumn"/>: the tenant is a bound parameter, never text.</summary>
-    public IRowPolicy ForTenant(string tenantColumn, TenantId tenant, TargetSqlDialect dialect)
+    public IRowPolicy ForTenant(string tenantColumn, TargetSqlDialect dialect)
     {
         var capabilities = DialectCapabilityTable.Default.Get(dialect);
         var expression = TenantPredicateFactory.Build(capabilities, tenantColumn, TenantParameterName, SqlParameterType.String);

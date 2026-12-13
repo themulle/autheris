@@ -54,14 +54,12 @@ public sealed class TableWritePolicyStore(
 
     private bool IsSqlServer => _dialect is SqlServerGovernanceDialect;
 
-    public async Task<TableWritePolicy?> GetAsync(TenantId tenant, Guid tableId, CancellationToken ct = default)
+    public async Task<TableWritePolicy?> GetAsync(Guid tableId, CancellationToken ct = default)
     {
         if (tableId == Guid.Empty)
         {
             return null;
         }
-
-        var tenantValue = RequireTenant(tenant);
         await using var conn = await _repository.OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = IsSqlServer ? GetSsSql : GetPgSql;
@@ -71,9 +69,8 @@ public sealed class TableWritePolicyStore(
         return await reader.ReadAsync(ct).ConfigureAwait(false) ? ReadRow(reader) : null;
     }
 
-    public async Task<IReadOnlyList<TableWritePolicy>> ListAsync(TenantId tenant, CancellationToken ct = default)
+    public async Task<IReadOnlyList<TableWritePolicy>> ListAsync(CancellationToken ct = default)
     {
-        var tenantValue = RequireTenant(tenant);
         await using var conn = await _repository.OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = IsSqlServer ? ListSsSql : ListPgSql;
@@ -92,7 +89,6 @@ public sealed class TableWritePolicyStore(
     {
         ArgumentNullException.ThrowIfNull(policy);
         policy.Validate();
-        var tenantValue = RequireTenant(policy.Tenant);
         var now = policy.UpdatedAt == default ? _time.GetUtcNow().ToUniversalTime() : policy.UpdatedAt.ToUniversalTime();
         var normalized = policy with { UpdatedAt = now };
 
@@ -114,14 +110,12 @@ public sealed class TableWritePolicyStore(
         return normalized;
     }
 
-    public async Task<bool> DeleteAsync(TenantId tenant, Guid tableId, CancellationToken ct = default)
+    public async Task<bool> DeleteAsync(Guid tableId, CancellationToken ct = default)
     {
         if (tableId == Guid.Empty)
         {
             return false;
         }
-
-        var tenantValue = RequireTenant(tenant);
         await using var conn = await _repository.OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = IsSqlServer ? DeleteSsSql : DeletePgSql;
@@ -130,12 +124,11 @@ public sealed class TableWritePolicyStore(
         return await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false) > 0;
     }
 
-    private static string RequireTenant(TenantId tenant) =>
-        TenantScope.RequireTenant(tenant, "table_write_policies").Value;
+    private static string RequireTenant() =>
+        TenantScope.RequireTenant("table_write_policies").Value;
 
     private static TableWritePolicy ReadRow(DbDataReader reader)
     {
-        var tenant = new TenantId(reader.GetString(0));
         var tableId = Guid.Parse(reader.GetString(1));
         var mode = PersistedVocabularies.TableWriteMode.FromStored(reader.GetString(2));
 
@@ -163,7 +156,6 @@ public sealed class TableWritePolicyStore(
         var updatedAt = reader.GetFieldValue<DateTimeOffset>(10);
 
         return new TableWritePolicy(
-            tenant,
             tableId,
             mode,
             ops,

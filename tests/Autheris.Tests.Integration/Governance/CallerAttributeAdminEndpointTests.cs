@@ -28,7 +28,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class CallerAttributeAdminEndpointTests : IDisposable
 {
-    private const string Tenant = "tenant_a";
 
     private readonly PostgreSqlGovernanceRepository _store = GovernanceTestDatabase.CreateRepository(
         Substitute.For<IEpochValidationService>(),
@@ -51,7 +50,7 @@ public sealed class CallerAttributeAdminEndpointTests : IDisposable
         _store.Dispose();
     }
 
-    private static HttpContext Context(string sid, object? body = null, string? query = null, string? tenant = null, params string[] roles)
+    private static HttpContext Context(string sid, object? body = null, string? query = null, params string[] roles)
     {
         var context = new DefaultHttpContext
         {
@@ -60,10 +59,8 @@ public sealed class CallerAttributeAdminEndpointTests : IDisposable
         context.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext
         {
             UserSid = new Sid(sid),
-            TenantId = new TenantId(tenant ?? Tenant),
             GroupSids = new HashSet<Sid>(),
             TenantRoles = new HashSet<string>(roles.Where(r => r is not ("ClusterAdmin" or "GovernanceAdmin"))),
-            ClusterRoles = new HashSet<string>(roles.Where(r => r is "ClusterAdmin" or "GovernanceAdmin")),
             AuthenticationScheme = "Test"
         };
         context.Response.Body = new MemoryStream();
@@ -127,7 +124,7 @@ public sealed class CallerAttributeAdminEndpointTests : IDisposable
 
         status.ShouldBe(StatusCodes.Status200OK);
         JsonDocument.Parse(body).RootElement.GetProperty("status").GetString().ShouldBe("ACTIVE");
-        (await _registry.GetAsync(default)).TryGetDefinition(new TenantId(Tenant), "cost_center", out _).ShouldBeTrue();
+        (await _registry.GetAsync(default)).TryGetDefinition("cost_center", out _).ShouldBeTrue();
     }
 
     [Fact]
@@ -152,7 +149,7 @@ public sealed class CallerAttributeAdminEndpointTests : IDisposable
     public async Task OverrideTenantOfAClusterAdmin_IsTheRequestTenant()
     {
         // The request tenant (the claim tenant, or the X-Tenant-ID tenant of a canonical ClusterAdmin) is resolved before the handler runs.
-        var cluster = Context("alice", ClaimsBody(), tenant: "tenant_b", roles: ["ClusterAdmin", "GovernanceAdmin"]);
+        var cluster = Context("alice", ClaimsBody(), roles: ["ClusterAdmin", "GovernanceAdmin"]);
         (await Run(await CallerAttributeAdminEndpoints.PutDefinitionAsync("cost_center", cluster, _service), cluster)).Status.ShouldBe(StatusCodes.Status200OK);
     }
 
@@ -161,7 +158,7 @@ public sealed class CallerAttributeAdminEndpointTests : IDisposable
     {
         var put = Context("alice", ClaimsBody(), roles: "GovernanceAdmin");
         await Run(await CallerAttributeAdminEndpoints.PutDefinitionAsync("cost_center", put, _service), put);
-        var other = Context("alice", ClaimsBody(), tenant: "tenant_b", roles: ["ClusterAdmin", "GovernanceAdmin"]);
+        var other = Context("alice", ClaimsBody(), roles: ["ClusterAdmin", "GovernanceAdmin"]);
         await Run(await CallerAttributeAdminEndpoints.PutDefinitionAsync("cost_center", other, _service), other);
 
         var list = Context("auditor", roles: "SecurityAuditor");
@@ -208,11 +205,11 @@ public sealed class CallerAttributeAdminEndpointTests : IDisposable
 
         var denied = Context("carol", roles: "Consumer");
         (await Run(await CallerAttributeAdminEndpoints.DeleteDefinitionAsync("cost_center", denied, _service), denied)).Status.ShouldBe(StatusCodes.Status403Forbidden);
-        (await _registry.GetAsync(default)).TryGetDefinition(new TenantId(Tenant), "cost_center", out _).ShouldBeTrue();
+        (await _registry.GetAsync(default)).TryGetDefinition("cost_center", out _).ShouldBeTrue();
 
         var del = Context("carol", roles: "GovernanceAdmin");
         (await Run(await CallerAttributeAdminEndpoints.DeleteDefinitionAsync("cost_center", del, _service), del)).Status.ShouldBe(StatusCodes.Status200OK);
-        (await _registry.GetAsync(default)).TryGetDefinition(new TenantId(Tenant), "cost_center", out _).ShouldBeFalse();
+        (await _registry.GetAsync(default)).TryGetDefinition("cost_center", out _).ShouldBeFalse();
     }
 
     // ---- simulation ------------------------------------------------------------------------------------------------------------------

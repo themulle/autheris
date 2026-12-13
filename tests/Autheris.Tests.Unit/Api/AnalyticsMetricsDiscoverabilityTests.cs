@@ -26,7 +26,6 @@ using Kit = DbtSemanticManifestEndpointTests;
 /// </summary>
 public sealed class AnalyticsMetricsDiscoverabilityTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
 
     private static DbtSemanticModel Model(string name, string measure) =>
         new(name, "Model", "sales.public." + name, [new DbtEntity("id", "primary", "Id")], [new DbtMeasure(measure, "sum", "amount", "Measure")], [new DbtDimension("region", "categorical", "Region")]);
@@ -46,18 +45,18 @@ public sealed class AnalyticsMetricsDiscoverabilityTests
             metrics.Add(Metric("secret_metric", "secret_model", "secret_m", "Secret label"));
         }
 
-        await catalog.RegisterManifestAsync(new DbtSemanticManifest(models, metrics, "1.0"), TenantA);
+        await catalog.RegisterManifestAsync(new DbtSemanticManifest(models, metrics, "1.0"));
         return catalog;
     }
 
     private static DiscoverableObjectsDiscoveryService HidingSecretModel() =>
         new(id => !string.Equals(id.TableName, "secret_model", StringComparison.Ordinal));
 
-    private static SemanticTenancy Tenancy() => new(TenancyShape.Multi.Owner());
+    private static SemanticTenancy Tenancy() => new();
 
     private static ClaimsPrincipal Agent()
     {
-        var identity = (ClaimsIdentity)Kit.Principal("tenant-a", "Analyst").Identity!;
+        var identity = (ClaimsIdentity)Kit.Principal("Analyst").Identity!;
         identity.AddClaim(new Claim("scp", "Agent.Read"));
         return new ClaimsPrincipal(identity);
     }
@@ -83,7 +82,7 @@ public sealed class AnalyticsMetricsDiscoverabilityTests
     {
         var catalog = await CatalogAsync(withSecret: true);
         var discovery = HidingSecretModel();
-        var analyst = Kit.Principal("tenant-a", "Analyst");
+        var analyst = Kit.Principal("Analyst");
 
         var rest = await RestListAsync(catalog, analyst, discovery);
         var mcp = await McpSemanticTools.ExecuteListMetricsAsync(
@@ -119,8 +118,8 @@ public sealed class AnalyticsMetricsDiscoverabilityTests
     {
         var catalog = await CatalogAsync(withSecret: true);
 
-        var analyst = await RestListAsync(catalog, Kit.Principal("tenant-a", "Analyst"), discovery: null);
-        var admin = await RestListAsync(catalog, Kit.Principal("tenant-a", "GovernanceAdmin"), discovery: null);
+        var analyst = await RestListAsync(catalog, Kit.Principal("Analyst"), discovery: null);
+        var admin = await RestListAsync(catalog, Kit.Principal("GovernanceAdmin"), discovery: null);
 
         MetricNames(analyst.Body).ShouldBeEmpty();
         MetricNames(admin.Body).ShouldBe(["open_metric", "secret_metric"]);
@@ -130,8 +129,8 @@ public sealed class AnalyticsMetricsDiscoverabilityTests
     [Trait("Category", "Security")]
     public async Task RestMetricsList_ETag_IsComputedAfterTheFilter_AndNeverReflectsAHiddenMetric()
     {
-        var withSecret = await RestListAsync(await CatalogAsync(withSecret: true), Kit.Principal("tenant-a", "Analyst"), HidingSecretModel());
-        var withoutSecret = await RestListAsync(await CatalogAsync(withSecret: false), Kit.Principal("tenant-a", "Analyst"), HidingSecretModel());
+        var withSecret = await RestListAsync(await CatalogAsync(withSecret: true), Kit.Principal("Analyst"), HidingSecretModel());
+        var withoutSecret = await RestListAsync(await CatalogAsync(withSecret: false), Kit.Principal("Analyst"), HidingSecretModel());
 
         withSecret.ETag.ShouldNotBeNullOrEmpty();
         withSecret.ETag.ShouldBe(withoutSecret.ETag);

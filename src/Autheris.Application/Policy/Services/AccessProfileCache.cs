@@ -78,7 +78,7 @@ public sealed class AccessProfileCache : IAccessProfileCache, IGovernanceCacheIn
             }
             else
             {
-                InvalidateTenant(change.TenantId);
+                InvalidateTenant();
             }
         });
     }
@@ -89,7 +89,7 @@ public sealed class AccessProfileCache : IAccessProfileCache, IGovernanceCacheIn
         _epochCache.Clear();
     }
 
-    private Task OnPeerInvalidationAsync(string tenantId)
+    private Task OnPeerInvalidationAsync()
     {
         if (!string.IsNullOrWhiteSpace(tenantId))
         {
@@ -104,19 +104,17 @@ public sealed class AccessProfileCache : IAccessProfileCache, IGovernanceCacheIn
     private static long EstimateEntryBytes(string cacheKey, int profileCount) =>
         BaseEntryBytes + (2L * cacheKey.Length) + ((long)EstimatedBytesPerProfile * profileCount);
 
-    public ValueTask<IReadOnlyList<AccessProfile>> GetProfilesAsync(TenantId tenantId, string subject, CancellationToken ct = default)
+    public ValueTask<IReadOnlyList<AccessProfile>> GetProfilesAsync(string subject, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(subject, nameof(subject));
         return LoadAsync(
-            tenantId,
             subject,
             subject,
-            token => _accessProfileRepository.GetProfilesForSubjectAsync(tenantId, subject, token),
+            token => _accessProfileRepository.GetProfilesForSubjectAsync(subject, token),
             ct);
     }
 
     public ValueTask<IReadOnlyList<AccessProfile>> GetProfilesForSubjectsAsync(
-        TenantId tenantId,
         IReadOnlyCollection<string> users,
         IReadOnlyCollection<string> groups,
         IReadOnlyCollection<string> roles,
@@ -129,10 +127,9 @@ public sealed class AccessProfileCache : IAccessProfileCache, IGovernanceCacheIn
         }
 
         return LoadAsync(
-            tenantId,
             "set:" + key,
             "<subject set " + key + ">",
-            token => _accessProfileRepository.GetProfilesForSubjectsAsync(tenantId, users, groups, roles, token),
+            token => _accessProfileRepository.GetProfilesForSubjectsAsync(users, groups, roles, token),
             ct);
     }
 
@@ -163,7 +160,6 @@ public sealed class AccessProfileCache : IAccessProfileCache, IGovernanceCacheIn
     }
 
     private async ValueTask<IReadOnlyList<AccessProfile>> LoadAsync(
-        TenantId tenantId,
         string keySuffix,
         string description,
         Func<CancellationToken, Task<IReadOnlyList<AccessProfile>>> loader,
@@ -177,7 +173,7 @@ public sealed class AccessProfileCache : IAccessProfileCache, IGovernanceCacheIn
         {
             try
             {
-                epoch = await GetEpochAsync(tenantId, ct).ConfigureAwait(false);
+                epoch = await GetEpochAsync(ct).ConfigureAwait(false);
                 storeAvailable = epoch.HasValue;
                 generation = _epochWatermark.TryGetValue(tenantId.Value, out var mark) ? mark.Generation : 0;
             }
@@ -235,7 +231,7 @@ public sealed class AccessProfileCache : IAccessProfileCache, IGovernanceCacheIn
         }
     }
 
-    public async Task InvalidateTenantAsync(TenantId tenantId, CancellationToken ct = default)
+    public async Task InvalidateTenantAsync(CancellationToken ct = default)
     {
         if (_clusterState == null)
         {
@@ -267,7 +263,7 @@ public sealed class AccessProfileCache : IAccessProfileCache, IGovernanceCacheIn
             throw new InvalidOperationException($"Cluster state store returned null when incrementing access profile epoch for tenant '{tenantId.Value}'.");
         }
 
-        ObserveEpoch(tenantId.Value, newEpoch.Value);
+        ObserveEpoch(newEpoch.Value);
         _epochCache[tenantId.Value] = (newEpoch.Value, _timeProvider.GetUtcNow().AddMilliseconds(GetEpochCacheTtlMs()));
 
         if (_eventBus != null)
@@ -283,7 +279,7 @@ public sealed class AccessProfileCache : IAccessProfileCache, IGovernanceCacheIn
         }
     }
 
-    private async ValueTask<long?> GetEpochAsync(TenantId tenantId, CancellationToken ct)
+    private async ValueTask<long?> GetEpochAsync(CancellationToken ct)
     {
         var now = _timeProvider.GetUtcNow();
         if (_epochCache.Count > 1000)
@@ -311,12 +307,12 @@ public sealed class AccessProfileCache : IAccessProfileCache, IGovernanceCacheIn
             epoch = bumped ?? 1;
         }
 
-        ObserveEpoch(tenantId.Value, epoch);
+        ObserveEpoch(epoch);
         _epochCache[tenantId.Value] = (epoch, now.AddMilliseconds(GetEpochCacheTtlMs()));
         return epoch;
     }
 
-    private void ObserveEpoch(string tenant, long epoch)
+    private void ObserveEpoch(long epoch)
     {
         _epochWatermark.AddOrUpdate(
             tenant,
@@ -339,7 +335,7 @@ public sealed class AccessProfileCache : IAccessProfileCache, IGovernanceCacheIn
         return Math.Clamp(configured, 0, 5000);
     }
 
-    public void InvalidateTenant(string tenantId)
+    public void InvalidateTenant()
     {
         if (string.IsNullOrWhiteSpace(tenantId))
         {

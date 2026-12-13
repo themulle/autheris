@@ -20,11 +20,10 @@ public sealed class ClaimsNormalizerTests : IDisposable
     [Fact]
     public void RealmBinding_OverwritesIdpTenantIdClaim()
     {
-        var boundTenant = new TenantId("tenant-enterprise-bound");
         var realm = new IdentityRealm(
             "enterprise-realm",
             IdentityRealmKind.Customer,
-            TenantBindingSpecification.Fixed(boundTenant));
+            TenantBindingSpecification.Fixed());
 
 
         var identity = new ClaimsIdentity(

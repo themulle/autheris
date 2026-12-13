@@ -35,7 +35,7 @@ public sealed class UsageReportEndpointsTests : IClassFixture<UsageReportEndpoin
         }
     }
 
-    private HttpClient CreateClient(string? roles, string sid = "S-1-5-21-100-200-300-1001", string tenant = "tenant-default")
+    private HttpClient CreateClient(string? roles, string sid = "S-1-5-21-100-200-300-1001")
     {
         var client = _factory.CreateClient();
         if (roles is not null)

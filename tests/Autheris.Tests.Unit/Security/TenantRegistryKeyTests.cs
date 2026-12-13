@@ -13,9 +13,9 @@ public sealed class TenantRegistryKeyTests
     [InlineData("ACME", "ACME")]
     [InlineData("a-b_c", "A-B_C")]
     public void Normalize_UsesInvariantUpperCase(string input, string expected) =>
-        TenantRegistryKey.Normalize(input).ShouldBe(expected);
+        TenantRegistryKey.Normalize().ShouldBe(expected);
 
     [Fact]
     public void Normalize_AppliesNfkc_SoCompatibilityFormsGroupTogether() =>
-        TenantRegistryKey.Normalize("ａｃｍｅ").ShouldBe("ACME"); // fullwidth "acme"
+        TenantRegistryKey.Normalize().ShouldBe("ACME"); // fullwidth "acme"
 }

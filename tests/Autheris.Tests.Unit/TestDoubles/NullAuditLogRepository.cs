@@ -21,7 +21,7 @@ public sealed class NullAuditLogRepository : IAuditLogRepository
 
     public Task RecordAuditEventAsync(AuditLogEntry entry, DbTransaction existingTx, CancellationToken ct = default) => Task.CompletedTask;
 
-    public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, TenantId? tenantId = null, CancellationToken ct = default) =>
+    public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, CancellationToken ct = default) =>
         Task.FromResult<IReadOnlyList<AuditLogEntry>>(Array.Empty<AuditLogEntry>());
 
     public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(
@@ -29,7 +29,6 @@ public sealed class NullAuditLogRepository : IAuditLogRepository
         Sid? actorSid = null,
         DateTimeOffset? since = null,
         int limit = 1000,
-        TenantId? tenantId = null,
         CancellationToken ct = default) =>
         Task.FromResult<IReadOnlyList<AuditLogEntry>>(Array.Empty<AuditLogEntry>());
 

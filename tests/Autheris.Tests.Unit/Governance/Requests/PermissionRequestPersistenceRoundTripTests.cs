@@ -26,7 +26,6 @@ namespace Autheris.Tests.Unit.Governance.Requests;
 [Trait("Category", "Security")]
 public sealed class PermissionRequestPersistenceRoundTripTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly Sid Requester = new("user:alice");
     private static readonly Sid Approver = new("user:owner");
     private static readonly TableIdentifier OrdersId = new("sales", "dbo", "orders");
@@ -52,7 +51,6 @@ public sealed class PermissionRequestPersistenceRoundTripTests
             RequestedAt = now,
             RequestedValidFrom = now,
             RequestedValidTo = DateTimeOffset.MaxValue,
-            TenantId = TenantA,
             RequestKind = ConsentRequestKind.Catalog,
             GrantKind = PermissionGrantKind.Catalog,
             ContainerKind = ContainerKind.DataProduct,
@@ -90,7 +88,6 @@ public sealed class PermissionRequestPersistenceRoundTripTests
             TableIdentifier = OrdersId,
             ConsentRequestId = Guid.NewGuid(),
             Effect = ConsentEffect.Allow,
-            TenantId = TenantA,
             GranteeType = GranteeType.User,
             GranteeSid = Requester,
             CreatedBySid = Approver,
@@ -138,7 +135,6 @@ public sealed class PermissionRequestPersistenceRoundTripTests
             RequestedAt = now,
             RequestedValidFrom = now,
             RequestedValidTo = now.AddDays(14),
-            TenantId = TenantA,
             RequestKind = ConsentRequestKind.Unmask,
             GrantKind = PermissionGrantKind.Unmask,
             ApproverCapacity = ApproverCapacity.ItAdmin,
@@ -191,7 +187,7 @@ public sealed class PermissionRequestPersistenceRoundTripTests
         {
             await store.InsertConsentRowAsync(transaction, consent, 1L, ct).ConfigureAwait(false);
             return new GrantRecord(
-                input.TenantId, 1L, Guid.NewGuid(), GrantRecordType.Issued, consent.Id, input.RequestId,
+1L, Guid.NewGuid(), GrantRecordType.Issued, consent.Id, input.RequestId,
                 consent.GrantSource, consent.ProfileAssignmentId, input.GranteeType ?? "User", input.GranteeRef ?? "u",
                 input.ObjectId ?? "t", input.ScopeJson, input.ValidFrom, input.ValidUntil,
                 input.RequestedBy, input.DecisionJson, input.DecidedAt, input.DecidedAt, GrantRecordChain.GenesisHash);

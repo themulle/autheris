@@ -23,7 +23,7 @@ public sealed partial class DiscoveryService
     /// (<see cref="SemanticModelAccessDecider"/>), not the decision on the virtual table: the model is queried through its backing table.
     /// </summary>
     private static bool IsCallerSemanticModel(TableMetadata table, CatalogCaller caller) =>
-        SemanticVirtualTables.BelongsToTenant(table, caller.Tenant);
+        SemanticVirtualTables.BelongsToTenant(table);
 
     /// <summary>
     /// Issue #1761: the semantic read decision of every semantic model of the caller's tenant in <paramref name="tables"/>, keyed by table.
@@ -77,7 +77,7 @@ public sealed partial class DiscoveryService
 
         try
         {
-            var model = await _semanticCatalog.GetSemanticModelAsync(table.Identifier.TableName, caller.Tenant, ct).ConfigureAwait(false);
+            var model = await _semanticCatalog.GetSemanticModelAsync(table.Identifier.TableName, ct).ConfigureAwait(false);
             if (model is null)
             {
                 return null;
@@ -85,7 +85,7 @@ public sealed partial class DiscoveryService
 
             _semanticAccessDecider ??= new SemanticModelAccessDecider(_decisionPoint, _consentRepository, _grantLimits, _timeProvider, _logger);
             var decision = await _semanticAccessDecider
-                .DecideModelReadAsync(caller.Principal, caller.Tenant, model, _metadataRepository, ct)
+                .DecideModelReadAsync(caller.Principal, model, _metadataRepository, ct)
                 .ConfigureAwait(false);
             return decision is { IsAllowed: true } ? decision : null;
         }

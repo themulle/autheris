@@ -25,21 +25,20 @@ public partial class GovernanceRepository : IConsentEventOutbox, IGrantExpirySto
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(entry);
-        var tenantId = StoredTenant.Parse(entry.TenantId).Value;
-        TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.ConsentEvents));
-        StoredTenant.RequireWritable(tenantId);
+        TenantScope.RequireTenant(nameof(GovernanceTable.ConsentEvents));
+        StoredTenant.RequireWritable();
 
         if (transaction is not null)
         {
             var txConn = transaction.Connection ?? throw new InvalidOperationException("Transaction has no active connection.");
-            return await AppendConsentEventInTransactionAsync(txConn, transaction, entry, tenantId, ct).ConfigureAwait(false);
+            return await AppendConsentEventInTransactionAsync(txConn, transaction, entry, ct).ConfigureAwait(false);
         }
 
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
         try
         {
-            var seq = await AppendConsentEventInTransactionAsync(conn, tx, entry, tenantId, ct).ConfigureAwait(false);
+            var seq = await AppendConsentEventInTransactionAsync(conn, tx, entry, ct).ConfigureAwait(false);
             await CommitTransactionAsync(tx, ct).ConfigureAwait(false);
             return seq;
         }
@@ -54,11 +53,10 @@ public partial class GovernanceRepository : IConsentEventOutbox, IGrantExpirySto
         DbConnection conn,
         DbTransaction tx,
         ConsentEventWrite entry,
-        TenantId tenantId,
         CancellationToken ct)
     {
         var isPg = _dialect is PostgreSqlGovernanceDialect;
-        await AcquireConsentEventSeqLockAsync(conn, tx, tenantId, isPg, ct).ConfigureAwait(false);
+        await AcquireConsentEventSeqLockAsync(conn, tx, isPg, ct).ConfigureAwait(false);
 
         // The sequence comes from the tenant's head row, never from MAX(seq): the retention purge may delete every event of a tenant, and
         // the head keeps the sequence monotonic across it. The per-tenant lock above serialises the advance.
@@ -148,7 +146,6 @@ SELECT last_seq FROM @advanced";
     private static Task AcquireConsentEventSeqLockAsync(
         DbConnection conn,
         DbTransaction tx,
-        TenantId tenantId,
         bool isPg,
         CancellationToken ct) =>
         AcquireTenantSequenceLockAsync(conn, tx, "consent-events:" + tenantId.Value, isPg, ct);
@@ -266,7 +263,6 @@ JOIN dbo.CONSENT_EVENTS e ON e.id = picked.event_id;";
             items.Add(new PendingConsentEventDelivery(
                 Guid.Parse(reader.GetString(0)),
                 Guid.Parse(reader.GetString(1)),
-                reader.GetString(2),
                 reader.GetString(3),
                 reader.GetString(4),
                 reader.GetString(5),
@@ -339,21 +335,20 @@ WHERE event_id = @eventId AND external_system_id = @externalSystemId AND lease_o
     }
 
     public async Task<ConsentEventFeedPage> ReadFeedAsync(
-        TenantId tenantId,
         long sinceSeq,
         int pageSize,
         Guid? externalSystemId = null,
         DateTimeOffset? retentionCutoff = null,
         CancellationToken ct = default)
     {
-        TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.ConsentEvents));
+        TenantScope.RequireTenant(nameof(GovernanceTable.ConsentEvents));
         var limit = Math.Clamp(pageSize, 1, 500);
         var isPg = _dialect is PostgreSqlGovernanceDialect;
 
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
 
         if (sinceSeq > 0
-            && await IsConsentEventCursorExpiredAsync(conn, tenantId, sinceSeq, checkRetainedRange: retentionCutoff.HasValue, ct).ConfigureAwait(false))
+            && await IsConsentEventCursorExpiredAsync(conn, sinceSeq, checkRetainedRange: retentionCutoff.HasValue, ct).ConfigureAwait(false))
         {
             return new ConsentEventFeedPage([], sinceSeq, CursorExpired: true);
         }
@@ -397,7 +392,6 @@ ORDER BY e.seq ASC"
             while (await reader.ReadAsync(ct).ConfigureAwait(false))
             {
                 events.Add(new ConsentEventRecord(
-                    reader.GetString(0),
                     Convert.ToInt64(reader.GetValue(1), CultureInfo.InvariantCulture),
                     Guid.Parse(reader.GetString(2)),
                     reader.GetString(3),
@@ -411,7 +405,7 @@ ORDER BY e.seq ASC"
         // the top), so a purge that committed between the first check and the page read is seen here, and a page that a purge cut short is never
         // returned as current (no silent skip). A purge after the page makes the answer expired at worst, which is safe.
         if (sinceSeq > 0
-            && await IsConsentEventCursorExpiredAsync(conn, tenantId, sinceSeq, checkRetainedRange: retentionCutoff.HasValue, ct).ConfigureAwait(false))
+            && await IsConsentEventCursorExpiredAsync(conn, sinceSeq, checkRetainedRange: retentionCutoff.HasValue, ct).ConfigureAwait(false))
         {
             return new ConsentEventFeedPage([], sinceSeq, CursorExpired: true);
         }
@@ -429,7 +423,6 @@ ORDER BY e.seq ASC"
     /// </summary>
     private static async Task<bool> IsConsentEventCursorExpiredAsync(
         DbConnection conn,
-        TenantId tenantId,
         long sinceSeq,
         bool checkRetainedRange,
         CancellationToken ct)
@@ -541,8 +534,8 @@ ORDER BY c.valid_to, c.id OFFSET 0 ROWS FETCH NEXT @limit ROWS ONLY";
         }
 
         var consent = candidate.Consent;
-        TenantScope.RequireTenant(consent.TenantId, nameof(GovernanceTable.Consents));
-        StoredTenant.RequireWritable(consent.TenantId);
+        TenantScope.RequireTenant(nameof(GovernanceTable.Consents));
+        StoredTenant.RequireWritable();
 
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
@@ -569,7 +562,6 @@ WHERE id = @id AND tenant_id = @tenant AND is_revoked = 0 AND expiry_notice_stag
 
             await RecordAuditEventAsync(new AuditLogEntry
             {
-                TenantId = consent.TenantId,
                 EventType = AuditEventTypes.GrantExpiringNoticeSent,
                 ActorSid = new Sid("SYSTEM"),
                 TargetTable = consent.TableIdentifier.ToString(),
@@ -590,14 +582,12 @@ WHERE id = @id AND tenant_id = @tenant AND is_revoked = 0 AND expiry_notice_stag
                 conn,
                 tx,
                 new ConsentEventWrite(
-                    consent.TenantId.Value,
                     eventId,
                     ConsentEventTypes.GrantExpiring,
                     consent.Id.ToString("D"),
                     ConsentEventPayloads.Serialize(payload),
                     sentAt,
                     candidate.ExternalSystemId),
-                consent.TenantId,
                 ct).ConfigureAwait(false);
 
             await CommitTransactionAsync(tx, ct).ConfigureAwait(false);
@@ -661,8 +651,8 @@ ORDER BY c.valid_to";
     {
         ArgumentNullException.ThrowIfNull(candidate);
         var consent = candidate.Consent;
-        TenantScope.RequireTenant(consent.TenantId, nameof(GovernanceTable.Consents));
-        StoredTenant.RequireWritable(consent.TenantId);
+        TenantScope.RequireTenant(nameof(GovernanceTable.Consents));
+        StoredTenant.RequireWritable();
         var grantWriter = RequireGrantWriter();
 
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
@@ -706,7 +696,6 @@ WHERE tenant_id = @tenant AND consent_id = @consentId AND record_type = 'EXPIRED
                 ? creatorSid.Value
                 : "SYSTEM";
             var input = new GrantRecordInput(
-                consent.TenantId.Value,
                 JsonSerializer.Serialize(new { table = consent.TableIdentifier.ToString(), granteeType = PersistedVocabularies.GrantLedgerGranteeType.ToStored(consent.GranteeType) }),
                 requestedBy,
                 JsonSerializer.Serialize(new { consentId = consent.Id, reason = "EXPIRED" }),
@@ -725,7 +714,6 @@ WHERE tenant_id = @tenant AND consent_id = @consentId AND record_type = 'EXPIRED
 
             await RecordAuditEventAsync(new AuditLogEntry
             {
-                TenantId = consent.TenantId,
                 EventType = AuditEventTypes.GrantExpired,
                 ActorSid = new Sid("SYSTEM"),
                 TargetTable = consent.TableIdentifier.ToString(),
@@ -744,14 +732,12 @@ WHERE tenant_id = @tenant AND consent_id = @consentId AND record_type = 'EXPIRED
                 conn,
                 tx,
                 new ConsentEventWrite(
-                    consent.TenantId.Value,
                     Guid.NewGuid(),
                     ConsentEventTypes.GrantExpired,
                     consent.Id.ToString("D"),
                     ConsentEventPayloads.Serialize(payload),
                     expiredAt,
                     candidate.ExternalSystemId),
-                consent.TenantId,
                 ct).ConfigureAwait(false);
 
             await CommitTransactionAsync(tx, ct).ConfigureAwait(false);
@@ -763,8 +749,8 @@ WHERE tenant_id = @tenant AND consent_id = @consentId AND record_type = 'EXPIRED
         }
 
         await (consent.IsPatternGrant || string.IsNullOrWhiteSpace(consent.TableIdentifier.TableName)
-            ? _writeInvalidator.InvalidateWideAsync(consent.TenantId, ct: ct)
-            : _writeInvalidator.InvalidateTablesAsync(consent.TenantId, [consent.TableIdentifier], metadataInvalidator: InvalidateTableMetadata, ct: ct)).ConfigureAwait(false);
+            ? _writeInvalidator.InvalidateWideAsync(ct: ct)
+            : _writeInvalidator.InvalidateTablesAsync([consent.TableIdentifier], metadataInvalidator: InvalidateTableMetadata, ct: ct)).ConfigureAwait(false);
         return true;
     }
 
@@ -807,8 +793,8 @@ ORDER BY r.requested_at, r.id OFFSET 0 ROWS FETCH NEXT @limit ROWS ONLY";
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        TenantScope.RequireTenant(request.TenantId, nameof(GovernanceTable.ConsentRequests));
-        StoredTenant.RequireWritable(request.TenantId);
+        TenantScope.RequireTenant(nameof(GovernanceTable.ConsentRequests));
+        StoredTenant.RequireWritable();
 
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
@@ -838,7 +824,6 @@ WHERE id = @id AND tenant_id = @tenant
 
             await RecordAuditEventAsync(new AuditLogEntry
             {
-                TenantId = request.TenantId,
                 EventType = AuditEventTypes.ConsentRequestExpired,
                 ActorSid = new Sid("SYSTEM"),
                 TargetTable = request.TableIdentifier.ToString(),
@@ -848,7 +833,6 @@ WHERE id = @id AND tenant_id = @tenant
             }, tx, ct).ConfigureAwait(false);
 
             var payload = new ConsentThinEventPayload(
-                request.TenantId.Value,
                 request.Id,
                 null,
                 request.TableIdentifier.ToString(),
@@ -861,14 +845,12 @@ WHERE id = @id AND tenant_id = @tenant
                 conn,
                 tx,
                 new ConsentEventWrite(
-                    request.TenantId.Value,
                     Guid.NewGuid(),
                     ConsentEventTypes.RequestExpired,
                     request.Id.ToString("D"),
                     ConsentEventPayloads.Serialize(payload),
                     expiredAt,
                     request.ExternalSystemId),
-                request.TenantId,
                 ct).ConfigureAwait(false);
 
             await CommitTransactionAsync(tx, ct).ConfigureAwait(false);
@@ -901,8 +883,6 @@ WHERE id = @id AND tenant_id = @tenant
                 ConsentWorkflowSql.ReadOptionalTimestamp(reader, 6) ?? DateTimeOffset.UnixEpoch,
                 ConsentWorkflowSql.ReadOptionalTimestamp(reader, 7) ?? DateTimeOffset.MaxValue,
                 Convert.ToInt32(reader.GetValue(8), CultureInfo.InvariantCulture) != 0,
-                // Owner grants of a catalog-wide assignment live in the platform bucket; the sweep reads every tenant.
-                StoredTenant.ParseAudit(reader.GetString(12)),
                 reader,
                 14,
                 Convert.ToInt32(reader.GetValue(13), CultureInfo.InvariantCulture));
@@ -934,7 +914,6 @@ WHERE id = @id AND tenant_id = @tenant
             ConsentWorkflowSql.ReadOptionalTimestamp(reader, 7) ?? DateTimeOffset.UnixEpoch,
             ConsentWorkflowSql.ReadOptionalTimestamp(reader, 8) ?? DateTimeOffset.UnixEpoch,
             reader.IsDBNull(9) ? default : new TableIdentifier(reader.GetString(9), reader.GetString(10), reader.GetString(11)),
-            StoredTenant.Parse(reader.GetString(12)).Value,
             ids,
             reader.IsDBNull(14) ? null : reader.GetString(14),
             writeRules,

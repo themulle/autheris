@@ -17,9 +17,8 @@ public sealed class AuditCursorQueryTests : IDisposable
 
     public void Dispose() => _repo.Dispose();
 
-    private static AuditLogEntry E(int i, string tenant = "t1", string table = "default.sales.orders", string actor = "S-1-5-21-A") => new()
+    private static AuditLogEntry E(int i, string table = "default.sales.orders", string actor = "S-1-5-21-A") => new()
     {
-        TenantId = new TenantId(tenant),
         EventType = AuditEventTypes.AuditConfigChanged,
         ActorSid = new Sid(actor),
         TargetTable = table,
@@ -31,14 +30,14 @@ public sealed class AuditCursorQueryTests : IDisposable
     public async Task SEC_SC_16_Pages_WalkTheTenantChainNewestFirst_WithoutDuplicatesOrGaps()
     {
         await _repo.RecordAuditEventsAsync(Enumerable.Range(0, 25).Select(i => E(i)).ToList());
-        await _repo.RecordAuditEventsAsync(Enumerable.Range(100, 5).Select(i => E(i, tenant: "t2")).ToList());
+        await _repo.RecordAuditEventsAsync(Enumerable.Range(100, 5).Select(i => E(i)).ToList());
 
         var seen = new List<long>();
         long? before = null;
         int pages = 0;
         do
         {
-            var page = await _repo.QueryAuditLogPageAsync(new AuditLogPageQuery(new TenantId("t1"), BeforeSequence: before, PageSize: 10));
+            var page = await _repo.QueryAuditLogPageAsync(new AuditLogPageQuery(BeforeSequence: before, PageSize: 10));
             seen.AddRange(page.Items.Select(e => e.ChainSequence!.Value));
             before = page.NextBeforeSequence;
             pages++;
@@ -54,12 +53,12 @@ public sealed class AuditCursorQueryTests : IDisposable
     [Fact]
     public async Task SEC_SC_16_Pages_NeverCrossTheTenant_UnlessNoTenantIsGiven()
     {
-        await _repo.RecordAuditEventsAsync([E(1, "t1"), E(2, "t2")]);
+        await _repo.RecordAuditEventsAsync([E(1), E(2)]);
 
-        var t1 = await _repo.QueryAuditLogPageAsync(new AuditLogPageQuery(new TenantId("t1")));
+        var t1 = await _repo.QueryAuditLogPageAsync(new AuditLogPageQuery());
         t1.Items.ShouldHaveSingleItem().TenantId.Value.ShouldBe("t1");
 
-        var all = await _repo.QueryAuditLogPageAsync(new AuditLogPageQuery(null));
+        var all = await _repo.QueryAuditLogPageAsync(new AuditLogPageQuery());
         all.Items.Count.ShouldBe(2);
     }
 
@@ -71,13 +70,13 @@ public sealed class AuditCursorQueryTests : IDisposable
             E(2, table: "DEFAULT.SALES.ORDERS", actor: "S-1-5-21-B"),
             E(3, table: "default.sales.items", actor: "S-1-5-21-A")]);
 
-        var byTable = await _repo.QueryAuditLogPageAsync(new AuditLogPageQuery(new TenantId("t1"), TargetTable: "default.sales.orders"));
+        var byTable = await _repo.QueryAuditLogPageAsync(new AuditLogPageQuery(TargetTable: "default.sales.orders"));
         byTable.Items.Count.ShouldBe(2);
 
-        var byBoth = await _repo.QueryAuditLogPageAsync(new AuditLogPageQuery(new TenantId("t1"), TargetTable: "default.sales.orders", Actor: new Sid("S-1-5-21-A")));
+        var byBoth = await _repo.QueryAuditLogPageAsync(new AuditLogPageQuery(TargetTable: "default.sales.orders", Actor: new Sid("S-1-5-21-A")));
         byBoth.Items.ShouldHaveSingleItem();
 
-        var future = await _repo.QueryAuditLogPageAsync(new AuditLogPageQuery(new TenantId("t1"), Since: DateTimeOffset.UtcNow.AddDays(1)));
+        var future = await _repo.QueryAuditLogPageAsync(new AuditLogPageQuery(Since: DateTimeOffset.UtcNow.AddDays(1)));
         future.Items.ShouldBeEmpty();
         future.NextBeforeSequence.ShouldBeNull();
     }
@@ -87,7 +86,7 @@ public sealed class AuditCursorQueryTests : IDisposable
     {
         await _repo.RecordAuditEventsAsync(Enumerable.Range(0, 10).Select(i => E(i)).ToList());
 
-        var exact = await _repo.QueryAuditLogPageAsync(new AuditLogPageQuery(new TenantId("t1"), PageSize: 10));
+        var exact = await _repo.QueryAuditLogPageAsync(new AuditLogPageQuery(PageSize: 10));
 
         exact.Items.Count.ShouldBe(10);
         exact.NextBeforeSequence.ShouldBeNull();

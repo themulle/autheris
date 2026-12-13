@@ -32,8 +32,6 @@ public sealed class ProcedureTransportGateTests
         result_table: sales.orders
         """;
 
-    private static readonly TenantId Tenant = new("tenant-a");
-
     private sealed class RecordingGate(params string[] denied) : IDataSourceTransportGate
     {
         public List<string?> Sources { get; } = [];
@@ -86,7 +84,7 @@ public sealed class ProcedureTransportGateTests
                 Columns = [new TableColumn { ColumnName = "order_id" }]
             });
             var consents = Consents;
-            consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+            consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
                 .Returns(new List<Consent>());
             var resolution = Substitute.For<IConsentResolutionService>();
             resolution.ResolveAccess(Arg.Any<Sid>(), Arg.Any<IReadOnlySet<Sid>>(), Arg.Any<IReadOnlySet<string>>(), Arg.Any<TableIdentifier>(), Arg.Any<IReadOnlyList<Consent>>(), Arg.Any<DatabaseDialect>())
@@ -106,7 +104,7 @@ public sealed class ProcedureTransportGateTests
         }
 
         public Task<GovernedProcedureResult> Run(GovernedProcedureExecutionService svc) =>
-            svc.ExecuteAsync("get_orders", new Dictionary<string, object?> { ["customer_id"] = 7 }, Caller(), Tenant);
+            svc.ExecuteAsync("get_orders", new Dictionary<string, object?> { ["customer_id"] = 7 }, Caller());
 
         public async Task AssertDeniedBeforeDatabaseAsync(GovernedProcedureExecutionService svc)
         {
@@ -237,7 +235,7 @@ public sealed class ProcedureTransportGateTests
             procedureCatalog: new global::Autheris.Application.Procedures.Services.ProcedureCatalog(rig.Registry, svc),
             procedureExecutionService: svc);
         var tool = Autheris.Application.Mcp.Services.McpDatasetTools.Definitions().Single(t => t.Name == Autheris.Application.Mcp.Services.McpDatasetTools.CallProcedure);
-        var session = new McpSessionContext("s", "u", Tenant.Value, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+        var session = new McpSessionContext("s", "u", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
 
         var result = await handler.ExecuteToolAsync(tool, """{"procedure_name":"get_orders","arguments":{"customer_id":7}}""", session, CancellationToken.None);
 
@@ -300,7 +298,7 @@ public sealed class ProcedureTransportGateTests
         var svc = rig.Create(new RecordingGate(), "ds-ok", "ds-ok");
         rig.Registry.TryGet("get_orders", out var registered).ShouldBeTrue();
 
-        var visibility = await svc.EvaluateVisibilityAsync(registered!, Caller(), Tenant, null, CancellationToken.None);
+        var visibility = await svc.EvaluateVisibilityAsync(registered!, Caller(), null, CancellationToken.None);
 
         visibility.Visible.ShouldBeTrue();
         visibility.Decisions.Keys.Order(StringComparer.OrdinalIgnoreCase).ShouldBe(registered!.GovernedTableKeys().Order(StringComparer.OrdinalIgnoreCase));

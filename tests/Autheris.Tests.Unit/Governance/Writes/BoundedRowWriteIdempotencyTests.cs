@@ -39,7 +39,6 @@ using Xunit;
 
 public sealed class BoundedRowWriteIdempotencyTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly TableIdentifier ParamsTable = new("analytics", "main", "report_params");
     private static readonly Guid ParamsTableId = Guid.Parse("11111111-2222-3333-4444-555555555555");
     private const string AliceSid = "S-1-5-21-ALICE";
@@ -59,17 +58,17 @@ public sealed class BoundedRowWriteIdempotencyTests
         var alice = CreateUserPrincipal();
         var row = ValidRow("0.19");
 
-        var firstTask = service.InsertRowAsync(alice, TenantA, ParamsTable, row, "idem-concurrent");
+        var firstTask = service.InsertRowAsync(alice, ParamsTable, row, "idem-concurrent");
         await entered.Task;
 
         // While the first write is in flight, a concurrent retry with the same key and payload gets IDEMPOTENCY_IN_PROGRESS.
         var inProgress = await Should.ThrowAsync<BoundedRowWriteException>(() =>
-            service.InsertRowAsync(alice, TenantA, ParamsTable, row, "idem-concurrent"));
+            service.InsertRowAsync(alice, ParamsTable, row, "idem-concurrent"));
         inProgress.Code.ShouldBe("IDEMPOTENCY_IN_PROGRESS");
 
         // A concurrent caller reusing the same key with a different payload gets IDEMPOTENCY_CONFLICT.
         var conflict = await Should.ThrowAsync<BoundedRowWriteException>(() =>
-            service.InsertRowAsync(alice, TenantA, ParamsTable, ValidRow("0.99"), "idem-concurrent"));
+            service.InsertRowAsync(alice, ParamsTable, ValidRow("0.99"), "idem-concurrent"));
         conflict.Code.ShouldBe("IDEMPOTENCY_CONFLICT");
 
         conn.ExecuteCount.ShouldBe(1);
@@ -80,7 +79,7 @@ public sealed class BoundedRowWriteIdempotencyTests
         firstResult.AffectedRows.ShouldBe(1);
 
         // Once finalized, retrying with the same key and payload replays without touching the database again.
-        var replayed = await service.InsertRowAsync(alice, TenantA, ParamsTable, row, "idem-concurrent");
+        var replayed = await service.InsertRowAsync(alice, ParamsTable, row, "idem-concurrent");
         replayed.Replayed.ShouldBeTrue();
         replayed.AffectedRows.ShouldBe(1);
         conn.ExecuteCount.ShouldBe(1);
@@ -99,7 +98,7 @@ public sealed class BoundedRowWriteIdempotencyTests
         {
             try
             {
-                return (await service.InsertRowAsync(alice, TenantA, ParamsTable, row, "idem-parallel"), null);
+                return (await service.InsertRowAsync(alice, ParamsTable, row, "idem-parallel"), null);
             }
             catch (BoundedRowWriteException ex)
             {
@@ -133,11 +132,11 @@ public sealed class BoundedRowWriteIdempotencyTests
         var row = ValidRow("0.19");
 
         await Should.ThrowAsync<InvalidOperationException>(() =>
-            service.InsertRowAsync(alice, TenantA, ParamsTable, row, "idem-retry"));
+            service.InsertRowAsync(alice, ParamsTable, row, "idem-retry"));
         conn.ExecuteCount.ShouldBe(0);
 
         // Reservation was released on the pre-execution failure, so retrying with the same key executes cleanly.
-        var retry = await service.InsertRowAsync(alice, TenantA, ParamsTable, row, "idem-retry");
+        var retry = await service.InsertRowAsync(alice, ParamsTable, row, "idem-retry");
         retry.Replayed.ShouldBeFalse();
         retry.AffectedRows.ShouldBe(1);
         conn.ExecuteCount.ShouldBe(1);
@@ -155,7 +154,7 @@ public sealed class BoundedRowWriteIdempotencyTests
         var alice = CreateUserPrincipal();
         var row = ValidRow("0.19");
 
-        var first = await service.InsertRowAsync(alice, TenantA, ParamsTable, row, "idem-post-hiccup");
+        var first = await service.InsertRowAsync(alice, ParamsTable, row, "idem-post-hiccup");
         first.Replayed.ShouldBeFalse();
         first.AffectedRows.ShouldBe(1);
         conn.ExecuteCount.ShouldBe(1);
@@ -163,7 +162,7 @@ public sealed class BoundedRowWriteIdempotencyTests
         // Store recovers, but the in-flight marker was retained (never released), so a retry fails closed rather than double-inserting.
         store.ThrowOnSet = false;
         var retry = await Should.ThrowAsync<BoundedRowWriteException>(() =>
-            service.InsertRowAsync(alice, TenantA, ParamsTable, row, "idem-post-hiccup"));
+            service.InsertRowAsync(alice, ParamsTable, row, "idem-post-hiccup"));
         retry.Code.ShouldBe("IDEMPOTENCY_IN_PROGRESS");
         conn.ExecuteCount.ShouldBe(1);
     }
@@ -176,7 +175,7 @@ public sealed class BoundedRowWriteIdempotencyTests
         var service = BuildService(conn, store);
 
         var ex = await Should.ThrowAsync<BoundedRowWriteException>(() =>
-            service.InsertRowAsync(CreateUserPrincipal(), TenantA, ParamsTable, ValidRow("0.19"), "idem-outage"));
+            service.InsertRowAsync(CreateUserPrincipal(), ParamsTable, ValidRow("0.19"), "idem-outage"));
         ex.Code.ShouldBe("IDEMPOTENCY_IN_PROGRESS");
         conn.ExecuteCount.ShouldBe(0);
     }
@@ -194,14 +193,14 @@ public sealed class BoundedRowWriteIdempotencyTests
         var row = ValidRow("0.19");
 
         var ex = await Should.ThrowAsync<BoundedRowWriteException>(() =>
-            service.InsertRowAsync(alice, TenantA, ParamsTable, row, "idem-tx-budget"));
+            service.InsertRowAsync(alice, ParamsTable, row, "idem-tx-budget"));
         ex.Code.ShouldBe("WRITE_BUDGET_EXHAUSTED");
         conn.RollbackCount.ShouldBe(1);
         conn.CommitCount.ShouldBe(0);
 
         // The reservation was released, so the retry with the same key reaches the database again (not IN_PROGRESS).
         var retry = await Should.ThrowAsync<BoundedRowWriteException>(() =>
-            service.InsertRowAsync(alice, TenantA, ParamsTable, row, "idem-tx-budget"));
+            service.InsertRowAsync(alice, ParamsTable, row, "idem-tx-budget"));
         retry.Code.ShouldBe("WRITE_BUDGET_EXHAUSTED");
         conn.ExecuteCount.ShouldBe(2);
         conn.RollbackCount.ShouldBe(2);
@@ -228,10 +227,10 @@ public sealed class BoundedRowWriteIdempotencyTests
         var row = ValidRow("0.19");
 
         await Should.ThrowAsync<InvalidOperationException>(() =>
-            service.InsertRowAsync(alice, TenantA, ParamsTable, row, "idem-tx-dberr"));
+            service.InsertRowAsync(alice, ParamsTable, row, "idem-tx-dberr"));
         conn.RollbackCount.ShouldBe(1);
 
-        var retry = await service.InsertRowAsync(alice, TenantA, ParamsTable, row, "idem-tx-dberr");
+        var retry = await service.InsertRowAsync(alice, ParamsTable, row, "idem-tx-dberr");
         retry.Replayed.ShouldBeFalse();
         retry.AffectedRows.ShouldBe(1);
         conn.ExecuteCount.ShouldBe(2);
@@ -246,7 +245,7 @@ public sealed class BoundedRowWriteIdempotencyTests
         var store = new InterceptingIdempotencyStore(new InMemoryIdempotencyStore());
         var service = BuildService(conn, store, provider: Transactional, auditWriter: new StuckAllowAuditWriter(), auditTimeoutSeconds: 1);
 
-        var run = service.InsertRowAsync(CreateUserPrincipal(), TenantA, ParamsTable, ValidRow("0.21"), "idem-tx-stuck");
+        var run = service.InsertRowAsync(CreateUserPrincipal(), ParamsTable, ValidRow("0.21"), "idem-tx-stuck");
         // a stuck audit must not hold the source transaction: the run ends (fail closed) well before the guard
         await Should.ThrowAsync<AuditUnavailableException>(() => run.WaitAsync(TimeSpan.FromSeconds(15)));
         conn.ExecuteCount.ShouldBe(1);
@@ -265,12 +264,12 @@ public sealed class BoundedRowWriteIdempotencyTests
         var row = ValidRow("0.19");
 
         await Should.ThrowAsync<InvalidOperationException>(() =>
-            service.InsertRowAsync(alice, TenantA, ParamsTable, row, "idem-tx-audit"));
+            service.InsertRowAsync(alice, ParamsTable, row, "idem-tx-audit"));
         conn.CommitCount.ShouldBe(0);
         conn.RollbackCount.ShouldBe(1);
 
         await Should.ThrowAsync<InvalidOperationException>(() =>
-            service.InsertRowAsync(alice, TenantA, ParamsTable, row, "idem-tx-audit"));
+            service.InsertRowAsync(alice, ParamsTable, row, "idem-tx-audit"));
         conn.ExecuteCount.ShouldBe(2);
     }
 
@@ -297,10 +296,10 @@ public sealed class BoundedRowWriteIdempotencyTests
         var row = ValidRow("0.19");
 
         await Should.ThrowAsync<OperationCanceledException>(() =>
-            service.InsertRowAsync(alice, TenantA, ParamsTable, row, "idem-tx-cancel", ct: cts.Token));
+            service.InsertRowAsync(alice, ParamsTable, row, "idem-tx-cancel", ct: cts.Token));
         conn.CommitCount.ShouldBe(0);
 
-        var retry = await service.InsertRowAsync(alice, TenantA, ParamsTable, row, "idem-tx-cancel");
+        var retry = await service.InsertRowAsync(alice, ParamsTable, row, "idem-tx-cancel");
         retry.Replayed.ShouldBeFalse();
         conn.ExecuteCount.ShouldBe(2);
     }
@@ -316,11 +315,11 @@ public sealed class BoundedRowWriteIdempotencyTests
         var row = ValidRow("0.19");
 
         await Should.ThrowAsync<InvalidOperationException>(() =>
-            service.InsertRowAsync(alice, TenantA, ParamsTable, row, "idem-tx-commit"));
+            service.InsertRowAsync(alice, ParamsTable, row, "idem-tx-commit"));
         conn.CommitCount.ShouldBe(1);
 
         var retry = await Should.ThrowAsync<BoundedRowWriteException>(() =>
-            service.InsertRowAsync(alice, TenantA, ParamsTable, row, "idem-tx-commit"));
+            service.InsertRowAsync(alice, ParamsTable, row, "idem-tx-commit"));
         retry.Code.ShouldBe("IDEMPOTENCY_IN_PROGRESS");
         conn.ExecuteCount.ShouldBe(1);
     }
@@ -336,12 +335,12 @@ public sealed class BoundedRowWriteIdempotencyTests
         var row = ValidRow("0.19");
 
         var first = await Should.ThrowAsync<BoundedRowWriteException>(() =>
-            service.InsertRowAsync(alice, TenantA, ParamsTable, row, "idem-dbx"));
+            service.InsertRowAsync(alice, ParamsTable, row, "idem-dbx"));
         first.Code.ShouldBe(BoundedRowWriteErrorCodes.DmlNotSupportedForSource);
 
         // Nothing ran, so the reservation is released: the retry gets the same refusal, not IDEMPOTENCY_IN_PROGRESS.
         var retry = await Should.ThrowAsync<BoundedRowWriteException>(() =>
-            service.InsertRowAsync(alice, TenantA, ParamsTable, row, "idem-dbx"));
+            service.InsertRowAsync(alice, ParamsTable, row, "idem-dbx"));
         retry.Code.ShouldBe(BoundedRowWriteErrorCodes.DmlNotSupportedForSource);
         conn.ExecuteCount.ShouldBe(0);
     }
@@ -355,7 +354,7 @@ public sealed class BoundedRowWriteIdempotencyTests
         var service = BuildService(conn, store, provider: Transactional, writeBudgetStore: new RejectingRowsWriteBudgetStore());
 
         var ex = await Should.ThrowAsync<BoundedRowWriteException>(() =>
-            service.InsertRowAsync(CreateUserPrincipal(), TenantA, ParamsTable, ValidRow("0.19"), "idem-tx-relfail"));
+            service.InsertRowAsync(CreateUserPrincipal(), ParamsTable, ValidRow("0.19"), "idem-tx-relfail"));
         ex.Code.ShouldBe("WRITE_BUDGET_EXHAUSTED");
     }
 
@@ -401,7 +400,6 @@ public sealed class BoundedRowWriteIdempotencyTests
         };
 
         var policy = new TableWritePolicy(
-            Tenant: TenantA,
             TableId: ParamsTableId,
             Mode: TableWriteMode.BoundedSingleTable,
             AllowedOperations: [WriteOperation.Insert],
@@ -539,12 +537,12 @@ public sealed class BoundedRowWriteIdempotencyTests
 
     private sealed class SinglePolicyRepository(TableWritePolicy policy) : ITableWritePolicyRepository
     {
-        public Task<TableWritePolicy?> GetAsync(TenantId tenant, Guid tableId, CancellationToken ct = default) =>
+        public Task<TableWritePolicy?> GetAsync(Guid tableId, CancellationToken ct = default) =>
             Task.FromResult<TableWritePolicy?>(tenant == policy.Tenant && tableId == policy.TableId ? policy : null);
-        public Task<IReadOnlyList<TableWritePolicy>> ListAsync(TenantId tenant, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<TableWritePolicy>> ListAsync(CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<TableWritePolicy>>([policy]);
         public Task<TableWritePolicy> UpsertAsync(TableWritePolicy p, CancellationToken ct = default) => Task.FromResult(p);
-        public Task<bool> DeleteAsync(TenantId tenant, Guid tableId, CancellationToken ct = default) => Task.FromResult(false);
+        public Task<bool> DeleteAsync(Guid tableId, CancellationToken ct = default) => Task.FromResult(false);
     }
 
     private sealed class StaticDecisionPoint(TableAccessDecision decision) : IAccessDecisionPoint
@@ -575,11 +573,11 @@ public sealed class BoundedRowWriteIdempotencyTests
 
     private sealed class NoOpSessionInitializer : IDbSessionContextInitializer
     {
-        public Task<DbTransaction?> InitializeSessionAsync(DbConnection connection, DatabaseDialect dialect, TenantId tenantId, string? userSid = null, string? purpose = null, bool requireTransaction = true, CancellationToken ct = default) =>
+        public Task<DbTransaction?> InitializeSessionAsync(DbConnection connection, DatabaseDialect dialect, string? userSid = null, string? purpose = null, bool requireTransaction = true, CancellationToken ct = default) =>
             Task.FromResult<DbTransaction?>(null);
-        public Task<DbTransaction?> InitializeSessionAsync(DbConnection connection, string? provider, TenantId tenantId, string? userSid = null, string? purpose = null, bool requireTransaction = true, CancellationToken ct = default) =>
+        public Task<DbTransaction?> InitializeSessionAsync(DbConnection connection, string? provider, string? userSid = null, string? purpose = null, bool requireTransaction = true, CancellationToken ct = default) =>
             Task.FromResult<DbTransaction?>(null);
-        public Task InitializeSessionAsync(DbConnection connection, DbTransaction? tx, DatabaseDialect dialect, TenantId tenantId, string? userSid = null, string? purpose = null, CancellationToken ct = default) =>
+        public Task InitializeSessionAsync(DbConnection connection, DbTransaction? tx, DatabaseDialect dialect, string? userSid = null, string? purpose = null, CancellationToken ct = default) =>
             Task.CompletedTask;
     }
 
@@ -625,10 +623,10 @@ public sealed class BoundedRowWriteIdempotencyTests
 
     private sealed class RejectingRowsWriteBudgetStore : IWriteBudgetStore
     {
-        public Task<WriteBudgetAcquisition> TryAcquireStatementAsync(TenantId tenantId, string subjectSid, WriteBudgetLimit limit, CancellationToken ct = default) =>
+        public Task<WriteBudgetAcquisition> TryAcquireStatementAsync(string subjectSid, WriteBudgetLimit limit, CancellationToken ct = default) =>
             Task.FromResult(new WriteBudgetAcquisition(true, long.MaxValue, 10, 0));
 
-        public Task<bool> TryRecordAffectedRowsAsync(TenantId tenantId, string subjectSid, long affectedRows, long rowsPerHourLimit, CancellationToken ct = default) =>
+        public Task<bool> TryRecordAffectedRowsAsync(string subjectSid, long affectedRows, long rowsPerHourLimit, CancellationToken ct = default) =>
             Task.FromResult(false);
     }
 

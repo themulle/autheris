@@ -15,19 +15,19 @@ public interface IProductResultRouter
     /// product (loaded per its mode); a missing, retired or foreign product, a product without a result and a result beyond
     /// <c>MaxStaleness</c> fail with a <see cref="ProductLoadException"/>. There is no fallback to the base tables.
     /// </summary>
-    Task<TableCacheRoutingDecision> RouteAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default);
+    Task<TableCacheRoutingDecision> RouteAsync(TableIdentifier table, CancellationToken ct = default);
 }
 
 public sealed class ProductResultRouter(IDataProductRepository products, ProductLoadService loader, ITableCacheCatalog catalog) : IProductResultRouter
 {
-    public async Task<TableCacheRoutingDecision> RouteAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default)
+    public async Task<TableCacheRoutingDecision> RouteAsync(TableIdentifier table, CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(tenant.Value) || !ProductSource.TryParse(table, tenant, out var schema, out var name))
+        if (string.IsNullOrWhiteSpace(tenant.Value) || !ProductSource.TryParse(table, out var schema, out var name))
         {
             throw new ProductLoadException(ProductErrorCodes.Unavailable);
         }
 
-        var product = await products.GetProductAsync(tenant, schema, name, ct).ConfigureAwait(false);
+        var product = await products.GetProductAsync(schema, name, ct).ConfigureAwait(false);
         if (product is null || product.Status == DataProductStatus.Retired || product.Kind != DataProductKind.View)
         {
             throw new ProductLoadException(ProductErrorCodes.Unavailable);

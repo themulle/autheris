@@ -34,28 +34,6 @@ internal static class EndpointSecurity
         return SecurityContextFactory.CreateFromHttpContext(context);
     }
 
-    /// <summary>
-    /// Resolves the tenant of the current request exactly like the rest of the pipeline:
-    /// <c>SecurityPrincipalContext</c> first, then legacy item keys and claims.
-    /// </summary>
-    public static TenantId GetRequestTenant(HttpContext context)
-    {
-        ArgumentNullException.ThrowIfNull(context);
-
-        if (context.Items.TryGetValue(SecurityPrincipalContext.ItemKey, out var item) && item is SecurityPrincipalContext ctx)
-        {
-            return ctx.TenantId;
-        }
-
-        if (context.Items.TryGetValue(SecurityPrincipalContext.TenantIdItemKey, out var itemTenant) && itemTenant is TenantId resolved)
-        {
-            return resolved;
-        }
-
-        // A malformed tenant claim throws SecurityException (fail closed) instead of becoming the legacy tenant.
-        return context.User.GetTenantId();
-    }
-
     /// <summary>Cluster-wide administrator (may act across tenants).</summary>
     public static bool IsClusterAdmin(ClaimsPrincipal? principal)
         => IsCanonicalClusterAdmin(principal);

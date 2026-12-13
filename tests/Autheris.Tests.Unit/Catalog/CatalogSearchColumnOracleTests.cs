@@ -47,15 +47,15 @@ public sealed class CatalogSearchColumnOracleTests
         var engine = new CatalogSearchEngine(new LocalDeterministicEmbeddingGenerator(), Microsoft.Extensions.Options.Options.Create(new CatalogSearchOptions()), NullLogger<CatalogSearchEngine>.Instance);
         await engine.RebuildIndexAsync(tables);
         var service = Wp0.Service(Wp0.Tables(tables), Wp0.Consents(consents), Wp0.Options(mode), engine);
-        var user = Wp0.User(sid, mode == TenancyShape.Single ? null : "tenant-a", mode == TenancyShape.Single ? ["GovernanceAdmin"] : null);
+        var user = Wp0.User(sid, mode == TenancyShape.Single ? ["GovernanceAdmin"] : null);
         return (service, Wp0.Context(user));
     }
 
     private static Consent[] RestrictedConsents() =>
     [
         // ssn_hash and secret_ref are not granted: they must stay invisible in every search output.
-        Wp0.Allow(Customers.Identifier, Sid, Wp0.TenantA, "id", "name"),
-        Wp0.Allow(Orders.Identifier, Sid, Wp0.TenantA, "order_id", "buyer_ref", "customer_id")
+        Wp0.Allow(Customers.Identifier, Sid, "id", "name"),
+        Wp0.Allow(Orders.Identifier, Sid, "order_id", "buyer_ref", "customer_id")
     ];
 
     private static string Everything(IEnumerable<CatalogSearchHit> hits) => System.Text.Json.JsonSerializer.Serialize(hits);
@@ -133,7 +133,7 @@ public sealed class CatalogSearchColumnOracleTests
     [Fact]
     public async Task Search_HitForATableWithoutConsent_NeverAppears_AndIndexDescriptionComesFromTheFilteredRow()
     {
-        var (service, context) = await ArrangeAsync(TenancyShape.Multi, Sid, Wp0.Allow(Customers.Identifier, Sid, Wp0.TenantA));
+        var (service, context) = await ArrangeAsync(TenancyShape.Multi, Sid, Wp0.Allow(Customers.Identifier, Sid));
 
         var hits = await service.SearchCatalogDetailedAsync(new CatalogSearchQuery("order headers customer", Mode: CatalogSearchMode.KeywordBm25, Limit: 10), context);
 

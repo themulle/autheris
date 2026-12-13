@@ -49,8 +49,6 @@ public sealed partial class GovernedTreeQueryService
     {
         ArgumentNullException.ThrowIfNull(root);
         ArgumentException.ThrowIfNullOrWhiteSpace(operationId);
-
-        var tenant = principal.GetTenantId().Value;
         var userSid = principal.GetUserSid()?.Value;
         if (string.IsNullOrWhiteSpace(userSid))
         {
@@ -101,7 +99,7 @@ public sealed partial class GovernedTreeQueryService
             _options.DataSources?.TenantColumnExemptTables);
         var treeAccess = new Dictionary<TableIdentifier, TreeTableAccess>
         {
-            [root.Table] = new TreeTableAccess(access.Metadata, access.Decision, tenantColumn, tenantColumn == null ? null : access.Tenant.Value)
+            [root.Table] = new TreeTableAccess(access.Metadata, access.Decision, tenantColumn)
         };
 
         TreeSqlCompiler.Validate(countRoot, treeAccess, dialect, _options.IsColumnMaskingDisabled);
@@ -117,7 +115,7 @@ public sealed partial class GovernedTreeQueryService
         var compiled = TreeSqlCompiler.CompileCount(countRoot, treeAccess, dialect, _options.IsColumnMaskingDisabled);
 
         using var lease = await AcquireReadSlotAsync(memo, access, ct).ConfigureAwait(false);
-        var text = await RunAsync(compiled, connOptions, dialect, access.Tenant, access.UserSid.Value, purpose: null, ct).ConfigureAwait(false);
+        var text = await RunAsync(compiled, connOptions, dialect, access.UserSid.Value, purpose: null, ct).ConfigureAwait(false);
         if (!long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var count) || count < 0)
         {
             throw new InvalidOperationException("The count statement returned a non-numeric result.");

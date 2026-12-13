@@ -20,7 +20,6 @@ public static class SyncedProcedureStates
 /// can load and validate the declaration without a second copy in the local procedure directory.
 /// </summary>
 public sealed record SyncedProcedureDefinition(
-    TenantId TenantId,
     string Name,
     string YamlContent,
     string YamlHash,

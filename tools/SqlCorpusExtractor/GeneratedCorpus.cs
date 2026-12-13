@@ -91,14 +91,14 @@ internal static class GeneratedCorpus
         {
             var insertable = columns.Where(c => c.Column != "id").ToArray();
             string names = string.Join(", ", columns.Select(c => c.Column));
-            string ValuesFor(string tenant, int id) => string.Join(", ", columns.Select(c => c.Column switch
+            string ValuesFor(int id) => string.Join(", ", columns.Select(c => c.Column switch
             {
                 "id" => id.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 "tenant_id" => $"'{tenant}'",
                 _ => c.Kind switch { 'i' => "1", 'd' => "5.5", 's' => "TIMESTAMP '2024-05-01 10:00:00'", _ => $"'new-{id}'" }
             }));
-            yield return ("insert-own", $"INSERT INTO {table} ({names}) VALUES ({ValuesFor("A", 9001)})");
-            yield return ("insert-foreign", $"INSERT INTO {table} ({names}) VALUES ({ValuesFor("B", 9002)})");
+            yield return ("insert-own", $"INSERT INTO {table} ({names}) VALUES ({ValuesFor(9001)})");
+            yield return ("insert-foreign", $"INSERT INTO {table} ({names}) VALUES ({ValuesFor(9002)})");
             yield return ("insert-no-tenant", $"INSERT INTO {table} (id) VALUES (9003)");
             yield return ("insert-select", $"INSERT INTO {table} ({names}) SELECT {names} FROM {table} WHERE id = 1");
             yield return ("delete-own", $"DELETE FROM {table} WHERE id = 2");

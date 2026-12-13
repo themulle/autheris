@@ -20,7 +20,6 @@ public static class McpContainerCatalog
 
     public static async Task<string> ListAsync(
         IContainerCatalogService? service,
-        TenantId tenant,
         ClaimsPrincipal principal,
         JsonElement arguments,
         CancellationToken ct = default)
@@ -54,7 +53,7 @@ public static class McpContainerCatalog
 
         var tiles = service is null
             ? []
-            : await service.ListAsync(tenant, principal, kind, limit, ct).ConfigureAwait(false);
+            : await service.ListAsync(principal, kind, limit, ct).ConfigureAwait(false);
         return JsonSerializer.Serialize(new { containers = tiles }, JsonOpts);
     }
 }

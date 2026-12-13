@@ -15,16 +15,16 @@ public sealed class LineageGraphStoreTenantTests
 {
     private const string Untenanted = "<untenanted>";
 
-    private static LineageNode Node(string id, string? tenant, params string[] downstream)
-        => new(id, id, LineageNodeType.Table, downstream, TenantId: tenant);
+    private static LineageNode Node(string id, params string[] downstream)
+        => new(id, id, LineageNodeType.Table, downstream);
 
     [Fact]
     public void UpdateGraph_SecondTenant_DoesNotWipeFirstTenant()
     {
         var store = new LineageGraphStore();
-        store.UpdateGraph([Node("a1", "tenant-a")]);
+        store.UpdateGraph([Node("a1")]);
 
-        store.UpdateGraph([Node("b1", "tenant-b")]);
+        store.UpdateGraph([Node("b1")]);
 
         store.ContainsNode("a1").ShouldBeTrue();
         store.ContainsNode("b1").ShouldBeTrue();
@@ -34,9 +34,9 @@ public sealed class LineageGraphStoreTenantTests
     public void UpdateGraph_SameTenant_ReplacesItsNodes()
     {
         var store = new LineageGraphStore();
-        store.UpdateGraph([Node("a1", "tenant-a"), Node("a2", "tenant-a")]);
+        store.UpdateGraph([Node("a1"), Node("a2")]);
 
-        store.UpdateGraph([Node("a3", "tenant-a")]);
+        store.UpdateGraph([Node("a3")]);
 
         store.GetAllNodes().Select(n => n.Id).ShouldBe(["a3"]);
     }
@@ -45,9 +45,9 @@ public sealed class LineageGraphStoreTenantTests
     public void UpdateGraph_Untenanted_ReplacesWholeUntenantedGraph()
     {
         var store = new LineageGraphStore();
-        store.UpdateGraph([Node("x1", null)]);
+        store.UpdateGraph([Node("x1")]);
 
-        store.UpdateGraph([Node("x2", null)]);
+        store.UpdateGraph([Node("x2")]);
 
         store.ContainsNode("x1").ShouldBeFalse();
         store.ContainsNode("x2").ShouldBeTrue();
@@ -57,7 +57,7 @@ public sealed class LineageGraphStoreTenantTests
     public void UpstreamIndex_ListsParentsOfTheSameTenant()
     {
         var store = new LineageGraphStore();
-        store.UpdateGraph([Node("s.raw.a", "tenant-a", "s.stg.b"), Node("s.raw.c", "tenant-a", "s.stg.b"), Node("s.stg.b", "tenant-a")]);
+        store.UpdateGraph([Node("s.raw.a", "s.stg.b"), Node("s.raw.c", "s.stg.b"), Node("s.stg.b")]);
 
         store.GetUpstreamNodeIds("s.stg.b").OrderBy(x => x).ShouldBe(["s.raw.a", "s.raw.c"]);
         store.GetUpstreamNodeIds("s.raw.a").ShouldBeEmpty();
@@ -68,10 +68,10 @@ public sealed class LineageGraphStoreTenantTests
     public void UpstreamIndex_NeverCrossesTenants()
     {
         var store = new LineageGraphStore();
-        store.UpdateGraph([Node("a.dbo.orders", "tenant-a")]);
+        store.UpdateGraph([Node("a.dbo.orders")]);
 
         // Tenant B's manifest names tenant A's dataset as its downstream.
-        store.UpdateGraph([Node("b.dbo.feed", "tenant-b", "a.dbo.orders")]);
+        store.UpdateGraph([Node("b.dbo.feed", "a.dbo.orders")]);
 
         store.GetUpstreamNodeIds("a.dbo.orders").ShouldBeEmpty();
         ((ILineageGraphStore)new DefaultUpstreamStore(store)).GetUpstreamNodeIds("a.dbo.orders").ShouldBeEmpty();
@@ -81,9 +81,9 @@ public sealed class LineageGraphStoreTenantTests
     public void UpstreamIndex_FollowsAReplacedTenantGraph()
     {
         var store = new LineageGraphStore();
-        store.UpdateGraph([Node("s.raw.a", "tenant-a", "s.stg.b"), Node("s.stg.b", "tenant-a")]);
+        store.UpdateGraph([Node("s.raw.a", "s.stg.b"), Node("s.stg.b")]);
 
-        store.UpdateGraph([Node("s.raw.z", "tenant-a", "s.stg.b"), Node("s.stg.b", "tenant-a")]);
+        store.UpdateGraph([Node("s.raw.z", "s.stg.b"), Node("s.stg.b")]);
 
         store.GetUpstreamNodeIds("s.stg.b").ShouldBe(["s.raw.z"]);
     }
@@ -93,8 +93,8 @@ public sealed class LineageGraphStoreTenantTests
     {
         var repository = new InMemoryLineageGraphRepository();
         var before = new LineageGraphStore(repository);
-        await before.UpdateGraphAsync([Node("s.raw.a", "tenant-a", "s.stg.b"), Node("s.stg.b", "tenant-a")]);
-        await before.UpdateGraphAsync([Node("b.dbo.feed", "tenant-b")]);
+        await before.UpdateGraphAsync([Node("s.raw.a", "s.stg.b"), Node("s.stg.b")]);
+        await before.UpdateGraphAsync([Node("b.dbo.feed")]);
 
         // A new process: an empty store restored from the durable graph.
         var after = new LineageGraphStore(repository);
@@ -110,8 +110,8 @@ public sealed class LineageGraphStoreTenantTests
     {
         var repository = new InMemoryLineageGraphRepository();
         var store = new LineageGraphStore(repository);
-        await store.UpdateGraphAsync([Node("a1", "Tenant-A"), Node("x1", null)]);
-        await store.UpdateGraphAsync([Node("a2", "tenant-a")]);
+        await store.UpdateGraphAsync([Node("a1"), Node("x1")]);
+        await store.UpdateGraphAsync([Node("a2")]);
 
         repository.Graphs.Keys.OrderBy(k => k, System.StringComparer.Ordinal).ShouldBe([Untenanted, "tenant-a"]);
         repository.Graphs["tenant-a"].Select(n => n.Id).ShouldBe(["a2"]);
@@ -123,10 +123,10 @@ public sealed class LineageGraphStoreTenantTests
     {
         var repository = new InMemoryLineageGraphRepository();
         var store = new LineageGraphStore(repository);
-        await store.UpdateGraphAsync([Node("a1", "tenant-a")]);
+        await store.UpdateGraphAsync([Node("a1")]);
         repository.FailWrites = true;
 
-        await Should.ThrowAsync<System.InvalidOperationException>(() => store.UpdateGraphAsync([Node("a2", "tenant-a")]));
+        await Should.ThrowAsync<System.InvalidOperationException>(() => store.UpdateGraphAsync([Node("a2")]));
 
         store.ContainsNode("a1").ShouldBeTrue();
         store.ContainsNode("a2").ShouldBeFalse();
@@ -147,9 +147,9 @@ public sealed class LineageGraphStoreTenantTests
     public async Task RestoreAsync_DoesNotOverwriteAGraphIngestedMeanwhile()
     {
         var repository = new InMemoryLineageGraphRepository();
-        await repository.ReplaceTenantGraphAsync("tenant-a", [Node("old", "tenant-a")]);
+        await repository.ReplaceTenantGraphAsync([Node("old")]);
         var store = new LineageGraphStore(repository);
-        store.UpdateGraph([Node("new", "tenant-a")]);
+        store.UpdateGraph([Node("new")]);
 
         await store.RestoreAsync();
 
@@ -165,7 +165,7 @@ public sealed class LineageGraphStoreTenantTests
         var replicaB = new LineageGraphStore(repository);
         (await replicaB.RestoreAsync()).ShouldBeTrue();
 
-        await replicaA.UpdateGraphAsync([Node("a1", "tenant-a", "a2"), Node("a2", "tenant-a")]);
+        await replicaA.UpdateGraphAsync([Node("a1", "a2"), Node("a2")]);
 
         (await replicaB.ReloadIfChangedAsync()).ShouldBeTrue();
         replicaB.ContainsNode("a1").ShouldBeTrue();
@@ -173,7 +173,7 @@ public sealed class LineageGraphStoreTenantTests
         (await replicaB.ReloadIfChangedAsync()).ShouldBeFalse("the version did not move");
 
         // A replace on replica B removes a node; replica A follows.
-        await replicaB.UpdateGraphAsync([Node("a3", "tenant-a")]);
+        await replicaB.UpdateGraphAsync([Node("a3")]);
         (await replicaA.ReloadIfChangedAsync()).ShouldBeTrue();
         replicaA.GetAllNodes().Select(n => n.Id).ShouldBe(["a3"]);
         replicaB.GetAllNodes().Select(n => n.Id).ShouldBe(["a3"]);
@@ -185,8 +185,8 @@ public sealed class LineageGraphStoreTenantTests
         var repository = new InMemoryLineageGraphRepository();
         var replicaA = new LineageGraphStore(repository);
         var replicaB = new LineageGraphStore(repository);
-        await replicaA.UpdateGraphAsync([Node("a1", "tenant-a", "b1")]);
-        await replicaA.UpdateGraphAsync([Node("b1", "tenant-b")]);
+        await replicaA.UpdateGraphAsync([Node("a1", "b1")]);
+        await replicaA.UpdateGraphAsync([Node("b1")]);
 
         (await replicaB.ReloadIfChangedAsync()).ShouldBeTrue();
 
@@ -198,7 +198,7 @@ public sealed class LineageGraphStoreTenantTests
     public async Task ReloadIfChangedAsync_WithoutPersistedGraph_KeepsTheInMemoryGraph()
     {
         var store = new LineageGraphStore();
-        store.UpdateGraph([Node("a1", "tenant-a")]);
+        store.UpdateGraph([Node("a1")]);
 
         (await store.ReloadIfChangedAsync()).ShouldBeFalse();
 
@@ -209,9 +209,9 @@ public sealed class LineageGraphStoreTenantTests
     public async Task ReloadIfChangedAsync_LocalIngestionDuringTheLoad_Wins()
     {
         var repository = new InMemoryLineageGraphRepository();
-        await repository.ReplaceTenantGraphAsync("tenant-a", [Node("stale", "tenant-a")]);
+        await repository.ReplaceTenantGraphAsync([Node("stale")]);
         var store = new LineageGraphStore(repository);
-        repository.OnLoad = () => store.UpdateGraph([Node("fresh", "tenant-a")]);
+        repository.OnLoad = () => store.UpdateGraph([Node("fresh")]);
 
         (await store.ReloadIfChangedAsync()).ShouldBeFalse();
         store.ContainsNode("fresh").ShouldBeTrue();
@@ -226,8 +226,8 @@ public sealed class LineageGraphStoreTenantTests
     {
         var repository = new InMemoryLineageGraphRepository();
         var store = new LineageGraphStore(repository);
-        await store.UpdateGraphAsync([Node("a1", "tenant-a")]);
-        await repository.ReplaceTenantGraphAsync("tenant-b", [Node("b1", "tenant-b")]);
+        await store.UpdateGraphAsync([Node("a1")]);
+        await repository.ReplaceTenantGraphAsync([Node("b1")]);
         repository.FailReads = true;
 
         await Should.ThrowAsync<System.InvalidOperationException>(() => store.ReloadIfChangedAsync());
@@ -247,21 +247,21 @@ public sealed class LineageGraphStoreTenantTests
     public void SharedTableId_EachTenantKeepsItsNode_LiveIngest()
     {
         var store = new LineageGraphStore();
-        store.UpdateGraph([Node("src.raw.t", "tenant-a", "src.mart.a"), Node("src.mart.a", "tenant-a")]);
-        store.UpdateGraph([Node("src.raw.t", "tenant-b", "src.mart.b"), Node("src.mart.b", "tenant-b")]);
+        store.UpdateGraph([Node("src.raw.t", "src.mart.a"), Node("src.mart.a")]);
+        store.UpdateGraph([Node("src.raw.t", "src.mart.b"), Node("src.mart.b")]);
 
         store.Count.ShouldBe(4);
-        store.GetNode("src.raw.t", "tenant-a")!.DownstreamNodeIds.ShouldBe(["src.mart.a"]);
-        store.GetNode("src.raw.t", "TENANT-B")!.DownstreamNodeIds.ShouldBe(["src.mart.b"]);
-        store.GetNode("src.raw.t", "tenant-c").ShouldBeNull("another tenant never sees a tenant's node");
-        store.GetUpstreamNodeIds("src.mart.a", "tenant-a").ShouldBe(["src.raw.t"]);
-        store.GetUpstreamNodeIds("src.mart.b", "tenant-b").ShouldBe(["src.raw.t"]);
-        store.GetUpstreamNodeIds("src.mart.b", "tenant-a").ShouldBeEmpty();
+        store.GetNode("src.raw.t")!.DownstreamNodeIds.ShouldBe(["src.mart.a"]);
+        store.GetNode("src.raw.t")!.DownstreamNodeIds.ShouldBe(["src.mart.b"]);
+        store.GetNode("src.raw.t").ShouldBeNull("another tenant never sees a tenant's node");
+        store.GetUpstreamNodeIds("src.mart.a").ShouldBe(["src.raw.t"]);
+        store.GetUpstreamNodeIds("src.mart.b").ShouldBe(["src.raw.t"]);
+        store.GetUpstreamNodeIds("src.mart.b").ShouldBeEmpty();
 
         // A re-ingest of tenant A replaces only tenant A's node.
-        store.UpdateGraph([Node("src.raw.t", "tenant-a")]);
-        store.GetNode("src.raw.t", "tenant-a")!.DownstreamNodeIds.ShouldBeEmpty();
-        store.GetNode("src.raw.t", "tenant-b")!.DownstreamNodeIds.ShouldBe(["src.mart.b"]);
+        store.UpdateGraph([Node("src.raw.t")]);
+        store.GetNode("src.raw.t")!.DownstreamNodeIds.ShouldBeEmpty();
+        store.GetNode("src.raw.t")!.DownstreamNodeIds.ShouldBe(["src.mart.b"]);
     }
 
     /// <summary>Issue #1818 (GOV2-2): a restart restores both tenants' nodes of a shared table id, like the live graph had them.</summary>
@@ -270,8 +270,8 @@ public sealed class LineageGraphStoreTenantTests
     {
         var repository = new InMemoryLineageGraphRepository();
         var live = new LineageGraphStore(repository);
-        await live.UpdateGraphAsync([Node("src.raw.t", "tenant-b", "src.mart.b"), Node("src.mart.b", "tenant-b")]);
-        await live.UpdateGraphAsync([Node("src.raw.t", "tenant-a", "src.mart.a"), Node("src.mart.a", "tenant-a")]);
+        await live.UpdateGraphAsync([Node("src.raw.t", "src.mart.b"), Node("src.mart.b")]);
+        await live.UpdateGraphAsync([Node("src.raw.t", "src.mart.a"), Node("src.mart.a")]);
 
         var restarted = new LineageGraphStore(repository);
         (await restarted.RestoreAsync()).ShouldBeTrue();
@@ -281,8 +281,8 @@ public sealed class LineageGraphStoreTenantTests
         foreach (var store in new[] { live, restarted, replica })
         {
             store.Count.ShouldBe(4);
-            store.GetNode("src.raw.t", "tenant-a")!.DownstreamNodeIds.ShouldBe(["src.mart.a"]);
-            store.GetNode("src.raw.t", "tenant-b")!.DownstreamNodeIds.ShouldBe(["src.mart.b"]);
+            store.GetNode("src.raw.t")!.DownstreamNodeIds.ShouldBe(["src.mart.a"]);
+            store.GetNode("src.raw.t")!.DownstreamNodeIds.ShouldBe(["src.mart.b"]);
             store.GetNode("src.raw.t")!.TenantId.ShouldBe("tenant-a", "the unscoped lookup is deterministic (lowest tenant group), not ingest order");
         }
     }
@@ -292,14 +292,14 @@ public sealed class LineageGraphStoreTenantTests
     public void ScopedLookup_FallsBackToTheUntenantedNode()
     {
         var store = new LineageGraphStore();
-        store.UpdateGraph([Node("src.raw.t", null, "src.mart.x"), Node("src.mart.x", null)]);
-        store.UpdateGraph([Node("src.raw.t", "tenant-a")]);
+        store.UpdateGraph([Node("src.raw.t", "src.mart.x"), Node("src.mart.x")]);
+        store.UpdateGraph([Node("src.raw.t")]);
 
-        store.GetNode("src.raw.t", "tenant-a")!.TenantId.ShouldBe("tenant-a");
-        store.GetNode("src.raw.t", "tenant-b")!.TenantId.ShouldBeNull();
-        store.GetNode("src.raw.t", null)!.TenantId.ShouldBeNull();
+        store.GetNode("src.raw.t")!.TenantId.ShouldBe("tenant-a");
         store.GetNode("src.raw.t")!.TenantId.ShouldBeNull();
-        store.GetUpstreamNodeIds("src.mart.x", "tenant-b").ShouldBe(["src.raw.t"]);
+        store.GetNode("src.raw.t")!.TenantId.ShouldBeNull();
+        store.GetNode("src.raw.t")!.TenantId.ShouldBeNull();
+        store.GetUpstreamNodeIds("src.mart.x").ShouldBe(["src.raw.t"]);
     }
 
     /// <summary>A store that relies on the default (scanning) upstream lookup of the interface.</summary>
@@ -338,7 +338,7 @@ public sealed class LineageGraphStoreTenantTests
                 ? throw new System.InvalidOperationException("governance database unavailable")
                 : Task.FromResult(_version);
 
-        public Task ReplaceTenantGraphAsync(string? tenantId, IReadOnlyCollection<LineageNode> nodes, CancellationToken ct = default)
+        public Task ReplaceTenantGraphAsync(IReadOnlyCollection<LineageNode> nodes, CancellationToken ct = default)
         {
             if (FailWrites)
             {

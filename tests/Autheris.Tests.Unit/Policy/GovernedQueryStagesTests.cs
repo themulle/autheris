@@ -42,7 +42,7 @@ public sealed class GovernedQueryStagesTests
             Autheris.Domain.Security.ClusterAdminPolicy.ForwardAuthScheme));
 
         var ex = await Should.ThrowAsync<UnauthorizedAccessException>(() =>
-            GovernedQueryStages.AuthorizeTableAsync(pdp, Orders, Metadata(), user, new TenantId("default"), null, null, CancellationToken.None));
+            GovernedQueryStages.AuthorizeTableAsync(pdp, Orders, Metadata(), user, null, null, CancellationToken.None));
         ex.Message.ShouldContain("not canonical");
     }
 
@@ -52,7 +52,7 @@ public sealed class GovernedQueryStagesTests
         var pdp = Autheris.Tests.Unit.TestSupport.AccessDecisionPointStubs.Returning(_ => TableAccessDecision.Denied(Orders, "no consent"));
 
         var ex = await Should.ThrowAsync<UnauthorizedAccessException>(() =>
-            GovernedQueryStages.AuthorizeTableAsync(pdp, Orders, Metadata(), User(), new TenantId("default"), null, null, CancellationToken.None));
+            GovernedQueryStages.AuthorizeTableAsync(pdp, Orders, Metadata(), User(), null, null, CancellationToken.None));
         ex.Message.ShouldContain("no consent");
     }
 
@@ -62,7 +62,7 @@ public sealed class GovernedQueryStagesTests
         var decision = TableAccessDecision.Denied(Orders, "why");
         var details = GovernedQueryStages.DecisionDetails(decision, path: "graphql_tree");
 
-        var entry = GovernedQueryStages.BuildEntry("TABLE_QUERY", new TenantId("default"), new Sid("S-1-5-21-1"), Orders.ToString(), false, details, "trace");
+        var entry = GovernedQueryStages.BuildEntry("TABLE_QUERY", new Sid("S-1-5-21-1"), Orders.ToString(), false, details, "trace");
 
         entry.Decision.ShouldBe("DENY");
         entry.EventType.ShouldBe("TABLE_QUERY");

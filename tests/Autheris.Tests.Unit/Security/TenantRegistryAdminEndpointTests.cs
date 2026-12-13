@@ -35,13 +35,13 @@ public sealed class TenantRegistryAdminEndpointTests
     {
         var registry = new StubTenantRegistry
         {
-            OnResolveCollision = (t, _, _) => t == new TenantId("Acme")
+            OnResolveCollision = (_, _) => t == new TenantId("Acme")
                 ? Resolved("acme")
                 : new(new TenantCollisionResolution(TenantCollisionResolutionStatus.NotFound, null))
         };
         var audit = new InMemoryAuditLogRepository();
 
-        var result = await TenantRegistryAdminEndpoints.ResolveCollisionAsync("Acme", null, Context("ClusterAdmin"), registry, AuditWriterTestServices.Over(audit), default);
+        var result = await TenantRegistryAdminEndpoints.ResolveCollisionAsync(null, Context("ClusterAdmin"), registry, AuditWriterTestServices.Over(audit), default);
 
         Status(result).ShouldBe(StatusCodes.Status200OK);
         audit.Entries.ShouldContain(e => e.EventType == AuditEventTypes.TenantCollisionResolved && e.DetailsJson!.Contains("Acme"));
@@ -56,7 +56,7 @@ public sealed class TenantRegistryAdminEndpointTests
         var registry = new StubTenantRegistry();
         var audit = new InMemoryAuditLogRepository();
 
-        var result = await TenantRegistryAdminEndpoints.ResolveCollisionAsync("Acme", null, Context(role), registry, AuditWriterTestServices.Over(audit), default);
+        var result = await TenantRegistryAdminEndpoints.ResolveCollisionAsync(null, Context(role), registry, AuditWriterTestServices.Over(audit), default);
 
         Status(result).ShouldBe(StatusCodes.Status403Forbidden);
         registry.ResolveCalls.ShouldBeEmpty();
@@ -67,7 +67,7 @@ public sealed class TenantRegistryAdminEndpointTests
     {
         var registry = new StubTenantRegistry();
 
-        var result = await TenantRegistryAdminEndpoints.ResolveCollisionAsync("not valid!", null, Context("ClusterAdmin"), registry, AuditWriterTestServices.Over(new InMemoryAuditLogRepository()), default);
+        var result = await TenantRegistryAdminEndpoints.ResolveCollisionAsync(null, Context("ClusterAdmin"), registry, AuditWriterTestServices.Over(new InMemoryAuditLogRepository()), default);
 
         Status(result).ShouldBe(StatusCodes.Status400BadRequest);
         registry.ResolveCalls.ShouldBeEmpty();
@@ -79,7 +79,7 @@ public sealed class TenantRegistryAdminEndpointTests
         var registry = new StubTenantRegistry();
         var audit = new InMemoryAuditLogRepository();
 
-        var result = await TenantRegistryAdminEndpoints.ResolveCollisionAsync("Acme", null, Context("ClusterAdmin"), registry, AuditWriterTestServices.Over(audit), default);
+        var result = await TenantRegistryAdminEndpoints.ResolveCollisionAsync(null, Context("ClusterAdmin"), registry, AuditWriterTestServices.Over(audit), default);
 
         Status(result).ShouldBe(StatusCodes.Status404NotFound);
         audit.Entries.ShouldBeEmpty();
@@ -92,11 +92,11 @@ public sealed class TenantRegistryAdminEndpointTests
         using var cts = new CancellationTokenSource();
         var registry = new StubTenantRegistry
         {
-            OnResolveCollision = (_, _, _) => { cts.Cancel(); return Resolved("acme"); }
+            OnResolveCollision = (_, _) => { cts.Cancel(); return Resolved("acme"); }
         };
         var audit = new CancellationCheckingAuditRepo();
 
-        var result = await TenantRegistryAdminEndpoints.ResolveCollisionAsync("ACME", null, Context("ClusterAdmin"), registry, AuditWriterTestServices.Over(audit), cts.Token);
+        var result = await TenantRegistryAdminEndpoints.ResolveCollisionAsync(null, Context("ClusterAdmin"), registry, AuditWriterTestServices.Over(audit), cts.Token);
 
         Status(result).ShouldBe(StatusCodes.Status200OK);
         audit.Tokens.ShouldHaveSingleItem().CanBeCanceled.ShouldBeFalse();
@@ -109,13 +109,13 @@ public sealed class TenantRegistryAdminEndpointTests
     {
         var registry = new StubTenantRegistry
         {
-            OnResolveCollision = (t, _, _) => t == new TenantId("ACME")
+            OnResolveCollision = (_, _) => t == new TenantId("ACME")
                 ? Resolved("acme")
                 : new(new TenantCollisionResolution(TenantCollisionResolutionStatus.NotFound, null))
         };
         var audit = new InMemoryAuditLogRepository();
 
-        var result = await TenantRegistryAdminEndpoints.ResolveCollisionAsync("ACME", null, Context("ClusterAdmin"), registry, AuditWriterTestServices.Over(audit), default);
+        var result = await TenantRegistryAdminEndpoints.ResolveCollisionAsync(null, Context("ClusterAdmin"), registry, AuditWriterTestServices.Over(audit), default);
 
         Status(result).ShouldBe(StatusCodes.Status200OK);
         audit.Entries.ShouldContain(e => e.DetailsJson!.Contains("\"previousSpelling\":\"acme\"") && e.DetailsJson.Contains("\"keptSpelling\":\"ACME\""));
@@ -126,10 +126,10 @@ public sealed class TenantRegistryAdminEndpointTests
     [Fact]
     public async Task Resolve_ExpectedCurrentIsPassedToTheRegistry()
     {
-        var registry = new StubTenantRegistry { OnResolveCollision = (_, _, _) => Resolved("acme") };
+        var registry = new StubTenantRegistry { OnResolveCollision = (_, _) => Resolved("acme") };
 
         await TenantRegistryAdminEndpoints.ResolveCollisionAsync(
-            "ACME", new TenantRegistryAdminEndpoints.ResolveCollisionRequest("acme"), Context("ClusterAdmin"), registry, AuditWriterTestServices.Over(new InMemoryAuditLogRepository()), default);
+new TenantRegistryAdminEndpoints.ResolveCollisionRequest("acme"), Context("ClusterAdmin"), registry, AuditWriterTestServices.Over(new InMemoryAuditLogRepository()), default);
 
         registry.ResolveCalls.ShouldBe([(new TenantId("ACME"), "acme")]);
     }
@@ -139,12 +139,12 @@ public sealed class TenantRegistryAdminEndpointTests
     {
         var registry = new StubTenantRegistry
         {
-            OnResolveCollision = (_, _, _) => new(new TenantCollisionResolution(TenantCollisionResolutionStatus.ExpectedMismatch, "acme"))
+            OnResolveCollision = (_, _) => new(new TenantCollisionResolution(TenantCollisionResolutionStatus.ExpectedMismatch, "acme"))
         };
         var audit = new InMemoryAuditLogRepository();
 
         var result = await TenantRegistryAdminEndpoints.ResolveCollisionAsync(
-            "ACME", new TenantRegistryAdminEndpoints.ResolveCollisionRequest("Acme"), Context("ClusterAdmin"), registry, AuditWriterTestServices.Over(audit), default);
+new TenantRegistryAdminEndpoints.ResolveCollisionRequest("Acme"), Context("ClusterAdmin"), registry, AuditWriterTestServices.Over(audit), default);
 
         Status(result).ShouldBe(StatusCodes.Status409Conflict);
         audit.Entries.ShouldBeEmpty();
@@ -159,8 +159,8 @@ public sealed class TenantRegistryAdminEndpointTests
             return ct.IsCancellationRequested ? Task.FromCanceled(ct) : Task.CompletedTask;
         }
         public Task RecordAuditEventAsync(AuditLogEntry entry, System.Data.Common.DbTransaction tx, CancellationToken ct = default) => Task.CompletedTask;
-        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, TenantId? tenantId = null, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>([]);
-        public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(string? targetTable = null, Sid? actorSid = null, DateTimeOffset? since = null, int limit = 1000, TenantId? tenantId = null, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>([]);
+        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>([]);
+        public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(string? targetTable = null, Sid? actorSid = null, DateTimeOffset? since = null, int limit = 1000, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>([]);
         public Task<bool> VerifyAuditHashChainAsync(CancellationToken ct = default) => Task.FromResult(true);
         public Task<Autheris.Domain.Audit.AuditPurgeCheckpoint?> GetLatestPurgeCheckpointAsync(CancellationToken ct = default) => Task.FromResult<Autheris.Domain.Audit.AuditPurgeCheckpoint?>(null);
         public Task SavePurgeCheckpointAsync(Autheris.Domain.Audit.AuditPurgeCheckpoint checkpoint, CancellationToken ct = default) => Task.CompletedTask;

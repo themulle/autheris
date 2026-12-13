@@ -125,7 +125,7 @@ public sealed class ConsentDecisionGuard(IIdentitySubjectResolver resolver) : IC
 /// <summary>Records denials of the guard; never throws (a denial is returned even when the audit store is down).</summary>
 public interface IConsentDecisionDenialRecorder
 {
-    Task RecordAsync(ClaimsPrincipal? principal, string reasonClass, TenantId tenantId, CancellationToken ct = default);
+    Task RecordAsync(ClaimsPrincipal? principal, string reasonClass, CancellationToken ct = default);
 }
 
 /// <summary>
@@ -167,7 +167,7 @@ public sealed class ConsentDecisionDenialRecorder : IConsentDecisionDenialRecord
     /// <summary>Number of stale-entry purge scans performed (a purge runs at most once per minute window).</summary>
     internal int PurgeScanCount => Volatile.Read(ref _purgeScanCount);
 
-    public async Task RecordAsync(ClaimsPrincipal? principal, string reasonClass, TenantId tenantId, CancellationToken ct = default)
+    public async Task RecordAsync(ClaimsPrincipal? principal, string reasonClass, CancellationToken ct = default)
     {
         try
         {
@@ -187,7 +187,6 @@ public sealed class ConsentDecisionDenialRecorder : IConsentDecisionDenialRecord
             DeniedCounter.Add(1, new KeyValuePair<string, object?>("reason", reasonClass), new KeyValuePair<string, object?>("audited", true));
             await _audit.RecordRequiredAsync(new AuditLogEntry
             {
-                TenantId = tenantId,
                 EventType = AuditEventTypes.ConsentDenied,
                 ActorSid = new Sid(principalKey),
                 TargetTable = "CONSENT_REQUEST",

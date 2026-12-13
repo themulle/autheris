@@ -101,7 +101,7 @@ public sealed class AttributeTableProvider : ICallerAttributeProvider
 
         try
         {
-            var statement = AttributeTableQuery.Build(spec, dialect, subject.Tenant.Value, key, subject.Issuer, definition.MaxValues);
+            var statement = AttributeTableQuery.Build(spec, dialect, key, subject.Issuer, definition.MaxValues);
             var values = await ReadAsync(connection, dialect, statement, subject, definition.MaxValues, ct).ConfigureAwait(false);
             if (values is null)
             {
@@ -143,7 +143,7 @@ public sealed class AttributeTableProvider : ICallerAttributeProvider
         }
 
         // Principal-independent: the session carries the tenant only.
-        await _session.InitializeSessionAsync(connection, tx, dialect, subject.Tenant, userSid: null, purpose: null, ct: ct).ConfigureAwait(false);
+        await _session.InitializeSessionAsync(connection, tx, dialect, userSid: null, purpose: null, ct: ct).ConfigureAwait(false);
 
         await using var cmd = connection.CreateCommand();
         cmd.Transaction = tx;

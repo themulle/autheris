@@ -22,7 +22,6 @@ using Xunit;
 
 public sealed class WebSqlFilterGuardrailTests
 {
-    private const string Tenant = "tenant_test";
 
     private static ClaimsPrincipal CreateUser() =>
         global::Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(
@@ -67,7 +66,7 @@ public sealed class WebSqlFilterGuardrailTests
             });
 
         var consents = Substitute.For<IConsentRepository>();
-        consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>(Array.Empty<Consent>()));
 
         var resolution = Substitute.For<IConsentResolutionService>();
@@ -112,7 +111,7 @@ public sealed class WebSqlFilterGuardrailTests
         string sql = "SELECT id, name FROM dbo.employees WHERE salary > 50000";
 
         var ex = await Should.ThrowAsync<WebSqlPolicyException>(() =>
-            service.RewriteSqlAsync(sql, CreateUser(), new TenantId(Tenant)));
+            service.RewriteSqlAsync(sql, CreateUser()));
 
         ex.Message.ShouldContain("salary");
         ex.Message.ShouldContain("filter predicate");
@@ -125,7 +124,7 @@ public sealed class WebSqlFilterGuardrailTests
         string sql = "SELECT id, name FROM dbo.employees WHERE ssn = '123-45-6789'";
 
         var ex = await Should.ThrowAsync<WebSqlPolicyException>(() =>
-            service.RewriteSqlAsync(sql, CreateUser(), new TenantId(Tenant)));
+            service.RewriteSqlAsync(sql, CreateUser()));
 
         ex.Message.ShouldContain("ssn");
         ex.Message.ShouldContain("filter predicate");
@@ -138,7 +137,7 @@ public sealed class WebSqlFilterGuardrailTests
         string sql = "SELECT name, SUM(id) FROM dbo.employees GROUP BY name HAVING salary > 1000";
 
         var ex = await Should.ThrowAsync<WebSqlPolicyException>(() =>
-            service.RewriteSqlAsync(sql, CreateUser(), new TenantId(Tenant)));
+            service.RewriteSqlAsync(sql, CreateUser()));
 
         ex.Message.ShouldContain("salary");
         ex.Message.ShouldContain("filter predicate");
@@ -150,7 +149,7 @@ public sealed class WebSqlFilterGuardrailTests
         var service = CreateService();
         string sql = "SELECT id, name FROM dbo.employees WHERE id = 1";
 
-        var compiled = await service.CompileAsync(sql, CreateUser(), new TenantId(Tenant));
+        var compiled = await service.CompileAsync(sql, CreateUser());
 
         // X1: the literal is bound (the text carries a marker).
         compiled.Sql.ShouldContain("[id] =");
@@ -165,7 +164,7 @@ public sealed class WebSqlFilterGuardrailTests
         var service = CreateService();
         string sql = "SELECT id, name FROM dbo.employees WHERE email = 'alice@example.com'";
 
-        var ex = await Should.ThrowAsync<System.Security.SecurityException>(() => service.RewriteSqlAsync(sql, CreateUser(), new TenantId(Tenant)));
+        var ex = await Should.ThrowAsync<System.Security.SecurityException>(() => service.RewriteSqlAsync(sql, CreateUser()));
 
         Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.TryMap(ex, out var mapped).ShouldBeTrue();
         mapped.Code.ShouldBe("FILTER_ON_MASKED_COLUMN");

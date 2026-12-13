@@ -68,14 +68,13 @@ public static class CatalogVisibility
     public static IReadOnlyList<TableMetadata> FilterForSubject(
         IEnumerable<TableMetadata> allTables,
         IEnumerable<Consent> activeConsents,
-        TenantId tenantId,
         IReadOnlySet<string>? callerScopes = null)
     {
         ArgumentNullException.ThrowIfNull(allTables);
         ArgumentNullException.ThrowIfNull(activeConsents);
 
         // #112 A1-13 (defence in depth): a foreign tenant's virtual table is dropped before any consent or tier is looked at.
-        allTables = DropForeignVirtualTables(allTables, tenantId);
+        allTables = DropForeignVirtualTables(allTables);
 
         var tenantConsents = activeConsents.Where(c => c.TenantId == tenantId).ToList();
 
@@ -142,11 +141,11 @@ public static class CatalogVisibility
     /// schema, is dropped. The rule applies to every tenant, the default tenant (catalog owner) included (DT-SC-08: virtual tables are
     /// tenant-scoped objects, only physical metadata is widened). The one place that recognises a virtual table is <see cref="SemanticVirtualTables"/>.
     /// </summary>
-    public static IReadOnlyList<TableMetadata> DropForeignVirtualTables(IEnumerable<TableMetadata> tables, TenantId tenantId)
+    public static IReadOnlyList<TableMetadata> DropForeignVirtualTables(IEnumerable<TableMetadata> tables)
     {
         ArgumentNullException.ThrowIfNull(tables);
         return tables
-            .Where(t => !SemanticVirtualTables.IsInSemanticDomain(t.Identifier) || SemanticVirtualTables.BelongsToTenant(t, tenantId))
+            .Where(t => !SemanticVirtualTables.IsInSemanticDomain(t.Identifier) || SemanticVirtualTables.BelongsToTenant(t))
             .ToList();
     }
 
@@ -159,17 +158,15 @@ public static class CatalogVisibility
     /// </summary>
     public static IReadOnlyList<TableMetadata> FilterToTenant(
         IEnumerable<TableMetadata> tables,
-        TenantId tenantId,
         IEnumerable<TableIdentifier>? tenantConsentTables,
-        IEnumerable<string>? sharedTables,
-        TenantId? catalogOwner = null)
+        IEnumerable<string>? sharedTables)
     {
         ArgumentNullException.ThrowIfNull(tables);
 
         // #112 A1-13 (defence in depth): consents and SharedTables never re-admit a foreign tenant's virtual table.
-        tables = DropForeignVirtualTables(tables, tenantId);
+        tables = DropForeignVirtualTables(tables);
 
-        if (CallerScopeResolver.IsOwner(tenantId, catalogOwner))
+        if (CallerScopeResolver.IsOwner())
         {
             return tables.ToList();
         }
@@ -237,40 +234,34 @@ public static class CatalogVisibility
     public static Task<IReadOnlyList<TableMetadata>> VisibleTablesAsync(
         IReadOnlyList<TableMetadata> allTables,
         ClaimsPrincipal principal,
-        TenantId tenantId,
         IConsentRepository? consentRepository,
         CancellationToken ct = default)
-        => VisibleTablesAsync(allTables, principal, tenantId, consentRepository, contract: null, catalogOwner: null, sharedTables: null, ct);
+        => VisibleTablesAsync(allTables, principal, consentRepository, contract: null, sharedTables: null, ct);
 
     public static Task<IReadOnlyList<TableMetadata>> VisibleTablesAsync(
         IReadOnlyList<TableMetadata> allTables,
         ClaimsPrincipal principal,
-        TenantId tenantId,
         IConsentRepository? consentRepository,
         Autheris.Application.Governance.Contracts.SchemaContractDefinition? contract,
         CancellationToken ct = default)
-        => VisibleTablesAsync(allTables, principal, tenantId, consentRepository, contract, catalogOwner: null, sharedTables: null, ct);
+        => VisibleTablesAsync(allTables, principal, consentRepository, contract, sharedTables: null, ct);
 
     /// <summary>The data-access visibility: admins and consented tables only (fail closed).</summary>
     public static Task<IReadOnlyList<TableMetadata>> VisibleTablesAsync(
         IReadOnlyList<TableMetadata> allTables,
         ClaimsPrincipal principal,
-        TenantId tenantId,
         IConsentRepository? consentRepository,
         Autheris.Application.Governance.Contracts.SchemaContractDefinition? contract,
-        TenantId? catalogOwner,
         IEnumerable<string>? sharedTables,
         CancellationToken ct = default)
-        => VisibleTablesAsync(allTables, principal, tenantId, consentRepository, contract, catalogOwner, sharedTables, tableClasses: null, ct);
+        => VisibleTablesAsync(allTables, principal, consentRepository, contract, sharedTables, tableClasses: null, ct);
 
     /// <summary>The data-access visibility: admins and consented tables only (fail closed).</summary>
     public static async Task<IReadOnlyList<TableMetadata>> VisibleTablesAsync(
         IReadOnlyList<TableMetadata> allTables,
         ClaimsPrincipal principal,
-        TenantId tenantId,
         IConsentRepository? consentRepository,
         Autheris.Application.Governance.Contracts.SchemaContractDefinition? contract,
-        TenantId? catalogOwner,
         IEnumerable<string>? sharedTables,
         IReadOnlyDictionary<TableIdentifier, Autheris.Domain.Security.ProtectionClass>? tableClasses,
         CancellationToken ct = default)
@@ -278,8 +269,8 @@ public static class CatalogVisibility
         ArgumentNullException.ThrowIfNull(allTables);
         ArgumentNullException.ThrowIfNull(principal);
 
-        var resolution = CallerScopeResolver.ResolutionOf(principal, catalogOwner);
-        var scope = CallerScopeResolver.Resolve(principal, resolution, catalogOwner);
+        var resolution = CallerScopeResolver.ResolutionOf(principal);
+        var scope = CallerScopeResolver.Resolve(principal, resolution);
         switch (scope)
         {
             case CallerScope.None:
@@ -288,26 +279,22 @@ public static class CatalogVisibility
                 return FilterByContract(allTables, contract, tableClasses);
             case CallerScope.CatalogOwner:
                 // DT-A-7 / DT-SC-08: the whole physical catalog; the tenant's own virtual tables only (foreign ones dropped, also for the owner).
-                return FilterByContract(DropForeignVirtualTables(allTables, resolution.RequireTenant()), contract, tableClasses);
+                return FilterByContract(DropForeignVirtualTables(allTables), contract, tableClasses);
             case CallerScope.Tenant:
             {
                 if (consentRepository == null)
                 {
                     return Array.Empty<TableMetadata>();
                 }
-
-                // Same confinement rule as the GraphQL catalog (consent-derived ownership plus Gateway:Catalog:SharedTables).
-                // #112 A1-13 (-23): the foreign virtual-table drop runs on the full list first, with the claim tenant.
-                var claimTenant = resolution.RequireTenant();
-                var ownVirtual = DropForeignVirtualTables(allTables, claimTenant);
-                var tenantConsentTables = await consentRepository.GetTablesWithConsentsForTenantAsync(claimTenant, ct).ConfigureAwait(false);
-                var confined = FilterToTenant(ownVirtual, claimTenant, tenantConsentTables, sharedTables, catalogOwner);
+                var ownVirtual = DropForeignVirtualTables(allTables);
+                var tenantConsentTables = await consentRepository.GetTablesWithConsentsForTenantAsync(ct).ConfigureAwait(false);
+                var confined = FilterToTenant(ownVirtual, tenantConsentTables, sharedTables);
                 return FilterByContract(confined, contract, tableClasses);
             }
         }
 
         // Subject: the drop uses the tenant the consent query below uses, before any consent is evaluated.
-        allTables = DropForeignVirtualTables(allTables, tenantId);
+        allTables = DropForeignVirtualTables(allTables);
 
         var roles = principal.GetUserRoles();
         var userSid = principal.GetUserSid() ?? (!string.IsNullOrWhiteSpace(principal.Identity?.Name) ? new Sid(principal.Identity.Name) : (Sid?)null);
@@ -318,11 +305,11 @@ public static class CatalogVisibility
 
         var subjects = principal.GetGroupSids().Append(userSid.Value).ToList();
         var activeConsents = await consentRepository.GetAllActiveConsentsForSubjectsAsync(
-            subjects, roles, DateTimeOffset.UtcNow, tenantId, ct).ConfigureAwait(false);
+            subjects, roles, DateTimeOffset.UtcNow, ct).ConfigureAwait(false);
 
         // Scopes from the claims overload, as the data path (TableAccessPolicy) reads them.
         var visible = FilterForSubject(
-            allTables, activeConsents, tenantId, Autheris.Domain.Security.TokenAccessScope.GetScopeSet(principal.Claims));
+            allTables, activeConsents, Autheris.Domain.Security.TokenAccessScope.GetScopeSet(principal.Claims));
         return FilterByContract(visible, contract, tableClasses);
     }
 }

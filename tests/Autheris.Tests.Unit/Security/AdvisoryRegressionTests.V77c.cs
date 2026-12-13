@@ -24,7 +24,7 @@ public sealed partial class AdvisoryRegressionTests
         var now = DateTimeOffset.UtcNow;
         var profile = new AccessProfile
         {
-            ProfileId = "p-1", TenantId = new TenantId("tenant-a"), Name = "P", MaskingMode = MaskingPolicyMode.Unmasked,
+            ProfileId = "p-1", Name = "P", MaskingMode = MaskingPolicyMode.Unmasked,
             TargetTables = ["a.b.c"], CreatedBy = "admin", CreatedAt = now
         };
 

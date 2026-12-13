@@ -38,16 +38,16 @@ public sealed class GovernanceCoreSecurityTests
     [Fact]
     public void Missing_tenant_id_throws_ArgumentException()
     {
-        Should.Throw<ArgumentException>(() => TenantScope.RequireTenant((TenantId?)null, nameof(GovernanceTable.Consents)))
+        Should.Throw<ArgumentException>(() => TenantScope.RequireTenant(nameof(GovernanceTable.Consents)))
             .Message.ShouldContain("TenantId is required");
 
-        Should.Throw<ArgumentException>(() => TenantScope.RequireTenant(default(TenantId), nameof(GovernanceTable.Consents)))
+        Should.Throw<ArgumentException>(() => TenantScope.RequireTenant(nameof(GovernanceTable.Consents)))
             .Message.ShouldContain("TenantId is required");
 
-        Should.Throw<ArgumentException>(() => TenantScope.RequireTenantString(null, nameof(GovernanceTable.Consents)))
+        Should.Throw<ArgumentException>(() => TenantScope.RequireTenantString(nameof(GovernanceTable.Consents)))
             .Message.ShouldContain("TenantId is required");
 
-        Should.Throw<ArgumentException>(() => TenantScope.RequireTenantString("", nameof(GovernanceTable.Consents)))
+        Should.Throw<ArgumentException>(() => TenantScope.RequireTenantString(nameof(GovernanceTable.Consents)))
             .Message.ShouldContain("TenantId is required");
     }
 
@@ -61,7 +61,7 @@ public sealed class GovernanceCoreSecurityTests
         GovernanceGlobalTables.IsGlobal(injectionPayload).ShouldBeFalse();
 
         // Enforcing tenant scope for injection payload table throws if tenant missing
-        Should.Throw<ArgumentException>(() => TenantScope.RequireTenant((TenantId?)null, injectionPayload));
+        Should.Throw<ArgumentException>(() => TenantScope.RequireTenant(injectionPayload));
     }
 
     [Fact]

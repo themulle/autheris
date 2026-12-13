@@ -59,7 +59,7 @@ public sealed class UsageMeteringMiddleware
         }
 
         var caller = secContext.Caller ?? callerProvider?.ResolveCallerContext();
-        var identity = new UsageIdentity(tenant, secContext.UserSid, secContext.GroupSids);
+        var identity = new UsageIdentity(secContext.UserSid, secContext.GroupSids);
 
         if (quotaService is not null && !IsQuotaExemptPath(context.Request.Path))
         {

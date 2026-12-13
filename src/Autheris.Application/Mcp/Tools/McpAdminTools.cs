@@ -244,7 +244,7 @@ public static class McpAdminTools
             {
                 var req = JsonSerializer.Deserialize<AdminPlanAccessRequest>(argumentsJson, JsonOptions)
                     ?? throw new ArgumentException("Invalid arguments for admin_plan_access.");
-                var result = await planningService.PlanAccessAsync(req, adminSid, sessionContext.TenantId, ct: ct).ConfigureAwait(false);
+                var result = await planningService.PlanAccessAsync(req, adminSid, ct: ct).ConfigureAwait(false);
                 return new McpToolCallResult(true, JsonSerializer.Serialize(result, JsonOptions));
             }
 
@@ -252,7 +252,7 @@ public static class McpAdminTools
             {
                 var req = JsonSerializer.Deserialize<AdminApplyAccessRequest>(argumentsJson, JsonOptions)
                     ?? throw new ArgumentException("Invalid arguments for admin_apply_access.");
-                var result = await planningService.ApplyAccessAsync(req, adminSid, sessionContext.TenantId, ct: ct).ConfigureAwait(false);
+                var result = await planningService.ApplyAccessAsync(req, adminSid, ct: ct).ConfigureAwait(false);
                 return new McpToolCallResult(true, JsonSerializer.Serialize(result, JsonOptions));
             }
 
@@ -273,7 +273,7 @@ public static class McpAdminTools
                     return pending;
                 }
 
-                var result = await planningService.RegisterDatasourceAsync(req, adminSid, sessionContext.TenantId, isClusterAdmin: true, ct: ct).ConfigureAwait(false);
+                var result = await planningService.RegisterDatasourceAsync(req, adminSid, isClusterAdmin: true, ct: ct).ConfigureAwait(false);
                 return new McpToolCallResult(true, JsonSerializer.Serialize(result, JsonOptions));
             }
 
@@ -347,7 +347,7 @@ public static class McpAdminTools
 
         if (!hasPlan && !hasToken)
         {
-            var plan = await planningService.PlanAdminOperationAsync(operation, target, digest, adminSid, sessionContext.TenantId, ct).ConfigureAwait(false);
+            var plan = await planningService.PlanAdminOperationAsync(operation, target, digest, adminSid, ct).ConfigureAwait(false);
             if (plan is null)
             {
                 // Fail closed: without a stored plan there is nothing the administrator could confirm.
@@ -371,7 +371,7 @@ public static class McpAdminTools
         }
 
         await planningService.ConsumeAdminOperationAsync(
-            new AdminApplyAccessRequest(confirmation!.PlanId!, confirmation.ConfirmationToken!), operation, digest, adminSid, sessionContext.TenantId, ct).ConfigureAwait(false);
+            new AdminApplyAccessRequest(confirmation!.PlanId!, confirmation.ConfirmationToken!), operation, digest, adminSid, ct).ConfigureAwait(false);
         return null;
     }
 

@@ -13,8 +13,6 @@ public sealed record DeputyRelation
 {
     public required Guid Id { get; init; }
 
-    public required TenantId TenantId { get; init; }
-
     /// <summary>The external system the relation comes from (reconciled as a whole per source and tenant).</summary>
     public required string Source { get; init; }
 

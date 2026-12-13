@@ -58,12 +58,12 @@ public sealed partial class ODataHandler
     {
         if (principal?.Identity?.IsAuthenticated != true ||
             principal.GetUserSid()?.Value is not { Length: > 0 } sid ||
-            ResolveCacheTenantId(principal, _tenantResolver.DefaultTenant) is not { } tenant)
+            ResolveCacheTenantId(principal) is not { } tenant)
         {
             return null;
         }
 
-        return KeysetCursorContextFactory.ForOData(tenant, metadata, key.Columns, sid, filterText, select, key.Directions);
+        return KeysetCursorContextFactory.ForOData(metadata, key.Columns, sid, filterText, select, key.Directions);
     }
 
     /// <summary>

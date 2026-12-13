@@ -217,7 +217,6 @@ public class AuditEndpointCoverageTests : IClassFixture<AuditEndpointCoverageTes
             {
                 await audit.RecordAuditEventAsync(new Autheris.Domain.Model.AuditLogEntry
                 {
-                    TenantId = new Autheris.Domain.Common.TenantId(tenant),
                     TargetTable = "default.sales.orders",
                     EventType = AuditEventTypes.PermissionApproved,
                     ActorSid = new Autheris.Domain.Common.Sid("S-1-5-21-SEED"),

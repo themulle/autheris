@@ -100,8 +100,8 @@ public sealed class DatabricksOboTokenTests
         var aliceJwt = CreateMockJwt("alice", initialTime.AddHours(1));
         var bobJwt = CreateMockJwt("bob", initialTime.AddHours(1));
 
-        var aliceContext = new DelegationContext(CallerToken: aliceJwt, TenantId: new TenantId("tenant-1"));
-        var bobContext = new DelegationContext(CallerToken: bobJwt, TenantId: new TenantId("tenant-1"));
+        var aliceContext = new DelegationContext(CallerToken: aliceJwt);
+        var bobContext = new DelegationContext(CallerToken: bobJwt);
 
         // 1. Token scoped per subject: Alice gets downstream-1, Bob gets downstream-2
         var aliceToken1 = await provider.AcquireTokenAsync(dbOptions, aliceContext, CancellationToken.None);
@@ -131,7 +131,7 @@ public sealed class DatabricksOboTokenTests
         }
 
         // 4. Exchange failure fails closed
-        var failContext = new DelegationContext(CallerToken: "fail-exchange-assertion", TenantId: new TenantId("tenant-1"));
+        var failContext = new DelegationContext(CallerToken: "fail-exchange-assertion");
         var ex = await Should.ThrowAsync<DatabricksProviderException>(() =>
             provider.AcquireTokenAsync(dbOptions, failContext, CancellationToken.None));
         ex.Code.ShouldBe(DatabricksErrorCodes.AuthFailed);

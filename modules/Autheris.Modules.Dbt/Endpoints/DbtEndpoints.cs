@@ -185,8 +185,7 @@ internal static partial class DbtEndpoints
 
             return await requestContext.WithBodyLimitAsync(async () =>
             {
-                var tenant = requestContext.GetRequestTenant(context);
-                var report = await circuitBreaker.RecordRunResultsAsync(context.Request.Body, tenant, context.RequestAborted);
+                var report = await circuitBreaker.RecordRunResultsAsync(context.Request.Body, context.RequestAborted);
                 return Results.Ok(report);
             }, runResultsTooLarge);
         })
@@ -429,8 +428,6 @@ internal static partial class DbtEndpoints
 
         var caller = new DbtGovernanceImportCaller(
             new VirtualFilterActor(security.UserSid, IsSync: false, context.User?.GetUserIdentifiers()),
-            requestContext.GetRequestTenant(context),
-            requestContext.IsCanonicalClusterAdmin(context.User),
             IsGovernanceAdmin: requestContext.IsGlobalGovernanceAdmin(context.User));
 
         var maxManifestBytes = DbtPayloadStreamHelper.ResolveMaxManifestBytes(context);
@@ -597,8 +594,6 @@ internal static partial class DbtEndpoints
 
         var caller = new DbtGovernanceImportCaller(
             new VirtualFilterActor(security.UserSid, IsSync: false, context.User?.GetUserIdentifiers()),
-            requestContext.GetRequestTenant(context),
-            isCanonicalClusterAdmin,
             requestContext.IsGlobalGovernanceAdmin(context.User),
             RoleEvaluator.HasRole(context.User, GatewayRole.GovernanceAdmin),
             RebindOrphaned: rebindOrphaned,
@@ -714,11 +709,8 @@ internal static partial class DbtEndpoints
         {
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }
-
-        var tenantId = requestContext.GetRequestTenant(context);
         var caller = ProductAuthorityService.ForRestRoute(
             security.UserSid,
-            tenantId,
             security.HasRole(GatewayRole.DataProductAdmin),
             security.HasRole(GatewayRole.DataProductSync),
             security.HasRole(GatewayRole.SecurityAuditor),
@@ -749,7 +741,6 @@ internal static partial class DbtEndpoints
             {
                 var outcome = await ingestionService.ImportAsync(
                     payload,
-                    tenantId,
                     caller,
                     dryRun,
                     context.RequestAborted);

@@ -40,16 +40,14 @@ public sealed class AsyncJobEndpointMappingIntegrationTests
     private sealed class StubAsyncQueryJobManager : IAsyncQueryJobManager
     {
         public Task<AsyncJobDescriptor> SubmitJobAsync(
-            AsyncQueryJobRequest request, ClaimsPrincipal user, TenantId tenantId,
-            DataSourceTransportFlags ingress = DataSourceTransportFlags.None, CancellationToken ct = default) =>
+            AsyncQueryJobRequest request, ClaimsPrincipal user,             DataSourceTransportFlags ingress = DataSourceTransportFlags.None, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
-        public Task<AsyncJobDescriptor?> GetJobAsync(string jobId, TenantId tenantId, string userSid, CancellationToken ct = default) =>
+        public Task<AsyncJobDescriptor?> GetJobAsync(string jobId, string userSid, CancellationToken ct = default) =>
             Task.FromResult<AsyncJobDescriptor?>(null);
 
         public Task<Stream?> GetJobResultStreamAsync(
             string jobId,
-            TenantId tenantId,
             ClaimsPrincipal user,
             Autheris.Application.Policy.Pdp.IAccessDecisionPoint decisionPoint,
             Autheris.Application.Common.Interfaces.ITableMetadataRepository metadataRepository,
@@ -57,12 +55,12 @@ public sealed class AsyncJobEndpointMappingIntegrationTests
             CancellationToken ct = default) =>
             Task.FromResult<Stream?>(null);
 
-        public Task<System.Collections.Generic.IReadOnlyList<AsyncJobDescriptor>> ListOwnJobsAsync(TenantId tenantId, string userSid, CancellationToken ct = default) =>
+        public Task<System.Collections.Generic.IReadOnlyList<AsyncJobDescriptor>> ListOwnJobsAsync(string userSid, CancellationToken ct = default) =>
 
             Task.FromResult<System.Collections.Generic.IReadOnlyList<AsyncJobDescriptor>>([]);
 
 
-        public Task<bool> CancelJobAsync(string jobId, TenantId tenantId, string userSid, CancellationToken ct = default) =>
+        public Task<bool> CancelJobAsync(string jobId, string userSid, CancellationToken ct = default) =>
             Task.FromResult(false);
 
         public Task PurgeExpiredJobsAsync(TimeSpan retentionPeriod, CancellationToken ct = default) =>

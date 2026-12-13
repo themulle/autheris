@@ -31,7 +31,6 @@ public sealed class HttpEndpointPerTableConfigAndOpenApiTests
 {
     private const string CommitSha = "0123456789abcdef";
     private static readonly Sid SyncSid = new("S-1-5-21-9000-SYNC");
-    private static readonly TenantId AcmeTenant = new("acme");
 
     [Fact]
     public async Task OpenApiIngestion_ParsesPaginationAndJsonRootPathExtensions_AndEmitsDryRunHintsOnly()
@@ -354,7 +353,7 @@ public sealed class HttpEndpointPerTableConfigAndOpenApiTests
 
         var repo = new InMemoryTableMetadataRepository();
         var sync = new HttpApiSyncService(repo, new InMemoryAuditWriter());
-        var caller = new HttpApiSyncCaller(SyncSid, AcmeTenant, IsClusterAdmin: false, ViaSyncPath: true);
+        var caller = new HttpApiSyncCaller(SyncSid, ViaSyncPath: true);
 
         var applied = await sync.ApplyAsync(new HttpApiSyncRequest(
             caller,
@@ -501,7 +500,7 @@ public sealed class HttpEndpointPerTableConfigAndOpenApiTests
             searchEngine: null,
             logger: NullLogger<CatalogDiscoveryService>.Instance);
 
-        var context = new RequestContext(AcmeTenant, new Sid("S-1-ADMIN"), ["GovernanceAdmin"]);
+        var context = new RequestContext(new Sid("S-1-ADMIN"), ["GovernanceAdmin"]);
         var validReq = new DatasourceRegistrationRequest(
             Name: "regapi",
             Domain: "acme",

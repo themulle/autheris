@@ -68,14 +68,12 @@ public sealed class DbtSyncOptInTests
         string tableName,
         string? dbtUniqueId,
         string displayName,
-        string domain = "warehouse",
-        string? ownerTenantId = "warehouse")
+        string domain = "warehouse")
     {
         var tableId = Guid.NewGuid();
         return new TableMetadata
         {
             Identifier = new TableIdentifier(domain, "erp", tableName),
-            OwnerTenantId = ownerTenantId,
             Table = new Table
             {
                 Id = tableId,
@@ -101,8 +99,6 @@ public sealed class DbtSyncOptInTests
         bool deactivateOrphaned = false) =>
         new(
             new VirtualFilterActor(new Sid("S-1-5-21-TEST"), IsSync: false),
-            new TenantId("warehouse"),
-            IsClusterAdmin: isClusterAdmin,
             UpdateDisplayNames: updateDisplayNames,
             DeactivateOrphaned: deactivateOrphaned);
 
@@ -171,7 +167,7 @@ public sealed class DbtSyncOptInTests
     [Trait("Category", "Security")]
     public async Task UpdateDisplayNames_EntryOwnedByOtherTenant_IsNotRenamed()
     {
-        var (service, repo, _) = CreateHarness(Seed("tabc100108", "source.pkg.erp.tabc100108", "Company 108", ownerTenantId: "finance"));
+        var (service, repo, _) = CreateHarness(Seed("tabc100108", "source.pkg.erp.tabc100108", "Company 108"));
 
         var result = await service.IngestManifestStreamAsync(Manifest("tabc100108"), Caller(updateDisplayNames: true));
 
@@ -262,8 +258,8 @@ public sealed class DbtSyncOptInTests
     {
         var (service, repo, audit) = CreateHarness(
             Seed("tabc100108", "source.pkg.erp.tabc100108", "tabc100108"),
-            Seed("tabc100999", "source.pkg.erp.tabc100999", "tabc100999", domain: "finance", ownerTenantId: "finance"),
-            Seed("tabc100777", "source.pkg.erp.tabc100777", "tabc100777", ownerTenantId: "finance"));
+            Seed("tabc100999", "source.pkg.erp.tabc100999", "tabc100999", domain: "finance"),
+            Seed("tabc100777", "source.pkg.erp.tabc100777", "tabc100777"));
 
         var result = await service.IngestManifestStreamAsync(Manifest("tabc100108"), Caller(deactivateOrphaned: true));
 

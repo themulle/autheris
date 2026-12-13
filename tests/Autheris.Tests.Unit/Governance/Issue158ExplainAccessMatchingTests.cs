@@ -43,13 +43,11 @@ public sealed class Issue158ExplainAccessMatchingTests
         double validToDays,
         string? sid = null,
         ConsentEffect effect = ConsentEffect.Allow,
-        string tenant = Tenant,
         TableIdentifier? table = null,
         double validFromDays = -1,
         bool revoked = false) => new()
     {
         TableIdentifier = table ?? Orders,
-        TenantId = new TenantId(tenant),
         Effect = effect,
         GranteeType = type,
         GranteeSid = sid == null ? (Sid?)null : new Sid(sid),
@@ -81,9 +79,9 @@ public sealed class Issue158ExplainAccessMatchingTests
         tables.GetTableMetadataAsync(Orders, Arg.Any<CancellationToken>()).Returns(CreateTable());
         tables.StubAllTables(Task.FromResult<IReadOnlyList<TableMetadata>>([CreateTable()]));
         var repo = Substitute.For<IConsentRepository>();
-        repo.GetActiveConsentsForSubjectsAsync(default!, default, default, default, default)
+        repo.GetActiveConsentsForSubjectsAsync(default!, default, default, default)
             .ReturnsForAnyArgs(Task.FromResult(consents));
-        repo.GetAllActiveConsentsForSubjectsAsync(default!, default, default, default, default)
+        repo.GetAllActiveConsentsForSubjectsAsync(default!, default, default, default)
             .ReturnsForAnyArgs(Task.FromResult(consents));
         return (new EffectiveAccessExplanationService(tables, repo, resolver ?? new ConsentResolutionService(individualGrantLimits: Limits), individualGrantLimits: Limits, traceBuilder: new Autheris.Application.Policy.Explain.DecisionTraceBuilder()), tables, repo);
     }
@@ -131,7 +129,6 @@ public sealed class Issue158ExplainAccessMatchingTests
         var legacy = new Consent
         {
             TableIdentifier = Orders,
-            TenantId = new TenantId(Tenant),
             GranteeType = GranteeType.User,
             GranteeSid = new Sid(UserSid),
             ValidFrom = Start.AddDays(-1),
@@ -350,7 +347,7 @@ public sealed class Issue158ExplainAccessMatchingTests
     public async Task OtherTenantConsent_NeverUsed()
     {
         var own = UserGrant(30);
-        var dto = await Explain([Grant(GranteeType.User, 1, UserSid, tenant: "tenant-other"), Grant(GranteeType.Group, 1, GroupMember, tenant: "tenant-other"), own], Caller(roles: [RoleA]));
+        var dto = await Explain([Grant(GranteeType.User, 1, UserSid), Grant(GranteeType.Group, 1, GroupMember), own], Caller(roles: [RoleA]));
 
         dto.ConsentDescription.ShouldBeNull();
         ShouldBeSameWithin(dto.ValidTo, own.EffectiveValidTo(Limits));

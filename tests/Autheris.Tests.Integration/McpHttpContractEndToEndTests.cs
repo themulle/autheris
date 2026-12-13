@@ -27,7 +27,6 @@ using Xunit;
 public sealed partial class McpHttpContractEndToEndTests : IClassFixture<McpHttpContractEndToEndTests.HostFixture>
 {
     private const string UserSid = "S-1-MCP-HTTP-USER";
-    private const string Tenant = "tenant_http";
     private const int Cap = 100;
     private const string Sql = "SELECT id, label FROM default.main.mcp_http_rows ORDER BY id";
     private static readonly TableIdentifier Rows = new("default", "main", "mcp_http_rows");
@@ -101,7 +100,6 @@ public sealed partial class McpHttpContractEndToEndTests : IClassFixture<McpHttp
         {
             TableId = meta!.Table.Id,
             TableIdentifier = Rows,
-            TenantId = new TenantId(Tenant),
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid(UserSid),
@@ -111,7 +109,7 @@ public sealed partial class McpHttpContractEndToEndTests : IClassFixture<McpHttp
         });
     }
 
-    private HttpClient Client(string sid = UserSid, string tenant = Tenant)
+    private HttpClient Client(string sid = UserSid)
     {
         var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", sid);

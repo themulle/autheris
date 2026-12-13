@@ -71,21 +71,21 @@ internal sealed class DatasetSettingsHarness
             Bus);
 
     /// <summary>Global administrator (canonical ClusterAdmin); governance capacity is granted through <see cref="GovernanceStub"/>.</summary>
-    public static ClaimsPrincipal Root() => Wp0.User("S-root", null, ["ClusterAdmin"]);
+    public static ClaimsPrincipal Root() => Wp0.User("S-root", ["ClusterAdmin"]);
 
     /// <summary>Administrator of the default tenant (the catalog owner) with governance capacity.</summary>
-    public static ClaimsPrincipal DefaultGovernance() => Wp0.User("S-defgov", null, ["GovernanceAdmin"]);
+    public static ClaimsPrincipal DefaultGovernance() => Wp0.User("S-defgov", ["GovernanceAdmin"]);
 
     /// <summary>Administrator of the default tenant without governance capacity (the capability source says no).</summary>
-    public static ClaimsPrincipal NotGovernance() => Wp0.User("S-nogov", null, ["GovernanceAdmin"]);
+    public static ClaimsPrincipal NotGovernance() => Wp0.User("S-nogov", ["GovernanceAdmin"]);
 
     /// <summary>Governance administrator of another tenant than the catalog owner.</summary>
-    public static ClaimsPrincipal TenantGovernance() => Wp0.User("S-tgov", "tenant-a", ["GovernanceAdmin"]);
+    public static ClaimsPrincipal TenantGovernance() => Wp0.User("S-tgov", ["GovernanceAdmin"]);
 
     /// <summary>An owner of the dataset in the default tenant, no administrator.</summary>
-    public static ClaimsPrincipal OwnerOnly() => Wp0.User("S-owner", null);
+    public static ClaimsPrincipal OwnerOnly() => Wp0.User("S-owner");
 
-    public static ClaimsPrincipal Stranger() => Wp0.User("S-stranger", "tenant-a");
+    public static ClaimsPrincipal Stranger() => Wp0.User("S-stranger");
 
     public static DatasetCatalogEdit Edit(
         string? state = null,
@@ -103,16 +103,16 @@ internal sealed class DatasetSettingsHarness
     {
         private readonly HashSet<string> _governance = new(["S-root", "S-defgov", "S-tgov"], StringComparer.Ordinal);
 
-        public bool IsGovernance(ClaimsPrincipal? principal, TenantId tenant) =>
+        public bool IsGovernance(ClaimsPrincipal? principal) =>
             principal?.FindFirst(ClaimTypes.PrimarySid)?.Value is { } sid && _governance.Contains(sid);
 
-        public bool IsItAdmin(ClaimsPrincipal? principal, TenantId tenant) => false;
+        public bool IsItAdmin(ClaimsPrincipal? principal) => false;
 
         public ValueTask<bool> IsOwnerMemberAsync(SecurityPrincipalContext principal, ContainerRef container, CancellationToken ct) => ValueTask.FromResult(false);
 
-        public ValueTask<bool> CanClassifyAsync(SecurityPrincipalContext principal, ContainerRef container, TenantId objectTenant, CancellationToken ct) => ValueTask.FromResult(false);
+        public ValueTask<bool> CanClassifyAsync(SecurityPrincipalContext principal, ContainerRef container, CancellationToken ct) => ValueTask.FromResult(false);
 
-        public bool CanEditPolicy(ClaimsPrincipal? principal, TenantId objectTenant) => IsGovernance(principal, objectTenant);
+        public bool CanEditPolicy(ClaimsPrincipal? principal) => IsGovernance(principal);
     }
 
     public sealed class RecordingGatewayBus : IGatewayEventBus

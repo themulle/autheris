@@ -24,12 +24,11 @@ public static class TenantRegistryAdminEndpoints
     public static IEndpointRouteBuilder MapTenantRegistryAdminEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapPost("/api/v1/admin/tenant-registry/{tenantId}/resolve-collision", (
-            string tenantId,
             HttpContext context,
             ITenantRegistry registry,
             IAuditWriter audit,
             CancellationToken ct,
-            [Microsoft.AspNetCore.Mvc.FromBody] ResolveCollisionRequest? body = null) => ResolveCollisionAsync(tenantId, body, context, registry, audit, ct))
+            [Microsoft.AspNetCore.Mvc.FromBody] ResolveCollisionRequest? body = null) => ResolveCollisionAsync(body, context, registry, audit, ct))
             .RequireAuthorization(GatewayPolicies.ClusterAdmin)
             .WithClusterWideScope("The route names the tenant spelling it resolves.")
             .WithAudit(AuditLevel.Delegated, AuditEventTypes.TenantCollisionResolved);
@@ -43,7 +42,7 @@ public static class TenantRegistryAdminEndpoints
     /// <param name="tenantId">The exact spelling to keep as the tenant of its group.</param>
     /// <param name="body">Optional; <see cref="ResolveCollisionRequest.ExpectedCurrent"/> makes the change conditional on the group's current spelling.</param>
     internal static async Task<IResult> ResolveCollisionAsync(
-        string tenantId, ResolveCollisionRequest? body, HttpContext context, ITenantRegistry registry, IAuditWriter audit, CancellationToken ct)
+ResolveCollisionRequest? body, HttpContext context, ITenantRegistry registry, IAuditWriter audit, CancellationToken ct)
     {
         if (!EndpointSecurity.IsCanonicalClusterAdmin(context.User))
         {
@@ -55,9 +54,7 @@ public static class TenantRegistryAdminEndpoints
             return ApiProblems.BadRequest(ApiErrorCodes.InvalidTenantId, "tenantId is not a valid tenant id.");
         }
 
-        TenantId actorTenant = context.GetSecurityContext()?.ResolvedTenant ?? TenantId.Platform;
-
-        var resolution = await registry.ResolveCollisionAsync(keep, body?.ExpectedCurrent, ct).ConfigureAwait(false);
+        var resolution = await registry.ResolveCollisionAsync(body?.ExpectedCurrent, ct).ConfigureAwait(false);
         if (resolution.Status == TenantCollisionResolutionStatus.NotFound)
         {
             return ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "No collided tenant group exists for this tenant id.");
@@ -70,13 +67,12 @@ public static class TenantRegistryAdminEndpoints
 
         await audit.RecordAsync(new AuditLogEntry
         {
-            TenantId = actorTenant,
             EventType = AuditEventTypes.TenantCollisionResolved,
             ActorSid = context.User.GetUserSid() ?? new Sid("S-1-5-21-UNKNOWN"),
             TargetTable = string.Empty,
             Decision = "ALLOW",
             TraceId = context.TraceIdentifier,
-            DetailsJson = JsonSerializer.Serialize(new { keptSpelling = keep.Value, previousSpelling = resolution.PreviousTenantId, expectedCurrent = body?.ExpectedCurrent, group = TenantRegistryKey.Normalize(keep.Value) })
+            DetailsJson = JsonSerializer.Serialize(new { keptSpelling = keep.Value, previousSpelling = resolution.PreviousTenantId, expectedCurrent = body?.ExpectedCurrent, group = TenantRegistryKey.Normalize() })
             // L-7: the change is already committed; a client that disconnects must not drop its audit record.
         }, CancellationToken.None).ConfigureAwait(false);
         context.Features.Get<AuditContext>()?.MarkHandled();

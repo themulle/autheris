@@ -127,7 +127,7 @@ WHERE c.tenant_id = @tenantId
                 await using var cmd = conn.CreateCommand();
                 cmd.Transaction = transaction;
                 cmd.CommandText = sql;
-                cmd.AddBound("@tenantId", StoredTenant.RequireWritable(item.TenantId));
+                cmd.AddBound("@tenantId", StoredTenant.RequireWritable());
                 cmd.AddBound("@requestId", item.RequestId.ToString("D"));
                 cmd.AddBound("@itemNo", item.ItemNo, DbType.Int32);
                 cmd.AddBound("@objectRef", item.ObjectRef);
@@ -164,7 +164,6 @@ WHERE c.tenant_id = @tenantId
             while (await reader.ReadAsync(ct).ConfigureAwait(false))
             {
                 list.Add(new ProfileAssignmentItemRow(
-                    StoredTenant.Parse(reader.GetString(0)).Value,
                     Guid.Parse(reader.GetString(1)),
                     reader.GetInt32(2),
                     reader.GetString(3),
@@ -220,7 +219,7 @@ WHERE c.tenant_id = @tenantId
     }
 
     async Task<IReadOnlyList<Consent>> IProfileAssignmentStore.GetConsentsByProfileAssignmentAsync(
-        DbTransaction? transaction, TenantId tenantId, Guid profileAssignmentId, CancellationToken ct)
+        DbTransaction? transaction, Guid profileAssignmentId, CancellationToken ct)
     {
         var ownedConn = transaction is null ? await OpenConnectionAsync(ct).ConfigureAwait(false) : null;
         var conn = transaction?.Connection ?? ownedConn!;
@@ -229,7 +228,7 @@ WHERE c.tenant_id = @tenantId
             await using var cmd = conn.CreateCommand();
             cmd.Transaction = transaction;
             cmd.CommandText = SelectActiveProfileConsentsSql;
-            cmd.AddBound("@tenantId", StoredTenant.RequireWritable(tenantId));
+            cmd.AddBound("@tenantId", StoredTenant.RequireWritable());
             cmd.AddBound("@assignmentId", profileAssignmentId.ToString("D"));
 
             var list = new List<Consent>();
@@ -268,27 +267,27 @@ WHERE c.tenant_id = @tenantId
         GetConsentByIdAsync(consentId, ct);
 
     async Task<bool> IProfileAssignmentStore.MarkConsentRevokedInTransactionAsync(
-        DbTransaction transaction, TenantId tenantId, Guid consentId, Sid actorSid, string reason, DateTimeOffset now, CancellationToken ct)
+        DbTransaction transaction, Guid consentId, Sid actorSid, string reason, DateTimeOffset now, CancellationToken ct)
     {
         var conn = transaction.Connection ?? throw new InvalidOperationException("Transaction connection unavailable.");
-        return await MarkRevokedForTenantAsync(conn, transaction, consentId, tenantId, actorSid, reason, now, ct).ConfigureAwait(false);
+        return await MarkRevokedForTenantAsync(conn, transaction, consentId, actorSid, reason, now, ct).ConfigureAwait(false);
     }
 
     async Task IProfileAssignmentStore.AppendGrantRevokedEventsInTransactionAsync(
-        DbTransaction transaction, TenantId tenantId, IReadOnlyList<RevokedProfileGrant> revokedGrants, DateTimeOffset occurredAt, CancellationToken ct)
+        DbTransaction transaction, IReadOnlyList<RevokedProfileGrant> revokedGrants, DateTimeOffset occurredAt, CancellationToken ct)
     {
         if (revokedGrants.Count == 0)
         {
             return;
         }
 
-        TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.Consents));
-        StoredTenant.RequireWritable(tenantId);
+        TenantScope.RequireTenant(nameof(GovernanceTable.Consents));
+        StoredTenant.RequireWritable();
         var conn = transaction.Connection ?? throw new InvalidOperationException("Transaction connection unavailable.");
         var pending = new List<PendingGrantRevokedEvent>(revokedGrants.Count);
         foreach (var grant in revokedGrants)
         {
-            pending.Add(new PendingGrantRevokedEvent(grant.ConsentId, tenantId, grant.Table, occurredAt));
+            pending.Add(new PendingGrantRevokedEvent(grant.ConsentId, grant.Table, occurredAt));
         }
 
         await EmitGrantRevokedEventsInTransactionAsync(conn, transaction, pending, ct, requireRoutingRow: true).ConfigureAwait(false);
@@ -339,9 +338,9 @@ WHERE c.tenant_id = @tenantId
     {
         var specific = tables.Where(static t => !string.IsNullOrWhiteSpace(t.TableName)).ToArray();
         if (specific.Length < tables.Count)
-            await _writeInvalidator.InvalidateWideAsync(null, await GetCatalogVersionAsync(ct).ConfigureAwait(false), invalidateAccessProfiles: true, ct: ct).ConfigureAwait(false);
+            await _writeInvalidator.InvalidateWideAsync(await GetCatalogVersionAsync(ct).ConfigureAwait(false), invalidateAccessProfiles: true, ct: ct).ConfigureAwait(false);
         if (specific.Length > 0)
-            await _writeInvalidator.InvalidateTablesAsync(null, specific, metadataInvalidator: InvalidateTableMetadata, ct: ct).ConfigureAwait(false);
+            await _writeInvalidator.InvalidateTablesAsync(specific, metadataInvalidator: InvalidateTableMetadata, ct: ct).ConfigureAwait(false);
     }
 
     private static Consent ReadConsentRowWithTable(DbDataReader reader, bool hasPatternCols)
@@ -365,7 +364,6 @@ WHERE c.tenant_id = @tenantId
             ValidFrom = ConsentWorkflowSql.ReadOptionalTimestamp(reader, 6) ?? DateTimeOffset.MinValue,
             ValidTo = ConsentWorkflowSql.ReadOptionalTimestamp(reader, 7) ?? DateTimeOffset.MaxValue,
             IsRevoked = Convert.ToInt32(reader.GetValue(8), CultureInfo.InvariantCulture) == 1,
-            TenantId = StoredTenant.ParseAudit(ConsentWorkflowSql.ReadOptionalString(reader, 9)),
             RenewalCount = Convert.ToInt32(reader.GetValue(10), CultureInfo.InvariantCulture),
             GrantSource = ConsentWorkflowSql.ReadGrantSource(reader, 11),
             GrantRecordSeq = ConsentWorkflowSql.ReadInt64OrZero(reader, 12),

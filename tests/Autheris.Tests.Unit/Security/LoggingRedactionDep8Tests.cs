@@ -261,7 +261,7 @@ public sealed class LoggingRedactionDep8Tests
     [Fact]
     public void TenantContext_IsEnriched_WhenConfigured()
     {
-        using (TelemetryTenantContext.Enter("tenant-corp-123"))
+        using (TelemetryTenantContext.Enter())
         {
             var (logger, records) = CreateTestLogger(includeTenant: true);
             logger.LogInformation("Tenant action");

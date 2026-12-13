@@ -105,7 +105,6 @@ public sealed class UsageAttributionTests
     [Fact]
     public void Billing_group_is_first_configured_match()
     {
-        var tenant = new TenantId("tenant-alpha");
         var userGroups = new[]
         {
             new Sid("S-1-5-21-999999999-888888888-777777777-2002"),
@@ -121,14 +120,13 @@ public sealed class UsageAttributionTests
             ]
         };
 
-        var billingGroup = UsageAttribution.ResolveBillingGroup(tenant, userGroups, config);
+        var billingGroup = UsageAttribution.ResolveBillingGroup(userGroups, config);
         billingGroup.ShouldBe("S-1-5-21-999999999-888888888-777777777-2001");
     }
 
     [Fact]
     public void Billing_group_unassigned_when_no_match()
     {
-        var tenant = new TenantId("tenant-alpha");
         var userGroups = new[]
         {
             new Sid("S-1-5-21-999999999-888888888-777777777-3001")
@@ -142,7 +140,7 @@ public sealed class UsageAttributionTests
             ]
         };
 
-        var billingGroup = UsageAttribution.ResolveBillingGroup(tenant, userGroups, config);
+        var billingGroup = UsageAttribution.ResolveBillingGroup(userGroups, config);
         billingGroup.ShouldBe("unassigned");
     }
 

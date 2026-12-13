@@ -220,13 +220,11 @@ public sealed class ScopeQueryExecutionGuardPipelineTests : IDisposable
             tableRepo, consentResolution, optsWrapper, guard, connFactory);
 
         var principal = ScopeQueryExecutionGuardTests.CreatePrincipal(scp: "Agent.Read");
-        var tenant = new TenantId("tenant-1");
 
         // 1. Clamps CommandTimeout from 30s -> 5s and result rows from 500 -> 3.
         var buffered = await sqlService.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest("SELECT id, name FROM sales.public.orders ORDER BY id", RowLimit: SqlRowLimit.For(options.WebSql), Transport: SqlTransports.WebSql),
-            principal,
-            tenant);
+            principal);
 
         recordedTimeouts.ShouldBe([5]);
         buffered.Rows.Count.ShouldBe(3);
@@ -235,15 +233,13 @@ public sealed class ScopeQueryExecutionGuardPipelineTests : IDisposable
         blockOnRead = true;
         var active = sqlService.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest("SELECT id, name FROM sales.public.orders ORDER BY id", Transport: SqlTransports.WebSql),
-            principal,
-            tenant);
+            principal);
         await enteredDb.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
         var overflow = await Should.ThrowAsync<ScopeConcurrencyExceededException>(() =>
             sqlService.ExecuteQueryBufferedAsync(
                 new GovernedSqlQueryRequest("SELECT id, name FROM sales.public.orders ORDER BY id", Transport: SqlTransports.WebSql),
-                principal,
-                tenant));
+                principal));
         SqlFailureClassifier.Classify(overflow).Code.ShouldBe(ApiErrorCodes.ScopeConcurrencyExceeded);
 
         releaseDb.TrySetResult();
@@ -274,7 +270,6 @@ public sealed class ScopeQueryExecutionGuardPipelineTests : IDisposable
         var allowAllDecision = TableAccessDecision.Allowed(ScopeQueryExecutionGuardTests.OrdersTableId, new Dictionary<string, ColumnAccessLevel>(StringComparer.OrdinalIgnoreCase), hasUnconstrainedColumnAllow: true);
         var pdp = AccessDecisionPointStubs.Returning(_ => allowAllDecision);
         var principal = ScopeQueryExecutionGuardTests.CreatePrincipal(scp: "Agent.Read");
-        var tenant = new TenantId("tenant-1");
 
         // 1. REST Data: GovernedDataQueryService clamps Limit=500 -> RowLimit 3 & propagates ScopeConcurrencyExceededException.
         var sqlStub = new StubGovernedSqlExecutionService();
@@ -289,7 +284,7 @@ public sealed class ScopeQueryExecutionGuardPipelineTests : IDisposable
 
         var dataEnvelope = await dataService.ExecuteQueryAsync(
             new DatasetQueryRequest(ScopeQueryExecutionGuardTests.OrdersTableId, Limit: 500, Offset: 0),
-            new DomainRequestContext(principal, tenant));
+            new DomainRequestContext(principal));
 
         dataEnvelope.Limit.ShouldBe(3);
         sqlStub.Requests.Count.ShouldBe(1);
@@ -303,7 +298,7 @@ public sealed class ScopeQueryExecutionGuardPipelineTests : IDisposable
         });
 
         await Should.ThrowAsync<ScopeConcurrencyExceededException>(() =>
-            dataService.ExecuteQueryAsync(new DatasetQueryRequest(ScopeQueryExecutionGuardTests.OrdersTableId, Limit: 10, Offset: 0), new DomainRequestContext(principal, tenant)));
+            dataService.ExecuteQueryAsync(new DatasetQueryRequest(ScopeQueryExecutionGuardTests.OrdersTableId, Limit: 10, Offset: 0), new DomainRequestContext(principal)));
 
         heldGate.TrySetResult();
         await heldTask;
@@ -359,7 +354,7 @@ public sealed class ScopeQueryExecutionGuardPipelineTests : IDisposable
             scopeGuard: guard);
 
         var session = new McpSessionContext(
-            "sess-1053", "spn-1", "tenant-1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
+            "sess-1053", "spn-1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
             UserSid: "S-1-5-21-MCP-1053",
             Roles: ["Consumer"],
             GroupSids: [],
@@ -406,7 +401,7 @@ public sealed class ScopeQueryExecutionGuardPipelineTests : IDisposable
             new RecordingSqlConnectionFactory(_ => { }, _ => Task.CompletedTask, totalRows: 10));
 
         var realRestData = new GovernedDataQueryService(metaRepo, pdp, realSql, StubFederatedQueryExecutionService.Empty, StubColumnMaskingProvider.Null, optsWrapper, scopeGuard: guard);
-        var realRestResult = await realRestData.ExecuteQueryAsync(new DatasetQueryRequest(ScopeQueryExecutionGuardTests.OrdersTableId, Limit: 500, Offset: 0), new DomainRequestContext(principal, tenant));
+        var realRestResult = await realRestData.ExecuteQueryAsync(new DatasetQueryRequest(ScopeQueryExecutionGuardTests.OrdersTableId, Limit: 500, Offset: 0), new DomainRequestContext(principal));
         realRestResult.Limit.ShouldBe(3);
         realRestResult.Data.Count.ShouldBe(3);
         realRestResult.HasMore.ShouldBeTrue();
@@ -722,9 +717,9 @@ public sealed class ScopeQueryExecutionGuardPipelineTests : IDisposable
     private sealed class StubFederatedQueryExecutionService : IFederatedQueryExecutionService
     {
         public static readonly StubFederatedQueryExecutionService Empty = new();
-        public Task ExecuteGovernedQueryAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId, Func<DbDataReader, CancellationToken, Task> rowWriter, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task ExecuteGovernedQueryAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, Func<DbDataReader, CancellationToken, Task> rowWriter, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
     private sealed class StubMcpApiDispatcherService : IApiDispatcherService
@@ -769,14 +764,14 @@ public sealed class ScopeQueryExecutionGuardPipelineTests : IDisposable
 
     private sealed class DelayingSqlExecutionService(TaskCompletionSource started) : IGovernedSqlExecutionService
     {
-        public Task ExecuteGovernedQueryAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId, Func<DbDataReader, CancellationToken, Task> rowWriter, CancellationToken ct = default) => throw new NotSupportedException();
-        public async Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default)
+        public Task ExecuteGovernedQueryAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, Func<DbDataReader, CancellationToken, Task> rowWriter, CancellationToken ct = default) => throw new NotSupportedException();
+        public async Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, CancellationToken ct = default)
         {
             started.TrySetResult();
             await WaitCanceledAsync(ct);
             return new GovernedSqlResult(request.Sql, [], [], 0, 0, false);
         }
-        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
     private sealed class DelayingGraphQlExecutor(TaskCompletionSource started) : IRequestExecutor

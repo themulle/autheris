@@ -30,9 +30,9 @@ public sealed class EffectiveAccessConsentDescriptionTests
 
     private static Consent Grant(
         GranteeType type, double validToDays, string? description, string? sid = null,
-        ConsentEffect effect = ConsentEffect.Allow, string tenant = Tenant, TableIdentifier? table = null, bool revoked = false) => new()
+        ConsentEffect effect = ConsentEffect.Allow, TableIdentifier? table = null, bool revoked = false) => new()
     {
-        TableIdentifier = table ?? Orders, TenantId = new TenantId(tenant), Effect = effect, GranteeType = type,
+        TableIdentifier = table ?? Orders, Effect = effect, GranteeType = type,
         GranteeSid = sid == null ? (Sid?)null : new Sid(sid),
         ValidFrom = Start.AddDays(-1), ValidTo = Start.AddDays(validToDays), IsRevoked = revoked, Description = description,
         ColumnRules = [new ConsentColumnRule { ColumnName = "id", AccessLevel = ColumnAccessLevel.Clear }]
@@ -54,9 +54,9 @@ public sealed class EffectiveAccessConsentDescriptionTests
         tables.GetTableMetadataAsync(Orders, Arg.Any<CancellationToken>()).Returns(CreateTable());
         tables.StubAllTables(Task.FromResult<IReadOnlyList<TableMetadata>>([CreateTable()]));
         var repo = Substitute.For<IConsentRepository>();
-        repo.GetActiveConsentsForSubjectsAsync(default!, default, default, default, default)
+        repo.GetActiveConsentsForSubjectsAsync(default!, default, default, default)
             .ReturnsForAnyArgs(_ => Task.FromResult<IReadOnlyList<Consent>>(store.ToList()));
-        repo.GetAllActiveConsentsForSubjectsAsync(default!, default, default, default, default)
+        repo.GetAllActiveConsentsForSubjectsAsync(default!, default, default, default)
             .ReturnsForAnyArgs(_ => Task.FromResult<IReadOnlyList<Consent>>(store.ToList()));
         IOptions<GovernanceTextOptions>? text = maxLength is { } m ? Options.Create(new GovernanceTextOptions { ConsentDescriptionMaxLength = m }) : null;
         return (new EffectiveAccessExplanationService(tables, repo, new ConsentResolutionService(), textOptions: text, traceBuilder: new Autheris.Application.Policy.Explain.DecisionTraceBuilder()), tables, repo, store);
@@ -121,7 +121,7 @@ public sealed class EffectiveAccessConsentDescriptionTests
             Grant(GranteeType.User, 30, "SECRET-DENY", UserSid, effect: ConsentEffect.Deny),
             Grant(GranteeType.User, 30, "SECRET-REVOKED", UserSid, revoked: true),
             Grant(GranteeType.User, 30, "SECRET-OTHERTABLE", UserSid, table: new TableIdentifier("sales", "public", "other")),
-            Grant(GranteeType.User, 30, "SECRET-OTHERTENANT", UserSid, tenant: "tenant-b"),
+            Grant(GranteeType.User, 30, "SECRET-OTHERTENANT", UserSid),
             Grant(GranteeType.User, -1, "SECRET-EXPIRED", UserSid)
         ], Caller());
 

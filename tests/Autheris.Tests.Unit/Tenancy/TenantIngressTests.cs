@@ -41,7 +41,7 @@ public sealed class TenantIngressTests
 {
     private const string Default = "dflt";
 
-    private static ClaimsPrincipal User(string? tenant, string[]? roles = null, string authType = "Bearer", params Claim[] extra)
+    private static ClaimsPrincipal User(string[]? roles = null, string authType = "Bearer", params Claim[] extra)
     {
         var claims = new List<Claim> { new(ClaimTypes.PrimarySid, "S-1-5-21-u"), new(ClaimTypes.NameIdentifier, "u") };
         if (tenant is not null)
@@ -54,10 +54,10 @@ public sealed class TenantIngressTests
         return new ClaimsPrincipal(new ClaimsIdentity(claims, authType));
     }
 
-    private static TenantResolver Resolver(string? defaultTenant, IIdentityRealmRegistry? realms = null) =>
+    private static TenantResolver Resolver(IIdentityRealmRegistry? realms = null) =>
         new(() => new TenancyOptions { DefaultTenantId = defaultTenant }, realms, NullLogger<TenantResolver>.Instance);
 
-    private static async Task<ClaimsPrincipal> TransformAsync(ClaimsPrincipal principal, string? defaultTenant, IdentityRealm? realm = null)
+    private static async Task<ClaimsPrincipal> TransformAsync(ClaimsPrincipal principal, IdentityRealm? realm = null)
     {
         var registry = Substitute.For<IIdentityRealmRegistry>();
         if (realm is not null)
@@ -67,7 +67,7 @@ public sealed class TenantIngressTests
             registry.ResolveRealmForScheme(Arg.Any<string?>(), Arg.Any<string?>()).Returns(realm);
         }
 
-        var transformation = TestIdentityPipeline.Transformation(registry, tenantResolver: Resolver(defaultTenant, registry));
+        var transformation = TestIdentityPipeline.Transformation(registry, tenantResolver: Resolver(registry));
         return await transformation.TransformAsync(principal);
     }
 
@@ -78,7 +78,7 @@ public sealed class TenantIngressTests
     [Fact]
     public async Task S3_Claimless_With_Default_Is_Stamped_Default_Source_Default()
     {
-        var result = await TransformAsync(User(null), Default);
+        var result = await TransformAsync(User());
 
         result.GetTenantId().Value.ShouldBe(Default);
         result.FindFirst(TenantSourceClaim.ClaimType)!.Value.ShouldBe(TenantSourceClaim.Default);
@@ -87,7 +87,7 @@ public sealed class TenantIngressTests
     [Fact]
     public async Task S6_Claimless_Without_Default_Stays_Unresolved_Not_Legacy()
     {
-        var result = await TransformAsync(User(null), null);
+        var result = await TransformAsync(User());
 
         Should.Throw<TenantUnresolvedException>(() => result.GetTenantId());
         result.FindFirst(TenantSourceClaim.ClaimType).ShouldBeNull();
@@ -96,7 +96,7 @@ public sealed class TenantIngressTests
     [Fact]
     public async Task S1_Claim_Wins_Over_Default()
     {
-        var result = await TransformAsync(User("acme"), Default);
+        var result = await TransformAsync(User());
 
         result.GetTenantId().Value.ShouldBe("acme");
         result.FindFirst(TenantSourceClaim.ClaimType)!.Value.ShouldBe(TenantSourceClaim.Claim);
@@ -108,7 +108,7 @@ public sealed class TenantIngressTests
     [InlineData("_x")]
     public async Task S2_Invalid_Or_Reserved_Claim_Is_Invalid_Never_The_Default(string claim)
     {
-        var result = await TransformAsync(User(claim), Default);
+        var result = await TransformAsync(User());
 
         Should.Throw<TenantClaimInvalidException>(() => result.GetTenantId());
     }
@@ -121,21 +121,21 @@ public sealed class TenantIngressTests
     [InlineData("TestAuth")]
     public async Task Token_Supplied_Tenant_Source_Claim_Is_Stripped_On_Every_Ingress(string scheme)
     {
-        var forged = User(null, null, scheme, new Claim(TenantSourceClaim.ClaimType, "realm"), new Claim(TenantSourceClaim.ClaimType, "claim"));
+        var forged = User(null, scheme, new Claim(TenantSourceClaim.ClaimType, "realm"), new Claim(TenantSourceClaim.ClaimType, "claim"));
 
-        var result = await TransformAsync(forged, Default);
+        var result = await TransformAsync(forged);
 
         result.FindAll(TenantSourceClaim.ClaimType).Select(c => c.Value).ShouldBe([TenantSourceClaim.Default]);
-        var noDefault = await TransformAsync(User(null, null, scheme, new Claim(TenantSourceClaim.ClaimType, "claim")), null);
+        var noDefault = await TransformAsync(User(null, scheme, new Claim(TenantSourceClaim.ClaimType, "claim")));
         noDefault.FindFirst(TenantSourceClaim.ClaimType).ShouldBeNull();
     }
 
     [Fact]
     public async Task DT_SC_06_Unbound_Realm_Token_Tenant_Claim_Is_Ignored()
     {
-        var spoofed = User("spoofed-tenant", null, "Bearer", new Claim("tid", "also-spoofed"));
+        var spoofed = User(null, "Bearer", new Claim("tid", "also-spoofed"));
 
-        var result = await TransformAsync(spoofed, Default, Realm(TenantBindingSpecification.Unbound()));
+        var result = await TransformAsync(spoofed, Realm(TenantBindingSpecification.Unbound()));
 
         result.GetTenantId().Value.ShouldBe(Default);
         result.FindAll("tenant_id").Count().ShouldBe(1);
@@ -145,7 +145,7 @@ public sealed class TenantIngressTests
     [Fact]
     public async Task Unbound_Realm_Without_Default_Is_Unresolved_Even_With_Token_Claim()
     {
-        var result = await TransformAsync(User("spoofed-tenant"), null, Realm(TenantBindingSpecification.Unbound()));
+        var result = await TransformAsync(User(), Realm(TenantBindingSpecification.Unbound()));
 
         Should.Throw<TenantUnresolvedException>(() => result.GetTenantId());
     }
@@ -153,9 +153,9 @@ public sealed class TenantIngressTests
     [Fact]
     public async Task Fixed_Realm_Binding_Wins_And_Leaves_One_Unambiguous_Tenant_Claim()
     {
-        var token = User("other", null, "Bearer", new Claim("tid", "entra-directory-guid"));
+        var token = User(null, "Bearer", new Claim("tid", "entra-directory-guid"));
 
-        var result = await TransformAsync(token, Default, Realm(TenantBindingSpecification.Fixed(new TenantId("pinned"))));
+        var result = await TransformAsync(token, Realm(TenantBindingSpecification.Fixed()));
 
         result.GetTenantId().Value.ShouldBe("pinned");
         result.FindFirst(TenantSourceClaim.ClaimType)!.Value.ShouldBe(TenantSourceClaim.Realm);
@@ -165,9 +165,9 @@ public sealed class TenantIngressTests
     public async Task ClaimMapped_Realm_With_Unmapped_Value_Is_Invalid()
     {
         var binding = TenantBindingSpecification.ClaimMapped("grp", new Dictionary<string, TenantId> { ["g1"] = new TenantId("mapped") });
-        var token = User(null, null, "Bearer", new Claim("grp", "unknown"));
+        var token = User(null, "Bearer", new Claim("grp", "unknown"));
 
-        var result = await TransformAsync(token, Default, Realm(binding));
+        var result = await TransformAsync(token, Realm(binding));
 
         Should.Throw<TenantClaimInvalidException>(() => result.GetTenantId());
     }
@@ -175,11 +175,11 @@ public sealed class TenantIngressTests
     [Fact]
     public void GetTenantId_Absent_Throws_And_Never_Returns_A_Sentinel()
     {
-        Should.Throw<TenantUnresolvedException>(() => User(null).GetTenantId());
+        Should.Throw<TenantUnresolvedException>(() => User().GetTenantId());
         Should.Throw<TenantUnresolvedException>(() => new ClaimsPrincipal().GetTenantId());
         Should.Throw<TenantUnresolvedException>(() => ((ClaimsPrincipal?)null).GetTenantId());
-        Should.Throw<TenantClaimInvalidException>(() => User("bad tenant!!").GetTenantId());
-        var conflicting = User("a", null, "Bearer", new Claim("tid", "b"));
+        Should.Throw<TenantClaimInvalidException>(() => User().GetTenantId());
+        var conflicting = User(null, "Bearer", new Claim("tid", "b"));
         Should.Throw<TenantClaimInvalidException>(() => conflicting.GetTenantId());
     }
 
@@ -199,7 +199,7 @@ public sealed class TenantIngressTests
     [Fact]
     public void SecurityContextFactory_Claimless_Is_Unresolved_Not_Legacy()
     {
-        var context = SecurityContextFactory.CreateFromHttpContext(Http(User(null)));
+        var context = SecurityContextFactory.CreateFromHttpContext(Http(User()));
 
         context.ResolvedTenant.ShouldBeNull();
         context.TenantClaimInvalid.ShouldBeFalse();
@@ -209,7 +209,7 @@ public sealed class TenantIngressTests
     [Fact]
     public void SecurityContextFactory_Invalid_Claim_Is_Flagged_And_Header_Is_Not_Consulted()
     {
-        var context = SecurityContextFactory.CreateFromHttpContext(Http(User("bad tenant!!", ["ClusterAdmin"]), "other"));
+        var context = SecurityContextFactory.CreateFromHttpContext(Http(User(["ClusterAdmin"]), "other"));
 
         context.TenantClaimInvalid.ShouldBeTrue();
         context.ResolvedTenant.ShouldBeNull();
@@ -219,15 +219,15 @@ public sealed class TenantIngressTests
     [Fact]
     public void NonClusterAdmin_Header_Differing_Tenant_Forbidden()
     {
-        Should.Throw<SecurityException>(() => SecurityContextFactory.CreateFromHttpContext(Http(User("acme"), "other")));
-        Should.Throw<SecurityException>(() => SecurityContextFactory.CreateFromHttpContext(Http(User(null), "other")));
-        SecurityContextFactory.CreateFromHttpContext(Http(User("acme"), "ACME")).TenantId.Value.ShouldBe("acme");
+        Should.Throw<SecurityException>(() => SecurityContextFactory.CreateFromHttpContext(Http(User(), "other")));
+        Should.Throw<SecurityException>(() => SecurityContextFactory.CreateFromHttpContext(Http(User(), "other")));
+        SecurityContextFactory.CreateFromHttpContext(Http(User(), "ACME")).TenantId.Value.ShouldBe("acme");
     }
 
     [Fact]
     public void ClusterAdmin_Header_Selects_Tenant_And_Never_A_Reserved_One()
     {
-        var admin = User(null, ["ClusterAdmin"]);
+        var admin = User(["ClusterAdmin"]);
 
         var selected = SecurityContextFactory.CreateFromHttpContext(Http(admin, "tenant-x"));
         selected.TenantId.Value.ShouldBe("tenant-x");
@@ -280,7 +280,7 @@ public sealed class TenantIngressTests
     [Fact]
     public async Task S6_Claimless_Non_ClusterAdmin_Gets_403_TenantUnresolved()
     {
-        var (status, body, next, _) = await RunGateAsync(User(null));
+        var (status, body, next, _) = await RunGateAsync(User());
 
         status.ShouldBe(StatusCodes.Status403Forbidden);
         body.ShouldContain("TENANT_UNRESOLVED");
@@ -290,7 +290,7 @@ public sealed class TenantIngressTests
     [Fact]
     public async Task S2_Invalid_Claim_Gets_403_TenantClaimInvalid_Without_Echo()
     {
-        var (status, body, next, _) = await RunGateAsync(User("bad tenant!!"));
+        var (status, body, next, _) = await RunGateAsync(User());
 
         status.ShouldBe(StatusCodes.Status403Forbidden);
         body.ShouldContain("TENANT_CLAIM_INVALID");
@@ -302,7 +302,7 @@ public sealed class TenantIngressTests
     [Trait("Category", "Security")]
     public async Task DT_SC_02_ClusterAdmin_With_Invalid_Claim_Gets_403_TenantClaimInvalid()
     {
-        var (status, body, next, _) = await RunGateAsync(User("bad tenant!!", ["ClusterAdmin"]));
+        var (status, body, next, _) = await RunGateAsync(User(["ClusterAdmin"]));
 
         status.ShouldBe(StatusCodes.Status403Forbidden);
         body.ShouldContain("TENANT_CLAIM_INVALID");
@@ -313,7 +313,7 @@ public sealed class TenantIngressTests
     [Fact]
     public async Task ClusterAdmin_Claimless_Passes_The_Gate_Without_A_Tenant()
     {
-        var (status, _, next, ctx) = await RunGateAsync(User(null, ["ClusterAdmin"]));
+        var (status, _, next, ctx) = await RunGateAsync(User(["ClusterAdmin"]));
 
         status.ShouldBe(StatusCodes.Status200OK);
         next.ShouldBeTrue();
@@ -324,12 +324,12 @@ public sealed class TenantIngressTests
     [Fact]
     public async Task DT_SC_10_AllowAnonymous_Endpoint_Never_Reads_The_Tenant()
     {
-        var (status, _, next, ctx) = await RunGateAsync(User(null), allowAnonymousEndpoint: true);
+        var (status, _, next, ctx) = await RunGateAsync(User(), allowAnonymousEndpoint: true);
         status.ShouldBe(StatusCodes.Status200OK);
         next.ShouldBeTrue();
         ctx.Items.ContainsKey(SecurityPrincipalContext.TenantIdItemKey).ShouldBeFalse();
 
-        var invalid = await RunGateAsync(User("bad tenant!!"), allowAnonymousEndpoint: true);
+        var invalid = await RunGateAsync(User(), allowAnonymousEndpoint: true);
         invalid.Status.ShouldBe(StatusCodes.Status200OK);
         invalid.NextCalled.ShouldBeTrue();
     }
@@ -347,7 +347,7 @@ public sealed class TenantIngressTests
     [Fact]
     public async Task S1_Resolved_Tenant_Sets_The_Single_Item_Key()
     {
-        var (status, _, next, ctx) = await RunGateAsync(User("acme"));
+        var (status, _, next, ctx) = await RunGateAsync(User());
 
         status.ShouldBe(StatusCodes.Status200OK);
         next.ShouldBeTrue();
@@ -417,15 +417,15 @@ public sealed class TenantIngressTests
         var service = Execution(new GatewayOptions());
 
         var ex = await Should.ThrowAsync<GatewaySecurityException>(() =>
-            service.ResolveTableAccessAsync(User("acme"), Table, null, Header("tenant-x")));
+            service.ResolveTableAccessAsync(User(), Table, null, Header("tenant-x")));
         ex.ErrorCode.ShouldBe("CROSS_TENANT_ACCESS_FORBIDDEN");
         await Should.ThrowAsync<TableNotFoundException>(() =>
-            service.ResolveTableAccessAsync(User("acme", ["ClusterAdmin"]), Table, null, Header("tenant-x")));
+            service.ResolveTableAccessAsync(User(["ClusterAdmin"]), Table, null, Header("tenant-x")));
         // A tenant-less ClusterAdmin needs the header for a tenant-scoped operation.
         await Should.ThrowAsync<TenantUnresolvedException>(() =>
-            service.ResolveTableAccessAsync(User(null, ["ClusterAdmin"]), Table, null, null));
+            service.ResolveTableAccessAsync(User(["ClusterAdmin"]), Table, null, null));
         await Should.ThrowAsync<TableNotFoundException>(() =>
-            service.ResolveTableAccessAsync(User(null, ["ClusterAdmin"]), Table, null, Header("tenant-x")));
+            service.ResolveTableAccessAsync(User(["ClusterAdmin"]), Table, null, Header("tenant-x")));
     }
 
     // ---- ext_authz authenticated path ----
@@ -435,8 +435,8 @@ public sealed class TenantIngressTests
     {
         var service = new EnvoyExtAuthzService(Substitute.For<Autheris.Application.Policy.Pdp.IAccessDecisionPoint>(), Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AnyTable(), NullLogger<EnvoyExtAuthzService>.Instance);
 
-        var denied = await service.CheckHttpAsync("GET", "/api/v1/x", new Dictionary<string, string>(), Autheris.Tests.Unit.TestSupport.EnvoySubjects.From(User(null)));
-        var invalid = await service.CheckHttpAsync("GET", "/api/v1/x", new Dictionary<string, string>(), Autheris.Tests.Unit.TestSupport.EnvoySubjects.From(User("bad tenant!!")));
+        var denied = await service.CheckHttpAsync("GET", "/api/v1/x", new Dictionary<string, string>(), Autheris.Tests.Unit.TestSupport.EnvoySubjects.From(User()));
+        var invalid = await service.CheckHttpAsync("GET", "/api/v1/x", new Dictionary<string, string>(), Autheris.Tests.Unit.TestSupport.EnvoySubjects.From(User()));
 
         denied.HttpResponse.DeniedResponse.ShouldNotBeNull();
         denied.HttpResponse.DeniedResponse!.Status.Code.ShouldBe(403);
@@ -471,12 +471,11 @@ public sealed class TenantIngressTests
     [Fact]
     public void ConsentRequest_ResolveTenantId_Uses_Context_Then_Claim_And_Never_A_Legacy_Sentinel()
     {
-        var context = new TenantId("ctx");
-        Autheris.Application.ConsentRequests.ConsentTenantResolver.Resolve(User("ctx"), context, false).ShouldBe(context);
-        Autheris.Application.ConsentRequests.ConsentTenantResolver.Resolve(User("own"), default, false).Value.ShouldBe("own");
-        Should.Throw<Exception>(() => Autheris.Application.ConsentRequests.ConsentTenantResolver.Resolve(User("own"), context, false));
-        Should.Throw<TenantUnresolvedException>(() => Autheris.Application.ConsentRequests.ConsentTenantResolver.Resolve(User(null), default, false));
-        Autheris.Application.ConsentRequests.ConsentTenantResolver.Resolve(User("own"), context, true).ShouldBe(context);
+        Autheris.Application.ConsentRequests.ConsentTenantResolver.Resolve(User(), false).ShouldBe(context);
+        Autheris.Application.ConsentRequests.ConsentTenantResolver.Resolve(User(), false).Value.ShouldBe("own");
+        Should.Throw<Exception>(() => Autheris.Application.ConsentRequests.ConsentTenantResolver.Resolve(User(), false));
+        Should.Throw<TenantUnresolvedException>(() => Autheris.Application.ConsentRequests.ConsentTenantResolver.Resolve(User(), false));
+        Autheris.Application.ConsentRequests.ConsentTenantResolver.Resolve(User(), true).ShouldBe(context);
     }
 
     // ---- DT-SC-04 (request-path part): the default TenantId never matches ----
@@ -484,14 +483,11 @@ public sealed class TenantIngressTests
     [Fact]
     public void Default_TenantId_Struct_Is_Never_A_Tenant()
     {
-        var unset = default(TenantId);
 
-        Should.Throw<TenantUnresolvedException>(() => new TenantResolution(TenantResolutionOutcome.FromClaim, unset).RequireTenant());
+        Should.Throw<TenantUnresolvedException>(() => new TenantResolution(TenantResolutionOutcome.FromClaim).RequireTenant());
         var context = new SecurityPrincipalContext
         {
-            UserSid = new Sid("S-1"), GroupSids = new HashSet<Sid>(), TenantRoles = new HashSet<string>(), ClusterRoles = new HashSet<string>(),
-            AuthenticationScheme = "x", ResolvedTenant = unset
-        };
+            UserSid = new Sid("S-1"), GroupSids = new HashSet<Sid>(), TenantRoles = new HashSet<string>(),             AuthenticationScheme = "x"        };
         Should.Throw<TenantUnresolvedException>(() => context.TenantId);
     }
 }

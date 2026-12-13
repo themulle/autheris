@@ -21,17 +21,16 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class HitLDecisionEndpointTests
 {
-    private const string Tenant = "tenant-1";
     private const string Totp = "654321";
 
     private readonly FakeHitL _hitl = new();
     private readonly FakeOwnership _ownership = new();
     private readonly IOptions<GatewayOptions> _options = Options.Create(new GatewayOptions { HitLStepUp = new HitLStepUpOptions { Enabled = true } });
 
-    private static HitLApprovalTicket Ticket(string id, string tenant) =>
-        new(id, "query_table", tenant, "user-alice", new TableIdentifier("sales", "dbo", "orders"), null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddMinutes(5), HitLApprovalStatus.Pending);
+    private static HitLApprovalTicket Ticket(string id) =>
+        new(id, "query_table", "user-alice", new TableIdentifier("sales", "dbo", "orders"), null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddMinutes(5), HitLApprovalStatus.Pending);
 
-    private DefaultHttpContext Context(string role, string body, string tenant = Tenant)
+    private DefaultHttpContext Context(string role, string body)
     {
         var services = new ServiceCollection().AddLogging().AddSingleton<IContainerOwnership>(_ownership).BuildServiceProvider();
         var context = new DefaultHttpContext { RequestServices = services };
@@ -61,7 +60,7 @@ public sealed class HitLDecisionEndpointTests
 
     private void OwnTicket(string id, bool owned = true)
     {
-        _hitl.Tickets[id] = Ticket(id, Tenant);
+        _hitl.Tickets[id] = Ticket(id);
         _ownership.Owned = owned;
     }
 
@@ -124,7 +123,7 @@ public sealed class HitLDecisionEndpointTests
     public async Task Reject_ForeignTenantTicket_Equals_Unknown_Byte_Identical()
     {
         // SEC-1621-7
-        _hitl.Tickets["foreign"] = Ticket("foreign", "tenant-other");
+        _hitl.Tickets["foreign"] = Ticket("foreign");
         var foreignContext = Context("GovernanceAdmin", """{"action":"REJECT"}""");
         var unknownContext = Context("GovernanceAdmin", """{"action":"REJECT"}""");
 
@@ -143,7 +142,7 @@ public sealed class HitLDecisionEndpointTests
     {
         // SEC-1621-6: a rejection that was not carried out is never recorded as a denial and never answered 200.
         OwnTicket("T-1");
-        _hitl.Tickets["T-1"] = Ticket("T-1", Tenant) with { Status = status, ApproverSid = "S-1-5-21-OTHER", RejectionReason = "earlier" };
+        _hitl.Tickets["T-1"] = Ticket("T-1") with { Status = status, ApproverSid = "S-1-5-21-OTHER", RejectionReason = "earlier" };
         var context = Context("GovernanceAdmin", """{"action":"REJECT","reason":"again"}""");
 
         var (code, body) = await ExecuteAsync(await HitLEndpoints.DecideTicketAsync("T-1", context, _hitl, _options), context);
@@ -285,7 +284,7 @@ public sealed class HitLDecisionEndpointTests
 
         public HitLDecisionOutcome? ForcedOutcome { get; set; }
 
-        public Task<HitLApprovalResult> RequestStepUpApprovalAsync(string toolName, string tenantId, string requesterSid, TableIdentifier targetTable, string? justification = null, CancellationToken ct = default) =>
+        public Task<HitLApprovalResult> RequestStepUpApprovalAsync(string toolName, string requesterSid, TableIdentifier targetTable, string? justification = null, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
         public Task<HitLApprovalResult> ApproveStepUpRequestAsync(string approvalId, HitLApproverContext approver, CancellationToken ct = default) =>
@@ -323,7 +322,7 @@ public sealed class HitLDecisionEndpointTests
             return Task.FromResult(Tickets.GetValueOrDefault(approvalId));
         }
 
-        public IReadOnlyList<HitLApprovalTicket> GetPendingTickets(string? tenantId = null) => [];
+        public IReadOnlyList<HitLApprovalTicket> GetPendingTickets() => [];
     }
 
     private sealed class TestRouteBuilder(IServiceProvider services) : IEndpointRouteBuilder

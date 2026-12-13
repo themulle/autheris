@@ -61,7 +61,7 @@ public static class ProcedureEndpointRoutes
     {
         // Only active procedures the caller may see (identity, role gate and consent on every table).
         var items = new List<object>();
-        foreach (var r in await catalog.ListVisibleAsync(http.User, EndpointSecurity.GetRequestTenant(http), http.RequestAborted).ConfigureAwait(false))
+        foreach (var r in await catalog.ListVisibleAsync(http.User, http.RequestAborted).ConfigureAwait(false))
         {
             items.Add(new
             {
@@ -85,7 +85,7 @@ public static class ProcedureEndpointRoutes
         // Open-schema documentation mode no longer documents procedures for anonymous callers (OQ-12): visibility needs identity.
         var paths = new Dictionary<string, object>();
         var anonymous = http.User.Identity?.IsAuthenticated != true;
-        IReadOnlyList<RegisteredProcedure> visible = anonymous ? [] : await catalog.ListVisibleAsync(http.User, EndpointSecurity.GetRequestTenant(http), http.RequestAborted).ConfigureAwait(false);
+        IReadOnlyList<RegisteredProcedure> visible = anonymous ? [] : await catalog.ListVisibleAsync(http.User, http.RequestAborted).ConfigureAwait(false);
         foreach (var reg in visible)
         {
             var def = reg.Definition;
@@ -327,7 +327,7 @@ public static class ProcedureEndpointRoutes
 
         try
         {
-            var result = await service.ExecuteAsync(name, inputs, http.User, EndpointSecurity.GetRequestTenant(http), ct).ConfigureAwait(false);
+            var result = await service.ExecuteAsync(name, inputs, http.User, ct).ConfigureAwait(false);
 
             if (result.Truncated)
             {

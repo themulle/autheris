@@ -26,7 +26,7 @@ public sealed class TableAccessPolicyDenialKindTests
     private static TableAccessPolicy Policy(IReadOnlyList<Consent> consents)
     {
         var consentRepo = Substitute.For<IConsentRepository>();
-        consentRepo.GetActiveConsentsForSubjectsAsync(default!, default, default, default, default)
+        consentRepo.GetActiveConsentsForSubjectsAsync(default!, default, default, default)
             .ReturnsForAnyArgs(Task.FromResult<IReadOnlyList<Consent>>(consents));
         return new TableAccessPolicy(
             consentRepo,
@@ -38,7 +38,7 @@ public sealed class TableAccessPolicyDenialKindTests
     }
 
     private static TableAccessQuery Query(IReadOnlyList<Consent>? supplemental = null) =>
-        new(new Sid(UserSid), new TenantId(Tenant), new HashSet<Sid>(), new HashSet<string>(), Meta, SupplementalConsents: supplemental);
+        new(new Sid(UserSid), new HashSet<Sid>(), new HashSet<string>(), Meta, SupplementalConsents: supplemental);
 
     [Fact]
     [Trait("Category", "Security")]

@@ -52,7 +52,7 @@ public sealed partial class GovernedSqlRejectionAuditTests
         var (service, audit) = CreateService(tableOverride: table, webSql: webSql, dataSources: dataSources, writeRules: writeRules);
         var request = new GovernedSqlQueryRequest(sql, new System.Collections.Generic.Dictionary<string, object?> { ["v"] = SecretValue }, Transport: SqlTransports.WebSql);
 
-        var error = await Should.ThrowAsync<Exception>(() => service.ExecuteQueryBufferedAsync(request, user, new TenantId(Tenant)));
+        var error = await Should.ThrowAsync<Exception>(() => service.ExecuteQueryBufferedAsync(request, user));
 
         var record = audit.ShouldHaveSingleItem();
         record.EventType.ShouldBe(AuditEventTypes.WebSqlDmlRejected);
@@ -83,8 +83,7 @@ public sealed partial class GovernedSqlRejectionAuditTests
 
         await service.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest("UPDATE orders SET amount = 1 WHERE id = 1", Transport: SqlTransports.WebSql),
-            Caller(new Claim("scope", "openid Sql.Write")),
-            new TenantId(Tenant));
+            Caller(new Claim("scope", "openid Sql.Write")));
 
         audit.ShouldNotContain(e => e.EventType == AuditEventTypes.WebSqlDmlRejected);
     }
@@ -180,8 +179,7 @@ public sealed partial class GovernedSqlRejectionAuditTests
 
         await service.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest("INSERT INTO controlling.iud_write_test (id, value, updated_at) VALUES (1, 'x', NULL)", Transport: SqlTransports.WebSql),
-            Writer(),
-            new TenantId(Tenant));
+            Writer());
 
         audit.ShouldNotContain(e => e.EventType == AuditEventTypes.WebSqlDmlRejected);
     }

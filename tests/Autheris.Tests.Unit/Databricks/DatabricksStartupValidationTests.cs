@@ -159,13 +159,13 @@ public sealed class DatabricksStartupValidationTests
     }
 
     [Theory]
-    [InlineData("http://login.microsoftonline.com/t", null)]
-    [InlineData("https://evil.example/t", null)]
-    [InlineData("https://login.microsoftonline.com/t?x=1", null)]
-    [InlineData("https://login.microsoftonline.com/t/extra", null)]
-    [InlineData(null, "t/../../evil")]
+    [InlineData("http://login.microsoftonline.com/t")]
+    [InlineData("https://evil.example/t")]
+    [InlineData("https://login.microsoftonline.com/t?x=1")]
+    [InlineData("https://login.microsoftonline.com/t/extra")]
+    [InlineData(null)]
     [Trait("Category", "Security")]
-    public void Obo_UntrustedAuthority_FailsStartup(string? authority, string? tenantId)
+    public void Obo_UntrustedAuthority_FailsStartup(string? authority)
     {
         var options = Options(DatabricksAuthMode.OAuthObo, extra: conns =>
         {

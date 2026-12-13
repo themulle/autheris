@@ -164,7 +164,6 @@ public sealed class StructuredFilterSqlTests
         var filter = new VirtualFilter
         {
             Name = "code_filter",
-            TenantId = new TenantId("t1"),
             Source = "lwetem_prod",
             KeyColumns = ["client.client_id"],
             Structured = new StructuredFilterDefinition

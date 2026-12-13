@@ -127,7 +127,6 @@ public sealed class HttpHitLStepUpMiddlewareAndTriggersSecurityTests
             TableId = fxCustom.MetadataRepo.Peek(customTable)!.Table.Id,
             TableIdentifier = customTable,
             Effect = ConsentEffect.Allow,
-            TenantId = new TenantId("default"),
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("agent-alice"),
             ValidFrom = fxCustom.TimeProvider.GetUtcNow().AddDays(-1),
@@ -159,7 +158,7 @@ public sealed class HttpHitLStepUpMiddlewareAndTriggersSecurityTests
         var sqlSvc = fx.CreateSqlService(ticketCtx);
 
         // Dry-run ValidateAsync does NOT trigger challenge or consume ticket
-        await Should.NotThrowAsync(() => sqlSvc.ValidateAsync("SELECT id, salary FROM pg.hr.salaries", fx.AgentAlice, new TenantId("default")));
+        await Should.NotThrowAsync(() => sqlSvc.ValidateAsync("SELECT id, salary FROM pg.hr.salaries", fx.AgentAlice));
         fx.ApprovalService.GetPendingTickets().ShouldBeEmpty();
     }
 
@@ -241,7 +240,7 @@ public sealed class HttpHitLStepUpMiddlewareAndTriggersSecurityTests
             transportGate: HitLHttpTestFixture.AllowingGate.Instance,
             hitlStepUpEnforcer: fx.CreateEnforcer(changeTicketCtx));
         var changeEx = await Should.ThrowAsync<HitLStepUpRequiredException>(() =>
-            changeSvc.CheckTableModifiedAsync(HitLHttpTestFixture.SecretTable, fx.AgentAlice, new TenantId("default")));
+            changeSvc.CheckTableModifiedAsync(HitLHttpTestFixture.SecretTable, fx.AgentAlice));
         await fx.ApproveAsync(changeEx.TicketId, approverSid: "sec-approver");
         var changeCtx2 = new HitLStepUpTicketContext();
         changeCtx2.SetSuppliedTicketId(changeEx.TicketId);
@@ -253,7 +252,7 @@ public sealed class HttpHitLStepUpMiddlewareAndTriggersSecurityTests
             fx.AuditRepo,
             transportGate: HitLHttpTestFixture.AllowingGate.Instance,
             hitlStepUpEnforcer: fx.CreateEnforcer(changeCtx2));
-        var changeResult = await changeSvc2.CheckTableModifiedAsync(HitLHttpTestFixture.SecretTable, fx.AgentAlice, new TenantId("default"));
+        var changeResult = await changeSvc2.CheckTableModifiedAsync(HitLHttpTestFixture.SecretTable, fx.AgentAlice);
         changeResult.SupportsChangeTracking.ShouldBeFalse();
 
         // 2. GovernedAggregationService
@@ -296,7 +295,7 @@ public sealed class HttpHitLStepUpMiddlewareAndTriggersSecurityTests
             hitlStepUpEnforcer: fx.CreateEnforcer(olapTicketCtx));
         var olapOutcome = await olapSvc.ExecuteAsync(
             fx.AgentAlice,
-            SecurityPrincipalContext.FromPrincipal(fx.AgentAlice, new TenantId("default")),
+            SecurityPrincipalContext.FromPrincipal(fx.AgentAlice),
             new OlapQueryCommand("SELECT id, salary FROM salaries", ["pg.hr.salaries"]),
             isDevelopment: false,
             traceId: "trace-olap-1",
@@ -315,7 +314,7 @@ public sealed class HttpHitLStepUpMiddlewareAndTriggersSecurityTests
 
     private sealed class PassthroughAccessResolver(IAccessDecisionPoint pdp) : ICrossDomainAccessResolver
     {
-        public Task<TableAccessDecision> ResolveAccessAsync(ClaimsPrincipal principal, TableIdentifier table, TableMetadata metadata, TenantId? tenantId = null, CancellationToken ct = default) =>
-            pdp.DecideReadAsync(metadata, SecurityPrincipalContext.FromPrincipal(principal, tenantId), AccessTransport.Olap, requestedColumns: null, NullLogger.Instance, ct);
+        public Task<TableAccessDecision> ResolveAccessAsync(ClaimsPrincipal principal, TableIdentifier table, TableMetadata metadata, CancellationToken ct = default) =>
+            pdp.DecideReadAsync(metadata, SecurityPrincipalContext.FromPrincipal(principal), AccessTransport.Olap, requestedColumns: null, NullLogger.Instance, ct);
     }
 }

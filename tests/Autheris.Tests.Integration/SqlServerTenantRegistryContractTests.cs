@@ -52,7 +52,7 @@ public sealed class SqlServerTenantRegistryContractTests : IAsyncLifetime
         await using var repository = NewRepository();
         ITenantRegistry registry = repository;
 
-        var results = await Task.WhenAll(Enumerable.Range(0, 24).Select(_ => Task.Run(async () => (await registry.RegisterOrGetAsync(new TenantId("race"), "iss", default)).ToString())));
+        var results = await Task.WhenAll(Enumerable.Range(0, 24).Select(_ => Task.Run(async () => (await registry.RegisterOrGetAsync("iss", default)).ToString())));
 
         results.Count(r => r == nameof(TenantRegistration.Registered)).ShouldBe(1);
         results.Count(r => r == nameof(TenantRegistration.Existing)).ShouldBe(23);
@@ -66,12 +66,12 @@ public sealed class SqlServerTenantRegistryContractTests : IAsyncLifetime
         ITenantRegistry registry = repository;
         var spellings = new[] { "Dup", "DUP", "dup" };
 
-        var results = await Task.WhenAll(Enumerable.Range(0, 30).Select(i => Task.Run(async () => await registry.RegisterOrGetAsync(new TenantId(spellings[i % 3]), "iss", default))));
+        var results = await Task.WhenAll(Enumerable.Range(0, 30).Select(i => Task.Run(async () => await registry.RegisterOrGetAsync("iss", default))));
 
         results.Count(r => r == TenantRegistration.Registered).ShouldBe(1);
         foreach (var s in spellings)
         {
-            (await registry.RegisterOrGetAsync(new TenantId(s), "iss", default)).ShouldBe(TenantRegistration.Collision);
+            (await registry.RegisterOrGetAsync("iss", default)).ShouldBe(TenantRegistration.Collision);
         }
     }
 
@@ -86,7 +86,7 @@ public sealed class SqlServerTenantRegistryContractTests : IAsyncLifetime
 
         await using var second = NewRepository();
         ITenantRegistry registry = second;
-        (await registry.RegisterOrGetAsync(new TenantId("acme"), "iss", default)).ShouldBe(TenantRegistration.Collision);
-        (await registry.RegisterOrGetAsync(new TenantId("beta"), "iss", default)).ShouldBe(TenantRegistration.Existing);
+        (await registry.RegisterOrGetAsync("iss", default)).ShouldBe(TenantRegistration.Collision);
+        (await registry.RegisterOrGetAsync("iss", default)).ShouldBe(TenantRegistration.Existing);
     }
 }

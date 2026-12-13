@@ -151,7 +151,6 @@ public abstract class GovernanceUpgradeTestsBase
         {
             TableId = tableId,
             TableIdentifier = identifier,
-            TenantId = "tenant-388",
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.Group,
             GranteeSid = new Sid("S-1-388-READERS"),
@@ -163,7 +162,6 @@ public abstract class GovernanceUpgradeTestsBase
         {
             await repository.RecordAuditEventAsync(new AuditLogEntry
             {
-                TenantId = "tenant-388",
                 EventType = "UPGRADE_388",
                 ActorSid = new Sid("S-1-388-" + i),
                 TargetTable = "dbo.t",

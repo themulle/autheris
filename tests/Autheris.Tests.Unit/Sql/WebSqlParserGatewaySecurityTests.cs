@@ -31,7 +31,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class WebSqlParserGatewaySecurityTests
 {
-    private const string Tenant = "tenant_a";
 
     // =========================================================================
     // Helpers
@@ -117,7 +116,6 @@ public sealed class WebSqlParserGatewaySecurityTests
                 Arg.Any<IEnumerable<Sid>>(),
                 Arg.Any<TableIdentifier>(),
                 Arg.Any<DateTimeOffset>(),
-                Arg.Any<TenantId?>(),
                 Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>(Array.Empty<Consent>()));
 
@@ -151,7 +149,7 @@ public sealed class WebSqlParserGatewaySecurityTests
         CreateService(CreateOptions(additionalAllowedFunctions), CreateRepository(CreateTable("employees", "PostgreSQL")));
 
     private static Task<string> RewriteAsync(GovernedSqlExecutionService service, string sql) =>
-        service.RewriteSqlAsync(sql, CreateUser(), new TenantId(Tenant));
+        service.RewriteSqlAsync(sql, CreateUser());
 
     // =========================================================================
     // P-01: Method call syntax
@@ -180,9 +178,9 @@ public sealed class WebSqlParserGatewaySecurityTests
 
         var compiled = await service.CompileAsync(
             "SELECT region, count(*), max(id), round(avg(id), 2), lower(name), coalesce(region, 'n/a'), " +
-            "row_number() OVER (ORDER BY id) FROM employees GROUP BY region, name, id", CreateUser(), new TenantId(Tenant));
+            "row_number() OVER (ORDER BY id) FROM employees GROUP BY region, name, id", CreateUser());
 
-        compiled.ShouldBindTenant(Tenant);
+        compiled.ShouldBindTenant();
         compiled.Sql.ShouldContain("count(*)", Case.Insensitive);
     }
 
@@ -337,7 +335,7 @@ public sealed class WebSqlParserGatewaySecurityTests
         var service = CreateService(options, CreateRepository(CreateTable("employees", "PostgreSQL")), factory, log);
 
         var ex = await Should.ThrowAsync<TrinoSqlEngine.Ast.Emit.GovernedSqlException>(() =>
-            service.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest("SELECT id FROM employees"), CreateUser(), new TenantId(Tenant)));
+            service.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest("SELECT id FROM employees"), CreateUser()));
 
         ex.Code.ShouldBe("SQL_PROVIDER_ERROR");
         ex.Message.ShouldNotContain("SET");

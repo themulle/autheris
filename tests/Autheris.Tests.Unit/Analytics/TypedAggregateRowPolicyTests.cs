@@ -242,7 +242,6 @@ public sealed class TypedAggregateRowPolicyTests
         sqlSvc.ExecuteQueryBufferedAsync(
                 Arg.Any<GovernedSqlQueryRequest>(),
                 Arg.Any<ClaimsPrincipal>(),
-                Arg.Any<TenantId>(),
                 Arg.Any<CancellationToken>())
             .Returns(call =>
             {
@@ -394,7 +393,7 @@ public sealed class TypedAggregateRowPolicyTests
         var mcpJson = await executor.ExecuteOperationAsync(
             McpDatasetTools.Definitions().First(t => t.Name == "query_sql"),
             """{"sql":"SELECT 1"}""",
-            new McpSessionContext("s1", "spn-1", "tenant-1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, Roles: ["Reader"]));
+            new McpSessionContext("s1", "spn-1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, Roles: ["Reader"]));
         var mcpErr = JsonDocument.Parse(mcpJson).RootElement.GetProperty("error");
         mcpErr.GetProperty("code").GetString().ShouldBe("ROW_POLICY_EXPRESSION_NOT_ALLOWED");
         mcpErr.GetProperty("hint").GetString().ShouldBe(expectedHint);

@@ -20,8 +20,6 @@ namespace Autheris.Tests.Unit.Governance.Requests;
 [Trait("Category", "Security")]
 public sealed partial class GrantRevokeAuthorityTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
-    private static readonly TenantId TenantB = new("tenant-b");
     private static readonly Guid DomainId = Guid.NewGuid();
     private static readonly Sid OwnerGroupSid = new("group:S-1-5-21-OWNER-1");
     private static readonly TableIdentifier OrdersTable = new("sales", "dbo", "orders");
@@ -30,10 +28,8 @@ public sealed partial class GrantRevokeAuthorityTests
         string sid,
         string? role = null,
         Sid[]? groups = null,
-        TenantId? tenant = null,
         GroupResolutionStatus groupStatus = GroupResolutionStatus.Complete)
     {
-        var resolved = tenant ?? TenantA;
         var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid), new("tenant_id", resolved.Value) };
         if (role is not null)
         {
@@ -43,11 +39,9 @@ public sealed partial class GrantRevokeAuthorityTests
         return new SecurityPrincipalContext
         {
             UserSid = new Sid(sid),
-            TenantId = resolved,
             GroupSids = groups?.ToHashSet() ?? new HashSet<Sid>(),
             GroupResolutionStatus = groupStatus,
             TenantRoles = role is null ? new HashSet<string>() : new HashSet<string>([role], StringComparer.OrdinalIgnoreCase),
-            ClusterRoles = new HashSet<string>(),
             AuthenticationScheme = "Bearer",
             Principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"))
         };
@@ -57,7 +51,7 @@ public sealed partial class GrantRevokeAuthorityTests
     {
         var domainRepo = NullFake.Create<IGovernanceDomainRepository>((m, _) =>
             m.Name == nameof(IGovernanceDomainRepository.GetAsync)
-                ? Task.FromResult<GovernanceDomain?>(new GovernanceDomain(DomainId, TenantA, "Sales", null, null, ownerGroup, ProtectionClass.Confidential, CatalogVisibilityMode.Open, false, 1, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch))
+                ? Task.FromResult<GovernanceDomain?>(new GovernanceDomain(DomainId, "Sales", null, null, ownerGroup, ProtectionClass.Confidential, CatalogVisibilityMode.Open, false, 1, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch))
                 : NullFake.UseDefault);
         var protection = new StubProtectionProvider(() => new EffectiveProtection(
             new ContainerRef(ContainerKind.Domain, DomainId),
@@ -77,7 +71,6 @@ public sealed partial class GrantRevokeAuthorityTests
     private static Consent GrantTo(string granteeSid, GranteeType type = GranteeType.User) => new()
     {
         Id = Guid.NewGuid(),
-        TenantId = TenantA,
         TableIdentifier = OrdersTable,
         GranteeType = type,
         GranteeSid = new Sid(granteeSid),
@@ -154,13 +147,13 @@ public sealed partial class GrantRevokeAuthorityTests
     {
         var authority = Authority(OwnerGroupSid);
 
-        (await authority.EvaluateAsync(ContextFor("user:alice", tenant: TenantB), GrantTo("user:alice"))).ShouldBeNull();
-        (await authority.EvaluateAsync(ContextFor("user:owner", groups: [OwnerGroupSid], tenant: TenantB), GrantTo("user:alice"))).ShouldBeNull();
+        (await authority.EvaluateAsync(ContextFor("user:alice"), GrantTo("user:alice"))).ShouldBeNull();
+        (await authority.EvaluateAsync(ContextFor("user:owner", groups: [OwnerGroupSid]), GrantTo("user:alice"))).ShouldBeNull();
     }
 
     private sealed class StubProtectionProvider(Func<EffectiveProtection> get) : IProtectionSnapshotProvider
     {
-        public ValueTask<EffectiveProtection> GetAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default) =>
+        public ValueTask<EffectiveProtection> GetAsync(TableIdentifier table, CancellationToken ct = default) =>
             ValueTask.FromResult(get());
     }
 }

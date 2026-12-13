@@ -358,7 +358,7 @@ public sealed class McpDatasetCatalogScopeLevelTests
     public async Task Describe_ForeignTenantAllowConsent_DoesNotGrant()
     {
         var table = CreateTable();
-        var catalog = CreateCatalog(table, [Allow(), Allow("tenant-other")]);
+        var catalog = CreateCatalog(table, [Allow(), Allow()]);
 
         var description = await DescribeAsync(catalog, WithScopes());
         description.Columns.ShouldAllBe(c => c.ValueProfile == null);

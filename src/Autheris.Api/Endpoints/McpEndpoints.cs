@@ -35,7 +35,6 @@ public static class McpEndpoints
     internal sealed record McpCaller(
         string PrincipalId,
         string? UserSid,
-        string TenantId,
         IReadOnlyList<string> Roles,
         IReadOnlyList<string> GroupSids,
         string? ClientIp = null,
@@ -178,8 +177,6 @@ public static class McpEndpoints
                   ?? principal.Identity?.Name
                 : null)
             ?? (allowOpenMcp ? "anonymous-ai-agent" : "unknown-agent");
-
-        var tenantId = (securityContext?.TenantId ?? EndpointSecurity.GetRequestTenant(context)).Value;
         var userSid = isAuthenticated ? (securityContext != null ? securityContext.UserSid.Value : principal.GetUserSid()?.Value) : null;
         // SR-M-08: a token without a user identity (app-only; the "user" SID resolved to the client id) carries no user SID, so the
         // session principal stays an application identity and no user-level consent applies.
@@ -231,7 +228,7 @@ public static class McpEndpoints
         }
 
         var groupsDegraded = isAuthenticated && Autheris.Domain.Identity.GroupResolutionClaims.Read(principal) != Autheris.Domain.Identity.GroupResolutionStatus.Complete;
-        return new McpCaller(principalId, userSid, tenantId, roles, groupSids, clientIp, isReadOnly, additionalClaims,
+        return new McpCaller(principalId, userSid, roles, groupSids, clientIp, isReadOnly, additionalClaims,
             Autheris.Domain.Identity.GroupResolutionClaims.ReadExpiresAt(principal), groupsDegraded);
     }
 

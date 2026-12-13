@@ -46,7 +46,7 @@ public sealed class ProcedureDenialAuditLimiter
     }
 
     /// <summary>True if one more denial audit row may be written for this tenant and SID.</summary>
-    public bool TryAcquire(string tenant, string sid)
+    public bool TryAcquire(string sid)
     {
         var now = _time.GetUtcNow();
         var key = tenant + "|" + sid;

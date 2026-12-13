@@ -31,11 +31,8 @@ public sealed partial class PermissionRequestEngine
         {
             throw new ConsentDecisionException("UNAUTHENTICATED", "Authenticated actor context is required.", 401);
         }
-
-        TenantId tenant;
         try
         {
-            tenant = ValidateTenant(actor.TenantId);
         }
         catch (ConsentRequestException ex)
         {
@@ -72,7 +69,6 @@ public sealed partial class PermissionRequestEngine
         var requestKind = command.Kind == PermissionKind.Unmask ? ConsentRequestKind.Unmask : ConsentRequestKind.Data;
         var submission = new PermissionRequestSubmission(
             actor.Principal,
-            tenant,
             requestKind,
             command.Target,
             command.GranteeType,
@@ -83,7 +79,7 @@ public sealed partial class PermissionRequestEngine
         (Guid TableId, TableIdentifier Table, IReadOnlyList<string>? Columns, ContainerKind? ContainerKind, Guid? ContainerId, Guid? ProfileId) resolved;
         try
         {
-            resolved = await ResolveAndValidateTargetAsync(tenant, actor, submission, ct).ConfigureAwait(false);
+            resolved = await ResolveAndValidateTargetAsync(actor, submission, ct).ConfigureAwait(false);
         }
         catch (ConsentRequestException ex)
         {
@@ -104,7 +100,6 @@ public sealed partial class PermissionRequestEngine
             RequestedValidFrom = now,
             RequestedValidTo = validTo,
             UpdatedAt = now,
-            TenantId = tenant,
             RequesterIdentifiers = SeparationOfDutiesService.CollectSubjectIdentifiers(actor.Principal, actor.UserSid.Value).ToList(),
             RequestedWriteRules = [],
             IncludeReadAccess = false,
@@ -135,19 +130,18 @@ public sealed partial class PermissionRequestEngine
         }
         catch
         {
-            await TryDeleteRequestAsync(created.TenantId, created.Id).ConfigureAwait(false);
+            await TryDeleteRequestAsync(created.Id).ConfigureAwait(false);
             throw;
         }
 
         if (cas.Outcome != DecisionCasOutcome.Applied || cas.Request is null)
         {
-            await TryDeleteRequestAsync(created.TenantId, created.Id).ConfigureAwait(false);
+            await TryDeleteRequestAsync(created.Id).ConfigureAwait(false);
             throw new ConsentDecisionException("REQUEST_ALREADY_DECIDED", "The self-grant request could not be completed.", 409);
         }
 
         var finalized = cas.Request;
         await InvalidateCommittedDecisionAsync(
-            finalized.TenantId,
             finalized.TableIdentifier,
             finalized.RequestKind == ConsentRequestKind.ProfileAssignment,
             ct).ConfigureAwait(false);
@@ -156,11 +150,11 @@ public sealed partial class PermissionRequestEngine
         return new PermissionDecisionResult(finalized, grants, grants.Count > 0 ? grants[0] : null);
     }
 
-    private async Task TryDeleteRequestAsync(TenantId tenantId, Guid requestId)
+    private async Task TryDeleteRequestAsync(Guid requestId)
     {
         try
         {
-            await _approvalRepository.DeleteConsentRequestAsync(tenantId, requestId, CancellationToken.None).ConfigureAwait(false);
+            await _approvalRepository.DeleteConsentRequestAsync(requestId, CancellationToken.None).ConfigureAwait(false);
         }
         catch
         {
@@ -184,7 +178,7 @@ public sealed partial class PermissionRequestEngine
             throw new ConsentDecisionException("FORBIDDEN", "Actor tenant does not match request tenant.", 403);
         }
 
-        if (_capabilities is null || !_capabilities.IsItAdmin(actor.Principal, req.TenantId))
+        if (_capabilities is null || !_capabilities.IsItAdmin(actor.Principal))
         {
             throw new ConsentDecisionException("FORBIDDEN", "Only IT administrators can use the self-grant path.", 403);
         }
@@ -198,7 +192,7 @@ public sealed partial class PermissionRequestEngine
 
         var target = BuildTargetFromRequest(req);
         var approverSet = await _approverResolver.ResolveAsync(
-            req.TenantId, req.RequestKind, target, req.RequesterSid, req.RequestedGranteeRef, ct).ConfigureAwait(false);
+req.RequestKind, target, req.RequesterSid, req.RequestedGranteeRef, ct).ConfigureAwait(false);
         if (approverSet.OwnerGroupAssigned)
         {
             throw new ConsentDecisionException("SELF_GRANT_OWNER_EXISTS", "The container has an owner group; the owner decides.", 403);
@@ -229,11 +223,10 @@ public sealed partial class PermissionRequestEngine
             RequesterSid = new Sid("self-grant-probe"),
             RequestedGranteeType = req.RequestedGranteeType,
             RequestedGranteeRef = req.RequestedGranteeRef,
-            TenantId = req.TenantId,
             RequestKind = req.RequestKind,
             GrantKind = req.GrantKind
         };
-        var sod = await _sodService.CheckPermissionDecisionAsync(req.TenantId, actor, probe, ct).ConfigureAwait(false);
+        var sod = await _sodService.CheckPermissionDecisionAsync(actor, probe, ct).ConfigureAwait(false);
         if (sod.Outcome != SodDecisionOutcome.SelfGrant)
         {
             throw new ConsentDecisionException(
@@ -251,7 +244,7 @@ public sealed partial class PermissionRequestEngine
         CancellationToken ct)
     {
         var now = _time.GetUtcNow().ToUniversalTime();
-        var policy = await GetTenantPolicyAsync(req.TenantId, ct).ConfigureAwait(false);
+        var policy = await GetTenantPolicyAsync(ct).ConfigureAwait(false);
         var protectionClass = await ResolveMaxClassAsync(req, ct).ConfigureAwait(false);
         var decision = _grantPolicy.Evaluate(new GrantRequest(
             req.RequestedGranteeType,
@@ -289,7 +282,7 @@ public sealed partial class PermissionRequestEngine
             return ProtectionClass.Confidential;
         }
 
-        var effective = await _protectionProvider.GetAsync(req.TenantId, req.TableIdentifier, ct).ConfigureAwait(false);
+        var effective = await _protectionProvider.GetAsync(req.TableIdentifier, ct).ConfigureAwait(false);
         var max = effective.TableClass;
         foreach (var column in effective.Columns.Values)
         {
@@ -312,7 +305,6 @@ public sealed partial class PermissionRequestEngine
         return _notificationDispatcher.DispatchAsync(
             new GovernanceNotificationMessage(
                 AuditEventTypes.SelfGrant,
-                request.TenantId.Value,
                 string.Empty,
                 request.RequestedGranteeRef,
                 $"IT self-grant for request {request.Id:D} ({PermissionAuditDetails.ResolveActorKind(actor)}).",

@@ -20,8 +20,6 @@ using Xunit;
 /// <summary>Issue #1753: catalog search finds a semantic model by the name, label, short label or synonym of one of its metrics.</summary>
 public sealed class SemanticMetricSearchTests
 {
-    internal static readonly TenantId TenantA = new("tenant-a");
-    internal static readonly TenantId TenantB = new("tenant-b");
 
     internal static DbtSemanticModel OrdersModel(string name = "orders") => new(
         Name: name,
@@ -63,14 +61,13 @@ public sealed class SemanticMetricSearchTests
         Measures: [measure],
         Meta: new Dictionary<string, string>());
 
-    internal static TableMetadata VirtualTable(TenantId tenant, string model = "orders", bool hidden = false) => new()
+    internal static TableMetadata VirtualTable(string model = "orders", bool hidden = false) => new()
     {
-        Identifier = SemanticVirtualTables.IdentifierFor(tenant, model),
-        OwnerTenantId = tenant.Value,
+        Identifier = SemanticVirtualTables.IdentifierFor(model),
         Table = new Table
         {
             Id = Guid.NewGuid(),
-            SchemaName = SemanticVirtualTables.SchemaFor(tenant),
+            SchemaName = SemanticVirtualTables.SchemaFor(),
             TableName = model,
             DisplayName = "Orders KPIs",
             Description = "Orders semantic model",
@@ -85,8 +82,8 @@ public sealed class SemanticMetricSearchTests
     internal static async Task<InMemorySemanticCatalog> CatalogAsync()
     {
         var catalog = new InMemorySemanticCatalog(Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() }));
-        await catalog.RegisterManifestAsync(new DbtSemanticManifest([OrdersModel()], OrdersMetrics()), TenantA);
-        await catalog.RegisterManifestAsync(new DbtSemanticManifest([OrdersModel()], OrdersMetrics("b_")), TenantB);
+        await catalog.RegisterManifestAsync(new DbtSemanticManifest([OrdersModel()], OrdersMetrics()));
+        await catalog.RegisterManifestAsync(new DbtSemanticManifest([OrdersModel()], OrdersMetrics("b_")));
         return catalog;
     }
 
@@ -94,9 +91,9 @@ public sealed class SemanticMetricSearchTests
     public async Task Enrich_attaches_the_model_metrics_including_ratio_metrics()
     {
         var catalog = await CatalogAsync();
-        var table = VirtualTable(TenantA);
+        var table = VirtualTable();
 
-        var enriched = await SemanticMetricSearch.EnrichAsync([table], catalog, onlyTenant: null, CancellationToken.None);
+        var enriched = await SemanticMetricSearch.EnrichAsync([table], catalog, CancellationToken.None);
 
         var metrics = enriched.Single().SemanticMetrics;
         metrics.Select(static m => m.Name).ShouldBe(["gross_revenue", "profit", "return_on_sales"]);
@@ -113,7 +110,7 @@ public sealed class SemanticMetricSearchTests
         var catalog = await CatalogAsync();
         IReadOnlyList<TableMetadata> tables = [new TableMetadata { Identifier = new TableIdentifier("demo", "public", "orders"), Table = new Table { IsActive = true } }];
 
-        var result = await SemanticMetricSearch.EnrichAsync(tables, catalog, onlyTenant: null, CancellationToken.None);
+        var result = await SemanticMetricSearch.EnrichAsync(tables, catalog, CancellationToken.None);
 
         result.ShouldBeSameAs(tables);
     }
@@ -122,7 +119,7 @@ public sealed class SemanticMetricSearchTests
     public async Task Search_document_weighs_metric_names_like_column_names()
     {
         var catalog = await CatalogAsync();
-        var enriched = (await SemanticMetricSearch.EnrichAsync([VirtualTable(TenantA)], catalog, onlyTenant: null, CancellationToken.None)).Single();
+        var enriched = (await SemanticMetricSearch.EnrichAsync([VirtualTable()], catalog, CancellationToken.None)).Single();
 
         var (document, _) = CatalogSearchDocumentBuilder.BuildDocuments(enriched);
         var embedding = CatalogSearchDocumentBuilder.BuildEmbeddingText(enriched);
@@ -151,7 +148,7 @@ public sealed class SemanticMetricSearchTests
             Options.Create(new CatalogSearchOptions()),
             NullLogger<CatalogSearchEngine>.Instance,
             semanticCatalog: catalog);
-        var model = VirtualTable(TenantA);
+        var model = VirtualTable();
         await engine.RebuildIndexAsync([plain, model]);
 
         var hits = await engine.SearchAsync(new CatalogSearchQuery("return on sales", Mode: CatalogSearchMode.KeywordBm25), _ => true);
@@ -165,11 +162,11 @@ public sealed class SemanticMetricSearchTests
     public async Task Visible_text_matcher_treats_metric_text_as_model_level_text()
     {
         var catalog = await CatalogAsync();
-        var enriched = (await SemanticMetricSearch.EnrichAsync([VirtualTable(TenantA)], catalog, TenantA, CancellationToken.None)).Single();
+        var enriched = (await SemanticMetricSearch.EnrichAsync([VirtualTable()], catalog, CancellationToken.None)).Single();
 
         Autheris.Application.Catalog.Discovery.DiscoveryVisibleTextMatcher.MatchesAlwaysVisibleTableLevel(enriched, "RoS", includeSourceText: false).ShouldBeTrue();
         Autheris.Application.Catalog.Discovery.DiscoveryVisibleTextMatcher.MatchesDirectNonHiddenTextTerms(enriched, "umsatzrendite").ShouldBeTrue();
-        Autheris.Application.Catalog.Discovery.DiscoveryVisibleTextMatcher.MatchesDirectNonHiddenTextTerms(VirtualTable(TenantA), "umsatzrendite").ShouldBeFalse();
+        Autheris.Application.Catalog.Discovery.DiscoveryVisibleTextMatcher.MatchesDirectNonHiddenTextTerms(VirtualTable(), "umsatzrendite").ShouldBeFalse();
     }
 
     [Fact]
@@ -193,11 +190,11 @@ public sealed class SemanticMetricSearchTests
     public async Task Metric_name_search_does_not_reveal_a_hidden_or_foreign_model()
     {
         var catalog = await CatalogAsync();
-        var own = VirtualTable(TenantA);
-        var foreign = VirtualTable(TenantB);
+        var own = VirtualTable();
+        var foreign = VirtualTable();
 
         // A caller-scoped enrichment never attaches another tenant's metrics, even when the foreign table reached the list.
-        var scoped = await SemanticMetricSearch.EnrichAsync([own, foreign], catalog, TenantA, CancellationToken.None);
+        var scoped = await SemanticMetricSearch.EnrichAsync([own, foreign], catalog, CancellationToken.None);
         scoped[0].SemanticMetrics.ShouldNotBeEmpty();
         scoped[1].SemanticMetrics.ShouldBeEmpty();
         Autheris.Application.Catalog.Discovery.DiscoveryVisibleTextMatcher.MatchesDirectNonHiddenTextTerms(scoped[1], "Tenant B Covert Ratio").ShouldBeFalse();
@@ -208,7 +205,7 @@ public sealed class SemanticMetricSearchTests
             Options.Create(new CatalogSearchOptions()),
             NullLogger<CatalogSearchEngine>.Instance,
             semanticCatalog: catalog);
-        var hidden = VirtualTable(TenantA, "hidden_orders", hidden: true);
+        var hidden = VirtualTable("hidden_orders", hidden: true);
         await engine.RebuildIndexAsync([own, foreign, hidden]);
 
         var visibleToA = new HashSet<TableIdentifier> { own.Identifier };
@@ -223,7 +220,7 @@ public sealed class SemanticMetricSearchTests
     public async Task Metric_description_secrets_are_scrubbed_from_the_search_document()
     {
         var catalog = await CatalogAsync();
-        var enriched = (await SemanticMetricSearch.EnrichAsync([VirtualTable(TenantA)], catalog, onlyTenant: null, CancellationToken.None)).Single();
+        var enriched = (await SemanticMetricSearch.EnrichAsync([VirtualTable()], catalog, CancellationToken.None)).Single();
 
         var (document, combined) = CatalogSearchDocumentBuilder.BuildDocuments(enriched);
 
@@ -236,10 +233,10 @@ public sealed class SemanticMetricSearchTests
     [Trait("Category", "Security")]
     public async Task Enrichment_fails_closed_when_the_catalog_fails()
     {
-        var table = VirtualTable(TenantA);
+        var table = VirtualTable();
         IReadOnlyList<TableMetadata> tables = [table];
 
-        var result = await SemanticMetricSearch.EnrichAsync(tables, new ThrowingSemanticCatalog(), TenantA, CancellationToken.None);
+        var result = await SemanticMetricSearch.EnrichAsync(tables, new ThrowingSemanticCatalog(), CancellationToken.None);
 
         result.ShouldBeSameAs(tables);
         result[0].SemanticMetrics.ShouldBeEmpty();
@@ -247,11 +244,11 @@ public sealed class SemanticMetricSearchTests
 
     private sealed class ThrowingSemanticCatalog : ISemanticCatalogService
     {
-        public Task RegisterManifestAsync(DbtSemanticManifest manifest, TenantId tenantId, string? importedBy = null, CancellationToken cancellationToken = default) => Task.CompletedTask;
-        public Task<IReadOnlyList<DbtMetric>> ListMetricsAsync(string? modelOrDataset, TenantId tenantId, CancellationToken cancellationToken = default) => throw new InvalidOperationException("down");
-        public Task<DbtMetric?> GetMetricAsync(string metricName, TenantId tenantId, CancellationToken cancellationToken = default) => throw new InvalidOperationException("down");
-        public Task<IReadOnlyList<DbtSemanticModel>> ListSemanticModelsAsync(TenantId tenantId, CancellationToken cancellationToken = default) => throw new InvalidOperationException("down");
-        public Task<DbtSemanticModel?> GetSemanticModelAsync(string modelName, TenantId tenantId, CancellationToken cancellationToken = default) => throw new InvalidOperationException("down");
-        public Task<string> GetManifestVersionAsync(TenantId tenantId, CancellationToken cancellationToken = default) => Task.FromResult("1.0");
+        public Task RegisterManifestAsync(DbtSemanticManifest manifest, string? importedBy = null, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task<IReadOnlyList<DbtMetric>> ListMetricsAsync(string? modelOrDataset, CancellationToken cancellationToken = default) => throw new InvalidOperationException("down");
+        public Task<DbtMetric?> GetMetricAsync(string metricName, CancellationToken cancellationToken = default) => throw new InvalidOperationException("down");
+        public Task<IReadOnlyList<DbtSemanticModel>> ListSemanticModelsAsync(CancellationToken cancellationToken = default) => throw new InvalidOperationException("down");
+        public Task<DbtSemanticModel?> GetSemanticModelAsync(string modelName, CancellationToken cancellationToken = default) => throw new InvalidOperationException("down");
+        public Task<string> GetManifestVersionAsync(CancellationToken cancellationToken = default) => Task.FromResult("1.0");
     }
 }

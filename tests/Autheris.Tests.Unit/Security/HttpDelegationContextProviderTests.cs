@@ -95,10 +95,8 @@ public sealed class HttpDelegationContextProviderTests
         context.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext
         {
             UserSid = new Sid("S-1-5-21-USER-1"),
-            TenantId = new TenantId("tenant-1"),
             GroupSids = new HashSet<Sid>(),
             TenantRoles = new HashSet<string>(),
-            ClusterRoles = new HashSet<string>(),
             AuthenticationScheme = "Bearer"
         };
         context.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-USER-1")], "Bearer"));

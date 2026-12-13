@@ -13,11 +13,11 @@ public static class CatalogTenantOwnership
     /// Physical tables with no explicit <c>OwnerTenantId</c> are not treated as owned by another tenant; foreign semantic virtual
     /// tables always fail closed even when <c>OwnerTenantId</c> is null.
     /// </summary>
-    public static bool IsOwnedByAnotherTenant(TableMetadata table, TenantId callerTenant)
+    public static bool IsOwnedByAnotherTenant(TableMetadata table)
     {
         ArgumentNullException.ThrowIfNull(table);
         if (SemanticVirtualTables.IsInSemanticDomain(table.Identifier) &&
-            !SemanticVirtualTables.BelongsToTenant(table, callerTenant))
+            !SemanticVirtualTables.BelongsToTenant(table))
         {
             return true;
         }
@@ -33,9 +33,9 @@ public static class CatalogTenantOwnership
     }
 
     /// <summary>True when <paramref name="meta"/> is non-null, active, visible unless <paramref name="allowDiscoveryHidden"/>, and not owned by another tenant.</summary>
-    public static bool IsEligibleTargetInTenant(TableMetadata? meta, TenantId callerTenant, bool allowDiscoveryHidden = false) =>
+    public static bool IsEligibleTargetInTenant(TableMetadata? meta, bool allowDiscoveryHidden = false) =>
         meta is not null &&
         meta.Table.IsActive &&
         (allowDiscoveryHidden || !meta.Table.DiscoveryHidden) &&
-        !IsOwnedByAnotherTenant(meta, callerTenant);
+        !IsOwnedByAnotherTenant(meta);
 }

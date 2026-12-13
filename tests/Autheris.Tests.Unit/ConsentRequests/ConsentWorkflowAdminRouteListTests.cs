@@ -22,19 +22,17 @@ using Xunit;
 /// <summary>The workflow route list of the consent admin API.</summary>
 public sealed class ConsentWorkflowAdminRouteListTests
 {
-    private static ConsentWorkflowRoute Route(string tenant, string scopeRef) =>
-        new(tenant, WorkflowRouteScopeKind.Domain, scopeRef, ConsentWorkflowMode.Internal, null, 30, 14, true, "S-1-5-21-ADMIN", DateTimeOffset.UnixEpoch);
+    private static ConsentWorkflowRoute Route(string scopeRef) =>
+        new(WorkflowRouteScopeKind.Domain, scopeRef, ConsentWorkflowMode.Internal, null, 30, 14, true, "S-1-5-21-ADMIN", DateTimeOffset.UnixEpoch);
 
-    private static DefaultHttpContext Http(string tenant, string query = "")
+    private static DefaultHttpContext Http(string query = "")
     {
         var ctx = new DefaultHttpContext { RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider() };
         ctx.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext
         {
             UserSid = new Sid("S-1-5-21-ADMIN"),
-            TenantId = new TenantId(tenant),
             GroupSids = new HashSet<Sid>(),
             TenantRoles = new HashSet<string>(),
-            ClusterRoles = new HashSet<string>(["GovernanceAdmin"]),
             AuthenticationScheme = "Test"
         };
         ctx.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "S-1-5-21-ADMIN")], "test"));
@@ -56,19 +54,19 @@ public sealed class ConsentWorkflowAdminRouteListTests
     {
         // SEC-1626-3
         var repo = Substitute.For<IConsentWorkflowAdminRepository>();
-        repo.ListWorkflowRoutesAsync(new TenantId("tenant-a"), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<ConsentWorkflowRoute>>([Route("tenant-a", "sales")]));
-        repo.ListWorkflowRoutesAsync(new TenantId("tenant-b"), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<ConsentWorkflowRoute>>([Route("tenant-b", "secret")]));
-        var ctx = Http("tenant-a", "?tenant=tenant-b&tenantId=tenant-b");
+        repo.ListWorkflowRoutesAsync(Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<ConsentWorkflowRoute>>([Route("sales")]));
+        repo.ListWorkflowRoutesAsync(Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<ConsentWorkflowRoute>>([Route("secret")]));
+        var ctx = Http("?tenant=tenant-b&tenantId=tenant-b");
 
         var (status, body) = await RunAsync(await ConsentWorkflowAdminEndpoints.ListRoutesAsync(ctx, repo, CancellationToken.None), ctx);
 
         status.ShouldBe(200);
         body.ShouldContain("sales");
         body.ShouldNotContain("secret");
-        await repo.Received(1).ListWorkflowRoutesAsync(new TenantId("tenant-a"), Arg.Any<CancellationToken>());
-        await repo.DidNotReceive().ListWorkflowRoutesAsync(new TenantId("tenant-b"), Arg.Any<CancellationToken>());
+        await repo.Received(1).ListWorkflowRoutesAsync(Arg.Any<CancellationToken>());
+        await repo.DidNotReceive().ListWorkflowRoutesAsync(Arg.Any<CancellationToken>());
 
         var routes = Autheris.Tests.Unit.Security.TenantOverrideTestSupport.MapRoutes(app => app.MapConsentWorkflowAdminEndpoints());
         var listRoute = routes.Single(e => e.RoutePattern.RawText == "/api/v1/admin/consent/routes");
@@ -80,10 +78,10 @@ public sealed class ConsentWorkflowAdminRouteListTests
     public async Task List_ReturnsRouteViewsInEnvelope_AndIsBounded()
     {
         var repo = Substitute.For<IConsentWorkflowAdminRepository>();
-        var many = Enumerable.Range(0, ConsentWorkflowAdminEndpoints.MaxListedRoutes + 3).Select(i => Route("tenant-a", $"d{i}")).ToList();
-        repo.ListWorkflowRoutesAsync(new TenantId("tenant-a"), Arg.Any<CancellationToken>())
+        var many = Enumerable.Range(0, ConsentWorkflowAdminEndpoints.MaxListedRoutes + 3).Select(i => Route($"d{i}")).ToList();
+        repo.ListWorkflowRoutesAsync(Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<ConsentWorkflowRoute>>(many));
-        var ctx = Http("tenant-a");
+        var ctx = Http();
 
         var (status, body) = await RunAsync(await ConsentWorkflowAdminEndpoints.ListRoutesAsync(ctx, repo, CancellationToken.None), ctx);
 
@@ -98,28 +96,28 @@ public sealed class ConsentWorkflowAdminRouteListTests
     {
         public int Calls { get; private set; }
 
-        public Task<ConsentWorkflowRoute?> GetWorkflowRouteAsync(TenantId tenantId, WorkflowRouteScopeKind scopeKind, string scopeRef, CancellationToken ct = default)
+        public Task<ConsentWorkflowRoute?> GetWorkflowRouteAsync(WorkflowRouteScopeKind scopeKind, string scopeRef, CancellationToken ct = default)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(scopeRef);
             Calls++;
             return Task.FromResult<ConsentWorkflowRoute?>(null);
         }
 
-        public Task<bool> DeleteWorkflowRouteAsync(TenantId tenantId, WorkflowRouteScopeKind scopeKind, string scopeRef, CancellationToken ct = default)
+        public Task<bool> DeleteWorkflowRouteAsync(WorkflowRouteScopeKind scopeKind, string scopeRef, CancellationToken ct = default)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(scopeRef);
             Calls++;
             return Task.FromResult(false);
         }
 
-        public Task<ConsentWorkflowTableInputs> GetRoutingInputsForTableAsync(TenantId tenantId, TableIdentifier table, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<IReadOnlyList<ConsentWorkflowRoute>> ListWorkflowRoutesAsync(TenantId tenantId, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<ConsentWorkflowTableInputs> GetRoutingInputsForTableAsync(TableIdentifier table, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<ConsentWorkflowRoute>> ListWorkflowRoutesAsync(CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ConsentWorkflowRoute> UpsertWorkflowRouteAsync(ConsentWorkflowRoute route, long? expectedRowVersion, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ExternalWorkflowSystem> UpsertExternalWorkflowSystemAsync(ExternalWorkflowSystem system, long? expectedRowVersion, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<(ExternalWorkflowSystem? System, ConsentRerouteResult RerouteResult)> DisableExternalWorkflowSystemAsync(
-            TenantId tenantId, Guid systemId, string actorSid, DateTimeOffset disabledAt, CancellationToken ct = default) => throw new NotSupportedException();
+Guid systemId, string actorSid, DateTimeOffset disabledAt, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ConsentRerouteResult> RerouteOpenRequestsAsync(
-            TenantId tenantId, Guid? fromSystemId, ConsentWorkflowMode? fromMode, ConsentWorkflowMode targetMode, Guid? targetSystemId,
+Guid? fromSystemId, ConsentWorkflowMode? fromMode, ConsentWorkflowMode targetMode, Guid? targetSystemId,
             string actorSid, DateTimeOffset occurredAt, IReadOnlyList<Guid>? requestIds = null, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
@@ -131,15 +129,15 @@ public sealed class ConsentWorkflowAdminRouteListTests
     {
         var repo = new EmptyRouteStore();
 
-        var unknownGetCtx = Http("tenant-a");
+        var unknownGetCtx = Http();
         var unknownGet = await RunAsync(await ConsentWorkflowAdminEndpoints.GetRouteAsync("domain", "no-such-domain", unknownGetCtx, repo, CancellationToken.None), unknownGetCtx);
-        var blankGetCtx = Http("tenant-a");
+        var blankGetCtx = Http();
         blankGetCtx.TraceIdentifier = unknownGetCtx.TraceIdentifier;
         var blankGet = await RunAsync(await ConsentWorkflowAdminEndpoints.GetRouteAsync("domain", blankRef, blankGetCtx, repo, CancellationToken.None), blankGetCtx);
 
-        var unknownDeleteCtx = Http("tenant-a");
+        var unknownDeleteCtx = Http();
         var unknownDelete = await RunAsync(await ConsentWorkflowAdminEndpoints.DeleteRouteAsync("domain", "no-such-domain", unknownDeleteCtx, repo, CancellationToken.None), unknownDeleteCtx);
-        var blankDeleteCtx = Http("tenant-a");
+        var blankDeleteCtx = Http();
         blankDeleteCtx.TraceIdentifier = unknownDeleteCtx.TraceIdentifier;
         var blankDelete = await RunAsync(await ConsentWorkflowAdminEndpoints.DeleteRouteAsync("domain", blankRef, blankDeleteCtx, repo, CancellationToken.None), blankDeleteCtx);
 

@@ -20,7 +20,6 @@ namespace Autheris.Tests.Unit.Policy;
 [Trait("Category", "Security")]
 public sealed class SchemaContractProtectionClassTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly Sid UserSid = new("S-1-5-21-100-200-300-44");
     private static readonly TableIdentifier TableId = new("crm", "public", "customers");
 
@@ -75,11 +74,10 @@ public sealed class SchemaContractProtectionClassTests
         };
 
         var consents = Substitute.For<IConsentRepository>();
-        consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), TableId, Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), TableId, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns([
                 new Consent
                 {
-                    TenantId = TenantA,
                     TableIdentifier = TableId,
                     GranteeType = GranteeType.User,
                     GranteeSid = UserSid,
@@ -111,14 +109,14 @@ public sealed class SchemaContractProtectionClassTests
         var contract = new SchemaContractDefinition("internal-slice", includedClasses: [ProtectionClass.Internal]);
 
         var allowed = await policy.DecideAsync(
-            new TableAccessQuery(UserSid, TenantA, new HashSet<Sid>(), new HashSet<string>(), meta, Contract: contract, Protection: Protection(ProtectionClass.Internal)),
+            new TableAccessQuery(UserSid, new HashSet<Sid>(), new HashSet<string>(), meta, Contract: contract, Protection: Protection(ProtectionClass.Internal)),
             CancellationToken.None);
         allowed.IsAllowed.ShouldBeTrue();
         capturedHookCtx.ShouldNotBeNull();
         capturedHookCtx.TableClass.ShouldBe(ProtectionClass.Internal);
 
         var denied = await policy.DecideAsync(
-            new TableAccessQuery(UserSid, TenantA, new HashSet<Sid>(), new HashSet<string>(), meta, Contract: contract, Protection: Protection(ProtectionClass.Confidential)),
+            new TableAccessQuery(UserSid, new HashSet<Sid>(), new HashSet<string>(), meta, Contract: contract, Protection: Protection(ProtectionClass.Confidential)),
             CancellationToken.None);
         denied.IsAllowed.ShouldBeFalse();
         denied.DeniedReasons.ShouldContain(r => r.Contains("Schema Contract Denial", StringComparison.Ordinal));

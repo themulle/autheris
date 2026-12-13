@@ -61,7 +61,6 @@ internal readonly record struct AuditInsertRow(
     string? DetailsJson,
     string PrevHash,
     string EntryHash,
-    string TenantId,
     long Seq);
 
 /// <summary>Turns the (size + 1) rows read for a keyset page into the page and its continuation sequence.</summary>

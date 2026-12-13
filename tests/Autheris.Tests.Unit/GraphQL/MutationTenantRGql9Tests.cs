@@ -26,7 +26,7 @@ public sealed class MutationTenantRGql9Tests
         public HttpContext? HttpContext { get; set; } = context;
     }
 
-    private static Accessor Context(string tokenTenant, string requestTenant, params string[] roles)
+    private static Accessor Context(string tokenTenant, params string[] roles)
     {
         var claims = new List<Claim> { new(ClaimTypes.PrimarySid, "S-1-5-21-MUT"), new("tenant_id", tokenTenant) };
         foreach (var role in roles) claims.Add(new Claim(ClaimTypes.Role, role));
@@ -40,7 +40,7 @@ public sealed class MutationTenantRGql9Tests
     {
         var engine = new RecordingPermissionRequestEngine();
 
-        await new Mutation().RequestTableAccessAsync("hr", "dbo", "salaries", "Quarterly audit", 7, null, new ConsentRequestEndpointAdapter(engine), Context("tenant-a", "tenant-b", "ClusterAdmin"));
+        await new Mutation().RequestTableAccessAsync("hr", "dbo", "salaries", "Quarterly audit", 7, null, new ConsentRequestEndpointAdapter(engine), Context("tenant-a", "ClusterAdmin"));
 
         engine.Submissions.ShouldHaveSingleItem().TenantId.ShouldBe(new TenantId("tenant-b"));
     }
@@ -51,7 +51,7 @@ public sealed class MutationTenantRGql9Tests
         var engine = new RecordingPermissionRequestEngine();
 
         var ex = await Should.ThrowAsync<GraphQLException>(() =>
-            new Mutation().RequestTableAccessAsync("hr", "dbo", "salaries", "Quarterly audit", 7, null, new ConsentRequestEndpointAdapter(engine), Context("tenant-a", "tenant-b")));
+            new Mutation().RequestTableAccessAsync("hr", "dbo", "salaries", "Quarterly audit", 7, null, new ConsentRequestEndpointAdapter(engine), Context("tenant-a")));
 
         ex.Errors[0].Code.ShouldBe("FORBIDDEN");
         engine.Submissions.ShouldBeEmpty();

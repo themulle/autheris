@@ -45,7 +45,7 @@ public sealed class SecurityReviewRecheck3Tests
 
     // ---------- E-8: tenant-scoped token revocation ----------
 
-    private static ClaimsPrincipal Principal(string sid, string tenant, params string[] roles)
+    private static ClaimsPrincipal Principal(string sid, params string[] roles)
     {
         var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid), new("sub", sid), new("tenant_id", tenant) };
         foreach (var role in roles)
@@ -59,9 +59,9 @@ public sealed class SecurityReviewRecheck3Tests
     [Fact]
     public void E8_TenantScopedKey_OnlyMatchesTokensOfThatTenant()
     {
-        string key = TokenRevocationKeys.TenantScoped(new TenantId("tenant-a"), "S-1-5-21-VICTIM");
+        string key = TokenRevocationKeys.TenantScoped("S-1-5-21-VICTIM");
 
-        TokenRevocationKeys.GetLookupKeys(Principal("S-1-5-21-VICTIM", "tenant-a")).ShouldContain(key);
-        TokenRevocationKeys.GetLookupKeys(Principal("S-1-5-21-VICTIM", "tenant-b")).ShouldNotContain(key);
+        TokenRevocationKeys.GetLookupKeys(Principal("S-1-5-21-VICTIM")).ShouldContain(key);
+        TokenRevocationKeys.GetLookupKeys(Principal("S-1-5-21-VICTIM")).ShouldNotContain(key);
     }
 }

@@ -128,7 +128,7 @@ public sealed class WorkloadIdentitySubjectRoleTests : IClassFixture<WorkloadIde
             SigningCredentials = new SigningCredentials(new RsaSecurityKey(key) { KeyId = kid }, SecurityAlgorithms.RsaSha256)
         });
 
-    private async Task<HttpStatusCode> PostGovernanceAsync(string token, string tenant = TenantA)
+    private async Task<HttpStatusCode> PostGovernanceAsync(string token)
     {
         using var client = _fixture.Factory.CreateClient();
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/integrations/dbt/governance?dryRun=true")
@@ -182,7 +182,7 @@ public sealed class WorkloadIdentitySubjectRoleTests : IClassFixture<WorkloadIde
 
         using var scope = _fixture.Factory.Services.CreateScope();
         var audit = scope.ServiceProvider.GetRequiredService<IAuditLogRepository>();
-        var rows = await audit.QueryAuditLogsAsync(targetTable: "IDENTITY_REALMS", tenantId: new TenantId(TenantA), limit: 50);
+        var rows = await audit.QueryAuditLogsAsync(targetTable: "IDENTITY_REALMS", limit: 50);
 
         rows.Any(r => r.EventType == AuditEventTypes.WorkloadRoleMappingApplied && r.DetailsJson.Contains(MappedSubject, StringComparison.Ordinal)).ShouldBeTrue();
     }
@@ -191,7 +191,7 @@ public sealed class WorkloadIdentitySubjectRoleTests : IClassFixture<WorkloadIde
     public async Task WorkloadIdentity_TokenFromOtherTenantRealm_NoCrossTenantAccess()
     {
         // The second realm maps the same subject to TenantAdmin in another tenant only: no ClusterAdmin, no access to the governance import.
-        var status = await PostGovernanceAsync(Token(_fixture.KeyB, "kid-b", IssuerB, MappedSubject), TenantB);
+        var status = await PostGovernanceAsync(Token(_fixture.KeyB, "kid-b", IssuerB, MappedSubject));
 
         status.ShouldBe(HttpStatusCode.Forbidden);
 

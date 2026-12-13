@@ -82,7 +82,7 @@ public sealed class GrantRevokeAuthority(
                 return null;
             }
 
-            if (_capabilities.IsGovernance(caller.Principal, grant.TenantId))
+            if (_capabilities.IsGovernance(caller.Principal))
             {
                 return GrantRevokeCapacity.Governance;
             }
@@ -96,7 +96,6 @@ public sealed class GrantRevokeAuthority(
 
             var kind = grant.GrantKind == PermissionGrantKind.Unmask ? ConsentRequestKind.Unmask : ConsentRequestKind.Data;
             var set = await _approverResolver.ResolveAsync(
-                grant.TenantId,
                 kind,
                 PermissionTarget.ForTable(grant.TableIdentifier),
                 grant.GranteeSid ?? default,
@@ -131,7 +130,7 @@ public sealed class GrantRevokeAuthority(
     {
         var capacity = await EvaluateAsync(caller, grant, ct).ConfigureAwait(false);
         return capacity is { } verified
-            ? new VerifiedGrantRevocation(verified, ConsentRevocationAuthority.ForVerifiedRevocation(grant.TenantId, verified.ToString()))
+            ? new VerifiedGrantRevocation(verified, ConsentRevocationAuthority.ForVerifiedRevocation(verified.ToString()))
             : null;
     }
 
@@ -156,13 +155,12 @@ public sealed class GrantRevokeAuthority(
 
         try
         {
-            if (_capabilities.IsGovernance(caller.Principal, grant.TenantId))
+            if (_capabilities.IsGovernance(caller.Principal))
             {
                 return GrantRevokeCapacity.Governance;
             }
 
             var set = await _approverResolver.ResolveAsync(
-                grant.TenantId,
                 ConsentRequestKind.Catalog,
                 PermissionTarget.ForContainer(grant.ContainerKind, grant.ContainerId),
                 grant.GranteeSid,
@@ -191,7 +189,6 @@ public sealed class GrantRevokeAuthority(
     /// </summary>
     public async ValueTask<GrantRevokeCapacity?> EvaluateProfileAssignmentAsync(
         SecurityPrincipalContext? caller,
-        TenantId tenant,
         ConsentRequest? request,
         IReadOnlyList<Consent> grants,
         CancellationToken ct = default)
@@ -211,7 +208,7 @@ public sealed class GrantRevokeAuthority(
 
         try
         {
-            if (_capabilities.IsGovernance(caller.Principal, tenant)) return GrantRevokeCapacity.Governance;
+            if (_capabilities.IsGovernance(caller.Principal)) return GrantRevokeCapacity.Governance;
             if (grants.Count == 0 || grants.Any(g => g.TenantId != tenant)) return null;
 
             var callerIds = SeparationOfDutiesService.CollectSubjectIdentifiers(caller.Principal, caller.UserSid.Value);
@@ -229,10 +226,10 @@ public sealed class GrantRevokeAuthority(
                     ? ConsentRequestKind.Unmask : ConsentRequestKind.Data);
             }
 
-            var cache = new ApproverResolutionCache(tenant);
+            var cache = new ApproverResolutionCache();
             foreach (var (table, kind) in tableKinds)
             {
-                var set = await _approverResolver.ResolveAsync(tenant, kind, PermissionTarget.ForTable(table), default, string.Empty, cache, ct).ConfigureAwait(false);
+                var set = await _approverResolver.ResolveAsync(kind, PermissionTarget.ForTable(table), default, string.Empty, cache, ct).ConfigureAwait(false);
                 if (await _approverEligibility.EvaluateAsync(caller, set, ct).ConfigureAwait(false) != ApproverCapacity.DataOwner) return null;
             }
 

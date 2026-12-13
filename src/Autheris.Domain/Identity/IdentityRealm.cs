@@ -47,12 +47,11 @@ public enum TenantBindingKind
 
 public sealed record TenantBindingSpecification(
     TenantBindingKind Kind,
-    TenantId? FixedTenantId = null,
     string? ClaimName = null,
     IReadOnlyDictionary<string, TenantId>? Mapping = null)
 {
-    public static TenantBindingSpecification Fixed(TenantId tenantId) =>
-        new(TenantBindingKind.Fixed, FixedTenantId: tenantId);
+    public static TenantBindingSpecification Fixed() =>
+        new(TenantBindingKind.Fixed);
 
     public static TenantBindingSpecification ClaimMapped(string claimName, IReadOnlyDictionary<string, TenantId> mapping) =>
         new(TenantBindingKind.ClaimMapped, ClaimName: claimName, Mapping: mapping);
@@ -74,7 +73,7 @@ public sealed record TenantBindingSpecification(
                 return ClaimTenant.Absent;
             case TenantBindingKind.Fixed:
                 return FixedTenantId is { } fixedTenant && !TenantId.IsReserved(fixedTenant)
-                    ? ClaimTenant.Valid(fixedTenant)
+                    ? ClaimTenant.Valid()
                     : ClaimTenant.Invalid;
             case TenantBindingKind.ClaimMapped when !string.IsNullOrWhiteSpace(ClaimName) && Mapping is not null:
                 // Same rule as DT-SC-02: several distinct values of the mapping claim are Invalid, never first-wins.
@@ -97,7 +96,7 @@ public sealed record TenantBindingSpecification(
                 }
 
                 return Mapping.TryGetValue(raw, out var mapped) && mapped.Value is not null && !TenantId.IsReserved(mapped)
-                    ? ClaimTenant.Valid(mapped)
+                    ? ClaimTenant.Valid()
                     : ClaimTenant.Invalid;
             default:
                 return ClaimTenant.Invalid;

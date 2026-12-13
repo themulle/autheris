@@ -133,22 +133,22 @@ public sealed partial class AdvisoryRegressionTests
             "Team grant");
 
         await Should.ThrowAsync<SecurityException>(() => service.PlanAccessAsync(
-            planReq, adminSid, "tenant-a", Wave2Principal(adminSid, groupSids: [targetGroup])));
+            planReq, adminSid, Wave2Principal(adminSid, groupSids: [targetGroup])));
         await Should.ThrowAsync<SecurityException>(() => service.PlanAccessAsync(
-            planReq, adminSid, "tenant-a", Wave2Principal(adminSid, extraClaims: [new Claim(RoleResolutionClaims.ClaimType, RoleResolutionClaims.Degraded)])));
+            planReq, adminSid, Wave2Principal(adminSid, extraClaims: [new Claim(RoleResolutionClaims.ClaimType, RoleResolutionClaims.Degraded)])));
 
         effectiveResult = new EffectiveScimGroupsResult(new HashSet<string>([targetGroup]), false, false);
-        await Should.ThrowAsync<SecurityException>(() => service.PlanAccessAsync(planReq, adminSid, "tenant-a"));
+        await Should.ThrowAsync<SecurityException>(() => service.PlanAccessAsync(planReq, adminSid));
 
         effectiveResult = new EffectiveScimGroupsResult(new HashSet<string>(), false, false);
-        await Should.ThrowAsync<SecurityException>(() => service.PlanAccessAsync(planReq, adminSid, null));
-        (await service.PlanAccessAsync(planReq, adminSid, null, Wave2Principal(adminSid))).PlanId.ShouldNotBeNullOrWhiteSpace();
-        var plan = await service.PlanAccessAsync(planReq, adminSid, "tenant-a");
+        await Should.ThrowAsync<SecurityException>(() => service.PlanAccessAsync(planReq, adminSid));
+        (await service.PlanAccessAsync(planReq, adminSid, Wave2Principal(adminSid))).PlanId.ShouldNotBeNullOrWhiteSpace();
+        var plan = await service.PlanAccessAsync(planReq, adminSid);
         var confirmed = await service.ConfirmPlanAsync(plan.PlanId, totp.GenerateTotpCode(seed), adminSid);
 
         effectiveResult = new EffectiveScimGroupsResult(new HashSet<string>(), false, HasNonCanonicalSid: true);
         await Should.ThrowAsync<SecurityException>(() => service.ApplyAccessAsync(
-            new AdminApplyAccessRequest(plan.PlanId, confirmed.ConfirmationToken), adminSid, "tenant-a"));
+            new AdminApplyAccessRequest(plan.PlanId, confirmed.ConfirmationToken), adminSid));
     }
 
     private static void AssertGrantPolicyNormalizedApproverDedup()

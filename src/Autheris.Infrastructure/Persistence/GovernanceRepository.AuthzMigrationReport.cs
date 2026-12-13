@@ -16,7 +16,7 @@ public partial class GovernanceRepository
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
-            rows.Add(new DeactivatedProfileAssignment(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetString(4)));
+            rows.Add(new DeactivatedProfileAssignment(reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetString(4)));
         }
 
         return rows;
@@ -31,7 +31,7 @@ public partial class GovernanceRepository
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
-            rows.Add(new RevokedRowFilterConsent(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3)));
+            rows.Add(new RevokedRowFilterConsent(reader.GetString(0), reader.GetString(2), reader.GetString(3)));
         }
 
         return rows;

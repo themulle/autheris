@@ -39,7 +39,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class AllowOnlyDiscoverDecisionTests
 {
-    private static readonly TenantId Tenant = new("tenant-allowonly");
     private static readonly Sid User = new("S-1-5-21-1047-1047-1047-1001");
     private static readonly Sid Group = new("S-1-5-21-1047-1047-1047-3001");
     private static readonly DateTimeOffset Now = new(2026, 11, 23, 12, 0, 0, TimeSpan.Zero);
@@ -219,11 +218,9 @@ public sealed class AllowOnlyDiscoverDecisionTests
         IsAuthenticated = true,
         AuthenticationScheme = "Test",
         UserSid = User,
-        ResolvedTenant = Tenant,
         GroupResolutionStatus = GroupResolutionStatus.Complete,
         GroupSids = new HashSet<Sid> { Group },
         TenantRoles = new HashSet<string>(),
-        ClusterRoles = new HashSet<string>(),
         Claims = [new Claim("scp", "Autheris.Catalog.Read")]
     };
 
@@ -245,7 +242,7 @@ public sealed class AllowOnlyDiscoverDecisionTests
 
         public FakeConsentRepository Consents { get; } = new();
 
-        public TestInMemoryClassificationStore Classifications { get; } = new(Tenant.Value);
+        public TestInMemoryClassificationStore Classifications { get; } = new();
 
         public static Fixture Create()
         {
@@ -402,7 +399,6 @@ public sealed class AllowOnlyDiscoverDecisionTests
         {
             Id = Guid.NewGuid(),
             TableIdentifier = table,
-            TenantId = Tenant,
             GranteeType = type,
             GranteeSid = grantee,
             Effect = effect,
@@ -422,7 +418,6 @@ public sealed class AllowOnlyDiscoverDecisionTests
             DataSource = pattern.Split('.')[0],
             ColumnSetMode = ColumnSetMode.AllNonHidden,
             WorkflowMode = ConsentWorkflowMode.External,
-            TenantId = Tenant,
             GranteeType = GranteeType.Group,
             GranteeSid = Group,
             Effect = effect,
@@ -459,7 +454,7 @@ public sealed class AllowOnlyDiscoverDecisionTests
         public int ResolveManyCalls { get; private set; }
         public int GetCalls { get; private set; }
 
-        public ValueTask<EffectiveProtection> GetAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default)
+        public ValueTask<EffectiveProtection> GetAsync(TableIdentifier table, CancellationToken ct = default)
         {
             GetCalls++;
             if (throwOnGet)
@@ -471,7 +466,6 @@ public sealed class AllowOnlyDiscoverDecisionTests
         }
 
         public ValueTask<IReadOnlyDictionary<TableIdentifier, EffectiveProtection>> ResolveManyAsync(
-            TenantId tenant,
             IReadOnlyList<TableMetadata> tables,
             CancellationToken ct = default)
         {

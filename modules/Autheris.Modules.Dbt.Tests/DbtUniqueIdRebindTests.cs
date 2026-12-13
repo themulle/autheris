@@ -78,7 +78,6 @@ public sealed class DbtUniqueIdRebindTests
         Guid tableId,
         string tableName,
         string? dbtUniqueId,
-        string? ownerTenantId = "warehouse",
         string sourceName = "warehouse",
         string schema = "erp")
     {
@@ -103,7 +102,6 @@ public sealed class DbtUniqueIdRebindTests
         {
             Identifier = id,
             Table = entry,
-            OwnerTenantId = ownerTenantId,
             CatalogTags = ["erp-core", "finance"],
             Columns =
             [
@@ -157,12 +155,9 @@ public sealed class DbtUniqueIdRebindTests
         bool isClusterAdmin = false,
         bool isGovernanceAdmin = false,
         bool rebindOrphaned = false,
-        string tenant = "warehouse",
         string sid = "S-1-5-21-TEST") =>
         new(
             new VirtualFilterActor(new Sid(sid), IsSync: false),
-            new TenantId(tenant),
-            IsClusterAdmin: isClusterAdmin,
             IsGovernanceAdmin: isGovernanceAdmin,
             RebindOrphaned: rebindOrphaned);
 
@@ -435,7 +430,7 @@ public sealed class DbtUniqueIdRebindTests
     [Trait("Category", "Security")]
     public async Task ExplicitRebind_WrongTenantOwner_NonClusterAdmin_FailsClosedWithCollision()
     {
-        var seeded = SeedExistingEntry(Guid.NewGuid(), "tcpvmi001108", "source.pkg.erp.cpvmi001", ownerTenantId: "other-tenant");
+        var seeded = SeedExistingEntry(Guid.NewGuid(), "tcpvmi001108", "source.pkg.erp.cpvmi001");
         var (service, repo, _) = CreateHarness(seeded: seeded);
 
         using var manifest = BuildManifest(sources: new Dictionary<string, object?>

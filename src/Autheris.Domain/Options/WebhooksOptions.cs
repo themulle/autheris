@@ -87,7 +87,6 @@ public sealed class WebhookSubscription
     public string TargetUrl { get; init; } = string.Empty;
     public List<string> EventFilters { get; init; } = [];
     public string Secret { get; init; } = string.Empty;
-    public string? TenantId { get; init; }
 
     /// <summary>
     /// SR-M-12: explicit opt-in for cluster-scope subscriptions (configured by a cluster administrator).

@@ -65,10 +65,8 @@ public sealed class EffectiveFiltersEndpointTests
         context.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext
         {
             UserSid = new Sid("S-1-5-21-AUDITOR"),
-            TenantId = MandatoryRowFilterResolverTests.Tenant,
             GroupSids = new HashSet<Sid>(),
             TenantRoles = new HashSet<string>(roles.Where(r => r is not ("ClusterAdmin" or "GovernanceAdmin"))),
-            ClusterRoles = new HashSet<string>(roles.Where(r => r is "ClusterAdmin" or "GovernanceAdmin")),
             AuthenticationScheme = "Test",
             IsAuthenticated = true
         };
@@ -181,7 +179,7 @@ public sealed class EffectiveFiltersEndpointTests
     public async Task ExplanationAndDecision_UseTheSameSql()
     {
         var resolver = Resolver();
-        var query = new MandatoryFilterQuery(MandatoryRowFilterResolverTests.David, new HashSet<Sid>(), new HashSet<string>(), MandatoryRowFilterResolverTests.Tenant, Air1);
+        var query = new MandatoryFilterQuery(MandatoryRowFilterResolverTests.David, new HashSet<Sid>(), new HashSet<string>(), Air1);
 
         (await resolver.ExplainAsync(query)).Outcome.PredicateSql.ShouldBe((await resolver.ResolveAsync(query)).PredicateSql);
     }

@@ -19,7 +19,7 @@ public sealed class ExternalCatalogKeysetPagingTests
     private const string UserSid = "S-1-5-21-PAGING-USER";
 
     private static ClaimsPrincipal Person() =>
-        ExternalCatalogTestHarness.BuildDelegatedUserPrincipal("tenant-a", UserSid, scopes: ExternalApiPermissions.CatalogRead);
+        ExternalCatalogTestHarness.BuildDelegatedUserPrincipal(UserSid, scopes: ExternalApiPermissions.CatalogRead);
 
     [Fact]
     public async Task Paging_Slice2EqualsFullOrderSlice2()

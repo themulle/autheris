@@ -29,8 +29,6 @@ namespace Autheris.Tests.Unit.Governance.Requests;
 [Trait("Category", "Security")]
 public sealed class PermissionRequestEngineSubmitTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
-    private static readonly TenantId TenantB = new("tenant-b");
     private static readonly TableIdentifier OrdersTable = new("sales", "dbo", "orders");
     private static readonly TableIdentifier HiddenTable = new("sales", "dbo", "secret_internal");
     private static readonly TableIdentifier ForeignTable = new("sales", "dbo", "foreign_tenant");
@@ -202,7 +200,7 @@ public sealed class PermissionRequestEngineSubmitTests
 
     private static Task<PermissionSubmitResult> SubmitOrdersAsync(PermissionRequestEngine engine) =>
         engine.SubmitAsync(new PermissionRequestSubmission(
-            UserPrincipal(), TenantA, ConsentRequestKind.Data, PermissionTarget.ForTable(OrdersTable),
+            UserPrincipal(), ConsentRequestKind.Data, PermissionTarget.ForTable(OrdersTable),
             GranteeType.User, "user:alice", "Need orders data access for billing.", ValidTo: Now.AddDays(30)));
 
     private static IConsentApprovalRepository CapturingApprovals() =>
@@ -246,7 +244,7 @@ public sealed class PermissionRequestEngineSubmitTests
         var engine = CreateEngine(CapturingApprovals());
 
         var ex = await Should.ThrowAsync<ConsentRequestException>(() => engine.SubmitAsync(new PermissionRequestSubmission(
-            UserPrincipal(), TenantA, ConsentRequestKind.Data, PermissionTarget.ForTable(OrdersTable),
+            UserPrincipal(), ConsentRequestKind.Data, PermissionTarget.ForTable(OrdersTable),
             GranteeType.User, "user:alice", "Need orders write access for billing.", ValidTo: Now.AddDays(30),
             RequestedWriteRules: [new WriteRule(Guid.Empty, WriteOperation.Delete, ["amount"], WriteRowScope.OwnRows, null, null)],
             IncludeReadAccess: false)));
@@ -260,7 +258,7 @@ public sealed class PermissionRequestEngineSubmitTests
         var engine = CreateEngine(CapturingApprovals());
 
         var ex = await Should.ThrowAsync<ConsentRequestException>(() => engine.SubmitAsync(new PermissionRequestSubmission(
-            UserPrincipal(), TenantA, ConsentRequestKind.Data, PermissionTarget.ForTable(OrdersTable),
+            UserPrincipal(), ConsentRequestKind.Data, PermissionTarget.ForTable(OrdersTable),
             GranteeType.User, "user:alice", "Need orders write access for billing.", ValidTo: Now.AddDays(30),
             RequestedWriteRules: [new WriteRule(Guid.Empty, WriteOperation.Insert, ["does_not_exist"], WriteRowScope.OwnRows, null, null)],
             IncludeReadAccess: false)));
@@ -275,20 +273,17 @@ public sealed class PermissionRequestEngineSubmitTests
             [OrdersTable] = new()
             {
                 Identifier = OrdersTable,
-                OwnerTenantId = TenantA.Value,
                 Table = new Table { Id = Guid.NewGuid(), SourceName = "sales", SchemaName = "dbo", TableName = "orders", IsActive = true },
                 Columns = [new TableColumn { ColumnName = "email", DataType = "VARCHAR" }, new TableColumn { ColumnName = "amount", DataType = "DECIMAL" }]
             },
             [HiddenTable] = new()
             {
                 Identifier = HiddenTable,
-                OwnerTenantId = TenantA.Value,
                 Table = new Table { Id = Guid.NewGuid(), SourceName = "sales", SchemaName = "dbo", TableName = "secret_internal", IsActive = true, DiscoveryHidden = true }
             },
             [ForeignTable] = new()
             {
                 Identifier = ForeignTable,
-                OwnerTenantId = TenantB.Value,
                 Table = new Table { Id = Guid.NewGuid(), SourceName = "sales", SchemaName = "dbo", TableName = "foreign_tenant", IsActive = true }
             }
         };
@@ -316,13 +311,13 @@ public sealed class PermissionRequestEngineSubmitTests
 
         var dataEx = await Should.ThrowAsync<ConsentRequestException>(() => engine.SubmitAsync(
             new PermissionRequestSubmission(
-                UserPrincipal(), TenantA, ConsentRequestKind.Data, PermissionTarget.ForTable(OrdersTable),
+                UserPrincipal(), ConsentRequestKind.Data, PermissionTarget.ForTable(OrdersTable),
                 GranteeType.User, "user:alice", "Need orders read access for reporting.")));
         dataEx.Code.ShouldBe(GrantErrorCodes.EndDateRequired);
 
         var unmaskEx = await Should.ThrowAsync<ConsentRequestException>(() => engine.SubmitAsync(
             new PermissionRequestSubmission(
-                UserPrincipal(), TenantA, ConsentRequestKind.Unmask, PermissionTarget.ForTable(OrdersTable, ["email"]),
+                UserPrincipal(), ConsentRequestKind.Unmask, PermissionTarget.ForTable(OrdersTable, ["email"]),
                 GranteeType.User, "user:alice", "Need unmasked emails for customer support.")));
         unmaskEx.Code.ShouldBe(GrantErrorCodes.EndDateRequired);
     }
@@ -343,16 +338,14 @@ public sealed class PermissionRequestEngineSubmitTests
                         RequestedGranteeType = GranteeType.User,
                         RequestedGranteeRef = "user:alice",
                         RequestKind = ConsentRequestKind.Data,
-                        Status = "PENDING",
-                        TenantId = TenantA
-                    }
+                        Status = "PENDING"                    }
                 ])
                 : NullFake.UseDefault);
 
         var engine = CreateEngine(approvals);
         var ex = await Should.ThrowAsync<ConsentRequestException>(() => engine.SubmitAsync(
             new PermissionRequestSubmission(
-                UserPrincipal(), TenantA, ConsentRequestKind.Data, PermissionTarget.ForTable(OrdersTable),
+                UserPrincipal(), ConsentRequestKind.Data, PermissionTarget.ForTable(OrdersTable),
                 GranteeType.User, "user:alice", "Need orders data access for billing.", ValidTo: Now.AddDays(30))));
         ex.Code.ShouldBe("DUPLICATE_PENDING_REQUEST");
         ex.PendingRequestId.ShouldBe(seededId);
@@ -378,16 +371,14 @@ public sealed class PermissionRequestEngineSubmitTests
                         RequestedGranteeRef = "user:alice",
                         RequestKind = kind,
                         TargetColumns = columns,
-                        Status = "PENDING",
-                        TenantId = TenantA
-                    }
+                        Status = "PENDING"                    }
                 ])
                 : NullFake.UseDefault);
         var engine = CreateEngine(approvals);
 
         var duplicate = await Should.ThrowAsync<ConsentRequestException>(() => engine.SubmitAsync(
             new PermissionRequestSubmission(
-                UserPrincipal(), TenantA, kind, PermissionTarget.ForTable(OrdersTable, columns),
+                UserPrincipal(), kind, PermissionTarget.ForTable(OrdersTable, columns),
                 GranteeType.User, "user:alice", "Need orders data access for billing.", ValidTo: Now.AddDays(30))));
         duplicate.Code.ShouldBe("DUPLICATE_PENDING_REQUEST");
         duplicate.PendingRequestId.ShouldBe(seededId);
@@ -396,7 +387,7 @@ public sealed class PermissionRequestEngineSubmitTests
         // A different failure code (missing end date) must not carry a pending request id.
         var other = await Should.ThrowAsync<ConsentRequestException>(() => engine.SubmitAsync(
             new PermissionRequestSubmission(
-                UserPrincipal(), TenantA, kind, PermissionTarget.ForTable(OrdersTable, columns),
+                UserPrincipal(), kind, PermissionTarget.ForTable(OrdersTable, columns),
                 GranteeType.User, "user:alice", "Need orders data access for billing.")));
         other.Code.ShouldNotBe("DUPLICATE_PENDING_REQUEST");
         other.PendingRequestId.ShouldBeNull();
@@ -416,14 +407,12 @@ public sealed class PermissionRequestEngineSubmitTests
             RequestKind = ConsentRequestKind.Catalog,
             ContainerKind = ContainerKind.Domain,
             ContainerId = containerId,
-            Status = "PENDING",
-            TenantId = TenantA
-        });
+            Status = "PENDING"        });
         var engine = CreateEngine(approvals);
 
         var ex = await Should.ThrowAsync<ConsentRequestException>(() => engine.SubmitAsync(
             new PermissionRequestSubmission(
-                UserPrincipal(), TenantA, ConsentRequestKind.Catalog, PermissionTarget.ForContainer(ContainerKind.Domain, containerId),
+                UserPrincipal(), ConsentRequestKind.Catalog, PermissionTarget.ForContainer(ContainerKind.Domain, containerId),
                 GranteeType.User, "user:alice", "Need catalog visibility for the domain.", ValidTo: Now.AddDays(30))));
 
         ex.Code.ShouldBe("DUPLICATE_PENDING_REQUEST");
@@ -443,14 +432,12 @@ public sealed class PermissionRequestEngineSubmitTests
             RequestedGranteeRef = "user:alice",
             RequestKind = ConsentRequestKind.ProfileAssignment,
             ProfileId = profileId,
-            Status = "PENDING",
-            TenantId = TenantA
-        });
+            Status = "PENDING"        });
         var engine = CreateEngine(approvals);
 
         var ex = await Should.ThrowAsync<ConsentRequestException>(() => engine.SubmitAsync(
             new PermissionRequestSubmission(
-                UserPrincipal(), TenantA, ConsentRequestKind.ProfileAssignment, PermissionTarget.ForProfile(profileId),
+                UserPrincipal(), ConsentRequestKind.ProfileAssignment, PermissionTarget.ForProfile(profileId),
                 GranteeType.User, "user:alice", "Need the analyst profile for reporting.", ValidTo: Now.AddDays(30))));
 
         ex.Code.ShouldBe("DUPLICATE_PENDING_REQUEST");
@@ -483,18 +470,17 @@ public sealed class PermissionRequestEngineSubmitTests
         var metadata = DefaultMetadata(new TableMetadata
         {
             Identifier = table2,
-            OwnerTenantId = TenantA.Value,
             Table = new Table { Id = Guid.NewGuid(), SourceName = "hr", SchemaName = "dbo", TableName = "employees", IsActive = true }
         });
 
         var engine = CreateEngine(approvals, metadata: metadata);
         var items = new[]
         {
-            new PermissionRequestSubmission(UserPrincipal(), TenantA, ConsentRequestKind.Data, PermissionTarget.ForTable(OrdersTable), GranteeType.User, "user:alice", "Quarterly sales audit reporting.", ValidTo: Now.AddDays(14)),
-            new PermissionRequestSubmission(UserPrincipal(), TenantA, ConsentRequestKind.Unmask, PermissionTarget.ForTable(table2), GranteeType.User, "user:alice", "Payroll discrepancy verification.", ValidTo: Now.AddDays(14))
+            new PermissionRequestSubmission(UserPrincipal(), ConsentRequestKind.Data, PermissionTarget.ForTable(OrdersTable), GranteeType.User, "user:alice", "Quarterly sales audit reporting.", ValidTo: Now.AddDays(14)),
+            new PermissionRequestSubmission(UserPrincipal(), ConsentRequestKind.Unmask, PermissionTarget.ForTable(table2), GranteeType.User, "user:alice", "Payroll discrepancy verification.", ValidTo: Now.AddDays(14))
         };
 
-        var result = await engine.SubmitBundleAsync(UserPrincipal(), TenantA, items);
+        var result = await engine.SubmitBundleAsync(UserPrincipal(), items);
         result.BundleRequests!.Count.ShouldBe(2);
         result.BundleId.ShouldNotBeNull();
         created.Count.ShouldBe(2);
@@ -516,7 +502,6 @@ public sealed class PermissionRequestEngineSubmitTests
 
         var res = await engine.SubmitAsync(new PermissionRequestSubmission(
             SpPrincipal(),
-            TenantA,
             ConsentRequestKind.Data,
             PermissionTarget.ForTable(OrdersTable),
             GranteeType.ServicePrincipal,
@@ -537,12 +522,12 @@ public sealed class PermissionRequestEngineSubmitTests
         var anonymous = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "anonymous"), new Claim("tenant_id", TenantA.Value)], "Bearer"));
 
         (await Should.ThrowAsync<ConsentRequestException>(() => engine.SubmitAsync(
-            new PermissionRequestSubmission(unauthenticated, TenantA, ConsentRequestKind.Data, PermissionTarget.ForTable(OrdersTable),
+            new PermissionRequestSubmission(unauthenticated, ConsentRequestKind.Data, PermissionTarget.ForTable(OrdersTable),
                 GranteeType.User, "user:alice", "Valid justification text here.", ValidTo: Now.AddDays(10)))))
             .Code.ShouldBe("UNAUTHENTICATED");
 
         (await Should.ThrowAsync<ConsentRequestException>(() => engine.SubmitAsync(
-            new PermissionRequestSubmission(anonymous, TenantA, ConsentRequestKind.Data, PermissionTarget.ForTable(OrdersTable),
+            new PermissionRequestSubmission(anonymous, ConsentRequestKind.Data, PermissionTarget.ForTable(OrdersTable),
                 GranteeType.User, "user:alice", "Valid justification text here.", ValidTo: Now.AddDays(10)))))
             .Code.ShouldBe("UNAUTHENTICATED");
     }
@@ -554,15 +539,15 @@ public sealed class PermissionRequestEngineSubmitTests
         var missingTable = new TableIdentifier("sales", "dbo", "does_not_exist");
 
         var missingEx = await Should.ThrowAsync<ConsentRequestException>(() => engine.SubmitAsync(
-            new PermissionRequestSubmission(UserPrincipal(), TenantA, ConsentRequestKind.Data, PermissionTarget.ForTable(missingTable),
+            new PermissionRequestSubmission(UserPrincipal(), ConsentRequestKind.Data, PermissionTarget.ForTable(missingTable),
                 GranteeType.User, "user:alice", "Valid justification text here.", ValidTo: Now.AddDays(10))));
 
         var hiddenEx = await Should.ThrowAsync<ConsentRequestException>(() => engine.SubmitAsync(
-            new PermissionRequestSubmission(UserPrincipal(), TenantA, ConsentRequestKind.Data, PermissionTarget.ForTable(HiddenTable),
+            new PermissionRequestSubmission(UserPrincipal(), ConsentRequestKind.Data, PermissionTarget.ForTable(HiddenTable),
                 GranteeType.User, "user:alice", "Valid justification text here.", ValidTo: Now.AddDays(10))));
 
         var foreignEx = await Should.ThrowAsync<ConsentRequestException>(() => engine.SubmitAsync(
-            new PermissionRequestSubmission(UserPrincipal(), TenantA, ConsentRequestKind.Data, PermissionTarget.ForTable(ForeignTable),
+            new PermissionRequestSubmission(UserPrincipal(), ConsentRequestKind.Data, PermissionTarget.ForTable(ForeignTable),
                 GranteeType.User, "user:alice", "Valid justification text here.", ValidTo: Now.AddDays(10))));
 
         hiddenEx.Code.ShouldBe(missingEx.Code);
@@ -581,7 +566,7 @@ public sealed class PermissionRequestEngineSubmitTests
 
         var policyProvider = NullFake.Create<IAccessPolicySettingsProvider>((m, _) =>
             m.Name == nameof(IAccessPolicySettingsProvider.GetEffectiveAsync)
-                ? Task.FromResult(TenantAccessPolicy.FromDeploymentDefaults(TenantA, new AccessPolicyOptions
+                ? Task.FromResult(TenantAccessPolicy.FromDeploymentDefaults(new AccessPolicyOptions
                 {
                     MaxBundleItems = 2,
                     MaxPendingRequestsPerRequester = 10
@@ -590,10 +575,10 @@ public sealed class PermissionRequestEngineSubmitTests
 
         var engine = CreateEngine(approvals, policyProvider: policyProvider);
         var tooBigBundle = Enumerable.Range(0, 3).Select(_ =>
-            new PermissionRequestSubmission(UserPrincipal(), TenantA, ConsentRequestKind.Data, PermissionTarget.ForTable(OrdersTable),
+            new PermissionRequestSubmission(UserPrincipal(), ConsentRequestKind.Data, PermissionTarget.ForTable(OrdersTable),
                 GranteeType.User, "user:alice", "Valid bundle justification text.", ValidTo: Now.AddDays(10))).ToArray();
 
-        var bundleEx = await Should.ThrowAsync<ConsentRequestException>(() => engine.SubmitBundleAsync(UserPrincipal(), TenantA, tooBigBundle));
+        var bundleEx = await Should.ThrowAsync<ConsentRequestException>(() => engine.SubmitBundleAsync(UserPrincipal(), tooBigBundle));
         bundleEx.Code.ShouldBe("BUNDLE_LIMIT_EXCEEDED");
 
         var pendingEx = await Should.ThrowAsync<ConsentRequestException>(() => engine.SubmitAsync(tooBigBundle[0]));
@@ -606,7 +591,7 @@ public sealed class PermissionRequestEngineSubmitTests
         // Deployment default (100) applies without a tenant policy: a requester at the cap cannot open another request.
         var atDefaultCap = NullFake.Create<IConsentApprovalRepository>((m, _) =>
             m.Name == nameof(IConsentApprovalRepository.CountPendingRequestsForRequesterAsync) ? Task.FromResult(100) : NullFake.UseDefault);
-        var submission = new PermissionRequestSubmission(UserPrincipal(), TenantA, ConsentRequestKind.Data, PermissionTarget.ForTable(OrdersTable),
+        var submission = new PermissionRequestSubmission(UserPrincipal(), ConsentRequestKind.Data, PermissionTarget.ForTable(OrdersTable),
             GranteeType.User, "user:alice", "Valid justification text here.", ValidTo: Now.AddDays(10));
 
         var ex = await Should.ThrowAsync<ConsentRequestException>(() => CreateEngine(atDefaultCap).SubmitAsync(submission));
@@ -615,7 +600,7 @@ public sealed class PermissionRequestEngineSubmitTests
         // A tenant may tighten the cap.
         var tightened = NullFake.Create<IAccessPolicySettingsProvider>((m, _) =>
             m.Name == nameof(IAccessPolicySettingsProvider.GetEffectiveAsync)
-                ? Task.FromResult(TenantAccessPolicy.FromDeploymentDefaults(TenantA, new AccessPolicyOptions { MaxPendingRequestsPerRequester = 3 }))
+                ? Task.FromResult(TenantAccessPolicy.FromDeploymentDefaults(new AccessPolicyOptions { MaxPendingRequestsPerRequester = 3 }))
                 : NullFake.UseDefault);
         var atTenantCap = NullFake.Create<IConsentApprovalRepository>((m, _) =>
             m.Name == nameof(IConsentApprovalRepository.CountPendingRequestsForRequesterAsync) ? Task.FromResult(3) : NullFake.UseDefault);
@@ -629,13 +614,13 @@ public sealed class PermissionRequestEngineSubmitTests
         // Deployment default bundle cap (50) applies without a tenant policy.
         var engine = CreateEngine(NullFake.Create<IConsentApprovalRepository>());
         var oversized = Enumerable.Range(0, 51).Select(_ =>
-            new PermissionRequestSubmission(UserPrincipal(), TenantA, ConsentRequestKind.Data, PermissionTarget.ForTable(OrdersTable),
+            new PermissionRequestSubmission(UserPrincipal(), ConsentRequestKind.Data, PermissionTarget.ForTable(OrdersTable),
                 GranteeType.User, "user:alice", "Valid bundle justification text.", ValidTo: Now.AddDays(10))).ToArray();
-        (await Should.ThrowAsync<ConsentRequestException>(() => engine.SubmitBundleAsync(UserPrincipal(), TenantA, oversized)))
+        (await Should.ThrowAsync<ConsentRequestException>(() => engine.SubmitBundleAsync(UserPrincipal(), oversized)))
             .Code.ShouldBe("BUNDLE_LIMIT_EXCEEDED");
 
         // Caps are bounded: a tenant cannot raise a cap beyond the hard maximum.
-        TenantAccessPolicy.FromDeploymentDefaults(TenantA, new AccessPolicyOptions { MaxBundleItems = 5000 }).MaxBundleItems.ShouldBeLessThanOrEqualTo(1000);
+        TenantAccessPolicy.FromDeploymentDefaults(new AccessPolicyOptions { MaxBundleItems = 5000 }).MaxBundleItems.ShouldBeLessThanOrEqualTo(1000);
     }
 
     [Fact]
@@ -645,14 +630,14 @@ public sealed class PermissionRequestEngineSubmitTests
 
         var blankOnlyEx = await Should.ThrowAsync<ConsentRequestException>(() => engine.SubmitAsync(
             new PermissionRequestSubmission(
-                UserPrincipal(), TenantA, ConsentRequestKind.Data,
+                UserPrincipal(), ConsentRequestKind.Data,
                 PermissionTarget.ForTable(OrdersTable, ["   ", ""]),
                 GranteeType.User, "user:alice", "Valid justification text here.", ValidTo: Now.AddDays(10))));
         blankOnlyEx.Code.ShouldBe("VALIDATION_ERROR");
 
         var mixedBlankEx = await Should.ThrowAsync<ConsentRequestException>(() => engine.SubmitAsync(
             new PermissionRequestSubmission(
-                UserPrincipal(), TenantA, ConsentRequestKind.Unmask,
+                UserPrincipal(), ConsentRequestKind.Unmask,
                 PermissionTarget.ForTable(OrdersTable, ["email", " "]),
                 GranteeType.User, "user:alice", "Valid justification text here.", ValidTo: Now.AddDays(10))));
         mixedBlankEx.Code.ShouldBe("VALIDATION_ERROR");
@@ -665,7 +650,6 @@ public sealed class PermissionRequestEngineSubmitTests
         var metadata = DefaultMetadata(new TableMetadata
         {
             Identifier = emptyColsTable,
-            OwnerTenantId = TenantA.Value,
             Table = new Table { Id = Guid.NewGuid(), SourceName = "sales", SchemaName = "dbo", TableName = "no_cols", IsActive = true },
             Columns = []
         });
@@ -673,7 +657,7 @@ public sealed class PermissionRequestEngineSubmitTests
         var engineWithEmptyCols = CreateEngine(NullFake.Create<IConsentApprovalRepository>(), metadata: metadata);
         var emptyColsEx = await Should.ThrowAsync<ConsentRequestException>(() => engineWithEmptyCols.SubmitAsync(
             new PermissionRequestSubmission(
-                UserPrincipal(), TenantA, ConsentRequestKind.Data,
+                UserPrincipal(), ConsentRequestKind.Data,
                 PermissionTarget.ForTable(emptyColsTable, ["email"]),
                 GranteeType.User, "user:alice", "Valid justification text here.", ValidTo: Now.AddDays(10))));
         emptyColsEx.Code.ShouldBe("TARGET_NOT_FOUND");
@@ -692,7 +676,7 @@ public sealed class PermissionRequestEngineSubmitTests
 
         var noMetaEx = await Should.ThrowAsync<ConsentRequestException>(() => engineWithoutMetadata.SubmitAsync(
             new PermissionRequestSubmission(
-                UserPrincipal(), TenantA, ConsentRequestKind.Unmask,
+                UserPrincipal(), ConsentRequestKind.Unmask,
                 PermissionTarget.ForTable(OrdersTable, ["email"]),
                 GranteeType.User, "user:alice", "Valid justification text here.", ValidTo: Now.AddDays(10))));
         noMetaEx.Code.ShouldBe("COLUMN_METADATA_UNAVAILABLE");
@@ -702,9 +686,9 @@ public sealed class PermissionRequestEngineSubmitTests
 file sealed class StubRouter(Autheris.Application.ConsentRequests.Routing.ConsentWorkflowRouteResolution resolution)
     : Autheris.Application.ConsentRequests.Routing.IConsentWorkflowRouter
 {
-    public Task<Autheris.Application.ConsentRequests.Routing.ConsentWorkflowRouteResolution> ResolveForTableAsync(TenantId tenantId, TableIdentifier table, CancellationToken ct = default) =>
+    public Task<Autheris.Application.ConsentRequests.Routing.ConsentWorkflowRouteResolution> ResolveForTableAsync(TableIdentifier table, CancellationToken ct = default) =>
         Task.FromResult(resolution);
 
-    public Task<Autheris.Application.ConsentRequests.Routing.ConsentWorkflowRouteResolution> ResolveForTablesAsync(TenantId tenantId, IReadOnlyList<TableIdentifier> tables, CancellationToken ct = default) =>
+    public Task<Autheris.Application.ConsentRequests.Routing.ConsentWorkflowRouteResolution> ResolveForTablesAsync(IReadOnlyList<TableIdentifier> tables, CancellationToken ct = default) =>
         Task.FromResult(resolution);
 }

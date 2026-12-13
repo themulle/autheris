@@ -24,15 +24,15 @@ public sealed class DiscoveryCountSecurityTests
     private const string UserSid = "S-1-5-21-COUNT-USER";
 
     private static ClaimsPrincipal Person() =>
-        ExternalCatalogTestHarness.BuildDelegatedUserPrincipal("tenant-a", UserSid, scopes: ExternalApiPermissions.CatalogRead);
+        ExternalCatalogTestHarness.BuildDelegatedUserPrincipal(UserSid, scopes: ExternalApiPermissions.CatalogRead);
 
     [Fact]
     public async Task TotalCount_ExcludesHiddenAndForeignTenantObjects()
     {
         await using var harness = ExternalCatalogTestHarness.Create(cursorSigningKey: SigningKey);
-        harness.AddTable("pg", "visible_1", ownerTenantId: "tenant-a", hidden: false);
-        harness.AddTable("pg", "hidden_1", ownerTenantId: "tenant-a", hidden: true);
-        harness.AddTable("pg", "foreign_1", ownerTenantId: "tenant-b", hidden: false);
+        harness.AddTable("pg", "visible_1", hidden: false);
+        harness.AddTable("pg", "hidden_1", hidden: true);
+        harness.AddTable("pg", "foreign_1", hidden: false);
 
         var resp = await harness.ListObjectsAsync(Person());
         resp.StatusCode.ShouldBe(StatusCodes.Status200OK);
@@ -86,10 +86,10 @@ public sealed class DiscoveryCountSecurityTests
     public async Task TotalCount_Owner_IgnoresHiddenOwnership()
     {
         await using var harness = ExternalCatalogTestHarness.Create(cursorSigningKey: SigningKey);
-        var hiddenOwnedByOther = harness.AddTable("pg", "secret_hr", ownerTenantId: "tenant-a", hidden: true);
+        var hiddenOwnedByOther = harness.AddTable("pg", "secret_hr", hidden: true);
         harness.Owners.AssignOwner(hiddenOwnedByOther.Identifier, "S-OTHER-OWNER", "TargetOwner", "target@example.test");
 
-        var visibleWithInactiveOwner = harness.AddTable("pg", "public_hr", ownerTenantId: "tenant-a", hidden: false);
+        var visibleWithInactiveOwner = harness.AddTable("pg", "public_hr", hidden: false);
         harness.Owners.AssignOwner(visibleWithInactiveOwner.Identifier, "S-OTHER-OWNER", "TargetOwner", "target@example.test", isActive: false);
 
         var resp = await harness.ListObjectsAsync(Person(), owner: "TargetOwner");
@@ -111,7 +111,6 @@ public sealed class DiscoveryCountSecurityTests
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid(UserSid),
-            TenantId = new TenantId("tenant-a"),
             ValidFrom = ExternalCatalogTestHarness.FixedNow.AddDays(-1),
             ValidTo = ExternalCatalogTestHarness.FixedNow.AddDays(30)
         });
@@ -169,7 +168,7 @@ public sealed class DiscoveryCountSecurityTests
             ? TableAccessDecision.Allowed(r.Object.Identifier, new Dictionary<string, ColumnAccessLevel> { ["id"] = ColumnAccessLevel.Clear, ["ssn"] = ColumnAccessLevel.Deny }, hasUnconstrainedColumnAllow: false)
             : TableAccessDecision.Allowed(r.Object.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true));
         var service = DiscoveryTestBuilder.CreateService(tables: repo, pdp: pdp);
-        var caller = DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User(UserSid, "tenant-a"));
+        var caller = DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User(UserSid));
 
         var calls = 0;
         bool Predicate(DiscoveryObject obj)

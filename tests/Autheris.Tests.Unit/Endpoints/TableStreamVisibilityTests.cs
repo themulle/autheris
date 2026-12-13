@@ -66,8 +66,8 @@ public sealed class TableStreamVisibilityTests
 
     private sealed class EmptyConsentRepo : IConsentRepository
     {
-        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, TenantId? tenantId, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Consent>>([]);
-        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, TenantId? tenantId, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Consent>>([]);
+        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Consent>>([]);
+        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Consent>>([]);
         public Task<Consent> CreateConsentAsync(Consent consent, CancellationToken ct = default) => Task.FromResult(consent);
         public Task<Consent?> GetConsentByIdAsync(Guid consentId, CancellationToken ct = default) => Task.FromResult<Consent?>(null);
         public Task RevokeConsentAsync(Guid consentId, Sid revokedBySid, string reason, Autheris.Domain.Security.ConsentRevocationAuthority authority, CancellationToken ct = default) => Task.CompletedTask;
@@ -83,8 +83,7 @@ public sealed class TableStreamVisibilityTests
     private sealed class NoopSqlExecutionService : IGovernedSqlExecutionService
     {
         public Task ExecuteGovernedQueryAsync(
-            GovernedSqlQueryRequest request, ClaimsPrincipal caller, TenantId tenantId,
-            Func<DbDataReader, CancellationToken, Task> onResultAsync, CancellationToken ct = default)
+            GovernedSqlQueryRequest request, ClaimsPrincipal caller,             Func<DbDataReader, CancellationToken, Task> onResultAsync, CancellationToken ct = default)
         {
             var dt = new DataTable();
             dt.Columns.Add("id", typeof(int));
@@ -93,11 +92,11 @@ public sealed class TableStreamVisibilityTests
         }
 
         public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(
-            GovernedSqlQueryRequest request, ClaimsPrincipal caller, TenantId tenantId, CancellationToken ct = default) =>
+            GovernedSqlQueryRequest request, ClaimsPrincipal caller, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
         public Task ValidateAsync(
-            string sql, ClaimsPrincipal caller, TenantId tenantId, CancellationToken ct = default) =>
+            string sql, ClaimsPrincipal caller, CancellationToken ct = default) =>
             Task.CompletedTask;
     }
 
@@ -189,7 +188,7 @@ public sealed class TableStreamVisibilityTests
 
         var visibilityService = extra.BuildServiceProvider().GetRequiredService<ICatalogVisibilityService>();
         var singleRow = await visibilityService.FindVisibleAsync(
-            new CatalogCaller(nonAdmin, new TenantId("default"), CatalogChannel.Rest),
+            new CatalogCaller(nonAdmin, CatalogChannel.Rest),
             hiddenTable.Identifier);
         singleRow.ShouldBeNull();
 

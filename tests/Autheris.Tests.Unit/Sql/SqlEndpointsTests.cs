@@ -161,7 +161,6 @@ public sealed class SqlEndpointsTests
         var executionService = new SqlEndpointExecutionService(registry, fakeSqlService, options);
 
         var user = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "test-user")]));
-        var tenantId = new TenantId("tenant_123");
 
         // Call with string inputs (as received from HTTP query or JSON body)
         var rawInputs = new Dictionary<string, object?>
@@ -171,7 +170,7 @@ public sealed class SqlEndpointsTests
             // minRevenue omitted -> should take default 100m
         };
 
-        var result = await executionService.ExecuteEndpointAsync("getCustomerRevenue", rawInputs, user, tenantId, SqlEndpointInvocation.Get, CancellationToken.None);
+        var result = await executionService.ExecuteEndpointAsync("getCustomerRevenue", rawInputs, user, SqlEndpointInvocation.Get, CancellationToken.None);
 
         result.ShouldNotBeNull();
         capturedRequest.ShouldNotBeNull();
@@ -197,11 +196,10 @@ public sealed class SqlEndpointsTests
         var executionService = new SqlEndpointExecutionService(registry, fakeSqlService, options);
 
         var user = new ClaimsPrincipal(new ClaimsIdentity());
-        var tenantId = new TenantId("default");
 
         await Should.ThrowAsync<ArgumentException>(async () =>
         {
-            await executionService.ExecuteEndpointAsync("test_query", new Dictionary<string, object?>(), user, tenantId, SqlEndpointInvocation.Get);
+            await executionService.ExecuteEndpointAsync("test_query", new Dictionary<string, object?>(), user, SqlEndpointInvocation.Get);
         });
     }
 
@@ -234,7 +232,6 @@ public sealed class SqlEndpointsTests
         var fakeSqlService = new FakeGovernedSqlExecutionService(req => captured = req);
         var executionService = new SqlEndpointExecutionService(registry, fakeSqlService, Options.Create(new GatewayOptions()));
         var user = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "test-user")]));
-        var tenantId = new TenantId("tenant_123");
 
         var jsonNull = System.Text.Json.JsonDocument.Parse("null").RootElement.Clone();
         var jsonUndefined = default(System.Text.Json.JsonElement);
@@ -243,7 +240,6 @@ public sealed class SqlEndpointsTests
             "scalar_nulls",
             new Dictionary<string, object?> { ["owner"] = jsonNull, ["lim"] = jsonUndefined, ["opt"] = jsonNull },
             user,
-            tenantId,
             SqlEndpointInvocation.Post);
 
         captured.ShouldNotBeNull();
@@ -252,26 +248,26 @@ public sealed class SqlEndpointsTests
         captured.Parameters["opt"].ShouldBeNull();
 
         await Should.ThrowAsync<ArgumentException>(() =>
-            executionService.ExecuteEndpointAsync("scalar_required_str", new Dictionary<string, object?> { ["owner"] = jsonNull }, user, tenantId, SqlEndpointInvocation.Post));
+            executionService.ExecuteEndpointAsync("scalar_required_str", new Dictionary<string, object?> { ["owner"] = jsonNull }, user, SqlEndpointInvocation.Post));
         var intEx = await Should.ThrowAsync<ArgumentException>(() =>
-            executionService.ExecuteEndpointAsync("scalar_required_int", new Dictionary<string, object?> { ["id"] = jsonNull }, user, tenantId, SqlEndpointInvocation.Post));
+            executionService.ExecuteEndpointAsync("scalar_required_int", new Dictionary<string, object?> { ["id"] = jsonNull }, user, SqlEndpointInvocation.Post));
         intEx.Message.ShouldContain("Missing required parameter 'id'");
     }
 
     private sealed class FakeGovernedSqlExecutionService(Action<GovernedSqlQueryRequest> onRequest) : IGovernedSqlExecutionService
     {
-        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default)
+        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, CancellationToken ct = default)
         {
             return Task.CompletedTask;
         }
 
-        public Task ExecuteGovernedQueryAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId, Func<System.Data.Common.DbDataReader, CancellationToken, Task> rowWriter, CancellationToken ct = default)
+        public Task ExecuteGovernedQueryAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, Func<System.Data.Common.DbDataReader, CancellationToken, Task> rowWriter, CancellationToken ct = default)
         {
             onRequest(request);
             return Task.CompletedTask;
         }
 
-        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default)
+        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, CancellationToken ct = default)
         {
             onRequest(request);
             return Task.FromResult(new GovernedSqlResult(

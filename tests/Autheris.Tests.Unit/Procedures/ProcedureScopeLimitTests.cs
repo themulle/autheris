@@ -20,7 +20,6 @@ namespace Autheris.Tests.Unit.Procedures;
 [Collection(TransportGateFallbackCollection.Name)]
 public sealed class ProcedureScopeLimitTests
 {
-    private static readonly Autheris.Domain.Common.TenantId Tenant = new("tenant-a");
 
     private readonly ProcedureTransportGateTests.Rig _rig = new();
 
@@ -51,7 +50,7 @@ public sealed class ProcedureScopeLimitTests
     {
         var svc = Create(ScopeGuards.With(maxRows: 3));
 
-        await svc.ExecuteAsync("get_orders", Inputs(requested), Caller(), Tenant);
+        await svc.ExecuteAsync("get_orders", Inputs(requested), Caller());
 
         await ReceivedRowBudget(expected);
     }
@@ -61,7 +60,7 @@ public sealed class ProcedureScopeLimitTests
     {
         var svc = Create(ScopeGuards.With());
 
-        await svc.ExecuteAsync("get_orders", Inputs(), Caller(), Tenant);
+        await svc.ExecuteAsync("get_orders", Inputs(), Caller());
 
         await ReceivedRowBudget(new SqlEndpointsOptions().Procedures.MaxRows);
     }
@@ -73,7 +72,7 @@ public sealed class ProcedureScopeLimitTests
         var svc = Create(guard);
         await using (await ScopeGuards.HoldSlotAsync(guard, Caller()))
         {
-            await Should.ThrowAsync<ScopeConcurrencyExceededException>(() => svc.ExecuteAsync("get_orders", Inputs(), Caller(), Tenant));
+            await Should.ThrowAsync<ScopeConcurrencyExceededException>(() => svc.ExecuteAsync("get_orders", Inputs(), Caller()));
         }
 
         await _rig.Invoker.DidNotReceiveWithAnyArgs().ExecuteReadAsync(default!, default!, default!, default, default);
@@ -86,7 +85,7 @@ public sealed class ProcedureScopeLimitTests
         var guard = ScopeGuards.With(maxConcurrent: 1, maxRows: 4);
         var svc = Create(guard);
 
-        var result = await guard.RunAsync(Caller(), null, null, (_, ct) => svc.ExecuteAsync("get_orders", Inputs(), Caller(), Tenant, ct));
+        var result = await guard.RunAsync(Caller(), null, null, (_, ct) => svc.ExecuteAsync("get_orders", Inputs(), Caller(), ct));
 
         result.RowCount.ShouldBe(1);
         await ReceivedRowBudget(4);
@@ -106,7 +105,7 @@ public sealed class ProcedureScopeLimitTests
             leaked = Task.Run(async () =>
             {
                 await release.Task;
-                return await svc.ExecuteAsync("get_orders", Inputs(), Caller(), Tenant);
+                return await svc.ExecuteAsync("get_orders", Inputs(), Caller());
             });
             return Task.FromResult(0);
         });
@@ -134,7 +133,7 @@ public sealed class ProcedureScopeLimitTests
                 return await blocked.Task;
             });
 
-        await Should.ThrowAsync<TimeoutException>(() => svc.ExecuteAsync("get_orders", Inputs(), Caller(), Tenant));
+        await Should.ThrowAsync<TimeoutException>(() => svc.ExecuteAsync("get_orders", Inputs(), Caller()));
     }
 
     [Fact]

@@ -31,7 +31,7 @@ public sealed class McpProductLoadFastPathTests
             NullLogger<GatewayMcpQueryExecutor>.Instance,
             new StaticOptionsMonitor<GatewayOptions>(new GatewayOptions()),
             new PersistedToolValidator());
-        var session = new McpSessionContext("sess", "agent", "tenant-a", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddMinutes(5),
+        var session = new McpSessionContext("sess", "agent", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddMinutes(5),
             UserSid: "S-1-5-21-1", Roles: [], GroupSids: []);
         var tool = new McpToolDefinition("query_orders_product", "d", """{"type":"object","properties":{}}""", string.Empty, Product);
 
@@ -71,7 +71,7 @@ public sealed class McpProductLoadFastPathTests
     public void McpQuerySql_ProductLoadFailure_SurvivesEnvelopeNormalization(string code, int? retryAfter)
     {
         // The normalizer of the MCP server drops any code outside the catalogue to EXECUTION_FAILED.
-        var mapped = GatewayMcpQueryExecutor.CreateMappedErrorResult("tenant_a", "query_sql", new ProductLoadException(code, new InvalidOperationException("secret-definer-table")));
+        var mapped = GatewayMcpQueryExecutor.CreateMappedErrorResult("query_sql", new ProductLoadException(code, new InvalidOperationException("secret-definer-table")));
 
         var normalized = McpToolError.Normalize(mapped, "query_sql");
 

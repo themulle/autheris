@@ -16,7 +16,6 @@ internal static class InboxTestSupport
 {
     public const string Alice = "S-1-5-21-100-200-300-1001";
     public const string Bob = "S-1-5-21-100-200-300-1002";
-    public const string Tenant = "tenant-a";
 
     public static readonly DateTimeOffset T0 = new(2026, 12, 6, 12, 0, 0, TimeSpan.Zero);
 

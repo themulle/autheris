@@ -32,10 +32,8 @@ public sealed class ProductSyncEndpointTests
         context.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext
         {
             UserSid = ProductHarness.SyncIdentity,
-            TenantId = ProductHarness.Tenant,
             GroupSids = new HashSet<Sid>(),
             TenantRoles = new HashSet<string>(["DataProductSync"]),
-            ClusterRoles = new HashSet<string>(),
             AuthenticationScheme = "Test"
         };
         context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(body));

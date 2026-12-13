@@ -12,7 +12,7 @@ namespace Autheris.Application.Governance.Caching;
 /// </summary>
 public sealed class TableInvalidationLogGovernanceInvalidator(IEpochValidationService? epochs) : IGovernanceCacheInvalidator
 {
-    public void InvalidateTenant(string tenantId) => epochs?.InvalidateAllTables();
+    public void InvalidateTenant() => epochs?.InvalidateAllTables();
 
     public void InvalidateAll() => epochs?.InvalidateAllTables();
 }

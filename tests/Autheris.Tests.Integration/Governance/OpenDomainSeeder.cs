@@ -18,7 +18,7 @@ internal static class OpenDomainSeeder
     private static readonly Sid SeedActor = new("S-1-5-21-1000-1000-1000-9999");
 
     /// <param name="ownerGroupSid">The owner group of the domain; its members decide requests for the table as data owners.</param>
-    public static async Task<Guid> AssignToOpenDomainAsync(IServiceProvider services, TenantId tenant, TableIdentifier table, Sid? ownerGroupSid = null)
+    public static async Task<Guid> AssignToOpenDomainAsync(IServiceProvider services, TableIdentifier table, Sid? ownerGroupSid = null)
     {
         using var scope = services.CreateScope();
         var metadata = scope.ServiceProvider.GetRequiredService<ITableMetadataRepository>();
@@ -31,7 +31,6 @@ internal static class OpenDomainSeeder
         var result = await domains.UpsertAsync(
             new GovernanceDomain(
                 Guid.NewGuid(),
-                tenant,
                 "open-" + Guid.NewGuid().ToString("N")[..12],
                 null,
                 null,
@@ -49,7 +48,7 @@ internal static class OpenDomainSeeder
             throw new InvalidOperationException($"The Open test domain could not be created ({result.Status}).");
         }
 
-        await domains.AssignTablesAsync(tenant, result.Domain.Id, [meta.Table.Id], SeedActor);
+        await domains.AssignTablesAsync(result.Domain.Id, [meta.Table.Id], SeedActor);
         return result.Domain.Id;
     }
 }

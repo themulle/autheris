@@ -32,9 +32,9 @@ public sealed class OpenLineageClientTenantFilterTests
         }
     }
 
-    private static (OpenLineageClient Client, CapturingHandler Handler) Create(params LineageNode[] nodes) => CreateWithDefault(null, nodes);
+    private static (OpenLineageClient Client, CapturingHandler Handler) Create(params LineageNode[] nodes) => CreateWithDefault(nodes);
 
-    private static (OpenLineageClient Client, CapturingHandler Handler) CreateWithDefault(string? defaultTenant, params LineageNode[] nodes)
+    private static (OpenLineageClient Client, CapturingHandler Handler) CreateWithDefault(params LineageNode[] nodes)
     {
         var handler = new CapturingHandler();
         var store = new InMemoryLineageGraphStore();
@@ -44,15 +44,15 @@ public sealed class OpenLineageClientTenantFilterTests
         return (new OpenLineageClient(new HttpClient(handler), store, options, NullLogger<OpenLineageClient>.Instance, gatewayOptions), handler);
     }
 
-    private static LineageNode Node(string id, string? tenant, params string[] downstream)
-        => new(id, id, LineageNodeType.Table, downstream, TenantId: tenant);
+    private static LineageNode Node(string id, params string[] downstream)
+        => new(id, id, LineageNodeType.Table, downstream);
 
     [Fact]
     public async Task Push_OtherTenantNodes_AreExcluded()
     {
-        var (client, handler) = Create(Node("a.table", "tenant-a"), Node("b.table", "tenant-b"));
+        var (client, handler) = Create(Node("a.table"), Node("b.table"));
 
-        (await client.PushLineageGraphAsync(new TenantId("tenant-a"))).ShouldBeTrue();
+        (await client.PushLineageGraphAsync()).ShouldBeTrue();
 
         handler.Body.ShouldNotBeNull();
         handler.Body.ShouldContain("a.table");
@@ -62,9 +62,9 @@ public sealed class OpenLineageClientTenantFilterTests
     [Fact]
     public async Task Push_UntenantedNodes_ExcludedForNonLegacyTenant()
     {
-        var (client, handler) = Create(Node("legacy.table", null), Node("a.table", "tenant-a"));
+        var (client, handler) = Create(Node("legacy.table"), Node("a.table"));
 
-        await client.PushLineageGraphAsync(new TenantId("tenant-a"));
+        await client.PushLineageGraphAsync();
 
         handler.Body.ShouldNotBeNull();
         handler.Body.ShouldContain("a.table");
@@ -74,9 +74,9 @@ public sealed class OpenLineageClientTenantFilterTests
     [Fact]
     public async Task Push_UntenantedNodes_IncludedForLegacyTenant()
     {
-        var (client, handler) = CreateWithDefault("default-tenant", Node("legacy.table", null), Node("b.table", "tenant-b"));
+        var (client, handler) = CreateWithDefault(Node("legacy.table"), Node("b.table"));
 
-        await client.PushLineageGraphAsync(Autheris.Tests.Common.TestTenants.Default);
+        await client.PushLineageGraphAsync();
 
         handler.Body.ShouldNotBeNull();
         handler.Body.ShouldContain("legacy.table");
@@ -86,14 +86,14 @@ public sealed class OpenLineageClientTenantFilterTests
     [Fact]
     public async Task Push_UntenantedNodes_BelongToTheConfiguredDefaultTenantOnly()
     {
-        var (client, handler) = CreateWithDefault("tenant-d", Node("legacy.table", null), Node("b.table", "tenant-b"));
+        var (client, handler) = CreateWithDefault(Node("legacy.table"), Node("b.table"));
 
-        await client.PushLineageGraphAsync(new TenantId("tenant-d"));
+        await client.PushLineageGraphAsync();
         handler.Body.ShouldNotBeNull();
         handler.Body.ShouldContain("legacy.table");
         handler.Body.ShouldNotContain("b.table");
 
-        await client.PushLineageGraphAsync(Autheris.Tests.Common.TestTenants.Default);
+        await client.PushLineageGraphAsync();
         handler.Body.ShouldNotBeNull();
         handler.Body.ShouldNotContain("legacy.table");
     }
@@ -101,9 +101,9 @@ public sealed class OpenLineageClientTenantFilterTests
     [Fact]
     public async Task Push_UntenantedNodes_ExcludedForEveryTenantWithoutDefaultTenant()
     {
-        var (client, handler) = Create(Node("legacy.table", null), Node("a.table", "tenant-a"));
+        var (client, handler) = Create(Node("legacy.table"), Node("a.table"));
 
-        await client.PushLineageGraphAsync(Autheris.Tests.Common.TestTenants.Default);
+        await client.PushLineageGraphAsync();
         handler.Body.ShouldNotBeNull();
         handler.Body.ShouldNotContain("legacy.table");
     }
@@ -111,9 +111,9 @@ public sealed class OpenLineageClientTenantFilterTests
     [Fact]
     public async Task Push_DownstreamReferenceToOtherTenant_DoesNotMakeNodeAnInput()
     {
-        var (client, handler) = Create(Node("a.table", "tenant-a", "b.table"), Node("b.table", "tenant-b"));
+        var (client, handler) = Create(Node("a.table", "b.table"), Node("b.table"));
 
-        await client.PushLineageGraphAsync(new TenantId("tenant-a"));
+        await client.PushLineageGraphAsync();
 
         handler.Body.ShouldNotBeNull();
         handler.Body.ShouldContain("\"outputs\":[{");

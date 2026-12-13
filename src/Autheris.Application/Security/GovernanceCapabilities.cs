@@ -26,10 +26,10 @@ public sealed class GovernanceCapabilities(
     private readonly IGovernanceDomainRepository? _domainRepository = domainRepository;
     private readonly IDataProductRepository? _productRepository = productRepository;
 
-    public bool IsGovernance(ClaimsPrincipal? principal, TenantId tenant) =>
-        HasTenantBoundAdminRole(principal, GatewayRole.GovernanceAdmin, tenant);
+    public bool IsGovernance(ClaimsPrincipal? principal) =>
+        HasTenantBoundAdminRole(principal, GatewayRole.GovernanceAdmin);
 
-    public bool IsItAdmin(ClaimsPrincipal? principal, TenantId tenant)
+    public bool IsItAdmin(ClaimsPrincipal? principal)
     {
         if (principal?.Identity?.IsAuthenticated != true ||
             string.IsNullOrWhiteSpace(tenant.Value) ||
@@ -50,7 +50,7 @@ public sealed class GovernanceCapabilities(
             return true;
         }
 
-        return HasTenantBoundAdminRole(principal, GatewayRole.TenantAdmin, tenant);
+        return HasTenantBoundAdminRole(principal, GatewayRole.TenantAdmin);
     }
 
     public ValueTask<bool> IsOwnerMemberAsync(
@@ -69,18 +69,17 @@ public sealed class GovernanceCapabilities(
             return ValueTask.FromResult(false);
         }
 
-        if (!TenantMatchesPrincipalClaim(principal, tenant))
+        if (!TenantMatchesPrincipalClaim(principal))
         {
             return ValueTask.FromResult(false);
         }
 
-        return IsOwnerMemberCoreAsync(principal, container, tenant, ct);
+        return IsOwnerMemberCoreAsync(principal, container, ct);
     }
 
     public async ValueTask<bool> CanClassifyAsync(
         SecurityPrincipalContext principal,
         ContainerRef container,
-        TenantId objectTenant,
         CancellationToken ct)
     {
         if (principal is null ||
@@ -92,27 +91,26 @@ public sealed class GovernanceCapabilities(
             return false;
         }
 
-        if (IsGovernance(principal.Principal, objectTenant))
+        if (IsGovernance(principal.Principal))
         {
             return true;
         }
 
         if (principal.GroupResolutionStatus == GroupResolutionStatus.Degraded ||
-            !TenantMatchesPrincipalClaim(principal, objectTenant))
+            !TenantMatchesPrincipalClaim(principal))
         {
             return false;
         }
 
-        return await IsOwnerMemberCoreAsync(principal, container, objectTenant, ct).ConfigureAwait(false);
+        return await IsOwnerMemberCoreAsync(principal, container, ct).ConfigureAwait(false);
     }
 
-    public bool CanEditPolicy(ClaimsPrincipal? principal, TenantId objectTenant) =>
-        IsGovernance(principal, objectTenant);
+    public bool CanEditPolicy(ClaimsPrincipal? principal) =>
+        IsGovernance(principal);
 
     private async ValueTask<bool> IsOwnerMemberCoreAsync(
         SecurityPrincipalContext principal,
         ContainerRef container,
-        TenantId objectTenant,
         CancellationToken ct)
     {
         if (container.Id == Guid.Empty || principal.GroupSids is null || principal.GroupSids.Count == 0)
@@ -123,9 +121,9 @@ public sealed class GovernanceCapabilities(
         Sid? ownerGroupSid = container.Kind switch
         {
             ContainerKind.Domain when _domainRepository is not null =>
-                (await _domainRepository.GetAsync(objectTenant, container.Id, ct).ConfigureAwait(false))?.OwnerGroupSid,
+                (await _domainRepository.GetAsync(container.Id, ct).ConfigureAwait(false))?.OwnerGroupSid,
             ContainerKind.DataProduct when _productRepository is not null =>
-                await ResolveProductOwnerGroupSidAsync(objectTenant, container.Id, ct).ConfigureAwait(false),
+                await ResolveProductOwnerGroupSidAsync(container.Id, ct).ConfigureAwait(false),
             _ => null
         };
 
@@ -134,18 +132,18 @@ public sealed class GovernanceCapabilities(
                principal.GroupSids.Contains(sid);
     }
 
-    private async ValueTask<Sid?> ResolveProductOwnerGroupSidAsync(TenantId tenant, Guid productId, CancellationToken ct)
+    private async ValueTask<Sid?> ResolveProductOwnerGroupSidAsync(Guid productId, CancellationToken ct)
     {
         if (_productRepository is null || productId == Guid.Empty)
         {
             return null;
         }
 
-        var product = await _productRepository.GetProductByIdAsync(tenant, productId, ct).ConfigureAwait(false);
+        var product = await _productRepository.GetProductByIdAsync(productId, ct).ConfigureAwait(false);
         return product?.OwnerGroupSid;
     }
 
-    private static bool TenantMatchesPrincipalClaim(SecurityPrincipalContext principal, TenantId objectTenant)
+    private static bool TenantMatchesPrincipalClaim(SecurityPrincipalContext principal)
     {
         if (principal.Principal is null)
         {
@@ -172,7 +170,7 @@ public sealed class GovernanceCapabilities(
                string.Equals(resolved.Value, objectTenant.Value, StringComparison.OrdinalIgnoreCase);
     }
 
-    private bool HasTenantBoundAdminRole(ClaimsPrincipal? principal, GatewayRole targetRole, TenantId tenant)
+    private bool HasTenantBoundAdminRole(ClaimsPrincipal? principal, GatewayRole targetRole)
     {
         if (principal?.Identity?.IsAuthenticated != true ||
             string.IsNullOrWhiteSpace(tenant.Value) ||
@@ -201,10 +199,10 @@ public sealed class GovernanceCapabilities(
         var roleName = targetRole.ToString();
         if (tenantClaim.Kind == ClaimTenantKind.Valid)
         {
-            return GatewayRoleEvaluator.HasTenantBoundRole(principal, roleName, tenant.Value, _realmRegistry);
+            return GatewayRoleEvaluator.HasTenantBoundRole(principal, roleName, _realmRegistry);
         }
 
-        return HasExplicitTenantScopedRoleClaim(principal, tenant.Value, targetRole);
+        return HasExplicitTenantScopedRoleClaim(principal, targetRole);
     }
 
     private bool IsRealmRolePermitted(ClaimsPrincipal principal, GatewayRole targetRole, bool requireExplicitWhenForwardAuth)
@@ -223,11 +221,11 @@ public sealed class GovernanceCapabilities(
         return !requireExplicitWhenForwardAuth || !isForwardAuth;
     }
 
-    private static bool HasExplicitTenantScopedRoleClaim(ClaimsPrincipal principal, string tenantId, GatewayRole targetRole)
+    private static bool HasExplicitTenantScopedRoleClaim(ClaimsPrincipal principal, GatewayRole targetRole)
     {
         foreach (var raw in principal.GetUserRoles())
         {
-            if (GatewayRoleExtensions.TryParseGatewayRoleValue(raw, out var roleTenant, out var parsedRole) &&
+            if (GatewayRoleExtensions.TryParseGatewayRoleValue(raw, out var parsedRole) &&
                 roleTenant is not null &&
                 roleTenant != "*" &&
                 string.Equals(roleTenant, tenantId, StringComparison.OrdinalIgnoreCase) &&

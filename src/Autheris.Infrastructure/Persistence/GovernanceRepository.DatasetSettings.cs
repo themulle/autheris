@@ -28,14 +28,14 @@ public partial class GovernanceRepository
             return null;
         }
 
-        return await DatasetSettingsStore.ReadSnapshotAsync(conn, null, KeyDialect, row, null, ct).ConfigureAwait(false);
+        return await DatasetSettingsStore.ReadSnapshotAsync(conn, null, KeyDialect, row, ct).ConfigureAwait(false);
     }
 
-    public async Task<ObjectProtection?> GetTableProtectionAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default)
+    public async Task<ObjectProtection?> GetTableProtectionAsync(TableIdentifier table, CancellationToken ct = default)
     {
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         var id = await DatasetSettingsStore.FindIdAsync(conn, null, KeyDialect, table, locked: false, ct).ConfigureAwait(false);
-        return id is null ? null : await GovernanceDomainStore.ReadTableProtectionRowAsync(conn, null, tenant, id.Value, ct).ConfigureAwait(false);
+        return id is null ? null : await GovernanceDomainStore.ReadTableProtectionRowAsync(conn, null, id.Value, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -67,7 +67,6 @@ public partial class GovernanceRepository
         }
 
         DatasetSettingsChange change;
-        var snapshotTenant = write.Tenant ?? protection?.Write.Tenant;
         CatalogVersion? newVersion = null;
         TableProtectionWriteResult? protectionResult = null;
         long? protectionEpoch = null;
@@ -90,7 +89,7 @@ public partial class GovernanceRepository
                     throw new ArgumentException("The protection write targets another table than the settings write.", nameof(protection));
                 }
 
-                var before = await DatasetSettingsStore.ReadSnapshotAsync(conn, tx, KeyDialect, row, snapshotTenant, ct).ConfigureAwait(false);
+                var before = await DatasetSettingsStore.ReadSnapshotAsync(conn, tx, KeyDialect, row, ct).ConfigureAwait(false);
                 var beforeETag = DatasetSettingsETag.Compute(before);
 
                 var refused = Refusal(write, before, beforeETag);
@@ -112,7 +111,7 @@ public partial class GovernanceRepository
                 await DatasetSettingsStore.WriteAsync(conn, tx, KeyDialect, row, write, before, ct).ConfigureAwait(false);
 
                 var afterRow = await DatasetSettingsStore.ReadRowAsync(conn, tx, KeyDialect, row.Id, ct).ConfigureAwait(false) ?? row;
-                var after = await DatasetSettingsStore.ReadSnapshotAsync(conn, tx, KeyDialect, afterRow, snapshotTenant, ct).ConfigureAwait(false);
+                var after = await DatasetSettingsStore.ReadSnapshotAsync(conn, tx, KeyDialect, afterRow, ct).ConfigureAwait(false);
                 change = new DatasetSettingsChange(write.Table, before, after, beforeETag, DatasetSettingsETag.Compute(after));
 
                 if (protection is not null)
@@ -135,7 +134,7 @@ public partial class GovernanceRepository
                     }
 
                     // The protection row is part of the entity tag: the returned after tag covers the protection write too.
-                    var afterProtection = await DatasetSettingsStore.ReadSnapshotAsync(conn, tx, KeyDialect, afterRow, snapshotTenant, ct).ConfigureAwait(false);
+                    var afterProtection = await DatasetSettingsStore.ReadSnapshotAsync(conn, tx, KeyDialect, afterRow, ct).ConfigureAwait(false);
                     change = new DatasetSettingsChange(write.Table, before, afterProtection, beforeETag, DatasetSettingsETag.Compute(afterProtection));
                 }
 
@@ -176,7 +175,6 @@ public partial class GovernanceRepository
         {
             var protectedWrite = protection.Write;
             await AfterCommitAsync(() => _writeInvalidator.InvalidateWideAsync(
-                protectedWrite.Tenant,
                 governanceEpoch: epochAfterCommit,
                 tableId: protectedWrite.TableId,
                 occurredAtUtc: protectedWrite.At.ToUniversalTime(),

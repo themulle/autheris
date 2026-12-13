@@ -66,44 +66,42 @@ public sealed class TableWritePolicyService(
 
     public async Task<TableWritePolicyResult<TableWritePolicy?>> GetAsync(
         SecurityPrincipalContext caller,
-        TenantId tenant,
         string datasetId,
         CancellationToken ct = default)
     {
-        if (!_capabilities.IsGovernance(caller.Principal, tenant))
+        if (!_capabilities.IsGovernance(caller.Principal))
         {
             return new(TableWritePolicyStatus.Forbidden, ErrorCode: "ACCESS_DENIED", ErrorMessage: "Only Data Governance administrators can read table write policies.");
         }
 
-        var meta = await ResolveTenantTableAsync(tenant, datasetId, ct).ConfigureAwait(false);
+        var meta = await ResolveTenantTableAsync(datasetId, ct).ConfigureAwait(false);
         if (meta is null)
         {
             return new(TableWritePolicyStatus.NotFound, ErrorCode: "RESOURCE_NOT_FOUND", ErrorMessage: "Dataset was not found.");
         }
 
-        var found = await _policies.GetAsync(tenant, meta.Table.Id, ct).ConfigureAwait(false);
+        var found = await _policies.GetAsync(meta.Table.Id, ct).ConfigureAwait(false);
         return new(TableWritePolicyStatus.Ok, found);
     }
 
     public async Task<TableWritePolicyResult<TableWritePolicy>> UpsertAsync(
         SecurityPrincipalContext caller,
-        TenantId tenant,
         UpsertTableWritePolicyInput input,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(input);
-        if (!_capabilities.IsGovernance(caller.Principal, tenant))
+        if (!_capabilities.IsGovernance(caller.Principal))
         {
             return new(TableWritePolicyStatus.Forbidden, ErrorCode: "ACCESS_DENIED", ErrorMessage: "Only Data Governance administrators can manage table write policies.");
         }
 
-        var meta = await ResolveTenantTableAsync(tenant, input.DatasetId, ct).ConfigureAwait(false);
+        var meta = await ResolveTenantTableAsync(input.DatasetId, ct).ConfigureAwait(false);
         if (meta is null)
         {
             return new(TableWritePolicyStatus.NotFound, ErrorCode: "RESOURCE_NOT_FOUND", ErrorMessage: "Dataset was not found.");
         }
 
-        if (input.Mode != TableWriteMode.ReadOnly && _policyDependencyIndex?.IsPolicyDependency(tenant, meta.Identifier) == true)
+        if (input.Mode != TableWriteMode.ReadOnly && _policyDependencyIndex?.IsPolicyDependency(meta.Identifier) == true)
         {
             return new(TableWritePolicyStatus.Invalid, ErrorCode: "WRITE_POLICY_DEPENDENCY_TABLE", ErrorMessage: "Tables referenced by row-level policies cannot be opted into writes.");
         }
@@ -160,7 +158,6 @@ public sealed class TableWritePolicyService(
 
         var now = _time.GetUtcNow().ToUniversalTime();
         var policy = new TableWritePolicy(
-            Tenant: tenant,
             TableId: meta.Table.Id,
             Mode: input.Mode,
             AllowedOperations: input.AllowedOperations.Distinct().ToArray(),
@@ -185,7 +182,6 @@ public sealed class TableWritePolicyService(
         await _auditWriter.RecordRequiredAsync(new AuditLogEntry
         {
             Id = Guid.NewGuid(),
-            TenantId = tenant,
             OccurredAt = now,
             EventType = AuditEventTypes.GovernanceDomainChanged,
             ActorSid = caller.UserSid,
@@ -204,11 +200,11 @@ public sealed class TableWritePolicyService(
             })
         }, ct).ConfigureAwait(false);
 
-        await _writeInvalidator.InvalidateTablesAsync(tenant, [meta.Identifier], ct: ct).ConfigureAwait(false);
+        await _writeInvalidator.InvalidateTablesAsync([meta.Identifier], ct: ct).ConfigureAwait(false);
         return new(TableWritePolicyStatus.Ok, saved);
     }
 
-    private async Task<TableMetadata?> ResolveTenantTableAsync(TenantId tenant, string datasetId, CancellationToken ct)
+    private async Task<TableMetadata?> ResolveTenantTableAsync(string datasetId, CancellationToken ct)
     {
         if (!Autheris.Domain.Common.DatasetId.TryParse(datasetId, out var id))
         {
@@ -216,7 +212,7 @@ public sealed class TableWritePolicyService(
         }
 
         var meta = await _tables.GetTableMetadataAsync(id, ct).ConfigureAwait(false);
-        if (meta is null || !meta.Table.IsActive || !CatalogTenantOwnership.IsEligibleTargetInTenant(meta, tenant))
+        if (meta is null || !meta.Table.IsActive || !CatalogTenantOwnership.IsEligibleTargetInTenant(meta))
         {
             return null;
         }

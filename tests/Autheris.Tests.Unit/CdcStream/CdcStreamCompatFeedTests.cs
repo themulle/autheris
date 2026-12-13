@@ -24,9 +24,9 @@ public sealed class CdcStreamCompatFeedTests
     private static readonly DateTimeOffset Produced = new(2026, 10, 15, 12, 0, 0, TimeSpan.Zero);
 
     private static CdcStreamDelivery Change(
-        long offset, CdcOperation op, string? tenant, CdcTenantScope scope = CdcTenantScope.Row, string? prior = null,
+        long offset, CdcOperation op, CdcTenantScope scope = CdcTenantScope.Row, string? prior = null,
         IReadOnlyDictionary<string, object?>? before = null, IReadOnlyDictionary<string, object?>? after = null) =>
-        new(new CdcStreamEventRecord(Id, offset, 99_000 + offset, CdcStreamEventKind.Change, op, scope, tenant, prior, new CdcProtectedBlob("d", []), Produced),
+        new(new CdcStreamEventRecord(Id, offset, 99_000 + offset, CdcStreamEventKind.Change, op, scope, prior, new CdcProtectedBlob("d", []), Produced),
             new CdcChangePayload(new Dictionary<string, object?> { ["Id"] = 1 }, before, after, false, false), null, Table);
 
     private static Dictionary<string, object?> Row(string v) => new() { ["Amount"] = v };
@@ -34,7 +34,7 @@ public sealed class CdcStreamCompatFeedTests
     [Fact]
     public void Map_ProducesOpaqueEventId_AndNoVersionOrKeyBearingMetadata()
     {
-        var evt = CdcStreamCompatFeed.Map(Change(7, CdcOperation.Insert, "acme", after: Row("1"))).Single();
+        var evt = CdcStreamCompatFeed.Map(Change(7, CdcOperation.Insert, after: Row("1"))).Single();
         evt.EventId.ShouldBe(CdcEventId.Format(Id, 7));
         System.Text.RegularExpressions.Regex.IsMatch(evt.EventId, "^evt_[0-9a-f]{32}_[0-9]+$").ShouldBeTrue();
         evt.Metadata.ShouldBeNull();
@@ -45,32 +45,32 @@ public sealed class CdcStreamCompatFeedTests
     }
 
     [Theory]
-    [InlineData(CdcTenantScope.Shared, "acme")]
-    [InlineData(CdcTenantScope.Unresolved, "acme")]
-    [InlineData(CdcTenantScope.Row, null)]
-    [InlineData(CdcTenantScope.Row, "")]
-    public void Map_NeverFansOutUntenantedOrUnresolvedChanges(CdcTenantScope scope, string? tenant) =>
-        CdcStreamCompatFeed.Map(Change(1, CdcOperation.Insert, tenant, scope, after: Row("1"))).ShouldBeEmpty();
+    [InlineData(CdcTenantScope.Shared)]
+    [InlineData(CdcTenantScope.Unresolved)]
+    [InlineData(CdcTenantScope.Row)]
+    [InlineData(CdcTenantScope.Row)]
+    public void Map_NeverFansOutUntenantedOrUnresolvedChanges(CdcTenantScope scope) =>
+        CdcStreamCompatFeed.Map(Change(1, CdcOperation.Insert, scope, after: Row("1"))).ShouldBeEmpty();
 
     [Fact]
     public void Map_ControlAndGapDeliveries_MapToNothing()
     {
         var control = new CdcStreamDelivery(
-            new CdcStreamEventRecord(Id, 1, 1, CdcStreamEventKind.Resync, null, CdcTenantScope.Shared, null, null, new CdcProtectedBlob("d", []), Produced),
+            new CdcStreamEventRecord(Id, 1, 1, CdcStreamEventKind.Resync, null, CdcTenantScope.Shared, null, new CdcProtectedBlob("d", []), Produced),
             null, new CdcControlPayload("resync", null, null, null), Table);
         CdcStreamCompatFeed.Map(control).ShouldBeEmpty();
         CdcStreamCompatFeed.Map(CdcStreamTailHubGap()).ShouldBeEmpty();
     }
 
     private static CdcStreamDelivery CdcStreamTailHubGap() =>
-        new(new CdcStreamEventRecord(Id, 3, 0, CdcStreamEventKind.Gap, null, CdcTenantScope.Unresolved, null, null, new CdcProtectedBlob("", []), Produced),
+        new(new CdcStreamEventRecord(Id, 3, 0, CdcStreamEventKind.Gap, null, CdcTenantScope.Unresolved, null, new CdcProtectedBlob("", []), Produced),
             null, new CdcControlPayload("retention", 1, 4, null), Table);
 
     /// <summary>SEC-CDC99-01: a row moving tenants never exposes the old tenant's before-image to the new tenant.</summary>
     [Fact]
     public void Map_TenantMove_InsertForNewTenantWithoutBefore_DeleteForOldTenant()
     {
-        var events = CdcStreamCompatFeed.Map(Change(5, CdcOperation.Update, "globex", prior: "acme", before: Row("old-acme"), after: Row("new")));
+        var events = CdcStreamCompatFeed.Map(Change(5, CdcOperation.Update, prior: "acme", before: Row("old-acme"), after: Row("new")));
         events.Count.ShouldBe(2);
 
         var forNew = events.Single(e => e.TenantId == "globex");
@@ -87,7 +87,7 @@ public sealed class CdcStreamCompatFeedTests
     [Fact]
     public void Map_SameTenantUpdate_KeepsBeforeAndAfter()
     {
-        var e = CdcStreamCompatFeed.Map(Change(5, CdcOperation.Update, "acme", before: Row("a"), after: Row("b"))).Single();
+        var e = CdcStreamCompatFeed.Map(Change(5, CdcOperation.Update, before: Row("a"), after: Row("b"))).Single();
         e.Operation.ShouldBe(CdcOperation.Update);
         e.Before!["Amount"].ShouldBe("a");
     }
@@ -114,7 +114,7 @@ public sealed class CdcStreamCompatFeedTests
         var time = new FakeTimeProvider(Produced);
         var store = Substitute.For<ICdcStreamStore>();
         store.ListStreamsAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<CdcStreamDescriptor>>(streams));
-        var hub = new FakeHub(new() { [Id.Value] = [Change(1, CdcOperation.Insert, "acme", after: Row("x"))] });
+        var hub = new FakeHub(new() { [Id.Value] = [Change(1, CdcOperation.Insert, after: Row("x"))] });
         var lost = new CancellationTokenSource();
         var state = Substitute.For<IDistributedClusterStateProvider>();
         var l = Substitute.For<IDistributedLease>();
@@ -216,14 +216,14 @@ public sealed class CdcStreamCompatFeedTests
     [Fact]
     public async Task Merge_CombinesChannelAndStreamEvents_AndSurfacesResyncRequired()
     {
-        var channelEvent = new CdcEvent("evt-ch", new TableIdentifier("d", "s", "other"), CdcOperation.Insert, "acme", null, Row("c"), Produced);
+        var channelEvent = new CdcEvent("evt-ch", new TableIdentifier("d", "s", "other"), CdcOperation.Insert, null, Row("c"), Produced);
         async IAsyncEnumerable<CdcEvent> Channel([EnumeratorCancellation] CancellationToken ct)
         {
             yield return channelEvent;
             await Autheris.Tests.Common.Hang.UntilCancelledAsync(ct);
         }
 
-        var hub = new FakeHub(new() { [Id.Value] = [Change(1, CdcOperation.Insert, "acme", after: Row("x"))] });
+        var hub = new FakeHub(new() { [Id.Value] = [Change(1, CdcOperation.Insert, after: Row("x"))] });
         var seen = new List<string>();
         using var cts = new CancellationTokenSource();
         await foreach (var e in CdcStreamEventSource.MergeAsync(Channel(cts.Token), [Id], hub, 10, cts.Token))

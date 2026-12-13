@@ -28,7 +28,6 @@ using Xunit;
 public abstract class CallerAttributeTableProviderEngineTests : IAsyncLifetime
 {
     private const string Oid = "11111111-1111-1111-1111-111111111111";
-    protected static readonly TenantId TenantA = new("tenant_a");
     protected bool Available { get; set; }
 
     protected abstract DatabaseDialect Dialect { get; }
@@ -87,7 +86,7 @@ public abstract class CallerAttributeTableProviderEngineTests : IAsyncLifetime
         await cmd.ExecuteNonQueryAsync();
     }
 
-    protected async Task InsertAsync(string key, string value, string tenant)
+    protected async Task InsertAsync(string key, string value)
     {
         await using var connection = NewConnection();
         await connection.OpenAsync();
@@ -119,11 +118,11 @@ public abstract class CallerAttributeTableProviderEngineTests : IAsyncLifetime
             ["valueColumn"] = "cost_center", ["tenantColumn"] = "tenant_id"
         };
         if (Schema != null) config["schema"] = Schema;
-        return new CallerAttributeDefinition(Guid.NewGuid(), TenantA, "cost_center", CallerAttributeType.Text, CallerAttributeCardinality.List, max, 60,
+        return new CallerAttributeDefinition(Guid.NewGuid(), "cost_center", CallerAttributeType.Text, CallerAttributeCardinality.List, max, 60,
             new CallerAttributeProviderBinding("attribute-table", config), null, FilterApprovalStatus.Active);
     }
 
-    private static CallerSubject Subject(TenantId tenant) => new(tenant, CallerSubjectKind.User, null, [], "https://login.example/", "Bearer",
+    private static CallerSubject Subject() => new(CallerSubjectKind.User, null, [], "https://login.example/", "Bearer",
         System.Collections.Frozen.FrozenDictionary.ToFrozenDictionary(new Dictionary<SubjectKeyKind, string> { [SubjectKeyKind.EntraObjectId] = Oid }));
 
     private static string[] Values(CallerAttributeResult r) => Enumerable.Range(0, r.Value!.Count).Select(i => (string)r.Value[i]).Order().ToArray();
@@ -132,12 +131,12 @@ public abstract class CallerAttributeTableProviderEngineTests : IAsyncLifetime
     public async Task ST_129_12_TwoTenants_WithTheSameSubjectKey_NeverMix_AndTenantCaseIsOrdinal()
     {
         if (!Available) return;
-        await InsertAsync(Oid, "100", "tenant_a");
-        await InsertAsync(Oid, "200", "tenant_a");
-        await InsertAsync(Oid, "777", "tenant_b");
-        await InsertAsync(Oid, "888", "TENANT_A");   // differs only by case: a case-insensitive collation matches it in SQL, the ordinal check refuses it
+        await InsertAsync(Oid, "100");
+        await InsertAsync(Oid, "200");
+        await InsertAsync(Oid, "777");
+        await InsertAsync(Oid, "888");   // differs only by case: a case-insensitive collation matches it in SQL, the ordinal check refuses it
 
-        var result = await Provider().ResolveAsync(Subject(TenantA), Definition(), default);
+        var result = await Provider().ResolveAsync(Subject(), Definition(), default);
 
         result.Outcome.ShouldBe(CallerAttributeOutcome.Resolved);
         Values(result).ShouldBe(["100", "200"]);
@@ -147,10 +146,10 @@ public abstract class CallerAttributeTableProviderEngineTests : IAsyncLifetime
     public async Task ST_129_12_OverTheCap_IsOverCardinality_AndAnOtherSubjectHasNothing()
     {
         if (!Available) return;
-        for (int i = 0; i < 6; i++) await InsertAsync(Oid, $"v{i}", "tenant_a");
+        for (int i = 0; i < 6; i++) await InsertAsync(Oid, $"v{i}");
 
-        (await Provider().ResolveAsync(Subject(TenantA), Definition(max: 5), default)).Outcome.ShouldBe(CallerAttributeOutcome.OverCardinality);
-        var other = new CallerSubject(TenantA, CallerSubjectKind.User, null, [], null, "Bearer",
+        (await Provider().ResolveAsync(Subject(), Definition(max: 5), default)).Outcome.ShouldBe(CallerAttributeOutcome.OverCardinality);
+        var other = new CallerSubject(CallerSubjectKind.User, null, [], null, "Bearer",
             System.Collections.Frozen.FrozenDictionary.ToFrozenDictionary(new Dictionary<SubjectKeyKind, string> { [SubjectKeyKind.EntraObjectId] = "22222222-2222-2222-2222-222222222222" }));
         (await Provider().ResolveAsync(other, Definition(), default)).Outcome.ShouldBe(CallerAttributeOutcome.Missing);
     }
@@ -163,7 +162,7 @@ public abstract class CallerAttributeTableProviderEngineTests : IAsyncLifetime
         {
             Provider = new CallerAttributeProviderBinding("attribute-table", Definition().Provider.Config.ToDictionary(p => p.Key, p => p.Key == "table" ? "no_such_table_secret" : p.Value))
         };
-        var ex = await Should.ThrowAsync<CallerAttributeSourceException>(() => Provider().ResolveAsync(Subject(TenantA), definition, default).AsTask());
+        var ex = await Should.ThrowAsync<CallerAttributeSourceException>(() => Provider().ResolveAsync(Subject(), definition, default).AsTask());
         ex.Message.ShouldNotContain("no_such_table_secret");
     }
 }

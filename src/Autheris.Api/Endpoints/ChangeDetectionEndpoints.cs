@@ -61,7 +61,6 @@ public static class ChangeDetectionEndpoints
         }
 
         var tableId = new TableIdentifier(domain, schema, table);
-        var tenant = EndpointSecurity.GetRequestTenant(httpContext);
         var clientIp = httpContext.Connection.RemoteIpAddress?.ToString();
         var ifNoneMatch = httpContext.Request.Headers.IfNoneMatch.ToString();
 
@@ -70,7 +69,6 @@ public static class ChangeDetectionEndpoints
             var result = await changeService.CheckTableModifiedAsync(
                 tableId,
                 httpContext.User,
-                tenant,
                 string.IsNullOrWhiteSpace(ifNoneMatch) ? null : ifNoneMatch,
                 clientIp,
                 ct).ConfigureAwait(false);
@@ -136,7 +134,6 @@ public static class ChangeDetectionEndpoints
         }
 
         var tableId = new TableIdentifier(domain, schema, table);
-        var tenant = EndpointSecurity.GetRequestTenant(httpContext);
         var clientIp = httpContext.Connection.RemoteIpAddress?.ToString();
 
         IReadOnlyList<IReadOnlyDictionary<string, object?>>? knownKeys = null;
@@ -155,7 +152,6 @@ public static class ChangeDetectionEndpoints
             Table: tableId,
             Cursor: body?.Cursor,
             User: httpContext.User,
-            TenantId: tenant,
             KnownKeys: knownKeys,
             SelectColumns: body?.SelectColumns,
             ClientIp: clientIp);

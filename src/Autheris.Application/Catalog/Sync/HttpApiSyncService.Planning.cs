@@ -144,7 +144,6 @@ public sealed partial class HttpApiSyncService
         GitSyncScopeValidation.FixedTimeHexEquals(candidateHex, expectedHexLower);
 
     private static string ComputePlanHash(
-        TenantId tenant,
         string commit,
         string? normalizedRepository,
         bool allowEmpty,

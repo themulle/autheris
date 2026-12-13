@@ -54,7 +54,7 @@ public sealed class ProductDefinerRewriterTests
         ClaimsPrincipal user,
         bool plannedTableRead = true,
         IReadOnlyDictionary<TableIdentifier, TableAccessDecision>? planned = null) =>
-        rewriter.RewriteCoreAsync(sql, user, Tenant, dataSourceName: null, dmlContext: null, default,
+        rewriter.RewriteCoreAsync(sql, user, dataSourceName: null, dmlContext: null, default,
             plannedTableRead: plannedTableRead, transport: SqlTransports.WebSql, plannedTableDecisions: planned);
 
     [Fact]

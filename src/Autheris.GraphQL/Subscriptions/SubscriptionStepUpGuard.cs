@@ -63,17 +63,14 @@ internal static class SubscriptionStepUpGuard
             ticketContext.SetSuppliedTicketId(connectionTicketId);
             handedOverTicket = true;
         }
-
-        var tenant = principal.GetTenantId().Value;
         var sid = principal.GetUserSid()?.Value;
         var request = new HitLStepUpRequest(
             Surface,
             principal,
-            tenant,
             sid,
             [new HitLStepUpTableTarget(table.Value)],
             SuppliedTicketId: ticketContext?.SuppliedTicketId,
-            CanonicalPayload: JsonSerializer.Serialize(new { table = topic, tenantId = tenant }),
+            CanonicalPayload: JsonSerializer.Serialize(new { table = topic}),
             ThrowOnDeny: true);
 
         try
@@ -112,11 +109,10 @@ internal static class SubscriptionStepUpGuard
     /// </summary>
     internal sealed class AllTablesStepUpFilter(IHitLStepUpEnforcer? enforcer, ILogger? logger)
     {
-        public ValueTask<bool> IsBlockedAsync(CdcEvent cdcEvent, string? callerTenant, CancellationToken ct) =>
+        public ValueTask<bool> IsBlockedAsync(CdcEvent cdcEvent, CancellationToken ct) =>
             HitLStepUpStreamFilter.IsBlockedAsync(
                 enforcer,
                 cdcEvent.Table,
-                string.IsNullOrWhiteSpace(cdcEvent.TenantId) ? callerTenant : cdcEvent.TenantId,
                 logger,
                 ct);
     }

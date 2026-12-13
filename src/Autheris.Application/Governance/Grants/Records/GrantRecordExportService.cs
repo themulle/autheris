@@ -19,22 +19,20 @@ using Autheris.Domain.Tenancy;
 /// </summary>
 public interface IGrantRecordExportService
 {
-    Task<GrantRecordExportBundle?> ExportForGrantAsync(TenantId tenantId, Guid grantId, CancellationToken ct = default);
-    Task<GrantChainVerificationResult?> VerifyAsync(TenantId tenantId, GrantRecordVerifyRequest request, CancellationToken ct = default);
-    Task<GrantRecord?> GetRecordBySeqAsync(TenantId tenantId, long seq, CancellationToken ct = default) => Task.FromResult<GrantRecord?>(null);
+    Task<GrantRecordExportBundle?> ExportForGrantAsync(Guid grantId, CancellationToken ct = default);
+    Task<GrantChainVerificationResult?> VerifyAsync(GrantRecordVerifyRequest request, CancellationToken ct = default);
+    Task<GrantRecord?> GetRecordBySeqAsync(long seq, CancellationToken ct = default) => Task.FromResult<GrantRecord?>(null);
     Task<GrantProofEvaluationResult> EvaluateProofAsync(
-        TenantId tenantId,
         string? granteeRef = null,
         string? tableRef = null,
         string? scopeHash = null,
         DateTimeOffset? atTime = null,
-        CancellationToken ct = default) => Task.FromResult(new GrantProofEvaluationResult(false, tenantId.Value, null, null, 0, "Not implemented.", Array.Empty<GrantRecord>()));
+        CancellationToken ct = default) => Task.FromResult(new GrantProofEvaluationResult(false, null, null, 0, "Not implemented.", Array.Empty<GrantRecord>()));
     IReadOnlyList<GrantPublicKeyJwk> GetPublicKeys() => Array.Empty<GrantPublicKeyJwk>();
 }
 
 public sealed record GrantProofEvaluationResult(
     bool Verified,
-    string TenantId,
     long? HeadSeq,
     string? HeadHash,
     int CheckedCount,
@@ -53,7 +51,6 @@ public sealed record GrantRecordAuditEntry(
     string DetailsJson);
 
 public sealed record GrantRecordExportBundle(
-    string TenantId,
     Guid GrantId,
     bool ChainVerified,
     GrantChainVerificationResult Verification,
@@ -80,20 +77,20 @@ public sealed class GrantRecordExportService(
     private readonly IGrantChainVerifier _chainVerifier = chainVerifier ?? throw new ArgumentNullException(nameof(chainVerifier));
     private readonly IAuditLogRepository _auditRepository = auditRepository ?? throw new ArgumentNullException(nameof(auditRepository));
 
-    public async Task<GrantRecordExportBundle?> ExportForGrantAsync(TenantId tenantId, Guid grantId, CancellationToken ct = default)
+    public async Task<GrantRecordExportBundle?> ExportForGrantAsync(Guid grantId, CancellationToken ct = default)
     {
         if (grantId == Guid.Empty)
         {
             return null;
         }
 
-        var records = await _store.ReadConsentChainAsync(tenantId.Value, grantId, ct).ConfigureAwait(false);
+        var records = await _store.ReadConsentChainAsync(grantId, ct).ConfigureAwait(false);
         if (records.Count == 0)
         {
             return null;
         }
 
-        var verification = VerifySubsetRecords(records, tenantId.Value, grantId);
+        var verification = VerifySubsetRecords(records, grantId);
         var keyIds = records
             .Select(r => r.KeyId)
             .Where(k => !string.IsNullOrWhiteSpace(k))
@@ -101,7 +98,7 @@ public sealed class GrantRecordExportService(
             .ToArray();
 
         var auditEntries = await _auditRepository
-            .QueryAuditLogsAsync(limit: 1000, tenantId: tenantId, ct: ct)
+            .QueryAuditLogsAsync(limit: 1000, ct: ct)
             .ConfigureAwait(false);
 
         var correlated = auditEntries
@@ -119,7 +116,6 @@ public sealed class GrantRecordExportService(
             .ToArray();
 
         return new GrantRecordExportBundle(
-            tenantId.Value,
             grantId,
             verification.IsValid,
             verification,
@@ -128,15 +124,15 @@ public sealed class GrantRecordExportService(
             correlated);
     }
 
-    public async Task<GrantChainVerificationResult?> VerifyAsync(TenantId tenantId, GrantRecordVerifyRequest request, CancellationToken ct = default)
+    public async Task<GrantChainVerificationResult?> VerifyAsync(GrantRecordVerifyRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
 
         if (request.Records is { Count: > 0 } submitted)
         {
             return request.GrantId is Guid targetGrantId
-                ? VerifySubsetRecords(submitted, tenantId.Value, targetGrantId)
-                : VerifyFullTenantBundle(submitted, tenantId.Value);
+                ? VerifySubsetRecords(submitted, targetGrantId)
+                : VerifyFullTenantBundle(submitted);
         }
 
         if (request.GrantId is Guid storedGrantId)
@@ -146,13 +142,13 @@ public sealed class GrantRecordExportService(
                 return null;
             }
 
-            var stored = await _store.ReadConsentChainAsync(tenantId.Value, storedGrantId, ct).ConfigureAwait(false);
+            var stored = await _store.ReadConsentChainAsync(storedGrantId, ct).ConfigureAwait(false);
             if (stored.Count == 0)
             {
                 return null;
             }
 
-            return VerifySubsetRecords(stored, tenantId.Value, storedGrantId);
+            return VerifySubsetRecords(stored, storedGrantId);
         }
 
         if (request.FromSeq.HasValue || request.ToSeq.HasValue)
@@ -163,7 +159,7 @@ public sealed class GrantRecordExportService(
                 return new GrantChainVerificationResult(false, 0, 0, GrantRecordChain.GenesisHash, fromSeq, "Invalid sequence range: toSeq must be greater than or equal to fromSeq.");
             }
 
-            var slice = await _store.ReadRangeAsync(tenantId.Value, fromSeq, request.ToSeq, ct).ConfigureAwait(false);
+            var slice = await _store.ReadRangeAsync(fromSeq, request.ToSeq, ct).ConfigureAwait(false);
             if (slice.Count == 0)
             {
                 return null;
@@ -172,7 +168,7 @@ public sealed class GrantRecordExportService(
             var anchorPrevHash = GrantRecordChain.GenesisHash;
             if (fromSeq > 1)
             {
-                var predecessor = await _store.ReadBySeqAsync(tenantId.Value, fromSeq - 1, ct).ConfigureAwait(false);
+                var predecessor = await _store.ReadBySeqAsync(fromSeq - 1, ct).ConfigureAwait(false);
                 if (predecessor is null)
                 {
                     return new GrantChainVerificationResult(false, 0, fromSeq - 1, GrantRecordChain.GenesisHash, fromSeq, "Missing predecessor grant record for range anchor.");
@@ -184,23 +180,22 @@ public sealed class GrantRecordExportService(
             return VerifyContiguousRange(slice, fromSeq, anchorPrevHash);
         }
 
-        return await _chainVerifier.VerifyTenantChainAsync(tenantId.Value, ct).ConfigureAwait(false);
+        return await _chainVerifier.VerifyTenantChainAsync(ct).ConfigureAwait(false);
     }
 
-    public Task<GrantRecord?> GetRecordBySeqAsync(TenantId tenantId, long seq, CancellationToken ct = default) =>
-        seq <= 0 ? Task.FromResult<GrantRecord?>(null) : _store.ReadBySeqAsync(tenantId.Value, seq, ct);
+    public Task<GrantRecord?> GetRecordBySeqAsync(long seq, CancellationToken ct = default) =>
+        seq <= 0 ? Task.FromResult<GrantRecord?>(null) : _store.ReadBySeqAsync(seq, ct);
 
     public IReadOnlyList<GrantPublicKeyJwk> GetPublicKeys() => _signer.GetPublicKeys();
 
     public async Task<GrantProofEvaluationResult> EvaluateProofAsync(
-        TenantId tenantId,
         string? granteeRef = null,
         string? tableRef = null,
         string? scopeHash = null,
         DateTimeOffset? atTime = null,
         CancellationToken ct = default)
     {
-        var chain = await _store.ReadTenantChainAsync(tenantId.Value, ct).ConfigureAwait(false);
+        var chain = await _store.ReadTenantChainAsync(ct).ConfigureAwait(false);
         var verification = GrantRecordChain.VerifyOrderedRecords(chain, _signer);
 
         var latestPerConsent = new Dictionary<Guid, GrantRecord>();
@@ -247,7 +242,7 @@ public sealed class GrantRecordExportService(
         var head = chain.Count > 0 ? chain[^1] : null;
         if (!verification.IsValid)
         {
-            return new GrantProofEvaluationResult(false, tenantId.Value, verification.LastSeq, verification.LastHash, matchingRecords.Count, verification.FailureReason, matchingRecords);
+            return new GrantProofEvaluationResult(false, verification.LastSeq, verification.LastHash, matchingRecords.Count, verification.FailureReason, matchingRecords);
         }
 
         var activeMatches = matchingRecords.Where(r =>
@@ -258,12 +253,11 @@ public sealed class GrantRecordExportService(
         if (string.IsNullOrWhiteSpace(granteeRef) && string.IsNullOrWhiteSpace(tableRef) && string.IsNullOrWhiteSpace(scopeHash) && !atTime.HasValue)
         {
             verified = verification.IsValid;
-            return new GrantProofEvaluationResult(verified, tenantId.Value, head?.Seq ?? 0, head?.RecordHash ?? GrantRecordChain.GenesisHash, chain.Count, null, chain);
+            return new GrantProofEvaluationResult(verified, head?.Seq ?? 0, head?.RecordHash ?? GrantRecordChain.GenesisHash, chain.Count, null, chain);
         }
 
         return new GrantProofEvaluationResult(
             verified,
-            tenantId.Value,
             head?.Seq ?? 0,
             head?.RecordHash ?? GrantRecordChain.GenesisHash,
             activeMatches.Count,
@@ -297,7 +291,7 @@ public sealed class GrantRecordExportService(
         return new GrantChainVerificationResult(true, verifiedCount, expectedSeq - 1, expectedPrev);
     }
 
-    private GrantChainVerificationResult VerifyFullTenantBundle(IReadOnlyList<GrantRecord> records, string expectedTenantId)
+    private GrantChainVerificationResult VerifyFullTenantBundle(IReadOnlyList<GrantRecord> records)
     {
         foreach (var r in records)
         {
@@ -310,7 +304,7 @@ public sealed class GrantRecordExportService(
         return GrantRecordChain.VerifyOrderedRecords(records, _signer);
     }
 
-    private GrantChainVerificationResult VerifySubsetRecords(IReadOnlyList<GrantRecord> records, string expectedTenantId, Guid expectedGrantId)
+    private GrantChainVerificationResult VerifySubsetRecords(IReadOnlyList<GrantRecord> records, Guid expectedGrantId)
     {
         long? prevSeq = null;
         string? prevHash = null;

@@ -84,7 +84,6 @@ public class DmlCompileTests
 
     private CompileRequest Request(
         TargetSqlDialect dialect,
-        string tenant = "acme",
         StatementPermissions statements = StatementPermissions.Insert | StatementPermissions.Update | StatementPermissions.Delete | StatementPermissions.Merge,
         DmlGuardOptions? dml = null) => new()
     {
@@ -102,8 +101,8 @@ public class DmlCompileTests
         }
     };
 
-    private CompiledSql Compile(TargetSqlDialect dialect, string sql, string tenant = "acme", DmlGuardOptions? dml = null) =>
-        _engine.Compile(sql.AsMemory(), Request(dialect, tenant, dml: dml).WithTestWritePermit(sql), CancellationToken.None);
+    private CompiledSql Compile(TargetSqlDialect dialect, string sql, DmlGuardOptions? dml = null) =>
+        _engine.Compile(sql.AsMemory(), Request(dialect, dml: dml).WithTestWritePermit(sql), CancellationToken.None);
 
     private void Rejected(TargetSqlDialect dialect, string sql, DmlGuardOptions? dml = null) =>
         Assert.ThrowsAny<Exception>(() => Compile(dialect, sql, dml: dml));
@@ -1077,8 +1076,8 @@ public class DmlCompileTests
     [MemberData(nameof(DialectData))]
     public void DmlTemplates_AreValueFree_AndRebindTheTenantOnAHit(TargetSqlDialect dialect)
     {
-        var first = Compile(dialect, "DELETE FROM orders WHERE id = 7", "tenant-one");
-        var second = Compile(dialect, "DELETE FROM orders WHERE id = 7", "tenant-two");
+        var first = Compile(dialect, "DELETE FROM orders WHERE id = 7");
+        var second = Compile(dialect, "DELETE FROM orders WHERE id = 7");
         Assert.Equal(first.Sql, second.Sql);
         Assert.Contains(second.Parameters, p => p.Origin == ParameterOrigin.Tenant && Equals(p.Value, "tenant-two"));
         Assert.DoesNotContain(second.Parameters, p => Equals(p.Value, "tenant-one"));
@@ -1122,7 +1121,7 @@ public class DmlCompileTests
     [MemberData(nameof(DialectData))]
     public void ErrorMessages_NeverEchoTheTenantValue(TargetSqlDialect dialect)
     {
-        var ex = Assert.ThrowsAny<SecurityException>(() => Compile(dialect, "INSERT INTO orders (id, tenantid) VALUES (1, 'victim-tenant')", "caller-tenant"));
+        var ex = Assert.ThrowsAny<SecurityException>(() => Compile(dialect, "INSERT INTO orders (id, tenantid) VALUES (1, 'victim-tenant')"));
         Assert.DoesNotContain("victim-tenant", ex.Message);
         Assert.DoesNotContain("caller-tenant", ex.Message);
     }

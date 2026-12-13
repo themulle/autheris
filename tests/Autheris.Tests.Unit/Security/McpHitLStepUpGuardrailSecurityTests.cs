@@ -69,11 +69,11 @@ public sealed class McpHitLStepUpGuardrailSecurityTests
         }
         public Task RecordAuditEventAsync(AuditLogEntry entry, DbTransaction existingTx, CancellationToken ct = default)
             => RecordAuditEventAsync(entry, ct);
-        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, TenantId? tenantId = null, CancellationToken ct = default)
+        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
         public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(
             string? targetTable = null, Sid? actorSid = null, DateTimeOffset? since = null,
-            int limit = 1000, TenantId? tenantId = null, CancellationToken ct = default)
+            int limit = 1000, CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
         public Task<bool> VerifyAuditHashChainAsync(CancellationToken ct = default) => Task.FromResult(true);
     }
@@ -97,7 +97,7 @@ public sealed class McpHitLStepUpGuardrailSecurityTests
 
     private sealed class StaticProtectionProvider(TableIdentifier tableId, ProtectionClass protectionClass) : IProtectionSnapshotProvider
     {
-        public ValueTask<EffectiveProtection> GetAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default)
+        public ValueTask<EffectiveProtection> GetAsync(TableIdentifier table, CancellationToken ct = default)
         {
             var effective = new EffectiveProtection(
                 default,
@@ -176,10 +176,10 @@ public sealed class McpHitLStepUpGuardrailSecurityTests
         return (guardrail, hitlService, executor, auditRepo, clock);
     }
 
-    private static McpSessionContext RequesterSession(string sid = "S-1-5-21-REQUESTER", string tenant = "tenant-1")
+    private static McpSessionContext RequesterSession(string sid = "S-1-5-21-REQUESTER")
     {
         var now = new DateTimeOffset(2026, 6, 1, 15, 0, 0, TimeSpan.Zero);
-        return new McpSessionContext("sess-hitl-1", "sp-agent", tenant, now, now, UserSid: sid);
+        return new McpSessionContext("sess-hitl-1", "sp-agent", now, now, UserSid: sid);
     }
 
     [Fact]
@@ -200,7 +200,7 @@ public sealed class McpHitLStepUpGuardrailSecurityTests
         ticketId.ShouldNotBeNullOrWhiteSpace();
         error.GetProperty("challengeId").GetString().ShouldBe(ticketId);
 
-        var pending = hitl.GetPendingTickets("tenant-1");
+        var pending = hitl.GetPendingTickets();
         pending.Count.ShouldBe(1);
         pending[0].ApprovalId.ShouldBe(ticketId);
         pending[0].RequesterSid.ShouldBe("S-1-5-21-REQUESTER");
@@ -213,7 +213,7 @@ public sealed class McpHitLStepUpGuardrailSecurityTests
         executor.CallCount.ShouldBe(0);
         McpErrorEnvelopeAssert.Code(secondUnapproved).ShouldBe(McpErrorCodes.StepUpRequired);
         McpErrorEnvelopeAssert.Error(secondUnapproved.ContentJson).GetProperty("ticketId").GetString().ShouldBe(ticketId);
-        hitl.GetPendingTickets("tenant-1").Count.ShouldBe(1);
+        hitl.GetPendingTickets().Count.ShouldBe(1);
     }
 
     [Fact]
@@ -231,7 +231,7 @@ public sealed class McpHitLStepUpGuardrailSecurityTests
         // Self-approval fails Four-Eyes check.
         var selfApprove = await hitl.ApproveStepUpRequestAsync(
             ticketId,
-            new HitLApproverContext("S-1-5-21-REQUESTER", ["S-1-5-21-REQUESTER"], "tenant-1"));
+            new HitLApproverContext("S-1-5-21-REQUESTER", ["S-1-5-21-REQUESTER"]));
         selfApprove.IsApproved.ShouldBeFalse();
 
         var afterSelfApprove = await guardrail.ExecuteToolWithGuardrailAsync(
@@ -241,7 +241,7 @@ public sealed class McpHitLStepUpGuardrailSecurityTests
         McpErrorEnvelopeAssert.Code(afterSelfApprove).ShouldBe(McpErrorCodes.StepUpRequired);
 
         // Approval by a different principal unlocks execution. Passing approvalTicketId inside ArgumentsJson strips it cleanly.
-        var approver = new HitLApproverContext("S-1-5-21-APPROVER", ["S-1-5-21-APPROVER"], "tenant-1");
+        var approver = new HitLApproverContext("S-1-5-21-APPROVER", ["S-1-5-21-APPROVER"]);
         var approved = await hitl.ApproveStepUpRequestAsync(ticketId, approver);
         approved.IsApproved.ShouldBeTrue();
 
@@ -277,7 +277,7 @@ public sealed class McpHitLStepUpGuardrailSecurityTests
 
         var approved = await hitl.ApproveStepUpRequestAsync(
             ticketId,
-            new HitLApproverContext("S-1-5-21-APPROVER", ["S-1-5-21-APPROVER"], "tenant-1"));
+            new HitLApproverContext("S-1-5-21-APPROVER", ["S-1-5-21-APPROVER"]));
         approved.IsApproved.ShouldBeTrue();
 
         // Changing arguments after approval must be rejected even with the valid ticketId.
@@ -303,7 +303,7 @@ public sealed class McpHitLStepUpGuardrailSecurityTests
 
         var lateApprove = await hitl.ApproveStepUpRequestAsync(
             ticketId2,
-            new HitLApproverContext("S-1-5-21-APPROVER", ["S-1-5-21-APPROVER"], "tenant-1"));
+            new HitLApproverContext("S-1-5-21-APPROVER", ["S-1-5-21-APPROVER"]));
         lateApprove.IsApproved.ShouldBeFalse();
         lateApprove.Ticket.Status.ShouldBe(HitLApprovalStatus.Expired);
     }
@@ -320,7 +320,7 @@ public sealed class McpHitLStepUpGuardrailSecurityTests
 
         result.IsSuccess.ShouldBeTrue();
         executor.CallCount.ShouldBe(1);
-        hitl.GetPendingTickets("tenant-1").Count.ShouldBe(0);
+        hitl.GetPendingTickets().Count.ShouldBe(0);
     }
 
     [Fact]

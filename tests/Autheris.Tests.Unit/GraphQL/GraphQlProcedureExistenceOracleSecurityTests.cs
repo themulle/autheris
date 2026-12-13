@@ -195,10 +195,9 @@ public sealed class GraphQlProcedureExistenceOracleSecurityTests
             string name,
             IReadOnlyDictionary<string, object?>? rawInputs,
             ClaimsPrincipal user,
-            TenantId tenantId,
             CancellationToken ct = default)
         {
-            if (!registry.TryGet(tenantId, name, out _) || !user.HasClaim("proc_access", name))
+            if (!registry.TryGet(name, out _) || !user.HasClaim("proc_access", name))
             {
                 throw new KeyNotFoundException(GovernedProcedureExecutionService.NotFoundMessage);
             }
@@ -211,7 +210,7 @@ public sealed class GraphQlProcedureExistenceOracleSecurityTests
             return Task.FromResult(new GovernedProcedureResult(["department"], [], 0, false, 0));
         }
 
-        public Task<bool> IsVisibleAsync(RegisteredProcedure procedure, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) =>
+        public Task<bool> IsVisibleAsync(RegisteredProcedure procedure, ClaimsPrincipal user, CancellationToken ct = default) =>
             Task.FromResult(procedure.State == ProcedureState.Active && user.HasClaim("proc_access", procedure.Definition.Name));
     }
 }

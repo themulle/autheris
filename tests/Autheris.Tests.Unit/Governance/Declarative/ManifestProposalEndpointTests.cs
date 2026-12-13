@@ -22,7 +22,6 @@ namespace Autheris.Tests.Unit.Governance.Declarative;
 [Trait("Category", "Security")]
 public sealed class ManifestProposalEndpointTests
 {
-    private const string Tenant = "tenant-a";
     private static readonly DateTimeOffset ValidUntil = new(DateTimeOffset.UtcNow.AddDays(30).UtcDateTime.Date, TimeSpan.Zero);
 
     private static readonly string Body =
@@ -54,7 +53,7 @@ public sealed class ManifestProposalEndpointTests
         context.Request.ContentType = "application/json";
         context.Response.Body = new MemoryStream();
         context.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId(Tenant);
-        context.Items[SecurityPrincipalContext.ItemKey] = SecurityPrincipalContext.FromPrincipal(principal, overrideTenant: new TenantId(Tenant));
+        context.Items[SecurityPrincipalContext.ItemKey] = SecurityPrincipalContext.FromPrincipal(principal);
         return context;
     }
 

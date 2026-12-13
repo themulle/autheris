@@ -53,7 +53,6 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
     private readonly ITableMetadataRepository _metadataRepo;
     private readonly ISemanticCatalogService? _semanticCatalog;
     private readonly Autheris.Application.Analytics.ISemanticMetricQueryService? _metricQueryService;
-    private readonly TenantId? _catalogOwner;
     private readonly GatewayOptions? _gatewayOptions;
     private readonly Autheris.Application.Procedures.Interfaces.IProcedureCatalog? _procedureCatalog;
     private readonly Autheris.Application.Procedures.Interfaces.IProcedureExecutionService? _procedureExecutionService;
@@ -118,7 +117,6 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
         _productRepository = productRepository;
         _containerCatalog = containerCatalog;
         _scopeGuard = scopeGuard ?? Autheris.Application.Common.Quota.NullScopeQueryExecutionGuard.Instance;
-        _catalogOwner = TenantResolver.EffectiveDefaultOf(gatewayOptions?.Value.Tenancy);
         _gatewayOptions = gatewayOptions?.Value;
         _sqlExecutionService = sqlExecutionService ?? throw new ArgumentNullException(nameof(sqlExecutionService));
         _dataQueryService = dataQueryService ?? throw new ArgumentNullException(nameof(dataQueryService));
@@ -281,7 +279,7 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
         catch (TimeoutException)
         {
             return CreateMcpError(
-                sessionContext.TenantId, tool.Name, "QUERY_TIMEOUT",
+tool.Name, "QUERY_TIMEOUT",
                 "The query exceeded the maximum allowed execution duration.");
         }
         catch (TransportNotAllowedException ex) when (ex.SourceNotUsable)
@@ -294,7 +292,7 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
         catch (TransportNotAllowedException)
         {
             return CreateMcpError(
-                sessionContext.TenantId, tool.Name, TransportNotAllowedException.Code,
+tool.Name, TransportNotAllowedException.Code,
                 "Access to the data source is not allowed over this transport.");
         }
     }
@@ -311,12 +309,10 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
         using var argsDoc = JsonDocument.Parse(string.IsNullOrWhiteSpace(argumentsJson) ? "{}" : argumentsJson);
         var root = argsDoc.RootElement;
         var userPrincipal = BuildUserPrincipal(sessionContext);
-        var tenantId = new TenantId(sessionContext.TenantId);
         var roles = sessionContext.Roles ?? [];
         bool isGovAdmin = Autheris.Application.Security.GatewayRoleEvaluator.HasTenantBoundRole(
             McpProtocolHandler.BuildPrincipalFromSession(sessionContext, _timeProvider),
-            nameof(GatewayRole.GovernanceAdmin),
-            tenantId.Value);
+            nameof(GatewayRole.GovernanceAdmin));
         bool isClusterAdmin = roles.Any(Autheris.Domain.Security.ClusterAdminPolicy.IsClusterAdminRole);
         var groupsFresh = !string.IsNullOrWhiteSpace(sessionContext.UserSid)
             && !sessionContext.GroupsDegraded
@@ -327,20 +323,18 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
                 // SR-M-08: an app-only session (no user SID) carries no group SIDs, and stale/degraded group snapshots carry none.
                 GroupSids: groupsFresh ? (sessionContext.GroupSids ?? []).Select(g => new Sid(g)).ToArray() : [],
                 Roles: roles,
-                Tenant: tenantId,
-                IsGovernanceAdmin: isGovAdmin,
-                IsClusterAdmin: isClusterAdmin),
+                IsGovernanceAdmin: isGovAdmin),
             sessionContext.SessionId);
         requestContext = requestContext with { User = userPrincipal };
 
         if (string.Equals(tool.Name, McpDatasetTools.QuerySql, StringComparison.OrdinalIgnoreCase))
         {
-            return await ExecuteQuerySqlAsync(tool, root, sessionContext, userPrincipal, tenantId, ct).ConfigureAwait(false);
+            return await ExecuteQuerySqlAsync(tool, root, sessionContext, userPrincipal, ct).ConfigureAwait(false);
         }
 
         if (string.Equals(tool.Name, McpDatasetTools.QueryDataset, StringComparison.OrdinalIgnoreCase))
         {
-            if (!TryReadQueryDatasetRequest(root, sessionContext.TenantId, tool.Name, out var datasetRequest, out var argErrorJson))
+            if (!TryReadQueryDatasetRequest(root, tool.Name, out var datasetRequest, out var argErrorJson))
             {
                 return argErrorJson!;
             }
@@ -383,7 +377,7 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
 
             if (!TryReadAccessFilter(root, out var accessFilter))
             {
-                return CreateMcpError(sessionContext.TenantId, tool.Name, InvalidParamsCode, CatalogAccessStatus.InvalidFilterMessage);
+                return CreateMcpError(tool.Name, InvalidParamsCode, CatalogAccessStatus.InvalidFilterMessage);
             }
 
             // A tag narrows the already authorized hits: the search is widened to the documented maximum, then cut back to the requested limit.
@@ -401,7 +395,7 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
             catch (GatewayInvalidQueryException)
             {
                 // Fixed text (e.g. CATALOG_SEARCH_QUERY_TOO_LONG): the query is never echoed.
-                return CreateMcpError(sessionContext.TenantId, tool.Name, InvalidParamsCode, InvalidSearchQueryMessage);
+                return CreateMcpError(tool.Name, InvalidParamsCode, InvalidSearchQueryMessage);
             }
 
             var requestedMode = string.IsNullOrWhiteSpace(modeStr) ? "hybrid" : modeStr.Trim().ToLowerInvariant();
@@ -462,18 +456,18 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
             // describe_dataset names a dataset by id only in the compact shape: graphQlField and sqlName select the full description.
             if (root.TryGetProperty("graphQlField", out _) || root.TryGetProperty("sqlName", out _))
             {
-                return CreateMcpError(sessionContext.TenantId, tool.Name, InvalidParamsCode, "The compact format names datasets by 'dataset' or 'datasets'.");
+                return CreateMcpError(tool.Name, InvalidParamsCode, "The compact format names datasets by 'dataset' or 'datasets'.");
             }
 
             // Same parser as the guardrail's ABAC targets (McpDatasetTools.TableSchemaTargets): only the tables that were checked are read.
             if (!McpDatasetTools.TryGetTableSchemaDatasets(argumentsJson, out var requestedTables))
             {
-                return CreateMcpError(sessionContext.TenantId, tool.Name, InvalidParamsCode, "Invalid argument 'dataset' or 'datasets'.");
+                return CreateMcpError(tool.Name, InvalidParamsCode, "Invalid argument 'dataset' or 'datasets'.");
             }
 
             if (requestedTables.Count == 0)
             {
-                return CreateMcpError(sessionContext.TenantId, tool.Name, InvalidParamsCode, "Missing required argument 'dataset' or 'datasets'.");
+                return CreateMcpError(tool.Name, InvalidParamsCode, "Missing required argument 'dataset' or 'datasets'.");
             }
 
             // Relations are returned unless an include list leaves them out, as the input schema documents.
@@ -536,11 +530,10 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
         if (string.Equals(tool.Name, McpDatasetTools.ListDatasources, StringComparison.OrdinalIgnoreCase))
         {
             // Data sources disclose endpoint URLs and authentication state: administrator view only (canonical caller class).
-            var datasourceScope = CallerScopeResolver.Resolve(userPrincipal, _catalogOwner);
+            var datasourceScope = CallerScopeResolver.Resolve(userPrincipal);
             if (!CallerScopeResolver.IsAdminView(datasourceScope))
             {
                 return CreateMcpError(
-                    sessionContext.TenantId,
                     tool.Name,
                     ForbiddenCode,
                     CallerScopeResolver.DatasourceListingDenial(userPrincipal, datasourceScope));
@@ -559,7 +552,7 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
 
         if (string.Equals(tool.Name, McpDatasetTools.ListContainers, StringComparison.OrdinalIgnoreCase))
         {
-            return await McpContainerCatalog.ListAsync(_containerCatalog, tenantId, userPrincipal, root, ct).ConfigureAwait(false);
+            return await McpContainerCatalog.ListAsync(_containerCatalog, userPrincipal, root, ct).ConfigureAwait(false);
         }
 
         if (string.Equals(tool.Name, McpDatasetTools.GetDataLineage, StringComparison.OrdinalIgnoreCase))
@@ -567,7 +560,7 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
             var dataset = root.TryGetProperty("dataset", out var dsProp) ? dsProp.GetString() : null;
             if (string.IsNullOrWhiteSpace(dataset))
             {
-                return CreateMcpError(sessionContext.TenantId, tool.Name, InvalidParamsCode, "Missing required argument 'dataset'.");
+                return CreateMcpError(tool.Name, InvalidParamsCode, "Missing required argument 'dataset'.");
             }
 
             // Shared with the REST dataset detail (include=lineage): unknown, foreign and hidden nodes get one indistinguishable answer, and upstream
@@ -579,7 +572,6 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
                 _lineageGraphStore,
                 async (id, token) => await _catalogDiscoveryService.GetDatasetDetailAsync(id, requestContext, token).ConfigureAwait(false) != null,
                 dataset,
-                sessionContext.TenantId,
                 isClusterAdmin,
                 LineageReadLimits.For(requestedDepth),
                 ct).ConfigureAwait(false);
@@ -639,7 +631,7 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
             return await McpSemanticTools.ExecuteListMetricsAsync(
                 _semanticCatalog ?? new Autheris.Application.Catalog.Semantic.InMemorySemanticCatalog(),
                 userPrincipal,
-                new Autheris.Application.Catalog.Semantic.SemanticTenancy(_catalogOwner),
+                new Autheris.Application.Catalog.Semantic.SemanticTenancy(),
                 argumentsJson,
                 DiscoverableFor(userPrincipal),
                 ct).ConfigureAwait(false);
@@ -650,7 +642,7 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
             return await McpSemanticTools.ExecuteDescribeMetricAsync(
                 _semanticCatalog ?? new Autheris.Application.Catalog.Semantic.InMemorySemanticCatalog(),
                 userPrincipal,
-                new Autheris.Application.Catalog.Semantic.SemanticTenancy(_catalogOwner),
+                new Autheris.Application.Catalog.Semantic.SemanticTenancy(),
                 argumentsJson,
                 DiscoverableFor(userPrincipal),
                 ct).ConfigureAwait(false);
@@ -669,7 +661,7 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
 
         if (string.Equals(tool.Name, McpDatasetTools.CallProcedure, StringComparison.OrdinalIgnoreCase))
         {
-            return await ExecuteCallProcedureAsync(root, userPrincipal, sessionContext, tenantId, ct).ConfigureAwait(false);
+            return await ExecuteCallProcedureAsync(root, userPrincipal, sessionContext, ct).ConfigureAwait(false);
         }
 
         if (string.Equals(tool.Name, McpDatasetTools.AnalyzeQuery, StringComparison.OrdinalIgnoreCase))
@@ -679,12 +671,12 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
 
         if (McpDatasetTools.IsQueryJobTool(tool.Name))
         {
-            return await ExecuteQueryJobToolAsync(tool.Name, root, userPrincipal, tenantId, ct).ConfigureAwait(false);
+            return await ExecuteQueryJobToolAsync(tool.Name, root, userPrincipal, ct).ConfigureAwait(false);
         }
 
         if (string.Equals(tool.Name, McpDatasetTools.GetChanges, StringComparison.OrdinalIgnoreCase))
         {
-            return await ExecuteGetChangesAsync(root, userPrincipal, tenantId, sessionContext.ClientIp, ct).ConfigureAwait(false);
+            return await ExecuteGetChangesAsync(root, userPrincipal, sessionContext.ClientIp, ct).ConfigureAwait(false);
         }
 
         throw new NotSupportedException($"Tool '{tool.Name}' is not supported by McpToolExecutionHandler.");
@@ -694,14 +686,13 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
         JsonElement root,
         ClaimsPrincipal userPrincipal,
         McpSessionContext sessionContext,
-        TenantId tenantId,
         CancellationToken ct)
     {
         // without the procedure services (kill switch off) the tool is answered like an unknown one, before any
         // argument is looked at; never NOT_AVAILABLE, which would reveal the feature.
         if (_procedureCatalog == null || _procedureExecutionService == null)
         {
-            return CreateMcpError(sessionContext.TenantId, McpDatasetTools.CallProcedure, McpErrorCodes.ToolNotAvailable,
+            return CreateMcpError(McpDatasetTools.CallProcedure, McpErrorCodes.ToolNotAvailable,
                 McpErrorCodes.FixedMessage(McpErrorCodes.ToolNotAvailable));
         }
 
@@ -709,7 +700,7 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
         var procName = McpDatasetTools.ProcedureNameArgument(root.GetRawText());
         if (procName == null)
         {
-            return CreateMcpError(sessionContext.TenantId, McpDatasetTools.CallProcedure, "INVALID_PARAMS", "Missing required argument 'procedure_name'.");
+            return CreateMcpError(McpDatasetTools.CallProcedure, "INVALID_PARAMS", "Missing required argument 'procedure_name'.");
         }
 
         var rawInputs = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
@@ -740,16 +731,16 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
 
         bool isReadOnlyCaller = userPrincipal.IsReadOnly() || sessionContext.IsReadOnly;
         // Unknown and invisible procedures both fall through to the executor, which answers and audits them alike.
-        var reg = await _procedureCatalog.FindVisibleAsync(procName, userPrincipal, tenantId, ct).ConfigureAwait(false);
+        var reg = await _procedureCatalog.FindVisibleAsync(procName, userPrincipal, ct).ConfigureAwait(false);
         if (reg != null && isReadOnlyCaller && reg.Definition.Mode != ProcedureMode.Read)
         {
-            return CreateMcpError(sessionContext.TenantId, McpDatasetTools.CallProcedure, "FORBIDDEN", "This token only permits read access; write procedures are rejected.");
+            return CreateMcpError(McpDatasetTools.CallProcedure, "FORBIDDEN", "This token only permits read access; write procedures are rejected.");
         }
 
         try
         {
             using var callScope = Autheris.Application.Procedures.Interfaces.ProcedureCallScope.Enter(Autheris.Application.Procedures.Interfaces.ProcedureCallTransport.Mcp);
-            var result = await _procedureExecutionService.ExecuteAsync(procName, rawInputs, userPrincipal, tenantId, ct).ConfigureAwait(false);
+            var result = await _procedureExecutionService.ExecuteAsync(procName, rawInputs, userPrincipal, ct).ConfigureAwait(false);
 
             McpResultMasking.Report(result.HasMaskedValues && result.Rows.Count > 0);
             var rows = result.Rows;
@@ -778,7 +769,7 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
         }
         catch (Autheris.Application.Procedures.Interfaces.ProcedureUnavailableException)
         {
-            return CreateMcpError(sessionContext.TenantId, McpDatasetTools.CallProcedure, "NOT_AVAILABLE", "Procedure endpoint is currently unavailable.");
+            return CreateMcpError(McpDatasetTools.CallProcedure, "NOT_AVAILABLE", "Procedure endpoint is currently unavailable.");
         }
         catch (HitLStepUpRequiredException ex)
         {
@@ -791,7 +782,7 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
         }
         catch (Exception ex) when (ex is not OperationCanceledException and not TransportNotAllowedException and not TimeoutException)
         {
-            return CreateMcpError(sessionContext.TenantId, McpDatasetTools.CallProcedure, "EXECUTION_FAILED", "Procedure execution failed.");
+            return CreateMcpError(McpDatasetTools.CallProcedure, "EXECUTION_FAILED", "Procedure execution failed.");
         }
     }
 
@@ -869,7 +860,7 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
         return kept;
     }
 
-    private static string CreateMcpError(string tenantId, string tool, string code, string message) =>
+    private static string CreateMcpError(string tool, string code, string message) =>
         McpToolError.Serialize(code, message);
 
     private static string SerializeBoundedList<T>(IReadOnlyList<T> items, Func<IReadOnlyList<T>, object> envelope)

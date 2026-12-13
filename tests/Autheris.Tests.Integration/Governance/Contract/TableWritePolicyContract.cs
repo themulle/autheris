@@ -21,8 +21,7 @@ public abstract class TableWritePolicyContract : GovernanceContractBase
 
     private ITableWritePolicyRepository Repo => Store.TableWritePolicies;
 
-    private static TableWritePolicy NewPolicy(TenantId tenant, Guid tableId, long? maxRows = 100) => new(
-        Tenant: tenant,
+    private static TableWritePolicy NewPolicy(Guid tableId, long? maxRows = 100) => new(
         TableId: tableId,
         Mode: TableWriteMode.BoundedSingleTable,
         AllowedOperations: [WriteOperation.Insert, WriteOperation.Update, WriteOperation.Delete],
@@ -40,12 +39,12 @@ public abstract class TableWritePolicyContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
 
         var tableId = await Store.SeedCatalogTableAsync();
-        await Repo.UpsertAsync(NewPolicy(Store.TenantA, tableId));
+        await Repo.UpsertAsync(NewPolicy(tableId));
 
-        (await Repo.GetAsync(Store.TenantA, tableId)).ShouldNotBeNull();
-        (await Repo.GetAsync(Store.TenantB, tableId)).ShouldBeNull();
-        (await Repo.ListAsync(Store.TenantA)).ShouldContain(p => p.TableId == tableId);
-        (await Repo.ListAsync(Store.TenantB)).ShouldNotContain(p => p.TableId == tableId);
+        (await Repo.GetAsync(tableId)).ShouldNotBeNull();
+        (await Repo.GetAsync(tableId)).ShouldBeNull();
+        (await Repo.ListAsync()).ShouldContain(p => p.TableId == tableId);
+        (await Repo.ListAsync()).ShouldNotContain(p => p.TableId == tableId);
     }
 
     [RequiresContainerRuntimeFact]
@@ -54,10 +53,10 @@ public abstract class TableWritePolicyContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
 
         var tableId = await Store.SeedCatalogTableAsync();
-        await Repo.UpsertAsync(NewPolicy(Store.TenantA, tableId, maxRows: 25));
+        await Repo.UpsertAsync(NewPolicy(tableId, maxRows: 25));
 
-        (await Repo.DeleteAsync(Store.TenantB, tableId)).ShouldBeFalse();
-        var intact = await Repo.GetAsync(Store.TenantA, tableId);
+        (await Repo.DeleteAsync(tableId)).ShouldBeFalse();
+        var intact = await Repo.GetAsync(tableId);
         intact.ShouldNotBeNull();
         intact!.MaxRowsPerStatement.ShouldBe(25);
     }
@@ -67,9 +66,9 @@ public abstract class TableWritePolicyContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
 
-        await Should.ThrowAsync<ArgumentException>(() => Repo.ListAsync(default));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.GetAsync(default, Guid.NewGuid()));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.DeleteAsync(default, Guid.NewGuid()));
+        await Should.ThrowAsync<ArgumentException>(() => Repo.ListAsync());
+        await Should.ThrowAsync<ArgumentException>(() => Repo.GetAsync(Guid.NewGuid()));
+        await Should.ThrowAsync<ArgumentException>(() => Repo.DeleteAsync(Guid.NewGuid()));
         Should.Throw<ArgumentException>(() => new TenantId("invalid tenant!"));
     }
 
@@ -79,11 +78,11 @@ public abstract class TableWritePolicyContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
 
         var tableId = await Store.SeedCatalogTableAsync();
-        var initial = NewPolicy(Store.TenantA, tableId, maxRows: 50);
+        var initial = NewPolicy(tableId, maxRows: 50);
         await Repo.UpsertAsync(initial);
         await Repo.UpsertAsync(initial with { MaxRowsPerStatement = 15, RequireRowFilter = false });
 
-        var stored = await Repo.GetAsync(Store.TenantA, tableId);
+        var stored = await Repo.GetAsync(tableId);
         stored.ShouldNotBeNull();
         stored!.MaxRowsPerStatement.ShouldBe(15);
         stored.RequireRowFilter.ShouldBeFalse();
@@ -99,11 +98,11 @@ public abstract class TableWritePolicyContract : GovernanceContractBase
 
         // Primary key (tenant_id, table_id) is per tenant: two tenants may store independent policies for the same table id.
         var tableId = await Store.SeedCatalogTableAsync();
-        await Repo.UpsertAsync(NewPolicy(Store.TenantA, tableId, maxRows: 10));
-        await Repo.UpsertAsync(NewPolicy(Store.TenantB, tableId, maxRows: 20));
+        await Repo.UpsertAsync(NewPolicy(tableId, maxRows: 10));
+        await Repo.UpsertAsync(NewPolicy(tableId, maxRows: 20));
 
-        (await Repo.GetAsync(Store.TenantA, tableId))!.MaxRowsPerStatement.ShouldBe(10);
-        (await Repo.GetAsync(Store.TenantB, tableId))!.MaxRowsPerStatement.ShouldBe(20);
+        (await Repo.GetAsync(tableId))!.MaxRowsPerStatement.ShouldBe(10);
+        (await Repo.GetAsync(tableId))!.MaxRowsPerStatement.ShouldBe(20);
     }
 
     [RequiresContainerRuntimeFact]
@@ -113,10 +112,10 @@ public abstract class TableWritePolicyContract : GovernanceContractBase
 
         var id1 = await Store.SeedCatalogTableAsync(Guid.Parse("00000001-0000-0000-0000-000000000001"));
         var id2 = await Store.SeedCatalogTableAsync(Guid.Parse("00000002-0000-0000-0000-000000000002"));
-        await Repo.UpsertAsync(NewPolicy(Store.TenantA, id2));
-        await Repo.UpsertAsync(NewPolicy(Store.TenantA, id1));
+        await Repo.UpsertAsync(NewPolicy(id2));
+        await Repo.UpsertAsync(NewPolicy(id1));
 
-        var listed = (await Repo.ListAsync(Store.TenantA))
+        var listed = (await Repo.ListAsync())
             .Where(p => p.TableId == id1 || p.TableId == id2)
             .Select(p => p.TableId)
             .ToArray();
@@ -129,7 +128,7 @@ public abstract class TableWritePolicyContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
 
         // Invalid policy parameters (non-positive MaxRowsPerStatement) are rejected fail-closed.
-        var bad = NewPolicy(Store.TenantA, Guid.NewGuid(), maxRows: 0);
+        var bad = NewPolicy(Guid.NewGuid(), maxRows: 0);
         await Should.ThrowAsync<InvalidOperationException>(() => Repo.UpsertAsync(bad));
     }
 
@@ -139,10 +138,10 @@ public abstract class TableWritePolicyContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
 
         var tableId = await Store.SeedCatalogTableAsync();
-        await Repo.UpsertAsync(NewPolicy(Store.TenantA, tableId));
-        (await Repo.DeleteAsync(Store.TenantA, tableId)).ShouldBeTrue();
-        (await Repo.DeleteAsync(Store.TenantA, tableId)).ShouldBeFalse();
-        (await Repo.GetAsync(Store.TenantA, tableId)).ShouldBeNull();
+        await Repo.UpsertAsync(NewPolicy(tableId));
+        (await Repo.DeleteAsync(tableId)).ShouldBeTrue();
+        (await Repo.DeleteAsync(tableId)).ShouldBeFalse();
+        (await Repo.GetAsync(tableId)).ShouldBeNull();
     }
 }
 

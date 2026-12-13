@@ -32,7 +32,6 @@ public sealed record WebhookOutboxMessage(
     string Id,
     WebhookSubscriptionSource Source,
     string SubscriptionId,
-    string? OwnerTenantId,
     string? EventTenantId,
     string EventId,
     string EventType,
@@ -70,7 +69,7 @@ public static class WebhookDeliveryErrorCodes
 }
 
 /// <summary>Owner scope for dead-letter listings. There is intentionally no "all tenants" scope.</summary>
-public readonly record struct WebhookOwnerScope(string? TenantId, bool ClusterScope);
+public readonly record struct WebhookOwnerScope(bool ClusterScope);
 
 /// <summary>Dead-letter projection without payload.</summary>
 public sealed record WebhookDeadLetter(

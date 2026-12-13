@@ -19,8 +19,8 @@ public abstract class SemanticManifestContract : GovernanceContractBase
 {
     private ISemanticManifestStore Manifests => Store.SemanticManifests;
 
-    private static StoredSemanticManifest Sample(TenantId tenant, string version = "v1", string json = "{\"a\":1}", string hash = "h1") =>
-        new(tenant, version, hash, 1, 2, 3, json, "admin", new DateTimeOffset(2026, 10, 18, 10, 0, 0, TimeSpan.Zero));
+    private static StoredSemanticManifest Sample(string version = "v1", string json = "{\"a\":1}", string hash = "h1") =>
+        new(version, hash, 1, 2, 3, json, "admin", new DateTimeOffset(2026, 10, 18, 10, 0, 0, TimeSpan.Zero));
 
     private static TableMetadata TableOf(string domain, string schema, string? documentationSource)
     {
@@ -42,29 +42,29 @@ public abstract class SemanticManifestContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
 
-        (await Manifests.GetAsync(Store.TenantA, default)).ShouldBeNull();
+        (await Manifests.GetAsync(default)).ShouldBeNull();
     }
 
     [RequiresContainerRuntimeFact]
     public async Task SaveAndGet_RoundTripsEveryField()
     {
         if (!Store.IsAvailable) return;
-        var sample = Sample(Store.TenantA);
+        var sample = Sample();
 
-        await Manifests.SaveAsync(Store.TenantA, sample, default);
+        await Manifests.SaveAsync(sample, default);
 
-        (await Manifests.GetAsync(Store.TenantA, default)).ShouldBe(sample);
+        (await Manifests.GetAsync(default)).ShouldBe(sample);
     }
 
     [RequiresContainerRuntimeFact]
     public async Task Manifest_SurvivesStoreRecreation()
     {
         if (!Store.IsAvailable) return;
-        await Manifests.SaveAsync(Store.TenantA, Sample(Store.TenantA), default);
+        await Manifests.SaveAsync(Sample(), default);
 
         await using var second = await Store.CreateAdditionalStoreAsync();
 
-        (await second.SemanticManifests.GetAsync(Store.TenantA, default))!.Version.ShouldBe("v1");
+        (await second.SemanticManifests.GetAsync(default))!.Version.ShouldBe("v1");
     }
 
     [RequiresContainerRuntimeFact]
@@ -72,10 +72,10 @@ public abstract class SemanticManifestContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
 
-        await Should.ThrowAsync<ArgumentException>(() => Manifests.SaveAsync(Store.TenantB, Sample(Store.TenantA), default));
+        await Should.ThrowAsync<ArgumentException>(() => Manifests.SaveAsync(Sample(), default));
 
-        (await Manifests.GetAsync(Store.TenantA, default)).ShouldBeNull();
-        (await Manifests.GetAsync(Store.TenantB, default)).ShouldBeNull();
+        (await Manifests.GetAsync(default)).ShouldBeNull();
+        (await Manifests.GetAsync(default)).ShouldBeNull();
     }
 
     [RequiresContainerRuntimeFact]
@@ -83,7 +83,7 @@ public abstract class SemanticManifestContract : GovernanceContractBase
     public async Task UserSchemaNamedLikeTenantHash_CannotBeCreated_AndTheSemanticDomainIsReserved()
     {
         if (!Store.IsAvailable) return;
-        var hash = SemanticVirtualTables.TenantSchema(Store.TenantA);
+        var hash = SemanticVirtualTables.TenantSchema();
 
         // A real table with a tenant-hash schema name, and a semantic-domain table without the server-set marker, are refused.
         await Should.ThrowAsync<GatewayInvalidQueryException>(() => Store.TableMetadata.UpsertTableMetadataAsync(TableOf("sales", hash, null), default));
@@ -101,9 +101,9 @@ public abstract class SemanticManifestContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
 
         await Task.WhenAll(Enumerable.Range(0, 16).Select(i =>
-            Manifests.SaveAsync(Store.TenantA, Sample(Store.TenantA, $"v{i}", $"{{\"n\":{i}}}", $"h{i}"), default)));
+            Manifests.SaveAsync(Sample($"v{i}", $"{{\"n\":{i}}}", $"h{i}"), default)));
 
-        var loaded = await Manifests.GetAsync(Store.TenantA, default);
+        var loaded = await Manifests.GetAsync(default);
         loaded.ShouldNotBeNull();
         loaded.Json.ShouldBe($"{{\"n\":{loaded.Version[1..]}}}");
         loaded.ContentHash.ShouldBe($"h{loaded.Version[1..]}");
@@ -115,9 +115,9 @@ public abstract class SemanticManifestContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
         var hash = new string('a', 32) + new string('f', 32);
 
-        await Manifests.SaveAsync(Store.TenantA, Sample(Store.TenantA, "v64", "{\"h\":64}", hash), default);
+        await Manifests.SaveAsync(Sample("v64", "{\"h\":64}", hash), default);
 
-        (await Manifests.GetAsync(Store.TenantA, default))!.ContentHash.ShouldBe(hash);
+        (await Manifests.GetAsync(default))!.ContentHash.ShouldBe(hash);
     }
 
     [RequiresContainerRuntimeFact]
@@ -125,10 +125,10 @@ public abstract class SemanticManifestContract : GovernanceContractBase
     public override async Task Reads_never_return_other_tenant_rows()
     {
         if (!Store.IsAvailable) return;
-        await Manifests.SaveAsync(Store.TenantA, Sample(Store.TenantA), default);
+        await Manifests.SaveAsync(Sample(), default);
 
-        (await Manifests.GetAsync(Store.TenantB, default)).ShouldBeNull();
-        (await Manifests.GetAsync(Store.TenantA, default))!.TenantId.ShouldBe(Store.TenantA);
+        (await Manifests.GetAsync(default)).ShouldBeNull();
+        (await Manifests.GetAsync(default))!.TenantId.ShouldBe(Store.TenantA);
     }
 
     [RequiresContainerRuntimeFact]
@@ -136,13 +136,13 @@ public abstract class SemanticManifestContract : GovernanceContractBase
     public override async Task Writes_cannot_modify_other_tenant_rows()
     {
         if (!Store.IsAvailable) return;
-        await Manifests.SaveAsync(Store.TenantA, Sample(Store.TenantA, "a1"), default);
+        await Manifests.SaveAsync(Sample("a1"), default);
 
-        await Manifests.SaveAsync(Store.TenantB, Sample(Store.TenantB, "b1", "{\"b\":1}", "hb"), default);
-        await Manifests.SaveAsync(Store.TenantB, Sample(Store.TenantB, "b2", "{\"b\":2}", "hb2"), default);
+        await Manifests.SaveAsync(Sample("b1", "{\"b\":1}", "hb"), default);
+        await Manifests.SaveAsync(Sample("b2", "{\"b\":2}", "hb2"), default);
 
-        (await Manifests.GetAsync(Store.TenantA, default))!.Version.ShouldBe("a1");
-        (await Manifests.GetAsync(Store.TenantB, default))!.Version.ShouldBe("b2");
+        (await Manifests.GetAsync(default))!.Version.ShouldBe("a1");
+        (await Manifests.GetAsync(default))!.Version.ShouldBe("b2");
     }
 
     [RequiresContainerRuntimeFact]
@@ -152,21 +152,21 @@ public abstract class SemanticManifestContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
 
         Should.Throw<ArgumentException>(() => { _ = new TenantId("invalid tenant!"); });
-        await Should.ThrowAsync<ArgumentException>(() => Manifests.GetAsync(default, default));
-        await Should.ThrowAsync<ArgumentException>(() => Manifests.SaveAsync(default, Sample(default), default));
+        await Should.ThrowAsync<ArgumentException>(() => Manifests.GetAsync(default));
+        await Should.ThrowAsync<ArgumentException>(() => Manifests.SaveAsync(Sample(), default));
     }
 
     [RequiresContainerRuntimeFact]
     public override async Task Upsert_is_idempotent()
     {
         if (!Store.IsAvailable) return;
-        var sample = Sample(Store.TenantA);
+        var sample = Sample();
 
-        await Manifests.SaveAsync(Store.TenantA, sample, default);
-        await Manifests.SaveAsync(Store.TenantA, sample, default);
-        await Manifests.SaveAsync(Store.TenantA, Sample(Store.TenantA, "v2", "{\"a\":2}", "h2"), default);
+        await Manifests.SaveAsync(sample, default);
+        await Manifests.SaveAsync(sample, default);
+        await Manifests.SaveAsync(Sample("v2", "{\"a\":2}", "h2"), default);
 
-        var loaded = await Manifests.GetAsync(Store.TenantA, default);
+        var loaded = await Manifests.GetAsync(default);
         loaded!.Version.ShouldBe("v2");
         loaded.ContentHash.ShouldBe("h2");
         loaded.Json.ShouldBe("{\"a\":2}");
@@ -178,9 +178,9 @@ public abstract class SemanticManifestContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
 
         // The tenant key never raises a unique violation: concurrent first saves converge on one row.
-        await Task.WhenAll(Enumerable.Range(0, 8).Select(i => Manifests.SaveAsync(Store.TenantB, Sample(Store.TenantB, $"v{i}"), default)));
+        await Task.WhenAll(Enumerable.Range(0, 8).Select(i => Manifests.SaveAsync(Sample($"v{i}"), default)));
 
-        (await Manifests.GetAsync(Store.TenantB, default)).ShouldNotBeNull();
+        (await Manifests.GetAsync(default)).ShouldNotBeNull();
     }
 
     [RequiresContainerRuntimeFact]
@@ -189,9 +189,9 @@ public abstract class SemanticManifestContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
 
         // One manifest per tenant, no list: repeated reads are stable.
-        await Manifests.SaveAsync(Store.TenantA, Sample(Store.TenantA), default);
-        var first = await Manifests.GetAsync(Store.TenantA, default);
-        var second = await Manifests.GetAsync(Store.TenantA, default);
+        await Manifests.SaveAsync(Sample(), default);
+        var first = await Manifests.GetAsync(default);
+        var second = await Manifests.GetAsync(default);
 
         second.ShouldBe(first);
     }
@@ -203,9 +203,9 @@ public abstract class SemanticManifestContract : GovernanceContractBase
 
         // No page size exists; a large manifest document is stored and read back unchanged.
         var json = "{\"pad\":\"" + new string('x', 200_000) + "\"}";
-        await Manifests.SaveAsync(Store.TenantA, Sample(Store.TenantA, "big", json, "hbig"), default);
+        await Manifests.SaveAsync(Sample("big", json, "hbig"), default);
 
-        (await Manifests.GetAsync(Store.TenantA, default))!.Json.ShouldBe(json);
+        (await Manifests.GetAsync(default))!.Json.ShouldBe(json);
     }
 
     [RequiresContainerRuntimeFact]
@@ -215,11 +215,11 @@ public abstract class SemanticManifestContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
 
         // No soft delete: a tenant that never imported a manifest sees none, and a replaced manifest is never readable again.
-        await Manifests.SaveAsync(Store.TenantA, Sample(Store.TenantA, "old", "{\"old\":1}", "ho"), default);
-        await Manifests.SaveAsync(Store.TenantA, Sample(Store.TenantA, "new", "{\"new\":1}", "hn"), default);
+        await Manifests.SaveAsync(Sample("old", "{\"old\":1}", "ho"), default);
+        await Manifests.SaveAsync(Sample("new", "{\"new\":1}", "hn"), default);
 
-        (await Manifests.GetAsync(Store.TenantB, default)).ShouldBeNull();
-        (await Manifests.GetAsync(Store.TenantA, default))!.Json.ShouldBe("{\"new\":1}");
+        (await Manifests.GetAsync(default)).ShouldBeNull();
+        (await Manifests.GetAsync(default))!.Json.ShouldBe("{\"new\":1}");
     }
 }
 

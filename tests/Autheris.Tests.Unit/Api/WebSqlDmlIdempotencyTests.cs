@@ -35,7 +35,6 @@ public sealed class WebSqlDmlIdempotencyTests
         public Task ExecuteGovernedQueryAsync(
             GovernedSqlQueryRequest request,
             ClaimsPrincipal user,
-            TenantId tenantId,
             Func<DbDataReader, CancellationToken, Task> rowWriter,
             CancellationToken ct = default)
         {
@@ -46,7 +45,6 @@ public sealed class WebSqlDmlIdempotencyTests
         public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(
             GovernedSqlQueryRequest request,
             ClaimsPrincipal user,
-            TenantId tenantId,
             CancellationToken ct = default)
         {
             CallCount++;
@@ -56,7 +54,6 @@ public sealed class WebSqlDmlIdempotencyTests
         public Task ValidateAsync(
             string rawSql,
             ClaimsPrincipal user,
-            TenantId tenantId,
             CancellationToken ct = default)
         {
             CallCount++;
@@ -98,7 +95,6 @@ public sealed class WebSqlDmlIdempotencyTests
             GovernedSqlQueryRequest request,
             ClaimsPrincipal user,
             Sid owner,
-            TenantId tenantId,
             TimeSpan waitTimeout,
             DataSourceTransportFlags ingress = DataSourceTransportFlags.None,
             CancellationToken ct = default)
@@ -111,7 +107,6 @@ public sealed class WebSqlDmlIdempotencyTests
             string statementId,
             ClaimsPrincipal user,
             Sid owner,
-            TenantId tenantId,
             TimeSpan waitTimeout,
             DataSourceTransportFlags ingress = DataSourceTransportFlags.None,
             CancellationToken ct = default)
@@ -124,7 +119,6 @@ public sealed class WebSqlDmlIdempotencyTests
             string statementId,
             ClaimsPrincipal user,
             Sid owner,
-            TenantId tenantId,
             CancellationToken ct = default)
         {
             CallCount++;
@@ -135,7 +129,7 @@ public sealed class WebSqlDmlIdempotencyTests
     private const string Insert = "INSERT INTO t (a) VALUES (1)";
 
     private static DefaultHttpContext Ctx(string sql, IIdempotencyStore? store, string? key, string path = "/api/v1/sql",
-        string sub = "user_1", string tenant = "tenant_a", bool authenticated = true, string? scope = "Sql.Write", bool readOnly = false)
+        string sub = "user_1", bool authenticated = true, string? scope = "Sql.Write", bool readOnly = false)
     {
         var services = new ServiceCollection();
         if (store != null)
@@ -245,7 +239,7 @@ public sealed class WebSqlDmlIdempotencyTests
         var store = new InMemoryIdempotencyStore();
         await Run(Ctx(Insert, store, "k-1"));
         (await Run(Ctx(Insert, store, "k-1", sub: "user_2"))).Status.ShouldNotBe(409);
-        (await Run(Ctx(Insert, store, "k-1", tenant: "tenant_b"))).Status.ShouldNotBe(409);
+        (await Run(Ctx(Insert, store, "k-1"))).Status.ShouldNotBe(409);
     }
 
     [Fact]

@@ -17,7 +17,6 @@ using Autheris.Domain.Model;
 /// <param name="Schema">The table schema (compared case-insensitively).</param>
 /// <param name="RequestHash">Digest of the request shape (filter and projection) the cursor continues (compared exactly).</param>
 public sealed record KeysetCursorContext(
-    string? TenantId = null,
     string? DataSource = null,
     string? TableName = null,
     string? Direction = null,

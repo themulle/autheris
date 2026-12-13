@@ -40,7 +40,6 @@ public sealed class CatalogGrantApplierTests
         var req = new ConsentRequest
         {
             Id = Guid.NewGuid(),
-            TenantId = new TenantId("tenant-a"),
             RequesterSid = new Sid("user:alice"),
             RequestedGranteeType = GranteeType.User,
             RequestedGranteeRef = "user:alice",
@@ -74,7 +73,6 @@ public sealed class CatalogGrantApplierTests
         var req = new ConsentRequest
         {
             Id = Guid.NewGuid(),
-            TenantId = new TenantId("tenant-a"),
             RequesterSid = new Sid("user:alice"),
             RequestedGranteeType = GranteeType.User,
             RequestedGranteeRef = "user:alice",

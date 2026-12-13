@@ -155,7 +155,7 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
     // (default-tenant GovernanceAdmin) keeps it, because it drops other tenants' virtual tables and semantic models (DT-SC-08); a
     // tenant-scoped administrator is confined by it, a GovernanceAdmin without a resolvable tenant is no administrator.
     private bool IsUnrestrictedCatalogCaller(McpSessionContext session) =>
-        CallerScopeResolver.Resolve(McpProtocolHandler.BuildPrincipalFromSession(session), TenantResolver.EffectiveDefaultOf(_options.Value.Tenancy))
+        CallerScopeResolver.Resolve(McpProtocolHandler.BuildPrincipalFromSession(session))
             == CallerScope.Global;
 
     public async ValueTask<McpToolCallResult> ExecuteToolWithGuardrailAsync(
@@ -295,7 +295,7 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
 
         // Short dataset names (products.<schema>.<name>, semantic.<model>, a bare model name) are put into their catalog form of the session
         // tenant once, so the target gates below and the executor decide on the same object.
-        var expandedArguments = McpDatasetNameArguments.Expand(request.ArgumentsJson, sessionContext.TenantId);
+        var expandedArguments = McpDatasetNameArguments.Expand(request.ArgumentsJson);
         if (!ReferenceEquals(expandedArguments, request.ArgumentsJson))
         {
             request = request with { ArgumentsJson = expandedArguments! };
@@ -342,7 +342,7 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
             {
                 var target = _graphQlCatalogMap is null
                     ? null
-                    : await _graphQlCatalogMap.ResolveRootFieldAsync(gqlArg!, SessionTenant(sessionContext), cancellationToken).ConfigureAwait(false);
+                    : await _graphQlCatalogMap.ResolveRootFieldAsync(gqlArg!, cancellationToken).ConfigureAwait(false);
                 if (target is { } tableId)
                 {
                     resolvedTables = [tableId];
@@ -369,7 +369,7 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
         else if (string.Equals(tool.Name, McpDatasetTools.QueryGraphQl, StringComparison.OrdinalIgnoreCase) ||
                  string.Equals(tool.Name, "simulate_query", StringComparison.OrdinalIgnoreCase))
         {
-            resolvedTables = await ResolveGraphQlTablesAsync(request.ArgumentsJson, SessionTenant(sessionContext), cancellationToken).ConfigureAwait(false);
+            resolvedTables = await ResolveGraphQlTablesAsync(request.ArgumentsJson, cancellationToken).ConfigureAwait(false);
         }
         else if (string.Equals(tool.Name, McpDatasetTools.QuerySql, StringComparison.OrdinalIgnoreCase))
         {
@@ -424,7 +424,7 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
                     && !string.IsNullOrWhiteSpace(requestedSource))
                 {
                     if (!Autheris.Domain.Common.TenantId.TryParse(sessionContext.TenantId, out var sourceTenant)
-                        || !new Autheris.Application.Sql.Services.SqlDataSourceResolver(_options, liveEnablement: _liveEnablement).TryResolveAllowedDataSource(requestedSource, sourceTenant, out var canonicalSource))
+                        || !new Autheris.Application.Sql.Services.SqlDataSourceResolver(_options, liveEnablement: _liveEnablement).TryResolveAllowedDataSource(requestedSource, out var canonicalSource))
                     {
                         activity?.SetTag(McpDiagnostics.GenAiGuardrailVerdictKey, "deny");
                         McpDiagnostics.RecordGuardrailVerdict("deny", tool.Name, false, false);
@@ -489,7 +489,7 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
         // A short product name in a statement names the product object of the session tenant (as the WebSQL router resolves it).
         if (resolvedTables is { Count: > 0 } && Autheris.Domain.Common.TenantId.TryParse(sessionContext.TenantId, out var targetTenant))
         {
-            resolvedTables = ExpandShortNames(resolvedTables, targetTenant);
+            resolvedTables = ExpandShortNames(resolvedTables);
 
             // A semantic statement (FROM semantic.<model>) is decided on the session tenant's semantic model, as the WebSQL semantic route
             // resolves it; the tenant schema is never taken from the request.
@@ -497,7 +497,7 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
                 McpDatasetTools.TryGetStringArgument(request.ArgumentsJson, "sql", out var semanticSql) &&
                 Autheris.Application.Analytics.Semantic.SemanticWebSqlParser.IsSemanticQuery(semanticSql))
             {
-                resolvedTables = ExpandSemanticSqlReferences(resolvedTables, _options.Value.WebSql?.DefaultDataSourceName, targetTenant);
+                resolvedTables = ExpandSemanticSqlReferences(resolvedTables, _options.Value.WebSql?.DefaultDataSourceName);
             }
         }
 
@@ -688,23 +688,22 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
             var isMcpAuthBypassed = _options.Value.IsMcpAuthBypassed;
             bool isAdmin = IsUnrestrictedCatalogCaller(sessionContext);
             IReadOnlyList<GoldenQuery> queries;
-            Autheris.Domain.Common.TenantId? callerTenant = Autheris.Domain.Common.TenantId.TryParse(sessionContext.TenantId, out var parsedTenant) && !Autheris.Domain.Common.TenantId.IsReserved(parsedTenant) ? parsedTenant : (Autheris.Domain.Common.TenantId?)null;
 
             if (isMcpAuthBypassed || isAdmin)
             {
                 // MCP-15: a null predicate still keeps the per-request cap.
-                var candidateSet = await _goldenQueryService.GetCandidateQueriesAsync(callerTenant, domain, tableName, cancellationToken).ConfigureAwait(false);
+                var candidateSet = await _goldenQueryService.GetCandidateQueriesAsync(domain, tableName, cancellationToken).ConfigureAwait(false);
                 queries = candidateSet.HasKnownCandidates && candidateSet.Queries.Count == 0
                     ? Array.Empty<GoldenQuery>()
-                    : await _goldenQueryService.GetGoldenQueriesAsync(GoldenQueryReadContext.AllVisible(callerTenant), domain, tableName, cancellationToken).ConfigureAwait(false);
+                    : await _goldenQueryService.GetGoldenQueriesAsync(GoldenQueryReadContext.AllVisible(), domain, tableName, cancellationToken).ConfigureAwait(false);
             }
             else if (_consentRepository != null)
             {
                 // The candidate entries come first: no candidate means no catalog read and no access decision at all.
-                var candidateSet = await _goldenQueryService.GetCandidateQueriesAsync(callerTenant, domain, tableName, cancellationToken).ConfigureAwait(false);
+                var candidateSet = await _goldenQueryService.GetCandidateQueriesAsync(domain, tableName, cancellationToken).ConfigureAwait(false);
                 queries = candidateSet.HasKnownCandidates && candidateSet.Queries.Count == 0
                     ? Array.Empty<GoldenQuery>()
-                    : await ReadVisibleGoldenQueriesAsync(sessionContext, callerTenant, domain, tableName, candidateSet, cancellationToken).ConfigureAwait(false);
+                    : await ReadVisibleGoldenQueriesAsync(sessionContext, domain, tableName, candidateSet, cancellationToken).ConfigureAwait(false);
             }
             else
             {
@@ -712,7 +711,7 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
                 queries = Array.Empty<GoldenQuery>();
             }
 
-            rawDataJson = JsonSerializer.Serialize(new { tenantId = sessionContext.TenantId, contentNotice = McpDocTools.UntrustedContentNotice, queries });
+            rawDataJson = JsonSerializer.Serialize(new { contentNotice = McpDocTools.UntrustedContentNotice, queries });
         }
         else if (_queryExecutor != null)
         {
@@ -725,7 +724,7 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
         }
         else
         {
-            rawDataJson = GenerateRawToolResponse(tool, argsJson, sessionContext.TenantId);
+            rawDataJson = GenerateRawToolResponse(tool, argsJson);
         }
 
         bool shouldMask = !_options.Value.IsMcpUnmaskedAllowed;
@@ -797,8 +796,7 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
                 Details: promptEvaluation.Reason ?? "Prompt injection detected",
                 SourceIp: sessionContext.ClientIp,
                 UserSid: sessionContext.UserSid,
-                Timestamp: DateTimeOffset.UtcNow,
-                TenantId: sessionContext.TenantId), cancellationToken).ConfigureAwait(false);
+                Timestamp: DateTimeOffset.UtcNow), cancellationToken).ConfigureAwait(false);
         }
 
         return McpToolError.Fail(McpErrorCodes.RequestBlocked);
@@ -836,8 +834,7 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
             await _eventBus.PublishAsync(new PolicyDeniedEvent(
                 EventId: Guid.NewGuid().ToString("N"), SubjectSid: CallerSidOf(sessionContext), Action: tool.Name,
                 Resource: table.ToString(), Reason: PolicyDeniedEvent.DefaultReasonCode,
-                Timestamp: DateTimeOffset.UtcNow, TenantId: sessionContext.TenantId,
-                ReasonCode: PolicyDeniedEvent.DefaultReasonCode), cancellationToken).ConfigureAwait(false);
+                Timestamp: DateTimeOffset.UtcNow,                 ReasonCode: PolicyDeniedEvent.DefaultReasonCode), cancellationToken).ConfigureAwait(false);
         }
 
         return McpToolError.Fail(deniedCode);
@@ -897,8 +894,7 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
                         await _eventBus.PublishAsync(new PolicyDeniedEvent(
                             EventId: Guid.NewGuid().ToString("N"), SubjectSid: CallerSidOf(sessionContext), Action: "resources/read",
                             Resource: table.ToString(), Reason: PolicyDeniedEvent.DefaultReasonCode,
-                            Timestamp: DateTimeOffset.UtcNow, TenantId: sessionContext.TenantId,
-                            ReasonCode: PolicyDeniedEvent.DefaultReasonCode), cancellationToken).ConfigureAwait(false);
+                            Timestamp: DateTimeOffset.UtcNow,                             ReasonCode: PolicyDeniedEvent.DefaultReasonCode), cancellationToken).ConfigureAwait(false);
                     }
 
                     // Denied and unknown resources answer alike (no existence oracle).

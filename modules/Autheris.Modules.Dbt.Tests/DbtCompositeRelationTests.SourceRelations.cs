@@ -134,7 +134,7 @@ public sealed partial class DbtCompositeRelationTests
         });
         using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(json));
 
-        var result = await h.Service.IngestManifestStreamAsync(stream, tenant: new TenantId("db_a"));
+        var result = await h.Service.IngestManifestStreamAsync(stream);
 
         result.ImportedRelationsCount.ShouldBe(0);
         h.Written.ShouldBeEmpty();

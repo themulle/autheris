@@ -29,7 +29,7 @@ public sealed class NoProductRefreshTimes : IProductRefreshTimes
 public interface IProductReadAudit
 {
     /// <summary>Records the read or throws; the caller aborts the read when the audit is unavailable.</summary>
-    Task RecordReadAsync(ClaimsPrincipal principal, TenantId tenant, string schema, string name, int rowCount, CancellationToken ct = default);
+    Task RecordReadAsync(ClaimsPrincipal principal, string schema, string name, int rowCount, CancellationToken ct = default);
 }
 
 /// <summary>
@@ -45,18 +45,17 @@ public sealed class ProductReadAudit(
 {
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
 
-    public async Task RecordReadAsync(ClaimsPrincipal principal, TenantId tenant, string schema, string name, int rowCount, CancellationToken ct = default)
+    public async Task RecordReadAsync(ClaimsPrincipal principal, string schema, string name, int rowCount, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(principal);
-        var product = await products.GetProductAsync(tenant, schema, name, ct).ConfigureAwait(false)
+        var product = await products.GetProductAsync(schema, name, ct).ConfigureAwait(false)
             ?? throw new ProductLoadException(ProductErrorCodes.Unavailable);
         var now = _time.GetUtcNow();
         var loadedAt = refreshTimes.LoadedAt(product);
-        var actor = SecurityPrincipalContext.FromPrincipal(principal, tenant).UserSid;
+        var actor = SecurityPrincipalContext.FromPrincipal(principal).UserSid;
         await audit.RecordRequiredAsync(new AuditLogEntry
         {
             EventType = AuditEventTypes.ProductRead,
-            TenantId = tenant,
             ActorSid = actor,
             TargetTable = $"products.{product.Schema}.{product.Name}",
             Decision = "ALLOW",
@@ -70,6 +69,6 @@ public sealed class ProductReadAudit(
             }),
             OccurredAt = now
         }, ct).ConfigureAwait(false);
-        usage?.RecordRead(tenant, product.Id, rowCount);
+        usage?.RecordRead(product.Id, rowCount);
     }
 }

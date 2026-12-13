@@ -58,12 +58,12 @@ public sealed class GovernedDataQueryServiceTypedPolicyTests
 
         GovernedSqlQueryRequest? sent = null;
         var sql = Substitute.For<IGovernedSqlExecutionService>();
-        sql.ExecuteQueryBufferedAsync(Arg.Do<GovernedSqlQueryRequest>(r => sent = r), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        sql.ExecuteQueryBufferedAsync(Arg.Do<GovernedSqlQueryRequest>(r => sent = r), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
             .Returns(new GovernedSqlResult("q", ["id"], new List<IReadOnlyDictionary<string, object?>>(), 0, 1));
         var service = new GovernedDataQueryService(repo, pdp, sql, Substitute.For<IFederatedQueryExecutionService>(), Substitute.For<IColumnMaskingProvider>());
         var user = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "u1"), new Claim("tenant", "default")], "t"));
 
-        await service.ExecuteQueryAsync(new DatasetQueryRequest(Table, Limit: 10), new RequestContext(user, new TenantId("default")));
+        await service.ExecuteQueryAsync(new DatasetQueryRequest(Table, Limit: 10), new RequestContext(user));
 
         sent.ShouldNotBeNull();
         // WP-X0n: the dataset service no longer splices policy text; the rewriter applies the row policy exactly once.

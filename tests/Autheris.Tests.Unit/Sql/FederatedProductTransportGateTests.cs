@@ -35,9 +35,8 @@ using Xunit;
 public sealed class FederatedProductTransportGateTests
 {
     private const string DenialMessage = "Cross-catalog queries across multiple data sources are not supported in WebSQL.";
-    private static readonly TenantId Tenant = new("tenant_test");
-    private static readonly TableIdentifier ProductId = ProductSource.ObjectOf(Tenant, "sales", "orders_view");
-    private static readonly TableIdentifier ForeignProductId = ProductSource.ObjectOf(new TenantId("tenant_other"), "sales", "orders_view");
+    private static readonly TableIdentifier ProductId = ProductSource.ObjectOf("sales", "orders_view");
+    private static readonly TableIdentifier ForeignProductId = ProductSource.ObjectOf("sales", "orders_view");
     private static readonly string ProductSql = $"SELECT id FROM {ProductId.Domain}.{ProductId.Schema}.{ProductId.TableName}";
     private static readonly string MixedSql = $"SELECT p.id FROM {ProductId.Domain}.{ProductId.Schema}.{ProductId.TableName} p JOIN crm.public.orders o ON o.id = p.id";
     private const string CrossSql = "SELECT o.id, s.id FROM crm.public.orders o JOIN logistics.v1.shipments s ON o.id = s.id";
@@ -117,7 +116,7 @@ public sealed class FederatedProductTransportGateTests
     {
         try
         {
-            await h.Governed.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest(sql, DataSourceName: dataSource, Transport: transport), Caller(), Tenant);
+            await h.Governed.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest(sql, DataSourceName: dataSource, Transport: transport), Caller());
             return "ok";
         }
         catch (Exception ex)
@@ -130,7 +129,7 @@ public sealed class FederatedProductTransportGateTests
     {
         try
         {
-            await h.Governed.ValidateAsync(sql, Caller(), Tenant, dataSourceName: null, parameters: null, transport: transport);
+            await h.Governed.ValidateAsync(sql, Caller(), dataSourceName: null, parameters: null, transport: transport);
             return "ok";
         }
         catch (Exception ex)
@@ -188,7 +187,7 @@ public sealed class FederatedProductTransportGateTests
     {
         var h = CreateHarness();
         var foreignName = ForeignProductId.ToString();
-        var unknownName = ProductSource.ObjectOf(new TenantId("tenant_other"), "sales", "missing_view").ToString();
+        var unknownName = ProductSource.ObjectOf("sales", "missing_view").ToString();
 
         var foreign = await ExecuteOutcomeAsync(h, $"SELECT id FROM {foreignName}", SqlTransports.WebSql);
         var unknown = await ExecuteOutcomeAsync(h, $"SELECT id FROM {unknownName}", SqlTransports.WebSql);
@@ -303,7 +302,7 @@ public sealed class FederatedProductTransportGateTests
         var h = CreateHarness(crossSourceTimeoutSeconds: 60);
 
         await h.Governed.ExecuteQueryBufferedAsync(
-            new GovernedSqlQueryRequest(ProductSql, Transport: SqlTransports.SqlEndpoints, TimeoutSeconds: 7), Caller(), Tenant);
+            new GovernedSqlQueryRequest(ProductSql, Transport: SqlTransports.SqlEndpoints, TimeoutSeconds: 7), Caller());
 
         h.Staging.Budgets.ShouldHaveSingleItem().TimeoutSeconds.ShouldBe(7);
     }
@@ -319,7 +318,7 @@ public sealed class FederatedProductTransportGateTests
         var h = CreateHarness(crossSourceTimeoutSeconds: 60);
 
         await h.Governed.ExecuteQueryBufferedAsync(
-            new GovernedSqlQueryRequest(ProductSql, Transport: SqlTransports.SqlEndpoints, TimeoutSeconds: requestTimeout), Caller(), Tenant);
+            new GovernedSqlQueryRequest(ProductSql, Transport: SqlTransports.SqlEndpoints, TimeoutSeconds: requestTimeout), Caller());
 
         h.Staging.Budgets.ShouldHaveSingleItem().TimeoutSeconds.ShouldBe(60);
     }
@@ -331,7 +330,7 @@ public sealed class FederatedProductTransportGateTests
         var h = CreateHarness();
 
         await h.Governed.ExecuteQueryBufferedAsync(
-            new GovernedSqlQueryRequest(ProductSql, Transport: SqlTransports.ArrowExport, PlannedTableRead: true), Caller(), Tenant);
+            new GovernedSqlQueryRequest(ProductSql, Transport: SqlTransports.ArrowExport, PlannedTableRead: true), Caller());
 
         h.Staging.Budgets.ShouldHaveSingleItem();
         h.Quota.AdmitCalls.ShouldBe(0);
@@ -394,7 +393,7 @@ public sealed class FederatedProductTransportGateTests
         var sql = $"SELECT id FROM {ProductId.Schema}.{ProductId.TableName}";
 
         var ex = await Should.ThrowAsync<WebSqlPolicyException>(() =>
-            h.Federated.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest(sql, Transport: SqlTransports.Rest), Caller(), Tenant));
+            h.Federated.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest(sql, Transport: SqlTransports.Rest), Caller()));
 
         ex.Message.ShouldBe(DenialMessage);
     }
@@ -408,7 +407,7 @@ public sealed class FederatedProductTransportGateTests
         public List<FederationBudget> Budgets { get; } = [];
 
         public Task<IReadOnlyList<OlapTableSource>> StageAsync(
-            IReadOnlyList<StagingTableRequest> tables, ClaimsPrincipal user, TenantId tenantId, FederationBudget budget, CancellationToken ct = default)
+            IReadOnlyList<StagingTableRequest> tables, ClaimsPrincipal user, FederationBudget budget, CancellationToken ct = default)
         {
             Budgets.Add(budget);
             IReadOnlyList<OlapTableSource> staged = tables

@@ -235,13 +235,12 @@ public sealed class ConsentOnlyTokenTests
     [Fact]
     public async Task ConsentOnlyToken_GetContainerGrants_AllowsOwnerAndDeniesNonOwner()
     {
-        var tenant = new TenantId("tenant-a");
         var domainId = Guid.NewGuid();
         var ownerGroup = new Sid("group:S-1-5-21-OWNERS");
 
         var domains = NullFake.Create<IGovernanceDomainRepository>((m, args) =>
             m.Name == nameof(IGovernanceDomainRepository.GetAsync)
-                ? Task.FromResult<GovernanceDomain?>(new GovernanceDomain(domainId, tenant, "Sales", null, null, ownerGroup, ProtectionClass.Confidential, CatalogVisibilityMode.Open, false, 1, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch))
+                ? Task.FromResult<GovernanceDomain?>(new GovernanceDomain(domainId, "Sales", null, null, ownerGroup, ProtectionClass.Confidential, CatalogVisibilityMode.Open, false, 1, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch))
                 : NullFake.UseDefault);
         var caps = new GovernanceCapabilities(domainRepository: domains);
         var resolver = new ApproverResolver(domains);
@@ -264,11 +263,9 @@ public sealed class ConsentOnlyTokenTests
             var security = new SecurityPrincipalContext
             {
                 UserSid = new Sid(sid),
-                TenantId = tenant,
                 GroupSids = groups.ToHashSet(),
                 GroupResolutionStatus = GroupResolutionStatus.Complete,
                 TenantRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
-                ClusterRoles = new HashSet<string>(),
                 AuthenticationScheme = "Bearer",
                 Principal = principal
             };

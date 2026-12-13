@@ -38,7 +38,6 @@ using Xunit;
 /// </summary>
 public sealed class SemanticWebSqlParameterAndDryRunTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private const string ReaderSid = "S-1-5-21-1758-READER";
     private const string MaskedSid = "S-1-5-21-1758-MASKED";
     private const string StrangerSid = "S-1-5-21-1758-STRANGER";
@@ -116,7 +115,7 @@ public sealed class SemanticWebSqlParameterAndDryRunTests
     {
         var h = await Harness.CreateAsync();
 
-        var result = await h.WebSql.ExecuteQueryBufferedAsync(Request(RegionSql, ("r", Json("\"North\""))), Caller(), TenantA);
+        var result = await h.WebSql.ExecuteQueryBufferedAsync(Request(RegionSql, ("r", Json("\"North\""))), Caller());
 
         result.Columns.ShouldBe(["region", "u"]);
         var read = h.Sql.Reads.ShouldHaveSingleItem();
@@ -132,10 +131,10 @@ public sealed class SemanticWebSqlParameterAndDryRunTests
     {
         var h = await Harness.CreateAsync();
 
-        await h.WebSql.ExecuteQueryBufferedAsync(Request(OptionalRegionSql, ("r", Json("\"North\""))), Caller(), TenantA);
+        await h.WebSql.ExecuteQueryBufferedAsync(Request(OptionalRegionSql, ("r", Json("\"North\""))), Caller());
         h.Sql.Reads.ShouldHaveSingleItem().Request.GatewayParameters.ShouldNotBeNull().Values.ShouldBe(["North"]);
 
-        await h.WebSql.ExecuteQueryBufferedAsync(Request(OptionalRegionSql, ("r", Json("null"))), Caller(), TenantA);
+        await h.WebSql.ExecuteQueryBufferedAsync(Request(OptionalRegionSql, ("r", Json("null"))), Caller());
         var unfiltered = h.Sql.Reads[1];
         unfiltered.Request.GatewayParameters.ShouldBeNull();
         unfiltered.Request.Parameters.ShouldBeNull();
@@ -147,7 +146,7 @@ public sealed class SemanticWebSqlParameterAndDryRunTests
         var h = await Harness.CreateAsync();
 
         await h.WebSql.ExecuteQueryBufferedAsync(
-            Request("SELECT region, MEASURE(revenue) AS u FROM semantic.orders_kpis GROUP BY region", ("r", "North")), Caller(), TenantA);
+            Request("SELECT region, MEASURE(revenue) AS u FROM semantic.orders_kpis GROUP BY region", ("r", "North")), Caller());
 
         h.Sql.Reads.ShouldHaveSingleItem().Request.GatewayParameters.ShouldBeNull();
     }
@@ -159,7 +158,7 @@ public sealed class SemanticWebSqlParameterAndDryRunTests
     {
         var h = await Harness.CreateAsync();
 
-        await Should.NotThrowAsync(() => h.WebSql.ExecuteQueryBufferedAsync(Request(sql, ("n", Json("5"))), Caller(), TenantA));
+        await Should.NotThrowAsync(() => h.WebSql.ExecuteQueryBufferedAsync(Request(sql, ("n", Json("5"))), Caller()));
         h.Sql.Reads.ShouldHaveSingleItem();
     }
 
@@ -174,7 +173,7 @@ public sealed class SemanticWebSqlParameterAndDryRunTests
         var h = await Harness.CreateAsync();
 
         var ex = await Should.ThrowAsync<Exception>(() => h.WebSql.ExecuteQueryBufferedAsync(
-            Request("SELECT region, MEASURE(revenue) AS u FROM semantic.orders_kpis GROUP BY region LIMIT @n", ("n", Json(json))), Caller(), TenantA));
+            Request("SELECT region, MEASURE(revenue) AS u FROM semantic.orders_kpis GROUP BY region LIMIT @n", ("n", Json(json))), Caller()));
 
         SqlCompilerErrorMapper.TryMap(ex, out var mapped).ShouldBeTrue();
         mapped.Status.ShouldBe(400);
@@ -187,7 +186,7 @@ public sealed class SemanticWebSqlParameterAndDryRunTests
     {
         var h = await Harness.CreateAsync();
 
-        var ex = await Should.ThrowAsync<Exception>(() => h.WebSql.ExecuteQueryBufferedAsync(Request(RegionSql, ("r", Json("[\"North\",\"South\"]"))), Caller(), TenantA));
+        var ex = await Should.ThrowAsync<Exception>(() => h.WebSql.ExecuteQueryBufferedAsync(Request(RegionSql, ("r", Json("[\"North\",\"South\"]"))), Caller()));
 
         SqlCompilerErrorMapper.TryMap(ex, out var mapped).ShouldBeTrue();
         mapped.Status.ShouldBe(400);
@@ -201,7 +200,7 @@ public sealed class SemanticWebSqlParameterAndDryRunTests
         var h = await Harness.CreateAsync();
 
         await h.WebSql.ExecuteQueryBufferedAsync(
-            Request("SELECT segment, MEASURE(revenue) AS u FROM semantic.metrics WHERE segment = @s GROUP BY segment", ("s", Json("\"retail\""))), Caller(), TenantA);
+            Request("SELECT segment, MEASURE(revenue) AS u FROM semantic.metrics WHERE segment = @s GROUP BY segment", ("s", Json("\"retail\""))), Caller());
 
         var read = h.Sql.Reads.ShouldHaveSingleItem();
         read.Request.Sql.ShouldContain(" JOIN ");
@@ -217,7 +216,7 @@ public sealed class SemanticWebSqlParameterAndDryRunTests
         var h = await Harness.CreateAsync();
         const string attack = "North' OR '1'='1";
 
-        await h.WebSql.ExecuteQueryBufferedAsync(Request(RegionSql, ("r", attack)), Caller(), TenantA);
+        await h.WebSql.ExecuteQueryBufferedAsync(Request(RegionSql, ("r", attack)), Caller());
 
         var read = h.Sql.Reads.ShouldHaveSingleItem();
         read.Request.GatewayParameters.ShouldNotBeNull().Values.ShouldBe([attack]);
@@ -233,8 +232,8 @@ public sealed class SemanticWebSqlParameterAndDryRunTests
     {
         var h = await Harness.CreateAsync();
 
-        await h.WebSql.ExecuteQueryBufferedAsync(Request(RegionLiteralSql), Caller(), TenantA);
-        await h.WebSql.ExecuteQueryBufferedAsync(Request(RegionSql, ("r", Json("\"North\""))), Caller(), TenantA);
+        await h.WebSql.ExecuteQueryBufferedAsync(Request(RegionLiteralSql), Caller());
+        await h.WebSql.ExecuteQueryBufferedAsync(Request(RegionSql, ("r", Json("\"North\""))), Caller());
 
         h.Sql.Reads.Count.ShouldBe(2);
         foreach (var read in h.Sql.Reads)
@@ -253,8 +252,8 @@ public sealed class SemanticWebSqlParameterAndDryRunTests
     {
         var h = await Harness.CreateAsync();
 
-        var literal = await Should.ThrowAsync<WebSqlPolicyException>(() => h.WebSql.ExecuteQueryBufferedAsync(Request(RegionLiteralSql), Caller(MaskedSid), TenantA));
-        var bound = await Should.ThrowAsync<WebSqlPolicyException>(() => h.WebSql.ExecuteQueryBufferedAsync(Request(RegionSql, ("r", "North")), Caller(MaskedSid), TenantA));
+        var literal = await Should.ThrowAsync<WebSqlPolicyException>(() => h.WebSql.ExecuteQueryBufferedAsync(Request(RegionLiteralSql), Caller(MaskedSid)));
+        var bound = await Should.ThrowAsync<WebSqlPolicyException>(() => h.WebSql.ExecuteQueryBufferedAsync(Request(RegionSql, ("r", "North")), Caller(MaskedSid)));
 
         bound.Code.ShouldBe(literal.Code);
         bound.Code.ShouldBe(MaskedAggregationException.ErrorCodeConst);
@@ -271,7 +270,7 @@ public sealed class SemanticWebSqlParameterAndDryRunTests
     {
         var h = await Harness.CreateAsync();
 
-        var dryRun = await h.WebSql.DryRunAsync(Request(sql), Caller(), TenantA);
+        var dryRun = await h.WebSql.DryRunAsync(Request(sql), Caller());
 
         dryRun.EstimatedCost.ShouldBeGreaterThan(0);
         dryRun.Metadata.Backend.ShouldBe(SemanticBackendKind.SqlEngine);
@@ -284,8 +283,8 @@ public sealed class SemanticWebSqlParameterAndDryRunTests
     {
         var h = await Harness.CreateAsync();
 
-        await h.WebSql.DryRunAsync(Request(RegionSql, ("r", "North")), Caller(), TenantA);
-        await h.WebSql.DryRunAsync(Request("SELECT segment, MEASURE(revenue) AS u FROM semantic.metrics GROUP BY segment"), Caller(), TenantA);
+        await h.WebSql.DryRunAsync(Request(RegionSql, ("r", "North")), Caller());
+        await h.WebSql.DryRunAsync(Request("SELECT segment, MEASURE(revenue) AS u FROM semantic.metrics GROUP BY segment"), Caller());
 
         h.Sql.Reads.ShouldBeEmpty();
         h.Sql.Calls.ShouldBe(0);
@@ -312,9 +311,9 @@ public sealed class SemanticWebSqlParameterAndDryRunTests
     {
         var h = await Harness.CreateAsync();
 
-        var executed = await Should.ThrowAsync<Exception>(() => h.WebSql.ExecuteQueryBufferedAsync(Request(sql, parameters), Caller(sid), TenantA));
+        var executed = await Should.ThrowAsync<Exception>(() => h.WebSql.ExecuteQueryBufferedAsync(Request(sql, parameters), Caller(sid)));
         var reads = h.Sql.Calls;
-        var dryRun = await Should.ThrowAsync<Exception>(() => h.WebSql.DryRunAsync(Request(sql, parameters), Caller(sid), TenantA));
+        var dryRun = await Should.ThrowAsync<Exception>(() => h.WebSql.DryRunAsync(Request(sql, parameters), Caller(sid)));
 
         dryRun.GetType().ShouldBe(executed.GetType());
         dryRun.Message.ShouldBe(executed.Message);
@@ -339,11 +338,11 @@ public sealed class SemanticWebSqlParameterAndDryRunTests
         await h.Metrics.QueryMetricsAsync(Caller(sid), new MetricQueryRequest(["revenue"], GroupBy: ["region"]));
         h.Sql.Reads.Count.ShouldBe(1);
 
-        var result = await h.WebSql.ExecuteQueryBufferedAsync(Request(RegionSql, ("r", "North")), Caller(sid), TenantA);
+        var result = await h.WebSql.ExecuteQueryBufferedAsync(Request(RegionSql, ("r", "North")), Caller(sid));
         result.Columns.ShouldBe(["region", "u"]);
         h.Sql.Reads.Count.ShouldBe(2);
 
-        var dryRun = await h.WebSql.DryRunAsync(Request(RegionSql, ("r", "North")), Caller(sid), TenantA);
+        var dryRun = await h.WebSql.DryRunAsync(Request(RegionSql, ("r", "North")), Caller(sid));
         dryRun.Metadata.Backend.ShouldBe(SemanticBackendKind.SqlEngine);
         h.Sql.Reads.Count.ShouldBe(2);
     }
@@ -355,9 +354,9 @@ public sealed class SemanticWebSqlParameterAndDryRunTests
         var h = await Harness.CreateAsync();
 
         await Should.ThrowAsync<Exception>(() => h.Rewriter.RewriteCoreAsync(
-            "SELECT region, amount FROM pg.public.orders", Caller(ProductSid), TenantA, "pg", dmlContext: null, CancellationToken.None));
+            "SELECT region, amount FROM pg.public.orders", Caller(ProductSid), "pg", dmlContext: null, CancellationToken.None));
         await Should.ThrowAsync<Exception>(() => h.Rewriter.RewriteCoreAsync(
-            "SELECT region, amount FROM pg.public.orders", Caller(MetricSid), TenantA, "pg", dmlContext: null, CancellationToken.None));
+            "SELECT region, amount FROM pg.public.orders", Caller(MetricSid), "pg", dmlContext: null, CancellationToken.None));
     }
 
     /// <summary>The real pipeline against a SQL service that checks the executor's parameter contract and compiles, but reads nothing.</summary>
@@ -394,7 +393,7 @@ public sealed class SemanticWebSqlParameterAndDryRunTests
                 maskedRegion,
                 Grant(CustomersId, ReaderSid, ColumnAccessLevel.Clear, "customer_id", "segment"),
                 Grant(CustomersId, MaskedSid, ColumnAccessLevel.Clear, "customer_id", "segment"),
-                Grant(Autheris.Application.Products.ProductSource.ObjectOf(TenantA, SemanticVirtualTables.Domain, "orders_kpis"), ProductSid, ColumnAccessLevel.Clear, "region", "amount", "order_date"),
+                Grant(Autheris.Application.Products.ProductSource.ObjectOf(SemanticVirtualTables.Domain, "orders_kpis"), ProductSid, ColumnAccessLevel.Clear, "region", "amount", "order_date"),
                 Grant(new TableIdentifier("metric", "default", "metric:revenue"), MetricSid, ColumnAccessLevel.Clear, "region", "amount", "order_date"));
             var auditRepo = new InMemoryAuditLogRepository();
             var resolution = new ConsentResolutionService(new RowFilterSqlBuilder());
@@ -407,7 +406,7 @@ public sealed class SemanticWebSqlParameterAndDryRunTests
                 metaRepo,
                 gatewayOptions: opts,
                 consentRepository: consentRepo);
-            await ingestion.ParseAndIngestAsync(ManifestJson, TenantA);
+            await ingestion.ParseAndIngestAsync(ManifestJson);
 
             var analyticsOpts = Options.Create(new AnalyticsOptions { MinimumGroupSize = 1, Privacy = new AnalyticsPrivacyOptions { DefaultMinGroupSize = 1 } });
             var rewriter = new GovernedSqlRewriter(
@@ -455,7 +454,6 @@ public sealed class SemanticWebSqlParameterAndDryRunTests
         {
             Id = Guid.NewGuid(),
             TableIdentifier = table,
-            TenantId = TenantA,
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid(sid),
@@ -475,7 +473,7 @@ public sealed class SemanticWebSqlParameterAndDryRunTests
 
         public int Calls { get; private set; }
 
-        public async Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default)
+        public async Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, CancellationToken ct = default)
         {
             Calls++;
             GovernedSqlExecutionService.EnsureClientParameterNames(request.Parameters, request.PlannedTableRead);
@@ -484,7 +482,6 @@ public sealed class SemanticWebSqlParameterAndDryRunTests
             var rewrite = await rewriter.RewriteCoreAsync(
                 sql,
                 user,
-                tenantId,
                 request.DataSourceName,
                 dmlContext: null,
                 ct,
@@ -498,6 +495,6 @@ public sealed class SemanticWebSqlParameterAndDryRunTests
             return new GovernedSqlResult(rewrite.Compiled.Sql, [], [], 0, 1);
         }
 
-        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) => Task.CompletedTask;
+        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, CancellationToken ct = default) => Task.CompletedTask;
     }
 }

@@ -17,7 +17,6 @@ using Xunit;
 public sealed class Issue116ScopeOnlyColumnRuleConsistencyTests
 {
     private static readonly TableIdentifier Orders = new("sales", "public", "orders");
-    private static readonly TenantId Tenant = new("tenant-a");
 
     private static IReadOnlySet<string> Scopes(params string[] s) => new HashSet<string>(s, StringComparer.OrdinalIgnoreCase);
 
@@ -27,7 +26,6 @@ public sealed class Issue116ScopeOnlyColumnRuleConsistencyTests
     private static Consent AllowWith(params ConsentColumnRule[] rules) => new()
     {
         TableIdentifier = Orders,
-        TenantId = Tenant,
         Effect = ConsentEffect.Allow,
         GranteeType = GranteeType.User,
         GranteeSid = new Sid("S-1-USER"),
@@ -105,7 +103,7 @@ public sealed class Issue116ScopeOnlyColumnRuleConsistencyTests
             Rule("id", ColumnAccessLevel.Clear),
             Rule("salary", ColumnAccessLevel.Clear, "scope-a"));
 
-        var visible = CatalogVisibility.FilterForSubject([table], [consent], Tenant);
+        var visible = CatalogVisibility.FilterForSubject([table], [consent]);
 
         var columns = visible.Single().Columns.Select(c => c.ColumnName).ToList();
         columns.ShouldContain("id");

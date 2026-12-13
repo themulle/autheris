@@ -138,11 +138,6 @@ public sealed partial class DbtMetadataIngestionService
         {
             run.Rebound.Add(item);
         }
-
-        var auditTenant = !string.IsNullOrWhiteSpace(existingMeta.OwnerTenantId) &&
-                          TenantId.TryParse(existingMeta.OwnerTenantId, out var parsedOwner)
-            ? parsedOwner
-            : caller.Tenant;
         run.ReboundForAudit.Add((item, auditTenant));
 
         _logger.LogInformation(
@@ -175,10 +170,8 @@ public sealed partial class DbtMetadataIngestionService
     private async Task RecordRebindOrphanedRequestedAuditAsync(DbtGovernanceImportCaller caller, CancellationToken ct)
     {
         var actor = string.IsNullOrWhiteSpace(caller.Actor.Sid.Value) ? new Sid(DbtIngestionActor) : caller.Actor.Sid;
-        var tenant = caller.Tenant.Value is null ? TenantId.Platform : caller.Tenant;
         var entry = new AuditLogEntry
         {
-            TenantId = tenant,
             OccurredAt = _timeProvider.GetUtcNow(),
             ActorSid = actor,
             EventType = AuditEventTypes.AuditConfigChanged,
@@ -204,10 +197,8 @@ public sealed partial class DbtMetadataIngestionService
         var now = _timeProvider.GetUtcNow();
         foreach (var (item, auditTenant) in reboundItems)
         {
-            var tenant = auditTenant.Value is null ? TenantId.Platform : auditTenant;
             var entry = new AuditLogEntry
             {
-                TenantId = tenant,
                 OccurredAt = now,
                 ActorSid = actor,
                 EventType = AuditEventTypes.DbtUniqueIdRebound,

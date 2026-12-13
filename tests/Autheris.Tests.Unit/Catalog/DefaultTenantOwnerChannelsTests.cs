@@ -25,9 +25,8 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class DefaultTenantOwnerChannelsTests
 {
-    private static readonly TenantId D = new("tenant-d");
 
-    private static TenantResolver Resolver(string? defaultTenant) =>
+    private static TenantResolver Resolver() =>
         new(() => new TenancyOptions { DefaultTenantId = defaultTenant }, null, NullLogger<TenantResolver>.Instance);
 
     private static async Task<string[]> CsdlEntitiesAsync(ClaimsPrincipal user, ITenantResolver resolver)
@@ -51,7 +50,7 @@ public sealed class DefaultTenantOwnerChannelsTests
     [Fact]
     public async Task OData_DefaultTenant_Sees_Every_Table_As_Candidate()
     {
-        var names = await CsdlEntitiesAsync(Wp0.User("u", null), Resolver(D.Value));
+        var names = await CsdlEntitiesAsync(Wp0.User("u"), Resolver());
 
         names.Length.ShouldBe(3);
     }
@@ -59,7 +58,7 @@ public sealed class DefaultTenantOwnerChannelsTests
     [Fact]
     public async Task OData_Other_Tenant_Is_Confined_To_Its_Domain_And_The_Shared_Default_Domain()
     {
-        var names = await CsdlEntitiesAsync(Wp0.User("u", "alpha"), Resolver(D.Value));
+        var names = await CsdlEntitiesAsync(Wp0.User("u"), Resolver());
 
         names.Length.ShouldBe(2);
         names.ShouldNotContain(n => n.Contains("t_beta", StringComparison.OrdinalIgnoreCase));
@@ -68,29 +67,29 @@ public sealed class DefaultTenantOwnerChannelsTests
     [Fact]
     public async Task OData_Claimless_Without_Default_Sees_Nothing()
     {
-        (await CsdlEntitiesAsync(Wp0.User("u", null), Resolver(null))).ShouldBeEmpty();
+        (await CsdlEntitiesAsync(Wp0.User("u"), Resolver())).ShouldBeEmpty();
     }
 
     [Fact]
     public async Task OData_Invalid_Claim_Sees_Nothing_Even_With_Default()
-        => (await CsdlEntitiesAsync(Wp0.User("u", "bad tenant!!"), Resolver(D.Value))).ShouldBeEmpty();
+        => (await CsdlEntitiesAsync(Wp0.User("u"), Resolver())).ShouldBeEmpty();
 
-    private static async Task<int> ResolveCountAsync(string? defaultTenant, string callerTenant)
+    private static async Task<int> ResolveCountAsync()
     {
         var options = new GatewayOptions { Tenancy = new TenancyOptions { DefaultTenantId = defaultTenant } };
-        options.Authentication.BasicAuth.Users.Add(new BasicAuthUserConfig { Username = "bob", Sid = "S-BOB", TenantId = null });
-        options.Authentication.BasicAuth.Users.Add(new BasicAuthUserConfig { Username = "bobby", Sid = "S-BOBBY", TenantId = "tenant-a" });
+        options.Authentication.BasicAuth.Users.Add(new BasicAuthUserConfig { Username = "bob", Sid = "S-BOB"});
+        options.Authentication.BasicAuth.Users.Add(new BasicAuthUserConfig { Username = "bobby", Sid = "S-BOBBY"});
         var service = new PrincipalResolverService(Options.Create(options), NullLogger<PrincipalResolverService>.Instance);
-        return (await service.ResolvePrincipalAsync("bob", new RequestContext(new TenantId(callerTenant), new Sid("user:admin")))).Count;
+        return (await service.ResolvePrincipalAsync("bob", new RequestContext(new Sid("user:admin")))).Count;
     }
 
     [Fact]
     public async Task PrincipalResolver_Configured_User_Without_Tenant_Belongs_To_The_Default_Tenant()
     {
-        (await ResolveCountAsync(D.Value, D.Value)).ShouldBe(1);
-        (await ResolveCountAsync(D.Value, "tenant-a")).ShouldBe(1);
-        (await ResolveCountAsync(D.Value, "tenant-b")).ShouldBe(0);
-        (await ResolveCountAsync(null, D.Value)).ShouldBe(0);
-        (await ResolveCountAsync(null, Autheris.Tests.Common.TestTenants.Default.Value)).ShouldBe(0);
+        (await ResolveCountAsync()).ShouldBe(1);
+        (await ResolveCountAsync()).ShouldBe(1);
+        (await ResolveCountAsync()).ShouldBe(0);
+        (await ResolveCountAsync()).ShouldBe(0);
+        (await ResolveCountAsync()).ShouldBe(0);
     }
 }

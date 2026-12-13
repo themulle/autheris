@@ -57,7 +57,6 @@ public sealed partial class OpenMetadataSyncService : IOpenMetadataSyncService, 
 
     private sealed record SiblingDatabaseIndexCache(
         string ServiceFilter,
-        string DefaultTenantKey,
         string OmDefaultTenantId,
         int TenantMapCount,
         DateTimeOffset ExpiresAtUtc,
@@ -88,9 +87,7 @@ public sealed partial class OpenMetadataSyncService : IOpenMetadataSyncService, 
         _memoryCache = memoryCache;
     }
 
-    private TenantId? DefaultTenant => Autheris.Application.Tenancy.TenantResolver.EffectiveDefaultOf(_options.Value.Tenancy);
-
-    public async Task<OpenMetadataSyncResult> SyncPermissionsAsync(bool dryRun = false, TenantId? restrictToTenant = null, CancellationToken ct = default)
+    public async Task<OpenMetadataSyncResult> SyncPermissionsAsync(bool dryRun = false, CancellationToken ct = default)
     {
         if (!await SyncLock.WaitAsync(TimeSpan.FromSeconds(5), ct))
         {
@@ -126,7 +123,7 @@ public sealed partial class OpenMetadataSyncService : IOpenMetadataSyncService, 
             var candidates = new List<(OpenMetadataTable Item, OpenMetadataTableIdentity.ResolvedTable Resolved)>();
             foreach (var omTable in omTables)
             {
-                if (OpenMetadataTableIdentity.TryResolve(omTable, omOptions, out var resolved, out var reason, DefaultTenant))
+                if (OpenMetadataTableIdentity.TryResolve(omTable, omOptions, out var resolved, out var reason))
                 {
                     // SR-L-23: a tenant-restricted sync only touches tables mapped to the caller's tenant (silently, no foreign names reported).
                     if (restrictToTenant.HasValue && resolved.TenantId != restrictToTenant.Value)
@@ -153,7 +150,6 @@ public sealed partial class OpenMetadataSyncService : IOpenMetadataSyncService, 
                     var state = GetSiblingIndexState(omOptions);
                     var warmed = new SiblingDatabaseIndexCache(
                         serviceFilter ?? string.Empty,
-                        DefaultTenant?.Value ?? string.Empty,
                         omOptions.DefaultTenantId ?? string.Empty,
                         omOptions.ServiceDatabaseToTenantMap.Count,
                         now + SiblingIndexCacheTtl,
@@ -233,7 +229,7 @@ public sealed partial class OpenMetadataSyncService : IOpenMetadataSyncService, 
             int syncedConsentsCount = 0;
             try
             {
-                var outcome = await ReconcileConsentsAsync(omOptions, tableMetadataMap, tableTenantMap, affectedTables, warnings, dryRun, restrictToTenant, ct);
+                var outcome = await ReconcileConsentsAsync(omOptions, tableMetadataMap, tableTenantMap, affectedTables, warnings, dryRun, ct);
                 syncedConsentsCount = outcome.SyncedConsents;
                 success = outcome.Success;
             }
@@ -299,7 +295,6 @@ public sealed partial class OpenMetadataSyncService : IOpenMetadataSyncService, 
         HashSet<TableIdentifier> affectedTables,
         List<string> warnings,
         bool dryRun,
-        TenantId? restrictToTenant,
         CancellationToken ct)
     {
         // ---- Phase 1: read everything (no writes) ----
@@ -388,7 +383,7 @@ public sealed partial class OpenMetadataSyncService : IOpenMetadataSyncService, 
             }
 
             AddForPolicies(ResolvePolicies(team.Policies, policyById, policyByName),
-                (meta, tenantId, effect) => CreateConsentForSid(GranteeType.Group, teamSid, meta, tenantId, effect, validFrom, effect == ConsentEffect.Deny ? denyValidTo : validTo));
+                (meta, effect) => CreateConsentForSid(GranteeType.Group, teamSid, meta, effect, validFrom, effect == ConsentEffect.Deny ? denyValidTo : validTo));
         }
 
         // 2c. User policies (EX-01 / E-07: resolved only via stable id or normalized, unambiguous email, never by name)
@@ -419,7 +414,7 @@ public sealed partial class OpenMetadataSyncService : IOpenMetadataSyncService, 
             }
 
             AddForPolicies(userPolicies,
-                (meta, tenantId, effect) => CreateConsentForSid(GranteeType.User, userSid, meta, tenantId, effect, validFrom, effect == ConsentEffect.Deny ? denyValidTo : validTo));
+                (meta, effect) => CreateConsentForSid(GranteeType.User, userSid, meta, effect, validFrom, effect == ConsentEffect.Deny ? denyValidTo : validTo));
         }
 
         // Filter: what would actually be held by the sync.
@@ -470,8 +465,6 @@ public sealed partial class OpenMetadataSyncService : IOpenMetadataSyncService, 
 
         var existingSyncConsents = await _consentRepo.GetActiveSystemConsentsAsync(SyncConsentOwner, DateTimeOffset.UtcNow, ct)
                                    ?? Array.Empty<Consent>();
-
-        var managedTenants = new HashSet<TenantId>();
         foreach (var tid in tableTenantMap.Values)
         {
             managedTenants.Add(tid);
@@ -803,14 +796,13 @@ public sealed partial class OpenMetadataSyncService : IOpenMetadataSyncService, 
 
         var serviceFilter = string.IsNullOrWhiteSpace(omOptions.ServiceFilter) ? null : omOptions.ServiceFilter;
         var filterKey = serviceFilter ?? string.Empty;
-        var defaultTenantKey = DefaultTenant?.Value ?? string.Empty;
         var state = GetSiblingIndexState(omOptions);
 
         Task<ConcurrentDictionary<TableIdentifier, HashSet<string>>> refreshTask;
         lock (state.Gate)
         {
             var now = _timeProvider.GetUtcNow();
-            if (IsSiblingCacheValid(state.Cache, filterKey, defaultTenantKey, omOptions, now))
+            if (IsSiblingCacheValid(state.Cache, filterKey, omOptions, now))
             {
                 return state.Cache!.DatabasesByTable;
             }
@@ -821,7 +813,7 @@ public sealed partial class OpenMetadataSyncService : IOpenMetadataSyncService, 
             }
             else
             {
-                refreshTask = RefreshSiblingIndexAsync(state, serviceFilter, filterKey, defaultTenantKey, omOptions, ct);
+                refreshTask = RefreshSiblingIndexAsync(state, serviceFilter, filterKey, omOptions, ct);
                 state.InFlightRefresh = refreshTask;
             }
         }
@@ -833,7 +825,6 @@ public sealed partial class OpenMetadataSyncService : IOpenMetadataSyncService, 
         SiblingIndexState state,
         string? serviceFilter,
         string filterKey,
-        string defaultTenantKey,
         OpenMetadataOptions omOptions,
         CancellationToken ct)
     {
@@ -843,7 +834,7 @@ public sealed partial class OpenMetadataSyncService : IOpenMetadataSyncService, 
             var resolved = new List<OpenMetadataTableIdentity.ResolvedTable>();
             foreach (var sibling in siblings)
             {
-                if (OpenMetadataTableIdentity.TryResolve(sibling, omOptions, out var siblingResolved, out _, DefaultTenant))
+                if (OpenMetadataTableIdentity.TryResolve(sibling, omOptions, out var siblingResolved, out _))
                 {
                     resolved.Add(siblingResolved);
                 }
@@ -853,7 +844,6 @@ public sealed partial class OpenMetadataSyncService : IOpenMetadataSyncService, 
             var now = _timeProvider.GetUtcNow();
             var entry = new SiblingDatabaseIndexCache(
                 filterKey,
-                defaultTenantKey,
                 omOptions.DefaultTenantId ?? string.Empty,
                 omOptions.ServiceDatabaseToTenantMap.Count,
                 now + SiblingIndexCacheTtl,
@@ -878,7 +868,6 @@ public sealed partial class OpenMetadataSyncService : IOpenMetadataSyncService, 
     private static bool IsSiblingCacheValid(
         SiblingDatabaseIndexCache? cached,
         string filterKey,
-        string defaultTenantKey,
         OpenMetadataOptions omOptions,
         DateTimeOffset now) =>
         cached is not null
@@ -914,7 +903,7 @@ public sealed partial class OpenMetadataSyncService : IOpenMetadataSyncService, 
             if (omTable != null)
             {
                 // SEC E-09 / EX-06: the webhook path applies the same ServiceFilter / domain mapping as the full sync.
-                if (!OpenMetadataTableIdentity.TryResolve(omTable, omOptions, out var resolved, out var reason, DefaultTenant))
+                if (!OpenMetadataTableIdentity.TryResolve(omTable, omOptions, out var resolved, out var reason))
                 {
                     _logger.LogWarning("Ignoring OpenMetadata webhook table event for {Fqn}: {Reason}.", omTable.FullyQualifiedName, reason);
                     return true;
@@ -1053,22 +1042,21 @@ public sealed partial class OpenMetadataSyncService : IOpenMetadataSyncService, 
         return true;
     }
 
-    internal readonly record struct SyncConsentKey(TenantId TenantId, TableIdentifier Table, GranteeType GranteeType, Sid Grantee, ConsentEffect Effect)
+    internal readonly record struct SyncConsentKey(TableIdentifier Table, GranteeType GranteeType, Sid Grantee, ConsentEffect Effect)
     {
         public static SyncConsentKey From(Consent consent)
         {
-            return new SyncConsentKey(consent.TenantId, consent.TableIdentifier, consent.GranteeType, consent.GranteeSid ?? default, consent.Effect);
+            return new SyncConsentKey(consent.TableIdentifier, consent.GranteeType, consent.GranteeSid ?? default, consent.Effect);
         }
     }
 
-    private static Consent CreateConsentForSid(GranteeType granteeType, Sid sid, TableMetadata table, TenantId tenantId, ConsentEffect effect, DateTimeOffset validFrom, DateTimeOffset validTo)
+    private static Consent CreateConsentForSid(GranteeType granteeType, Sid sid, TableMetadata table, ConsentEffect effect, DateTimeOffset validFrom, DateTimeOffset validTo)
     {
         return new Consent
         {
             Id = Guid.NewGuid(),
             TableId = table.Table.Id,
             TableIdentifier = table.Identifier,
-            TenantId = tenantId,
             GrantSource = ConsentGrantSource.OpenMetadataSync,
             GranteeType = granteeType,
             GranteeSid = sid,

@@ -15,7 +15,6 @@ public sealed record MandatoryFilterQuery(
     Sid UserSid,
     IReadOnlySet<Sid> GroupSids,
     IReadOnlySet<string> Roles,
-    TenantId Tenant,
     TableMetadata Metadata,
     FilterObjectKinds ObjectKind = FilterObjectKinds.Relation,
     IReadOnlySet<Sid>? AllUserSids = null);
@@ -123,7 +122,7 @@ public interface IMandatoryRowFilterResolver
     /// grantee, so a channel that would otherwise substitute an anonymous identity must deny when this is true. An
     /// implementation that cannot tell answers true (fail closed).
     /// </summary>
-    ValueTask<bool> HasActiveProfilesAsync(TenantId tenant, CancellationToken ct = default);
+    ValueTask<bool> HasActiveProfilesAsync(CancellationToken ct = default);
 }
 
 /// <summary>Explicit "no virtual filters" (tests and tools); production wiring always uses <see cref="MandatoryRowFilterResolver"/>.</summary>
@@ -134,7 +133,7 @@ public sealed class NullMandatoryRowFilterResolver : IMandatoryRowFilterResolver
     public ValueTask<MandatoryFilterOutcome> ResolveAsync(MandatoryFilterQuery query, CancellationToken ct = default) =>
         ValueTask.FromResult(MandatoryFilterOutcome.None);
 
-    public ValueTask<bool> HasActiveProfilesAsync(TenantId tenant, CancellationToken ct = default) => ValueTask.FromResult(false);
+    public ValueTask<bool> HasActiveProfilesAsync(CancellationToken ct = default) => ValueTask.FromResult(false);
 }
 
 /// <summary>Marker recorded for a referenced table that is in no valid container.</summary>
@@ -271,12 +270,12 @@ public sealed class MandatoryRowFilterResolver : IMandatoryRowFilterResolver
             return cached;
         }
 
-        snapshot = await WithoutStaleSqlFiltersAsync(snapshot, query.Tenant, ct).ConfigureAwait(false);
+        snapshot = await WithoutStaleSqlFiltersAsync(snapshot, ct).ConfigureAwait(false);
 
         VirtualFilterTenantContext? tenantContext;
         try
         {
-            tenantContext = await LoadTenantContextAsync(snapshot, query.Tenant, ct).ConfigureAwait(false);
+            tenantContext = await LoadTenantContextAsync(snapshot, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -294,7 +293,7 @@ public sealed class MandatoryRowFilterResolver : IMandatoryRowFilterResolver
     /// filter whose referenced table moved (or whose owner group changed, or that recorded nothing) is dropped from the snapshot, so a
     /// profile binding it denies (fail closed) until the filter is saved again. Without ownership data (tests) nothing is checked.
     /// </summary>
-    private async ValueTask<VirtualFilterSnapshot> WithoutStaleSqlFiltersAsync(VirtualFilterSnapshot snapshot, TenantId tenant, CancellationToken ct)
+    private async ValueTask<VirtualFilterSnapshot> WithoutStaleSqlFiltersAsync(VirtualFilterSnapshot snapshot, CancellationToken ct)
     {
         if (_ownership is null)
         {
@@ -358,7 +357,7 @@ public sealed class MandatoryRowFilterResolver : IMandatoryRowFilterResolver
     /// definitions), looked up once per resolution. A table that is unknown or must be tenanted and is not fails only when a filter
     /// that uses it is built (deny).
     /// </summary>
-    private async ValueTask<VirtualFilterTenantContext?> LoadTenantContextAsync(VirtualFilterSnapshot snapshot, TenantId tenant, CancellationToken ct)
+    private async ValueTask<VirtualFilterTenantContext?> LoadTenantContextAsync(VirtualFilterSnapshot snapshot, CancellationToken ct)
     {
         if (_catalog == null)
         {
@@ -418,7 +417,7 @@ public sealed class MandatoryRowFilterResolver : IMandatoryRowFilterResolver
             }
         }
 
-        return new VirtualFilterTenantContext(tenant.Value, identifier =>
+        return new VirtualFilterTenantContext(identifier =>
         {
             if (!columns.TryGetValue(identifier.ToString(), out var entry))
             {
@@ -429,7 +428,7 @@ public sealed class MandatoryRowFilterResolver : IMandatoryRowFilterResolver
         });
     }
 
-    public async ValueTask<bool> HasActiveProfilesAsync(TenantId tenant, CancellationToken ct = default)
+    public async ValueTask<bool> HasActiveProfilesAsync(CancellationToken ct = default)
     {
         try
         {
@@ -447,12 +446,12 @@ public sealed class MandatoryRowFilterResolver : IMandatoryRowFilterResolver
     {
         ArgumentNullException.ThrowIfNull(query);
         var snapshot = await _snapshots.GetAsync(ct).ConfigureAwait(false);
-        snapshot = await WithoutStaleSqlFiltersAsync(snapshot, query.Tenant, ct).ConfigureAwait(false);
+        snapshot = await WithoutStaleSqlFiltersAsync(snapshot, ct).ConfigureAwait(false);
         var trace = new List<ProfileExplanation>();
         VirtualFilterTenantContext? tenantContext;
         try
         {
-            tenantContext = await LoadTenantContextAsync(snapshot, query.Tenant, ct).ConfigureAwait(false);
+            tenantContext = await LoadTenantContextAsync(snapshot, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

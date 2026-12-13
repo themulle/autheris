@@ -50,7 +50,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class Issue1144And1150ClassificationAndOpenDomainTests
 {
-    private static readonly TenantId Tenant = new("tenant-a");
     private static readonly Sid UserSid = new("S-1-5-21-1144-1-1001");
     private static readonly Sid GroupSid = new("S-1-5-21-1144-1-3001");
     private static readonly TableIdentifier OrdersId = new("demo", "main", "auftraege");
@@ -64,7 +63,7 @@ public sealed class Issue1144And1150ClassificationAndOpenDomainTests
         await harness.SeedGroupDataGrantAsync();
 
         var principal = CreateCompletePrincipal(UserSid, GroupSid);
-        var subject = SecurityPrincipalContext.FromPrincipal(principal, Tenant, "Bearer", timeProvider: harness.Time);
+        var subject = SecurityPrincipalContext.FromPrincipal(principal, "Bearer", timeProvider: harness.Time);
 
         var pdpDecision = await harness.Pdp.DecideAsync(new AccessRequest(subject, harness.Orders, AccessOperation.Read, AccessTransport.GraphQl));
         pdpDecision.IsAllowed.ShouldBeTrue(string.Join("; ", pdpDecision.DeniedReasons));
@@ -94,7 +93,7 @@ public sealed class Issue1144And1150ClassificationAndOpenDomainTests
         await harness.SeedGroupUnmaskGrantAsync("rabatt_hinweis", "interne_kalkulation");
 
         var principal = CreateCompletePrincipal(UserSid, GroupSid);
-        var subject = SecurityPrincipalContext.FromPrincipal(principal, Tenant, "Bearer", timeProvider: harness.Time);
+        var subject = SecurityPrincipalContext.FromPrincipal(principal, "Bearer", timeProvider: harness.Time);
 
         var pdpDecision = await harness.Pdp.DecideAsync(new AccessRequest(subject, harness.Orders, AccessOperation.Read, AccessTransport.GraphQl));
         pdpDecision.IsAllowed.ShouldBeTrue(string.Join("; ", pdpDecision.DeniedReasons));
@@ -118,7 +117,7 @@ public sealed class Issue1144And1150ClassificationAndOpenDomainTests
         await harness.SeedOrdersTableAsync(withPiiClassifications: true);
 
         var principal = CreateCompletePrincipal(UserSid, GroupSid, includeRealmKind: true);
-        var subject = SecurityPrincipalContext.FromPrincipal(principal, Tenant, "Bearer", timeProvider: harness.Time);
+        var subject = SecurityPrincipalContext.FromPrincipal(principal, "Bearer", timeProvider: harness.Time);
 
         var pdpDecision = await harness.Pdp.DecideAsync(new AccessRequest(subject, harness.Orders, AccessOperation.Read, AccessTransport.GraphQl));
         pdpDecision.IsAllowed.ShouldBeTrue(string.Join("; ", pdpDecision.DeniedReasons));
@@ -209,7 +208,6 @@ public sealed class Issue1144And1150ClassificationAndOpenDomainTests
     private static McpSessionContext CreateSession() => new(
         "sess-1150",
         "apps-client",
-        Tenant.Value,
         FixedNow,
         FixedNow.AddHours(1),
         UserSid: UserSid.Value,
@@ -227,7 +225,7 @@ public sealed class Issue1144And1150ClassificationAndOpenDomainTests
         private readonly GovernanceEpochProvider _epochs;
         private readonly ContainerVisibilitySnapshotProvider _containerVisibility;
         private readonly UnmaskGrantResolver _unmaskResolver;
-        private readonly TestInMemoryClassificationStore _classStore = new(Tenant.Value);
+        private readonly TestInMemoryClassificationStore _classStore = new();
         private readonly GovernanceDomain _domain;
         private readonly ProtectionClass _tableClass;
 
@@ -246,7 +244,7 @@ public sealed class Issue1144And1150ClassificationAndOpenDomainTests
             var opts = Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() });
             var discoveryOpts = Options.Create(new CatalogDiscoveryOptions { Discovery = new CatalogDiscoverySettings() });
             _consents = new AttributeValidatingConsentRepository(_rawConsents, new NoOpMaterializationGuard());
-            _domain = _domains.Add(Tenant, "demo", visibilityMode);
+            _domain = _domains.Add("demo", visibilityMode);
             _epochs = new GovernanceEpochProvider(_domains, Options.Create(new GovernanceCacheSettings { EpochPollSeconds = 60 }));
             _containerVisibility = new ContainerVisibilitySnapshotProvider(
                 _domains, _catalogGrants, _consents, new FakeGovernanceCapabilities(), _epochs);
@@ -258,7 +256,7 @@ public sealed class Issue1144And1150ClassificationAndOpenDomainTests
                 new RowPolicyFactory(new PolicyPredicateRenderer()),
                 new ColumnMaskPolicyFactory(maskingProvider),
                 ClassificationResolver: classResolver);
-            var policySettings = new StubPolicyProvider(TenantAccessPolicy.FromDeploymentDefaults(Tenant, new AccessPolicyOptions()));
+            var policySettings = new StubPolicyProvider(TenantAccessPolicy.FromDeploymentDefaults(new AccessPolicyOptions()));
             var protectionProvider = new MapProtectionProvider(_protections);
 
             Pdp = new AccessDecisionPoint(
@@ -355,7 +353,6 @@ public sealed class Issue1144And1150ClassificationAndOpenDomainTests
             Orders = new TableMetadata
             {
                 Identifier = OrdersId,
-                OwnerTenantId = Tenant.Value,
                 Table = new Table
                 {
                     Id = tableId,
@@ -390,7 +387,6 @@ public sealed class Issue1144And1150ClassificationAndOpenDomainTests
             _rawConsents.CreateConsentAsync(new Consent
             {
                 Id = Guid.NewGuid(),
-                TenantId = Tenant,
                 TableIdentifier = OrdersId,
                 GranteeType = GranteeType.Group,
                 GranteeSid = GroupSid,
@@ -412,7 +408,6 @@ public sealed class Issue1144And1150ClassificationAndOpenDomainTests
             _rawConsents.CreateConsentAsync(new Consent
             {
                 Id = Guid.NewGuid(),
-                TenantId = Tenant,
                 TableIdentifier = OrdersId,
                 GranteeType = GranteeType.Group,
                 GranteeSid = GroupSid,
@@ -461,19 +456,19 @@ public sealed class Issue1144And1150ClassificationAndOpenDomainTests
 
     private sealed class NoOpMaterializationGuard : IConsentMaterializationGuard
     {
-        public ValueTask EnsureMayMaterializeAsync(TenantId tenant, TableIdentifier table, IReadOnlyList<ConsentRowFilter> filters, CancellationToken ct = default) => ValueTask.CompletedTask;
+        public ValueTask EnsureMayMaterializeAsync(TableIdentifier table, IReadOnlyList<ConsentRowFilter> filters, CancellationToken ct = default) => ValueTask.CompletedTask;
     }
 
     private sealed class MapProtectionProvider(IReadOnlyDictionary<TableIdentifier, EffectiveProtection> map) : IProtectionSnapshotProvider
     {
-        public ValueTask<EffectiveProtection> GetAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default) =>
+        public ValueTask<EffectiveProtection> GetAsync(TableIdentifier table, CancellationToken ct = default) =>
             ValueTask.FromResult(map[table]);
     }
 
     private sealed class StubPolicyProvider(TenantAccessPolicy policy) : IAccessPolicySettingsProvider
     {
-        public Task<TenantAccessPolicy> GetEffectiveAsync(TenantId tenantId, CancellationToken ct = default) => Task.FromResult(policy);
-        public Task<AccessPolicyUpdateResult> UpdateAsync(TenantId tenantId, TenantAccessPolicyUpdate update, int expectedVersion, Sid actor, bool dryRun = false, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<TenantAccessPolicy> GetEffectiveAsync(CancellationToken ct = default) => Task.FromResult(policy);
+        public Task<AccessPolicyUpdateResult> UpdateAsync(TenantAccessPolicyUpdate update, int expectedVersion, Sid actor, bool dryRun = false, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
     private sealed class NoopExecutionService : IGatewayExecutionService

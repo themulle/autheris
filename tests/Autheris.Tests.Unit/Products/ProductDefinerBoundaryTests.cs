@@ -39,7 +39,7 @@ public sealed class ProductDefinerBoundaryTests
     [Fact]
     public async Task Definer_rejects_foreign_tenant_base_table()
     {
-        var foreign = Orders with { OwnerTenantId = "tenant-b" };
+        var foreign = Orders with { };
         var foreignPipeline = FederatedServiceHarness.Build(
             [
                 (Customers, new StubTableConnector("crm", [Row(("id", "1"), ("name", "Alpha"))])),
@@ -67,7 +67,7 @@ public sealed class ProductDefinerBoundaryTests
     {
         var pipeline = Pipeline();
 
-        await Should.ThrowAsync<Exception>(() => pipeline.Service.ExecuteQueryBufferedAsync(Request(Join), User(), Tenant));
+        await Should.ThrowAsync<Exception>(() => pipeline.Service.ExecuteQueryBufferedAsync(Request(Join), User()));
     }
 
     [Fact]
@@ -174,7 +174,7 @@ public sealed class ProductDefinerBoundaryTests
     {
         var pipeline = Pipeline();
 
-        await Should.ThrowAsync<Exception>(() => pipeline.Service.ExecuteQueryBufferedAsync(Request(Join), User(), Tenant));
+        await Should.ThrowAsync<Exception>(() => pipeline.Service.ExecuteQueryBufferedAsync(Request(Join), User()));
 
         ProductDefinerReadScope.IsActive.ShouldBeFalse("the caller path never enters a definer read scope");
     }

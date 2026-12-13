@@ -14,8 +14,8 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class DiscoveryAuditPagingTests
 {
-    private static CatalogCaller Caller(string sid = "S-AUDIT-USER", string tenant = "tenant-a") =>
-        DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User(sid, tenant), new TenantId(tenant));
+    private static CatalogCaller Caller(string sid = "S-AUDIT-USER") =>
+        DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User(sid));
 
     [Fact]
     public async Task Audit_RecordsEveryReturnedObject()

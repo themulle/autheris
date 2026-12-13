@@ -81,7 +81,7 @@ public sealed class Perf254SecurityTests
         connector.SplitManager.Returns(splitManager);
 
         var decision = TableAccessDecision.Allowed(metadata.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true);
-        var session = new ConnectorSessionContext(new System.Security.Claims.ClaimsPrincipal(), new TenantId("t1"), decision, ["Id", "Data"], new Dictionary<string, object?>());
+        var session = new ConnectorSessionContext(new System.Security.Claims.ClaimsPrincipal(), decision, ["Id", "Data"], new Dictionary<string, object?>());
 
         // MaxBytes = 1000 bytes (each row has >500 bytes of data)
         var policy = new GovernedRowPolicy(Substitute.For<IColumnMaskingProvider>(), null, MaxBytes: 1000);
@@ -102,11 +102,8 @@ public sealed class Perf254SecurityTests
         var maskingProvider = new ColumnMaskingProvider();
         var baseRule = new MaskingRule { RuleType = "HMAC" };
 
-        var tenant1 = new TenantId("tenant-1");
-        var tenant2 = new TenantId("tenant-2");
-
-        var rule1 = MaskingRule.CreateTenantScopedHmacRule(baseRule, tenant1, "key1");
-        var rule2 = MaskingRule.CreateTenantScopedHmacRule(baseRule, tenant2, "key1");
+        var rule1 = MaskingRule.CreateTenantScopedHmacRule(baseRule, "key1");
+        var rule2 = MaskingRule.CreateTenantScopedHmacRule(baseRule, "key1");
 
         var val1 = maskingProvider.MaskValue("ssn", "sensitive-info", rule1)?.ToString();
         var val2 = maskingProvider.MaskValue("ssn", "sensitive-info", rule2)?.ToString();

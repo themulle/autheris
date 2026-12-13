@@ -26,7 +26,6 @@ public interface IResourceGroupManager
 {
     ValueTask<ResourceGroupLeaseResult> TryAcquireLeaseAsync(
         ResourceGroupTier tier,
-        string tenantId,
         CancellationToken cancellationToken = default);
 
     ResourceGroupMetrics GetMetrics();

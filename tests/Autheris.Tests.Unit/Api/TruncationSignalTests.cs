@@ -78,10 +78,8 @@ public sealed class TruncationSignalTests : IDisposable
         context.Items["SecurityPrincipalContext"] = new Autheris.Domain.Security.SecurityPrincipalContext
         {
             UserSid = new Sid("S-1-5-21-U"),
-            TenantId = new TenantId("tenant-1"),
             GroupSids = new HashSet<Sid>(),
             TenantRoles = new HashSet<string>(),
-            ClusterRoles = new HashSet<string>(),
             AuthenticationScheme = "Bearer"
         };
         context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes("{\"sql\":\"SELECT 1\"}"));
@@ -154,11 +152,11 @@ public sealed class TruncationSignalTests : IDisposable
         var user = new ClaimsPrincipal(new ClaimsIdentity(
             [new Claim(ClaimTypes.NameIdentifier, "alice"), new Claim("sub", "alice"), new Claim("tenant_id", "t")], "Test"));
 
-        var submitted = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1", MaxRows: 10), user, new TenantId("t"));
+        var submitted = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1", MaxRows: 10), user);
         await worker.StartAsync(CancellationToken.None);
         AsyncJobDescriptor? job = null;
         await WaitHelper.WaitUntil(
-            async () => (job = await manager.GetJobAsync(submitted.JobId, new TenantId("t"), "alice"))?.State == AsyncJobState.Completed,
+            async () => (job = await manager.GetJobAsync(submitted.JobId, "alice"))?.State == AsyncJobState.Completed,
             TimeSpan.FromSeconds(10),
             pollInterval: TimeSpan.FromMilliseconds(50));
         await worker.StopAsync(CancellationToken.None);
@@ -181,17 +179,16 @@ public sealed class TruncationSignalTests : IDisposable
     private sealed class FixedBufferedSql(GovernedSqlResult result) : IGovernedSqlExecutionService
     {
         public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(
-            GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) =>
+            GovernedSqlQueryRequest request, ClaimsPrincipal user, CancellationToken ct = default) =>
             Task.FromResult(result);
 
         public Task ExecuteGovernedQueryAsync(
             GovernedSqlQueryRequest request,
             ClaimsPrincipal user,
-            TenantId tenantId,
             Func<System.Data.Common.DbDataReader, CancellationToken, Task> rowWriter,
             CancellationToken ct = default) => throw new NotSupportedException();
 
-        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) =>
+        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, CancellationToken ct = default) =>
             Task.CompletedTask;
     }
 }

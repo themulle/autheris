@@ -23,11 +23,9 @@ public sealed class IdentityRealmOptionsValidator : IValidateOptions<IdentityRea
         }
     }
 
-    public static void Validate(IdentityRealmsOptions options, TenantId? workforceCorporateTenantId = null)
+    public static void Validate(IdentityRealmsOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
-
-        var workforceTenants = new HashSet<TenantId>();
         if (workforceCorporateTenantId.HasValue)
         {
             workforceTenants.Add(workforceCorporateTenantId.Value);
@@ -145,7 +143,7 @@ public sealed class IdentityRealmOptionsValidator : IValidateOptions<IdentityRea
         }
     }
 
-    public static void ValidateRealm(IdentityRealm realm, TenantId? workforceCorporateTenantId = null)
+    public static void ValidateRealm(IdentityRealm realm)
     {
         ArgumentNullException.ThrowIfNull(realm);
 
@@ -153,7 +151,6 @@ public sealed class IdentityRealmOptionsValidator : IValidateOptions<IdentityRea
         {
             if (realm.TenantBinding.Kind == TenantBindingKind.Fixed && realm.TenantBinding.FixedTenantId.HasValue)
             {
-                var fixedTenant = realm.TenantBinding.FixedTenantId.Value;
                 if (workforceCorporateTenantId.HasValue && fixedTenant == workforceCorporateTenantId.Value)
                 {
                     throw new ValidationException(

@@ -31,7 +31,7 @@ public sealed class WebSqlMaterializationHandleCodec
         _auditDigester = auditDigester ?? throw new ArgumentNullException(nameof(auditDigester));
     }
 
-    public string Encode(string materializationId, DateTimeOffset absoluteExpiresAt, TenantId tenantId, string userSid)
+    public string Encode(string materializationId, DateTimeOffset absoluteExpiresAt, string userSid)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(materializationId);
         ArgumentException.ThrowIfNullOrWhiteSpace(userSid);
@@ -39,14 +39,13 @@ public sealed class WebSqlMaterializationHandleCodec
         var payload = new WebSqlMaterializationHandlePayload(1, materializationId, absoluteExpiresAt.ToUnixTimeSeconds());
         var payloadBytes = JsonSerializer.SerializeToUtf8Bytes(payload);
         var payloadEncoded = Base64Url.EncodeToString(payloadBytes);
-        var mac = ComputeMac(payloadBytes, tenantId.Value, userSid);
+        var mac = ComputeMac(payloadBytes, userSid);
         var macEncoded = Base64Url.EncodeToString(mac);
         return payloadEncoded + "." + macEncoded;
     }
 
     public bool TryDecode(
         string? handle,
-        TenantId tenantId,
         string? userSid,
         out string materializationId,
         out DateTimeOffset absoluteExpiresAt)
@@ -84,7 +83,7 @@ public sealed class WebSqlMaterializationHandleCodec
             return false;
         }
 
-        var expectedMac = ComputeMac(payloadBytes, tenantId.Value, userSid);
+        var expectedMac = ComputeMac(payloadBytes, userSid);
         if (!CryptographicOperations.FixedTimeEquals(suppliedMac, expectedMac))
         {
             return false;
@@ -110,7 +109,7 @@ public sealed class WebSqlMaterializationHandleCodec
         return true;
     }
 
-    private byte[] ComputeMac(byte[] payloadBytes, string tenantId, string userSid)
+    private byte[] ComputeMac(byte[] payloadBytes, string userSid)
     {
         var key = _auditDigester.DerivePurposeKey(HkdfInfo);
         using var hmac = new HMACSHA256(key);

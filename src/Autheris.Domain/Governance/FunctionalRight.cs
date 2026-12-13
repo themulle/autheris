@@ -52,7 +52,6 @@ public readonly record struct FunctionalRight(string Value)
 }
 
 public sealed record FunctionalRightMapping(
-    TenantId TenantId,
     string RealmId,
     string GroupOrRole,
     FunctionalRight FunctionalRight,

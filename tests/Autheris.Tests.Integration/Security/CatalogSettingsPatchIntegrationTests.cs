@@ -22,7 +22,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class CatalogSettingsPatchIntegrationTests : IClassFixture<CatalogSettingsPatchIntegrationTests.HostFixture>
 {
-    private const string Tenant = "tenant-a";
     private static readonly TableIdentifier Orders = new("dom_patch", "main", "orders");
     private readonly HostFixture _fixture;
 

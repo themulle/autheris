@@ -33,7 +33,6 @@ using Xunit.Abstractions;
 [Collection(SerialIntegrationCollection.Name)]
 public sealed class CatalogGrantedAccessScaleTests : IClassFixture<CatalogGrantedAccessScaleTests.HostFixture>
 {
-    private const string Tenant = "tenant-scale";
     private const string GroupSid = "S-1-5-21-1043-1043-1043-3001";
     private const string UserSid = "S-1-5-21-1043-1043-1043-1001";
     private const string PatternUserSid = "S-1-5-21-1043-1043-1043-1002";
@@ -303,7 +302,6 @@ public sealed class CatalogGrantedAccessScaleTests : IClassFixture<CatalogGrante
                     {
                         Table = new Table { Id = Guid.NewGuid(), DisplayName = id.TableName, TableName = id.TableName, SchemaName = id.Schema, SourceType = "PostgreSql", SourceName = id.Domain },
                         Identifier = id,
-                        OwnerTenantId = Tenant,
                         Columns = columns,
                         ColumnClassifications = classifications
                     });
@@ -329,7 +327,6 @@ public sealed class CatalogGrantedAccessScaleTests : IClassFixture<CatalogGrante
                     {
                         TableId = meta.Table.Id,
                         TableIdentifier = id,
-                        TenantId = new TenantId(Tenant),
                         Effect = ConsentEffect.Allow,
                         GranteeType = GranteeType.Group,
                         GranteeSid = new Sid(GroupSid),
@@ -343,7 +340,6 @@ public sealed class CatalogGrantedAccessScaleTests : IClassFixture<CatalogGrante
                 var domainResult = await domains.UpsertAsync(
                     new GovernanceDomain(
                         Guid.NewGuid(),
-                        new TenantId(Tenant),
                         "scale-pattern-domain",
                         Description: null,
                         Contact: null,
@@ -363,13 +359,12 @@ public sealed class CatalogGrantedAccessScaleTests : IClassFixture<CatalogGrante
 
                 foreach (var chunk in tableIds.Chunk(100))
                 {
-                    await domains.AssignTablesAsync(new TenantId(Tenant), domainResult.Domain.Id, chunk, new Sid(PatternOwnerGroupSid));
+                    await domains.AssignTablesAsync(domainResult.Domain.Id, chunk, new Sid(PatternOwnerGroupSid));
                 }
 
                 await repo.CreateConsentAsync(new Consent
                 {
                     TableId = Guid.Empty,
-                    TenantId = new TenantId(Tenant),
                     ObjectPattern = "dom_scale.main.*",
                     DataSource = "dom_scale",
                     WorkflowMode = ConsentWorkflowMode.Internal,

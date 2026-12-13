@@ -44,7 +44,7 @@ internal static class DataProductStoreSql
 
     public static string Normalize(string value) => value.Trim().ToLowerInvariant();
 
-    public static void BindKey(DbCommand cmd, TenantId tenant, string schema, string name)
+    public static void BindKey(DbCommand cmd, string schema, string name)
     {
         cmd.AddBound("@tenant_id", tenant.Value);
         cmd.AddBound("@product_schema", schema);
@@ -53,7 +53,7 @@ internal static class DataProductStoreSql
 
     public static void BindProduct(DbCommand cmd, DataProduct p)
     {
-        BindKey(cmd, p.Tenant, p.Schema, p.Name);
+        BindKey(cmd, p.Schema, p.Name);
         cmd.AddBound("@id", p.Id.ToString("D"));
         cmd.AddBound("@kind", PersistedVocabularies.DataProductKind.ToStored(p.Kind));
         cmd.AddBound("@definition", p.Definition);
@@ -76,7 +76,7 @@ internal static class DataProductStoreSql
         cmd.AddBound("@source_meta_json", (object?)CatalogTablePersistedProjection.SerializeSourceMeta(p.SourceMeta) ?? DBNull.Value, DbType.String);
     }
 
-    public static void BindVersion(DbCommand cmd, TenantId tenant, DataProductVersion v)
+    public static void BindVersion(DbCommand cmd, DataProductVersion v)
     {
         cmd.AddBound("@tenant_id", tenant.Value);
         cmd.AddBound("@product_id", v.ProductId.ToString("D"));
@@ -88,9 +88,8 @@ internal static class DataProductStoreSql
         cmd.AddBound("@created_at", v.CreatedAt.ToUniversalTime(), DbType.DateTimeOffset);
     }
 
-    public static DataProduct ReadProduct(DbDataReader r, TenantId tenant, int o = 0) => new(
+    public static DataProduct ReadProduct(DbDataReader r, int o = 0) => new(
         Guid.Parse(r.GetString(0 + o)),
-        tenant,
         r.GetString(1 + o),
         r.GetString(2 + o),
         PersistedVocabularies.DataProductKind.FromStored(r.GetString(3 + o)),

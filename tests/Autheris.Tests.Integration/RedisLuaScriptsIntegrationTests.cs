@@ -118,10 +118,8 @@ public sealed class RedisLuaScriptsIntegrationTests
             new Autheris.Domain.Security.SecurityPrincipalContext
             {
                 UserSid = new Sid("S-1-5-21-TRACE"),
-                TenantId = new TenantId("acme"),
                 GroupSids = new System.Collections.Generic.HashSet<Sid>(),
                 TenantRoles = new System.Collections.Generic.HashSet<string>(),
-                ClusterRoles = new System.Collections.Generic.HashSet<string>(),
                 AuthenticationScheme = "test"
             },
             new TableMetadata
@@ -148,21 +146,19 @@ public sealed class RedisLuaScriptsIntegrationTests
         await using var mux = await ConnectionMultiplexer.ConnectAsync(connStr);
         var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 21, 12, 0, 0, TimeSpan.Zero));
         var store = new DistributedCacheWriteBudgetStore(mux, clock, UniquePrefix());
-
-        var tenant = new TenantId("acme");
         var limit = new WriteBudgetLimit(StatementsPerMinute: 2, RowsPerHour: 10, GrantMaxRowsPerStatement: 6, ConfiguredMaxAffectedRows: 100);
 
-        (await store.TryAcquireStatementAsync(tenant, "S-1-5-21-W1", limit)).Allowed.ShouldBeTrue();
-        (await store.TryRecordAffectedRowsAsync(tenant, "S-1-5-21-W1", 6, limit.RowsPerHour)).ShouldBeTrue();
+        (await store.TryAcquireStatementAsync("S-1-5-21-W1", limit)).Allowed.ShouldBeTrue();
+        (await store.TryRecordAffectedRowsAsync("S-1-5-21-W1", 6, limit.RowsPerHour)).ShouldBeTrue();
 
-        (await store.TryAcquireStatementAsync(tenant, "S-1-5-21-W1", limit)).Allowed.ShouldBeTrue();
+        (await store.TryAcquireStatementAsync("S-1-5-21-W1", limit)).Allowed.ShouldBeTrue();
         // Exceeding remaining hourly row budget (6 + 5 > 10) fails atomically
-        (await store.TryRecordAffectedRowsAsync(tenant, "S-1-5-21-W1", 5, limit.RowsPerHour)).ShouldBeFalse();
+        (await store.TryRecordAffectedRowsAsync("S-1-5-21-W1", 5, limit.RowsPerHour)).ShouldBeFalse();
         // Consuming remaining 4 rows succeeds (total 10)
-        (await store.TryRecordAffectedRowsAsync(tenant, "S-1-5-21-W1", 4, limit.RowsPerHour)).ShouldBeTrue();
+        (await store.TryRecordAffectedRowsAsync("S-1-5-21-W1", 4, limit.RowsPerHour)).ShouldBeTrue();
 
         // Statement cap or exhausted row cap blocks third statement
-        (await store.TryAcquireStatementAsync(tenant, "S-1-5-21-W1", limit)).Allowed.ShouldBeFalse();
+        (await store.TryAcquireStatementAsync("S-1-5-21-W1", limit)).Allowed.ShouldBeFalse();
     }
 
     [RequiresContainerRuntimeFact]

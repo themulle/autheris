@@ -53,7 +53,6 @@ internal static class AuditSqlCore
         DetailsJson = reader.GetString(o + 8),
         PrevHash = reader.GetString(o + 9),
         EntryHash = reader.GetString(o + 10),
-        TenantId = StoredTenant.ParseAudit(reader.IsDBNull(o + 11) ? null : reader.GetString(o + 11)),
         ChainSequence = reader.FieldCount > o + 12 && !reader.IsDBNull(o + 12) ? reader.GetInt64(o + 12) : null
     };
 
@@ -84,8 +83,7 @@ internal static class AuditSqlCore
         string? targetColumn,
         string? decision,
         string? traceId,
-        string? detailsJson,
-        string? tenantId)
+        string? detailsJson)
     {
         return AuditChainEngine.ComputeEntryHash(
             hmacKey,
@@ -99,8 +97,7 @@ internal static class AuditSqlCore
             targetColumn,
             decision,
             traceId,
-            detailsJson,
-            tenantId);
+            detailsJson);
     }
 
     public static string ComputeAnchorSignature(byte[] anchorKey, long sequence, string entryHash, DateTimeOffset updatedAt)
@@ -293,7 +290,6 @@ internal static class AuditSqlCore
         DbConnection conn,
         string sql,
         int limit,
-        TenantId? tenantId,
         CancellationToken ct)
     {
         var list = new List<AuditLogEntry>();
@@ -321,7 +317,6 @@ internal static class AuditSqlCore
         Sid? actorSid,
         DateTimeOffset? since,
         int limit,
-        TenantId? tenantId,
         CancellationToken ct)
     {
         var list = new List<AuditLogEntry>();
@@ -585,15 +580,12 @@ internal static class AuditSqlCore
             var prevHash = reader.GetString(9);
             var entryHash = reader.GetString(10);
             long? sequence = reader.IsDBNull(11) ? null : reader.GetInt64(11);
-            var storedTenant = reader.IsDBNull(12) ? null : reader.GetString(12);
 
             if (!StoredTenant.IsValidAudit(storedTenant))
             {
                 flagViolation("Audit entry carries an invalid stored tenant (STORED_TENANT_INVALID).");
                 return new AuditChainVerificationResult(false, position, expectedPrevHash);
             }
-
-            var tenantId = storedTenant!;
 
             // SEC H-17: every row carries a gap-free sequence number equal to its ordinal position.
             if (!sequence.HasValue)
@@ -632,8 +624,7 @@ internal static class AuditSqlCore
                 targetColumn,
                 decision,
                 traceId,
-                detailsJson,
-                tenantId);
+                detailsJson);
 
             if (!FixedTimeEqualsString(entryHash, computedHash))
             {

@@ -152,8 +152,6 @@ public sealed record DatasetSettingsWrite(
     bool? SamplesDisabled = null,
     IReadOnlyList<string>? HiddenColumns = null)
 {
-    /// <summary>The tenant whose table protection row is part of the entity tag compared and returned; null leaves protection out of the tag.</summary>
-    public TenantId? Tenant { get; init; }
 
     /// <summary>Resolve an inactive table too (derived from the caller, never from a client flag).</summary>
     public bool IncludeInactive { get; init; }

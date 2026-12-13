@@ -14,15 +14,11 @@ using Autheris.Domain.Model;
 /// </summary>
 public readonly record struct DocAccessScope
 {
-    private DocAccessScope(string? tenantId, bool hiddenOfficialVisible, bool hiddenTenantVisible)
+    private DocAccessScope(bool hiddenOfficialVisible, bool hiddenTenantVisible)
     {
-        TenantId = tenantId;
         HiddenOfficialVisible = hiddenOfficialVisible;
         HiddenTenantVisible = hiddenTenantVisible;
     }
-
-    /// <summary>The caller's tenant; null when the caller is not bound to a tenant (official documentation only).</summary>
-    public string? TenantId { get; }
 
     /// <summary>True for the official-document writer, who still sees official documents hidden from discovery.</summary>
     public bool HiddenOfficialVisible { get; }
@@ -34,15 +30,15 @@ public readonly record struct DocAccessScope
     public static DocAccessScope OfficialOnly => default;
 
     /// <summary>Official documentation plus the documents deposited by <paramref name="tenantId"/>; hidden documents are excluded.</summary>
-    public static DocAccessScope ForTenant(string? tenantId) => ForTenant(tenantId, hiddenOfficialVisible: false, hiddenTenantVisible: false);
+    public static DocAccessScope ForTenant() => ForTenant(hiddenOfficialVisible: false, hiddenTenantVisible: false);
 
     /// <summary>
     /// Like <see cref="ForTenant(string?)"/>, but a document writer also sees the documents it may write that are hidden from discovery.
     /// </summary>
-    public static DocAccessScope ForTenant(string? tenantId, bool hiddenOfficialVisible, bool hiddenTenantVisible) =>
+    public static DocAccessScope ForTenant(bool hiddenOfficialVisible, bool hiddenTenantVisible) =>
         string.IsNullOrWhiteSpace(tenantId)
-            ? new DocAccessScope(null, hiddenOfficialVisible, false)
-            : new DocAccessScope(tenantId.Trim(), hiddenOfficialVisible, hiddenTenantVisible);
+            ? new DocAccessScope(hiddenOfficialVisible, false)
+            : new DocAccessScope(hiddenOfficialVisible, hiddenTenantVisible);
 
     public bool CanSee(DocChunk chunk)
     {
@@ -65,7 +61,7 @@ public interface IDocSearchService
     Task RemoveDocumentAsync(DocKey key, CancellationToken cancellationToken = default);
     /// <summary>Updates the discovery-hidden flag of every indexed chunk of <paramref name="key"/> without re-reading the document.</summary>
     Task SetDocumentHiddenAsync(DocKey key, bool hidden, CancellationToken cancellationToken = default);
-    Task RemoveTenantAsync(string tenantId, CancellationToken cancellationToken = default);
+    Task RemoveTenantAsync(CancellationToken cancellationToken = default);
     Task ReplaceAllAsync(IEnumerable<DocChunk> chunks, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<DocChunk>> SnapshotVisibleChunksAsync(DocAccessScope scope, CancellationToken cancellationToken = default);
 

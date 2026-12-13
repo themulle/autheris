@@ -13,7 +13,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class RowPolicyMigrationTests
 {
-    private static readonly TenantId Tenant = new("tenant-a");
 
     [Fact]
     public void Subquery_consent_filter_converted_to_generated_policy()
@@ -42,7 +41,7 @@ public sealed class RowPolicyMigrationTests
             ]);
 
         var result = RowPolicyMigrationConverter.Convert(
-            [new LegacyConsentRowFilterInput(consentId, Tenant, ordersTable, false, ConsentEffect.Allow, [filter])],
+            [new LegacyConsentRowFilterInput(consentId, ordersTable, false, ConsentEffect.Allow, [filter])],
             []);
 
         result.RevokedConsents.ShouldBeEmpty();
@@ -89,7 +88,7 @@ public sealed class RowPolicyMigrationTests
             TargetTableAlias: "target");
 
         var result = RowPolicyMigrationConverter.Convert(
-            [new LegacyConsentRowFilterInput(consentId, Tenant, ordersTable, false, ConsentEffect.Allow, [temporalFilter])],
+            [new LegacyConsentRowFilterInput(consentId, ordersTable, false, ConsentEffect.Allow, [temporalFilter])],
             []);
 
         result.ConvertedFilters.ShouldBeEmpty();
@@ -106,9 +105,9 @@ public sealed class RowPolicyMigrationTests
         var result = RowPolicyMigrationConverter.Convert(
             [],
             [
-                new LegacyAccessProfilePredicateInput(Tenant, "prof-with-pred", "status != 'DELIVERED'"),
-                new LegacyAccessProfilePredicateInput(Tenant, "prof-empty", "   "),
-                new LegacyAccessProfilePredicateInput(Tenant, "prof-none", null)
+                new LegacyAccessProfilePredicateInput("prof-with-pred", "status != 'DELIVERED'"),
+                new LegacyAccessProfilePredicateInput("prof-empty", "   "),
+                new LegacyAccessProfilePredicateInput("prof-none", null)
             ]);
 
         result.DroppedProfilePredicates.ShouldBe([(Tenant.Value, "prof-with-pred")]);
@@ -119,7 +118,6 @@ public sealed class RowPolicyMigrationTests
     {
         var activePolicy = new VirtualFilter
         {
-            TenantId = Tenant,
             Name = "by_region",
             Source = "erp",
             Status = FilterApprovalStatus.Active,
@@ -165,20 +163,17 @@ public sealed class RowPolicyMigrationTests
 
         Should.NotThrow(() => GrantRowScopeValidator.Validate(
             [new GrantRowScopeEntry("by_region", validParams, new Dictionary<string, string> { ["id"] = "region_id" })],
-            Tenant,
             snapshot,
             targetTable));
 
         var exInactive = Should.Throw<RowScopeValidationException>(() => GrantRowScopeValidator.Validate(
             [new GrantRowScopeEntry("pending_region", validParams)],
-            Tenant,
             snapshot,
             targetTable));
         exInactive.Code.ShouldBe(GrantRowScopeValidator.PolicyNotActiveCode);
 
         var exUnknownCol = Should.Throw<RowScopeValidationException>(() => GrantRowScopeValidator.Validate(
             [new GrantRowScopeEntry("by_region", validParams, new Dictionary<string, string> { ["id"] = "missing_col" })],
-            Tenant,
             snapshot,
             targetTable));
         exUnknownCol.Code.ShouldBe(GrantRowScopeValidator.PolicyColumnUnknownCode);

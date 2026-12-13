@@ -59,7 +59,7 @@ public sealed class CatalogGovernanceHostedService : BackgroundService
         }
 
         _lastAudited = mode;
-        await WriteAsync(source, new { source, defaultTenant = mode }, ct).ConfigureAwait(false);
+        await WriteAsync(source, new { source}, ct).ConfigureAwait(false);
     }
 
     private async Task WriteAsync(string source, object details, CancellationToken ct)
@@ -68,7 +68,6 @@ public sealed class CatalogGovernanceHostedService : BackgroundService
         {
             await _audit.RecordBestEffortAsync(new AuditLogEntry
             {
-                TenantId = TenantId.Platform, // tenant-less background audit (DT-A-6)
                 EventType = AuditEventTypes.CatalogVisibilityChanged,
                 ActorSid = new Sid("S-1-5-18"),
                 TargetTable = string.Empty,

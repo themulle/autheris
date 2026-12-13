@@ -80,7 +80,7 @@ public sealed class BoundParametersFederationSecurityTests
             Parameters: new Dictionary<string, object?> { ["target_id"] = "2" },
             Transport: "WebSql");
 
-        var result = await pipeline.Service.ExecuteQueryBufferedAsync(request, User(AliceSid), Tenant);
+        var result = await pipeline.Service.ExecuteQueryBufferedAsync(request, User(AliceSid));
 
         result.Rows.Count.ShouldBe(1);
         result.Rows[0]["id"]?.ToString().ShouldBe("2");
@@ -152,7 +152,7 @@ public sealed class BoundParametersFederationSecurityTests
             Parameters: new Dictionary<string, object?> { ["ids"] = new object[] { "1", "2" } },
             Transport: "WebSql");
 
-        var result = await pipeline.Service.ExecuteQueryBufferedAsync(request, User(AliceSid), Tenant);
+        var result = await pipeline.Service.ExecuteQueryBufferedAsync(request, User(AliceSid));
         result.Rows.Count.ShouldBe(2);
 
         // Clamping check: dialect limit enforcement in PushedClauseBuilder
@@ -189,7 +189,7 @@ public sealed class BoundParametersFederationSecurityTests
             Transport: "WebSql");
 
         await Should.ThrowAsync<WebSqlSecurityException>(() =>
-            pipeline.Service.ExecuteQueryBufferedAsync(request, User(AliceSid), Tenant));
+            pipeline.Service.ExecuteQueryBufferedAsync(request, User(AliceSid)));
 
         ordersStub.UpstreamCalls.ShouldBe(0);
         customersStub.UpstreamCalls.ShouldBe(0);
@@ -205,12 +205,12 @@ public sealed class BoundParametersFederationSecurityTests
         // Call 1: valid parameter value
         var reqValid = new GovernedSqlQueryRequest(sql, Parameters: new Dictionary<string, object?> { ["param"] = "1" }, Transport: "WebSql");
         var ex1 = await Should.ThrowAsync<WebSqlTableDeniedException>(() =>
-            pipeline.Service.ExecuteQueryBufferedAsync(reqValid, User(AliceSid), Tenant));
+            pipeline.Service.ExecuteQueryBufferedAsync(reqValid, User(AliceSid)));
 
         // Call 2: invalid parameter value (contains embedded NUL which would trigger WebSqlSecurityException)
         var reqInvalid = new GovernedSqlQueryRequest(sql, Parameters: new Dictionary<string, object?> { ["param"] = "invalid\0nul" }, Transport: "WebSql");
         var ex2 = await Should.ThrowAsync<WebSqlTableDeniedException>(() =>
-            pipeline.Service.ExecuteQueryBufferedAsync(reqInvalid, User(AliceSid), Tenant));
+            pipeline.Service.ExecuteQueryBufferedAsync(reqInvalid, User(AliceSid)));
 
         // Both threw WebSqlTableDeniedException; authorization strictly precedes parameter validation
         ex1.GetType().ShouldBe(ex2.GetType());
@@ -229,7 +229,7 @@ public sealed class BoundParametersFederationSecurityTests
             Parameters: new Dictionary<string, object?> { ["secret_id"] = secretValue },
             Transport: "WebSql");
 
-        await pipeline.Service.ExecuteQueryBufferedAsync(request, User(AliceSid), Tenant);
+        await pipeline.Service.ExecuteQueryBufferedAsync(request, User(AliceSid));
 
         // Check start audit
         await pipeline.Audit.Received().RecordAuditEventAsync(
@@ -246,7 +246,7 @@ public sealed class BoundParametersFederationSecurityTests
             Parameters: new Dictionary<string, object?> { ["secret_id"] = secretValue },
             Transport: "WebSql");
 
-        await Should.ThrowAsync<Exception>(() => pipeline.Service.ExecuteQueryBufferedAsync(failingRequest, User(AliceSid), Tenant));
+        await Should.ThrowAsync<Exception>(() => pipeline.Service.ExecuteQueryBufferedAsync(failingRequest, User(AliceSid)));
 
         await pipeline.Audit.Received().RecordAuditEventAsync(
             Arg.Is<AuditLogEntry>(e =>
@@ -271,13 +271,13 @@ public sealed class BoundParametersFederationSecurityTests
             Transport: "WebSql");
 
         await Should.ThrowAsync<WebSqlPolicyException>(() =>
-            pipeline.Service.ExecuteQueryBufferedAsync(request, User(AliceSid), Tenant));
+            pipeline.Service.ExecuteQueryBufferedAsync(request, User(AliceSid)));
 
         // Also verify SQL containing __param_ directly before normalization
         var rawParamSql = "SELECT o.id, c.name FROM crm.public.orders o JOIN billing.public.customers c ON o.customer_id = c.id WHERE o.id = __param_injected";
         var rawRequest = new GovernedSqlQueryRequest(rawParamSql, Transport: "WebSql");
         await Should.ThrowAsync<WebSqlPolicyException>(() =>
-            pipeline.Service.ExecuteQueryBufferedAsync(rawRequest, User(AliceSid), Tenant));
+            pipeline.Service.ExecuteQueryBufferedAsync(rawRequest, User(AliceSid)));
     }
 
     [Theory]
@@ -293,7 +293,7 @@ public sealed class BoundParametersFederationSecurityTests
             Parameters: new Dictionary<string, object?> { ["injected"] = injectionPayload },
             Transport: "WebSql");
 
-        var result = await pipeline.Service.ExecuteQueryBufferedAsync(request, User(AliceSid), Tenant);
+        var result = await pipeline.Service.ExecuteQueryBufferedAsync(request, User(AliceSid));
         // Literal comparison: none of the order IDs equal the injection string, returns 0 rows safely
         result.Rows.Count.ShouldBe(0);
     }
@@ -310,7 +310,7 @@ public sealed class BoundParametersFederationSecurityTests
 
         // Fails closed - never silently executes with NULL
         await Should.ThrowAsync<Exception>(() =>
-            pipeline.Service.ExecuteQueryBufferedAsync(request, User(AliceSid), Tenant));
+            pipeline.Service.ExecuteQueryBufferedAsync(request, User(AliceSid)));
     }
 
     [Fact]

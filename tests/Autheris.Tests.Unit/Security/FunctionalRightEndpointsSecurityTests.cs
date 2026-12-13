@@ -23,7 +23,7 @@ public sealed class FunctionalRightEndpointsSecurityTests
         }
 
         var sp = Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(new Microsoft.Extensions.DependencyInjection.ServiceCollection());
-        var ctx = TenantOverrideTestSupport.Context(sp, "GovernanceAdmin", "tenant-a", header: "tenant-b");
+        var ctx = TenantOverrideTestSupport.Context(sp, "GovernanceAdmin", header: "tenant-b");
         Should.Throw<CrossTenantHeaderException>(() => SecurityContextFactory.CreateFromHttpContext(ctx));
     }
 }

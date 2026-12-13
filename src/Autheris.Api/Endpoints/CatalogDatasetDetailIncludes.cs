@@ -95,7 +95,6 @@ internal static class CatalogDatasetDetailIncludes
                     store,
                     async (id, token) => await discoveryService.GetDatasetDetailAsync(id, context, token).ConfigureAwait(false) != null,
                     table.ToString(),
-                    context.TenantId.Value,
                     httpContext.User.GetUserRoles().Any(ClusterAdminPolicy.IsClusterAdminRole),
                     LineageReadLimits.Default,
                     ct).ConfigureAwait(false);

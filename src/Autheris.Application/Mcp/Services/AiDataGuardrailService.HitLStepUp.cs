@@ -79,9 +79,8 @@ public sealed partial class AiDataGuardrailService
 
         ExtractStepUpTicket(request, rawArgsJson, out var suppliedTicketId, out var strippedArgsJson);
         var requesterSid = CallerSidOf(sessionContext);
-        var tenantId = string.IsNullOrWhiteSpace(sessionContext.TenantId) ? TenantId.Platform.Value! : sessionContext.TenantId;
         var outcome = await _stepUpEnforcer.EnforceAsync(
-            StepUpRequestFor(tool, sessionContext, tenantId, requesterSid, targets, suppliedTicketId, strippedArgsJson),
+            StepUpRequestFor(tool, sessionContext, requesterSid, targets, suppliedTicketId, strippedArgsJson),
             cancellationToken).ConfigureAwait(false);
 
         if (outcome.Allowed)
@@ -123,7 +122,6 @@ public sealed partial class AiDataGuardrailService
     private HitLStepUpRequest StepUpRequestFor(
         McpToolDefinition tool,
         McpSessionContext sessionContext,
-        string tenantId,
         string requesterSid,
         IReadOnlyList<HitLStepUpTableTarget> targets,
         string? suppliedTicketId,
@@ -134,7 +132,6 @@ public sealed partial class AiDataGuardrailService
             return new HitLStepUpRequest(
                 Surface: HitLStepUpEnforcer.SqlSurface,
                 Principal: McpProtocolHandler.BuildPrincipalFromSession(sessionContext, _timeProvider),
-                TenantId: tenantId,
                 RequesterSid: requesterSid,
                 Tables: targets,
                 SuppliedTicketId: suppliedTicketId,
@@ -146,7 +143,6 @@ public sealed partial class AiDataGuardrailService
         return new HitLStepUpRequest(
             Surface: tool.Name,
             Principal: null,
-            TenantId: tenantId,
             RequesterSid: requesterSid,
             Tables: targets,
             SuppliedTicketId: suppliedTicketId,

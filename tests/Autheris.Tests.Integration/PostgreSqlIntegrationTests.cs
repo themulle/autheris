@@ -130,7 +130,7 @@ public class PostgreSqlIntegrationTests : IClassFixture<PostgreSqlContainerFixtu
         var compiled = SingleTableGovernedCompile.Compile(
             TargetSqlDialect.PostgreSql, "public", "orders",
             [("id", "integer"), ("tenant_id", "character varying(50)"), ("customer_name", "character varying(100)"), ("total_amount", "numeric(18,2)")],
-            "tenant_id", "tenant-alpha", sourceSql);
+            "tenant_id", sourceSql);
 
         // PostgreSQL specifics: quoted names, the tenant value is a bound parameter (never text), LIMIT/OFFSET
         compiled.Sql.ShouldContain("\"orders\"");

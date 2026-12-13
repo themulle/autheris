@@ -88,11 +88,10 @@ public sealed class SqlServerConsentContractTests : IAsyncLifetime
         return (tableId, meta.Table.Id);
     }
 
-    private static Consent UserConsent(TableIdentifier table, Guid tableId, string sid, string tenant) => new()
+    private static Consent UserConsent(TableIdentifier table, Guid tableId, string sid) => new()
     {
         TableId = tableId,
         TableIdentifier = table,
-        TenantId = new TenantId(tenant),
         GranteeType = GranteeType.User,
         GranteeSid = new Sid(sid),
         Effect = ConsentEffect.Allow,
@@ -110,7 +109,7 @@ public sealed class SqlServerConsentContractTests : IAsyncLifetime
 
         await using var repo = NewRepository();
         var (table, tableId) = await CreateRevokeTableAsync(repo);
-        var consent = await repo.CreateConsentAsync(UserConsent(table, tableId, "S-1-5-21-ALICE", "tenant-a"));
+        var consent = await repo.CreateConsentAsync(UserConsent(table, tableId, "S-1-5-21-ALICE"));
 
         var malloryAuth = Autheris.Domain.Security.ConsentRevocationAuthority.FromPrincipal(new System.Security.Claims.ClaimsPrincipal(
             new System.Security.Claims.ClaimsIdentity(
@@ -136,8 +135,8 @@ public sealed class SqlServerConsentContractTests : IAsyncLifetime
         await using var repo = NewRepository();
         var (table, tableId) = await CreateRevokeTableAsync(repo);
         var alice = new Sid("S-1-5-21-ALICE");
-        var mine = await repo.CreateConsentAsync(UserConsent(table, tableId, alice.Value, "tenant-a"));
-        var foreign = await repo.CreateConsentAsync(UserConsent(table, tableId, alice.Value, "tenant-b"));
+        var mine = await repo.CreateConsentAsync(UserConsent(table, tableId, alice.Value));
+        var foreign = await repo.CreateConsentAsync(UserConsent(table, tableId, alice.Value));
 
         var aliceAuth = Autheris.Domain.Security.ConsentRevocationAuthority.FromPrincipal(new System.Security.Claims.ClaimsPrincipal(
             new System.Security.Claims.ClaimsIdentity(

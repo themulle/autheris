@@ -14,14 +14,12 @@ public sealed partial class HitLStepUpApprovalService
 
     public async Task<HitLApprovalTicket> CreateChallengeAsync(
         string toolName,
-        string tenantId,
         string requesterSid,
         TableIdentifier targetTable,
         string? justification = null,
         CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(toolName);
-        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
         ArgumentException.ThrowIfNullOrWhiteSpace(requesterSid);
 
         var now = _timeProvider.GetUtcNow();
@@ -34,7 +32,6 @@ public sealed partial class HitLStepUpApprovalService
         var ticket = new HitLApprovalTicket(
             ApprovalId: approvalId,
             ToolName: toolName,
-            TenantId: tenantId,
             RequesterSid: requesterSid,
             TargetTable: targetTable,
             Justification: justification,
@@ -75,7 +72,6 @@ public sealed partial class HitLStepUpApprovalService
 
     public Task<HitLApprovalTicket?> FindPendingTicketAsync(
         string toolName,
-        string tenantId,
         string requesterSid,
         TableIdentifier targetTable,
         string? justification = null,
@@ -92,7 +88,7 @@ public sealed partial class HitLStepUpApprovalService
                     !entry.ConsumedElsewhere &&
                     ticket.Status == HitLApprovalStatus.Pending &&
                     ticket.ExpiresAt > now &&
-                    MatchesChallengeBinding(ticket, toolName, tenantId, requesterSid, targetTable, justification) &&
+                    MatchesChallengeBinding(ticket, toolName, requesterSid, targetTable, justification) &&
                     VerifyTicketSignature(_hmacKey, ticket))
                 {
                     return Task.FromResult<HitLApprovalTicket?>(ticket);
@@ -105,7 +101,6 @@ public sealed partial class HitLStepUpApprovalService
 
     public Task<HitLApprovalTicket?> FindApprovedTicketAsync(
         string toolName,
-        string tenantId,
         string requesterSid,
         TableIdentifier targetTable,
         string? justification = null,
@@ -122,7 +117,7 @@ public sealed partial class HitLStepUpApprovalService
                     !entry.ConsumedElsewhere &&
                     ticket.Status == HitLApprovalStatus.Approved &&
                     ticket.ExpiresAt > now &&
-                    MatchesChallengeBinding(ticket, toolName, tenantId, requesterSid, targetTable, justification) &&
+                    MatchesChallengeBinding(ticket, toolName, requesterSid, targetTable, justification) &&
                     PassesFourEyesInvariant(ticket, requesterSid) &&
                     VerifyTicketSignature(_hmacKey, ticket))
                 {
@@ -137,7 +132,6 @@ public sealed partial class HitLStepUpApprovalService
     public async Task<bool> TryConsumeApprovedTicketAsync(
         string approvalId,
         string toolName,
-        string tenantId,
         string requesterSid,
         TableIdentifier targetTable,
         string? justification = null,
@@ -159,7 +153,7 @@ public sealed partial class HitLStepUpApprovalService
         {
             lock (entry.Lock)
             {
-                if (!CanConsumeLocked(entry, now, toolName, tenantId, requesterSid, targetTable, justification))
+                if (!CanConsumeLocked(entry, now, toolName, requesterSid, targetTable, justification))
                 {
                     return false;
                 }
@@ -172,7 +166,7 @@ public sealed partial class HitLStepUpApprovalService
 
         lock (entry.Lock)
         {
-            if (!CanConsumeLocked(entry, now, toolName, tenantId, requesterSid, targetTable, justification))
+            if (!CanConsumeLocked(entry, now, toolName, requesterSid, targetTable, justification))
             {
                 return false;
             }
@@ -198,7 +192,7 @@ public sealed partial class HitLStepUpApprovalService
         var consumeNow = _timeProvider.GetUtcNow();
         lock (entry.Lock)
         {
-            if (!CanConsumeLocked(entry, consumeNow, toolName, tenantId, requesterSid, targetTable, justification, holdsClusterMarker: markerWritten))
+            if (!CanConsumeLocked(entry, consumeNow, toolName, requesterSid, targetTable, justification, holdsClusterMarker: markerWritten))
             {
                 return false;
             }
@@ -245,7 +239,6 @@ public sealed partial class HitLStepUpApprovalService
         TicketEntry entry,
         DateTimeOffset now,
         string toolName,
-        string tenantId,
         string requesterSid,
         TableIdentifier targetTable,
         string? justification,
@@ -257,7 +250,7 @@ public sealed partial class HitLStepUpApprovalService
                (holdsClusterMarker || !entry.ConsumedElsewhere) &&
                ticket.Status == HitLApprovalStatus.Approved &&
                ticket.ExpiresAt > now &&
-               MatchesChallengeBinding(ticket, toolName, tenantId, requesterSid, targetTable, justification) &&
+               MatchesChallengeBinding(ticket, toolName, requesterSid, targetTable, justification) &&
                PassesFourEyesInvariant(ticket, requesterSid) &&
                VerifyTicketSignature(_hmacKey, ticket);
     }
@@ -336,7 +329,6 @@ public sealed partial class HitLStepUpApprovalService
     private static bool MatchesChallengeBinding(
         HitLApprovalTicket ticket,
         string toolName,
-        string tenantId,
         string requesterSid,
         TableIdentifier targetTable,
         string? justification)

@@ -18,7 +18,6 @@ public interface IPermissionRequestEngine
 
     Task<PermissionSubmitResult> SubmitBundleAsync(
         ClaimsPrincipal caller,
-        TenantId tenantId,
         IReadOnlyList<PermissionRequestSubmission> items,
         SecurityPrincipalContext? callerContext = null,
         CancellationToken ct = default);

@@ -14,7 +14,7 @@ using System.Text;
 /// <param name="CallerId">Stable identity of the authenticated caller (user SID or client id).</param>
 /// <param name="RouteId">Stable identifier of the list route.</param>
 /// <param name="FilterHash">Result of <see cref="ComputeFilterHash"/> over the non-paging query.</param>
-public sealed record ListCursorBinding(string TenantId, string CallerId, string RouteId, string FilterHash)
+public sealed record ListCursorBinding(string CallerId, string RouteId, string FilterHash)
 {
     private static readonly string[] ExcludedKeys = ["cursor", "limit"];
 

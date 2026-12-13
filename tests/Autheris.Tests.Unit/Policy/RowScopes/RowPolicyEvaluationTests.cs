@@ -22,7 +22,6 @@ using Xunit;
 /// <summary>WP-SIMPL-48 PR 1: Composite key pairwise checks, null rejection, cross-source KeySet enforcement, fail-closed timeout/overflow & max-age cap.</summary>
 public sealed class RowPolicyEvaluationTests
 {
-    private static readonly TenantId Tenant = new("tenant_lwe");
 
     [Fact]
     [Trait("Category", "Security")]
@@ -72,7 +71,6 @@ public sealed class RowPolicyEvaluationTests
     {
         var liveFilter = new VirtualFilter
         {
-            TenantId = Tenant,
             Name = "cross_src_policy",
             Source = "source_a",
             EvaluationMode = RowPolicyEvaluationMode.Live,
@@ -99,7 +97,6 @@ public sealed class RowPolicyEvaluationTests
         };
         var profile = new VirtualFilterAccessProfile
         {
-            TenantId = Tenant,
             Name = "cross_profile",
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("S-1-5-21-USER"),
@@ -124,7 +121,7 @@ public sealed class RowPolicyEvaluationTests
         var resolver = new MandatoryRowFilterResolver(
             new FixedSnapshotProvider(new VirtualFilterSnapshot(1, [liveFilter], [profile])),
             new StructuredFilterSqlBuilder());
-        var outcome = await resolver.ResolveAsync(new MandatoryFilterQuery(new Sid("S-1-5-21-USER"), new HashSet<Sid>(), new HashSet<string>(), Tenant, targetSqlTable));
+        var outcome = await resolver.ResolveAsync(new MandatoryFilterQuery(new Sid("S-1-5-21-USER"), new HashSet<Sid>(), new HashSet<string>(), targetSqlTable));
         outcome.IsDenied.ShouldBeTrue();
         outcome.DenyReason.ShouldNotBeNull().ShouldContain(VirtualFilterErrorCodes.RowPolicyCrossSourceRequiresKeySet);
 
@@ -139,7 +136,6 @@ public sealed class RowPolicyEvaluationTests
     {
         var filter = new VirtualFilter
         {
-            TenantId = Tenant,
             Name = "keyset_filter",
             Source = "source_a",
             EvaluationMode = RowPolicyEvaluationMode.KeySet,
@@ -187,25 +183,25 @@ public sealed class RowPolicyEvaluationTests
         // 1. Source failure denies with SourceUnavailable and must NOT cache the failure
         factory.Mode = ScriptedConnectionFactory.FailureMode.ThrowError;
         var errEx = await Should.ThrowAsync<GatewaySecurityException>(() =>
-            provider.GetAsync(filter, [VirtualFilterKeyType.IntegerNumber], Tenant).AsTask());
+            provider.GetAsync(filter, [VirtualFilterKeyType.IntegerNumber]).AsTask());
         errEx.ErrorCode.ShouldBe(VirtualFilterErrorCodes.SourceUnavailable);
 
         // 2. Timeout/cancellation denies and does not cache
         factory.Mode = ScriptedConnectionFactory.FailureMode.Timeout;
         var timeoutEx = await Should.ThrowAsync<GatewaySecurityException>(() =>
-            provider.GetAsync(filter, [VirtualFilterKeyType.IntegerNumber], Tenant).AsTask());
+            provider.GetAsync(filter, [VirtualFilterKeyType.IntegerNumber]).AsTask());
         timeoutEx.ErrorCode.ShouldBe(VirtualFilterErrorCodes.SourceUnavailable);
 
         // 3. Overflow (> MaxAuthorizedKeys = 2) denies with KeySetTooLarge (never truncated, never cached)
         factory.Mode = ScriptedConnectionFactory.FailureMode.ReturnRows;
         factory.RowsToReturn = [[1L], [2L], [3L]];
         var overEx = await Should.ThrowAsync<GatewaySecurityException>(() =>
-            provider.GetAsync(filter, [VirtualFilterKeyType.IntegerNumber], Tenant).AsTask());
+            provider.GetAsync(filter, [VirtualFilterKeyType.IntegerNumber]).AsTask());
         overEx.ErrorCode.ShouldBe(VirtualFilterErrorCodes.KeySetTooLarge);
 
         // 4. Subsequent valid load of <= MaxAuthorizedKeys succeeds immediately because failures/overflow were never cached
         factory.RowsToReturn = [[10L], [20L]];
-        var validSet = await provider.GetAsync(filter, [VirtualFilterKeyType.IntegerNumber], Tenant);
+        var validSet = await provider.GetAsync(filter, [VirtualFilterKeyType.IntegerNumber]);
         validSet.Count.ShouldBe(2);
     }
 
@@ -215,7 +211,6 @@ public sealed class RowPolicyEvaluationTests
     {
         var baseFilter = new VirtualFilter
         {
-            TenantId = Tenant,
             Name = "ttl_filter",
             Source = "source_a",
             EvaluationMode = RowPolicyEvaluationMode.KeySet,
@@ -263,7 +258,6 @@ public sealed class RowPolicyEvaluationTests
         var actor = new VirtualFilterActor(new Sid("S-1-5-21-ADMIN"), IsSync: false);
         var overLimit = new VirtualFilter
         {
-            TenantId = new TenantId("tenant_a"),
             Name = "bounded_policy",
             Source = "src",
             KeyColumns = ["t.id"],

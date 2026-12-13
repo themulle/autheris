@@ -19,7 +19,6 @@ using Xunit;
 
 public sealed class SourceCostCollectorWorkerTests
 {
-    private static readonly TenantId Tenant = new("t1");
     private static readonly Sid UserSid = new("S-1-5-21-100-200-300");
     private static readonly TableIdentifier TableId = new("sales", "dbo", "orders");
 
@@ -33,7 +32,7 @@ public sealed class SourceCostCollectorWorkerTests
         using var worker = CreateWorker(aggregator, [collector], time);
 
         aggregator.Record(
-            new UsageIdentity(Tenant, UserSid, new HashSet<Sid>()),
+            new UsageIdentity(UserSid, new HashSet<Sid>()),
             DataSourceTransportFlags.Rest,
             null,
             25,
@@ -198,7 +197,7 @@ public sealed class SourceCostCollectorWorkerTests
     private static void RecordDatabricksFact(UsageAggregator aggregator, string statementId)
     {
         aggregator.Record(
-            new UsageIdentity(Tenant, UserSid, new HashSet<Sid>()),
+            new UsageIdentity(UserSid, new HashSet<Sid>()),
             DataSourceTransportFlags.Rest,
             null,
             10,

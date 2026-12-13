@@ -305,8 +305,7 @@ public sealed class LakehouseModuleContractTests
             ["id"],
             null,
             100,
-            0,
-            new TenantId("tenant-1"));
+            0);
 
         var deniedRows = await executor.ExecuteAsync(deniedContext);
         deniedRows.ShouldBeEmpty();
@@ -326,8 +325,7 @@ public sealed class LakehouseModuleContractTests
             ["id"],
             null,
             100,
-            0,
-            null);
+            0);
 
         var missingTenantRows = await executor.ExecuteAsync(missingTenantContext);
         missingTenantRows.ShouldBeEmpty();
@@ -347,8 +345,7 @@ public sealed class LakehouseModuleContractTests
             ["id"],
             null,
             100,
-            0,
-            new TenantId("tenant-1"));
+            0);
 
         await Should.ThrowAsync<GatewaySecurityException>(() => executor.ExecuteAsync(uncatalogedFilterContext));
         reader.LoadCalls.ShouldBe(0);

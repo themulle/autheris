@@ -40,7 +40,7 @@ public sealed class IdentityDeprovisioningServiceTests
     {
         var sut = new IdentityDeprovisioningService(_storeRepo, Autheris.Tests.Unit.TestSupport.NoOpGrantRevocation.Instance);
         await Should.ThrowAsync<ArgumentException>(() =>
-            sut.DeprovisionAndLockSubjectAsync(new TenantId("t1"), realmId!, "user-1", "reason", "admin"));
+            sut.DeprovisionAndLockSubjectAsync(realmId!, "user-1", "reason", "admin"));
     }
 
     [Theory]
@@ -51,7 +51,7 @@ public sealed class IdentityDeprovisioningServiceTests
     {
         var sut = new IdentityDeprovisioningService(_storeRepo, Autheris.Tests.Unit.TestSupport.NoOpGrantRevocation.Instance);
         await Should.ThrowAsync<ArgumentException>(() =>
-            sut.DeprovisionAndLockSubjectAsync(new TenantId("t1"), "realm-1", userKey!, "reason", "admin"));
+            sut.DeprovisionAndLockSubjectAsync("realm-1", userKey!, "reason", "admin"));
     }
 
     [Fact]
@@ -63,8 +63,6 @@ public sealed class IdentityDeprovisioningServiceTests
             _pubSub,
             _roleCache,
             _auditWriter);
-
-        var tenantId = new TenantId("tenant-corp");
         var realmId = "workforce-entra";
         var userKey = "user-alice-123";
         var reason = "Employee departed";
@@ -79,7 +77,7 @@ public sealed class IdentityDeprovisioningServiceTests
         AuditLogEntry? capturedAudit = null;
         await _auditWriter.RecordRequiredAsync(Arg.Do<AuditLogEntry>(a => capturedAudit = a), Arg.Any<CancellationToken>());
 
-        await sut.DeprovisionAndLockSubjectAsync(tenantId, realmId, userKey, reason, source);
+        await sut.DeprovisionAndLockSubjectAsync(realmId, userKey, reason, source);
 
         // 1. Lock in store
         capturedLock.ShouldNotBeNull();
@@ -90,15 +88,15 @@ public sealed class IdentityDeprovisioningServiceTests
         capturedLock.Source.ShouldBe(source);
 
         // 2. Deactivate in store
-        await _storeRepo.Received(1).DeactivateUserAsync(tenantId, realmId, userKey, Arg.Any<CancellationToken>());
+        await _storeRepo.Received(1).DeactivateUserAsync(realmId, userKey, Arg.Any<CancellationToken>());
 
         // 3. Token revocation (7 day sliding window), bound to the deprovisioning tenant, for the bare and the realm-qualified key
         await _tokenRevocation.Received(1).RevokeAsync(
-            TokenRevocationKeys.TenantScoped(tenantId, userKey),
+            TokenRevocationKeys.TenantScoped(userKey),
             Arg.Is<DateTimeOffset>(d => d > DateTimeOffset.UtcNow.AddDays(6) && d <= DateTimeOffset.UtcNow.AddDays(8)),
             Arg.Any<CancellationToken>());
         await _tokenRevocation.Received(1).RevokeAsync(
-            TokenRevocationKeys.TenantScoped(tenantId, $"{realmId}|{userKey}"),
+            TokenRevocationKeys.TenantScoped($"{realmId}|{userKey}"),
             Arg.Is<DateTimeOffset>(d => d > DateTimeOffset.UtcNow.AddDays(6) && d <= DateTimeOffset.UtcNow.AddDays(8)),
             Arg.Any<CancellationToken>());
         await _tokenRevocation.DidNotReceive().RevokeAsync(userKey, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
@@ -129,12 +127,11 @@ public sealed class IdentityDeprovisioningServiceTests
     public async Task DeprovisionAndLockSubjectAsync_NullOptionalDependencies_SucceedsWithoutError()
     {
         var sut = new IdentityDeprovisioningService(_storeRepo, Autheris.Tests.Unit.TestSupport.NoOpGrantRevocation.Instance);
-        var tenantId = new TenantId("tenant-corp");
 
-        await sut.DeprovisionAndLockSubjectAsync(tenantId, "realm-1", "user-1", "reason", "admin");
+        await sut.DeprovisionAndLockSubjectAsync("realm-1", "user-1", "reason", "admin");
 
         await _storeRepo.Received(1).AddLockAsync(Arg.Any<ScimLock>(), Arg.Any<CancellationToken>());
-        await _storeRepo.Received(1).DeactivateUserAsync(tenantId, "realm-1", "user-1", Arg.Any<CancellationToken>());
+        await _storeRepo.Received(1).DeactivateUserAsync("realm-1", "user-1", Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -142,30 +139,28 @@ public sealed class IdentityDeprovisioningServiceTests
     {
         var subStore = Substitute.For<Autheris.Application.Events.Interfaces.ICloudEventSubscriptionStore>();
         var sut = new IdentityDeprovisioningService(_storeRepo, Autheris.Tests.Unit.TestSupport.NoOpGrantRevocation.Instance, subscriptionStore: subStore);
-        var tenantId = new TenantId("tenant-corp");
 
-        var sub1 = new CloudEventWebhookSubscription("sub-1", "tenant-corp", "https://example.test", "*", [], "sec", CreatedBySid: "user-1");
-        var sub2 = new CloudEventWebhookSubscription("sub-2", "tenant-corp", "https://example.test", "*", [], "sec", CreatedBySid: "user-other");
-        subStore.ListSubscriptionsAsync("tenant-corp", Arg.Any<CancellationToken>())
+        var sub1 = new CloudEventWebhookSubscription("sub-1", "https://example.test", "*", [], "sec", CreatedBySid: "user-1");
+        var sub2 = new CloudEventWebhookSubscription("sub-2", "https://example.test", "*", [], "sec", CreatedBySid: "user-other");
+        subStore.ListSubscriptionsAsync(Arg.Any<CancellationToken>())
             .Returns(new ValueTask<System.Collections.Generic.IReadOnlyList<CloudEventWebhookSubscription>>([sub1, sub2]));
 
-        await sut.DeprovisionAndLockSubjectAsync(tenantId, "realm-1", "user-1", "reason", "admin");
+        await sut.DeprovisionAndLockSubjectAsync("realm-1", "user-1", "reason", "admin");
 
-        await subStore.Received(1).RemoveSubscriptionAsync("tenant-corp", "sub-1", Arg.Any<CancellationToken>());
-        await subStore.DidNotReceive().RemoveSubscriptionAsync("tenant-corp", "sub-2", Arg.Any<CancellationToken>());
+        await subStore.Received(1).RemoveSubscriptionAsync("sub-1", Arg.Any<CancellationToken>());
+        await subStore.DidNotReceive().RemoveSubscriptionAsync("sub-2", Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task DeprovisionAsync_DefaultInterfaceMethod_ForwardsToDeprovisionAndLockSubject()
     {
         var sut = (IIdentityDeprovisioningService)new IdentityDeprovisioningService(_storeRepo, Autheris.Tests.Unit.TestSupport.NoOpGrantRevocation.Instance);
-        var tenantId = new TenantId("tenant-corp");
         var initiatorSid = new Sid("admin@domain.local");
 
         ScimLock? capturedLock = null;
         await _storeRepo.AddLockAsync(Arg.Do<ScimLock>(l => capturedLock = l), Arg.Any<CancellationToken>());
 
-        await sut.DeprovisionAsync(tenantId, "realm-1", "user-1", "Reason-Terminated", initiatorSid);
+        await sut.DeprovisionAsync("realm-1", "user-1", "Reason-Terminated", initiatorSid);
 
         capturedLock.ShouldNotBeNull();
         capturedLock.Source.ShouldBe(initiatorSid.Value);

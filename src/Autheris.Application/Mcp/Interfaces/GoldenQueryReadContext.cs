@@ -15,11 +15,10 @@ using Autheris.Domain.Common;
 /// <param name="HiddenIdentifiers">Column names and GraphQL field names of the dataset the caller must not see (Deny, discovery-hidden or hidden catalog text).</param>
 /// <param name="ReferencedDatasets">Datasets, other than the owner, that a query reaches through relation fields; <c>null</c> drops the entry (it cannot be proven safe).</param>
 public sealed record GoldenQueryReadContext(
-    TenantId? Tenant,
     Func<string, string, bool>? IsDatasetVisible = null,
     Func<string, string, IReadOnlySet<string>?>? HiddenIdentifiers = null,
     Func<Autheris.Domain.Model.GoldenQuery, IEnumerable<(string Domain, string Table)>?>? ReferencedDatasets = null)
 {
     /// <summary>A context of a caller that may see every dataset (administrators, bypassed authentication).</summary>
-    public static GoldenQueryReadContext AllVisible(TenantId? tenant) => new(tenant, static (_, _) => true);
+    public static GoldenQueryReadContext AllVisible() => new(static (_, _) => true);
 }

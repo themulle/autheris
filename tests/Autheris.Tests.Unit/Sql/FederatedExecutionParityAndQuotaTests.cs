@@ -29,7 +29,6 @@ using Xunit;
 
 public sealed class FederatedExecutionParityAndQuotaTests
 {
-    private static readonly TenantId Tenant = new("tenant_test");
 
     private static ClaimsPrincipal Caller() =>
         Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
@@ -182,7 +181,7 @@ public sealed class FederatedExecutionParityAndQuotaTests
             Admission = preAdmitted
         };
 
-        var result = await federated.ExecuteQueryBufferedAsync(request, Caller(), Tenant);
+        var result = await federated.ExecuteQueryBufferedAsync(request, Caller());
 
         result.RowCount.ShouldBe(1);
         quota.AdmitCalls.ShouldBe(0);
@@ -198,43 +197,39 @@ public sealed class FederatedExecutionParityAndQuotaTests
         var orderParams = new Dictionary<string, object?> { ["orderId"] = 101 };
 
         // Cross-source join with client parameter succeeds identically in ValidateAsync and ExecuteQueryBufferedAsync.
-        await governed.ValidateAsync(crossSourceSql, user, Tenant, dataSourceName: null, parameters: orderParams, transport: SqlTransports.WebSql);
+        await governed.ValidateAsync(crossSourceSql, user, dataSourceName: null, parameters: orderParams, transport: SqlTransports.WebSql);
         quota.AdmitCalls.ShouldBe(0);
 
         var crossSourceResult = await governed.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest(crossSourceSql, Parameters: orderParams, DataSourceName: null, Transport: SqlTransports.WebSql),
-            user,
-            Tenant);
+            user);
         crossSourceResult.RowCount.ShouldBe(1);
 
         // Unqualified table on an explicit HTTP data source resolves identically in ValidateAsync and ExecuteQueryBufferedAsync when forwarded.
         const string httpSql = "SELECT id, status FROM v1.shipments WHERE id = @shipmentId";
         var shipmentParams = new Dictionary<string, object?> { ["shipmentId"] = "TRK-1" };
-        await governed.ValidateAsync(httpSql, user, Tenant, dataSourceName: "logistics", parameters: shipmentParams, transport: SqlTransports.WebSql);
+        await governed.ValidateAsync(httpSql, user, dataSourceName: "logistics", parameters: shipmentParams, transport: SqlTransports.WebSql);
         var httpResult = await governed.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest(httpSql, Parameters: shipmentParams, DataSourceName: "logistics", Transport: SqlTransports.WebSql),
-            user,
-            Tenant);
+            user);
         httpResult.RowCount.ShouldBe(1);
 
         // Wrong default data source fails identically in validate and execute.
         var valWrongDs = await Should.ThrowAsync<WebSqlTableDeniedException>(() =>
-            governed.ValidateAsync(httpSql, user, Tenant, dataSourceName: "other_default", parameters: shipmentParams, transport: SqlTransports.WebSql));
+            governed.ValidateAsync(httpSql, user, dataSourceName: "other_default", parameters: shipmentParams, transport: SqlTransports.WebSql));
         var execWrongDs = await Should.ThrowAsync<WebSqlTableDeniedException>(() =>
             governed.ExecuteQueryBufferedAsync(
                 new GovernedSqlQueryRequest(httpSql, Parameters: shipmentParams, DataSourceName: "other_default", Transport: SqlTransports.WebSql),
-                user,
-                Tenant));
+                user));
         valWrongDs.GetType().ShouldBe(execWrongDs.GetType());
 
         // Disallowed transport is rejected identically in validate and execute.
         var valBadTransport = await Should.ThrowAsync<WebSqlPolicyException>(() =>
-            governed.ValidateAsync(crossSourceSql, user, Tenant, dataSourceName: null, parameters: orderParams, transport: SqlTransports.Olap));
+            governed.ValidateAsync(crossSourceSql, user, dataSourceName: null, parameters: orderParams, transport: SqlTransports.Olap));
         var execBadTransport = await Should.ThrowAsync<WebSqlPolicyException>(() =>
             governed.ExecuteQueryBufferedAsync(
                 new GovernedSqlQueryRequest(crossSourceSql, Parameters: orderParams, DataSourceName: null, Transport: SqlTransports.Olap),
-                user,
-                Tenant));
+                user));
         valBadTransport.Message.ShouldBe(execBadTransport.Message);
     }
 
@@ -283,7 +278,7 @@ public sealed class FederatedExecutionParityAndQuotaTests
             federatedExecutionService: spyFederated,
             accessDecisionPoint: new AllowAllAccessDecisionPoint());
 
-        await governed.ValidateAsync("SELECT id FROM v1.shipments", Caller(), Tenant, dataSourceName: "logistics");
+        await governed.ValidateAsync("SELECT id FROM v1.shipments", Caller(), dataSourceName: "logistics");
 
         spyFederated.CapturedDataSourceName.ShouldBe("logistics");
     }
@@ -292,16 +287,15 @@ public sealed class FederatedExecutionParityAndQuotaTests
     {
         public string? CapturedDataSourceName { get; private set; }
 
-        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) =>
+        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
-        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) =>
+        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, CancellationToken ct = default) =>
             Task.CompletedTask;
 
         public Task ValidateAsync(
             string rawSql,
             ClaimsPrincipal user,
-            TenantId tenantId,
             string? dataSourceName,
             IReadOnlyDictionary<string, object?>? parameters,
             string? transport = SqlTransports.WebSql,

@@ -76,7 +76,6 @@ public sealed class VirtualFilterConflictException(string message) : InvalidOper
 
 /// <summary>Desired state of one tenant from the file repository.</summary>
 public sealed record VirtualFilterSyncRequest(
-    TenantId TenantId,
     ManagedBy ManagedBy,
     IReadOnlyList<VirtualFilter> Filters,
     IReadOnlyList<VirtualFilterAccessProfile> Profiles)
@@ -200,7 +199,7 @@ public sealed partial class VirtualFilterAdministrationService
         filter = await ValidateDefinitionAsync(filter, ct).ConfigureAwait(false);
 
         var snapshot = await _repository.LoadSnapshotAsync(ct).ConfigureAwait(false);
-        var existing = FindFilter(snapshot, filter.TenantId, filter.Name);
+        var existing = FindFilter(snapshot, filter.Name);
         EnsureWritable(existing?.ManagedBy, filter.ManagedBy, actor, $"virtual filter '{filter.Name}'");
         if (!actor.IsSync)
         {
@@ -209,7 +208,7 @@ public sealed partial class VirtualFilterAdministrationService
                 await EnsureMaySaveSqlFilterAsync(existing, actor, ct).ConfigureAwait(false);
             }
 
-            EnsureNoSelfWideningOnProfiles(actor, ProfilesUsingFilter(snapshot, filter.TenantId, filter.Name));
+            EnsureNoSelfWideningOnProfiles(actor, ProfilesUsingFilter(snapshot, filter.Name));
         }
 
         ValidateSupersedes(snapshot.Filters.Where(f => f.TenantId == filter.TenantId && f.Name != filter.Name).Append(filter).ToList());
@@ -242,7 +241,7 @@ public sealed partial class VirtualFilterAdministrationService
 
         var evt = existing == null ? "VIRTUAL_FILTER_CREATED" : "VIRTUAL_FILTER_UPDATED";
         // Fail closed: the audit entry (hashes only) is written in the transaction of the change; a failing audit rolls the change back.
-        var audit = AuditEntry(filter.TenantId, actor, evt,
+        var audit = AuditEntry(actor, evt,
             $"virtual_filter:{filter.Name}", new { name = filter.Name, status = direct.Status.ToString(), before = existing?.ComputeDefinitionHash(), after = filter.ComputeDefinitionHash() });
         await ApplyAsync(new VirtualFilterChangeSet { SaveFilters = [direct], AuditEntries = [audit] }, snapshot.Generation, ct).ConfigureAwait(false);
         return direct;
@@ -300,11 +299,11 @@ public sealed partial class VirtualFilterAdministrationService
             "A SQL virtual filter needs GovernanceAdmin or ownership of every table it references.");
     }
 
-    public async Task DeleteFilterAsync(TenantId tenantId, string name, VirtualFilterActor actor, CancellationToken ct = default)
+    public async Task DeleteFilterAsync(string name, VirtualFilterActor actor, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(actor);
         var snapshot = await _repository.LoadSnapshotAsync(ct).ConfigureAwait(false);
-        var existing = FindFilter(snapshot, tenantId, name) ?? throw new KeyNotFoundException($"The virtual filter '{name}' does not exist.");
+        var existing = FindFilter(snapshot, name) ?? throw new KeyNotFoundException($"The virtual filter '{name}' does not exist.");
         EnsureWritable(existing.ManagedBy, null, actor, $"virtual filter '{name}'");
         if (!actor.IsSync)
         {
@@ -313,7 +312,7 @@ public sealed partial class VirtualFilterAdministrationService
                 await EnsureMaySaveSqlFilterAsync(existing, actor, ct).ConfigureAwait(false);
             }
 
-            EnsureNoSelfWideningOnProfiles(actor, ProfilesUsingFilter(snapshot, tenantId, name));
+            EnsureNoSelfWideningOnProfiles(actor, ProfilesUsingFilter(snapshot, name));
         }
 
         var user = snapshot.Profiles.FirstOrDefault(p => p.TenantId == tenantId && p.Bindings.Any(b => b.FilterName == name));
@@ -328,7 +327,7 @@ public sealed partial class VirtualFilterAdministrationService
         }
 
         // The delete and its audit entry commit in one transaction (never a delete without an entry, never an entry without the delete).
-        var audit = AuditEntry(tenantId, actor, "VIRTUAL_FILTER_DELETED", $"virtual_filter:{name}", new { name, before = existing.ComputeDefinitionHash() });
+        var audit = AuditEntry(actor, "VIRTUAL_FILTER_DELETED", $"virtual_filter:{name}", new { name, before = existing.ComputeDefinitionHash() });
         await ApplyAsync(new VirtualFilterChangeSet { DeleteFilters = [(tenantId, name)], AuditEntries = [audit] }, snapshot.Generation, ct).ConfigureAwait(false);
     }
 }

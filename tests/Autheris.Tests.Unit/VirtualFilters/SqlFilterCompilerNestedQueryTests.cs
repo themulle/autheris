@@ -23,7 +23,6 @@ public sealed class SqlFilterCompilerNestedQueryTests
 
     private static VirtualFilter SqlFilter(string sql) => new()
     {
-        TenantId = new TenantId("tenant_lwe"),
         Name = "nested_sql",
         Source = "lwetem_prod",
         Sql = sql
@@ -36,7 +35,7 @@ public sealed class SqlFilterCompilerNestedQueryTests
     ];
 
     private static VirtualFilterTenantContext Context() =>
-        new("tenant_a", id => id.TableName == "client" ? "tenant_id" : null);
+        new(id => id.TableName == "client" ? "tenant_id" : null);
 
     private const string Prefix = "from conf.client client where client.tenant_id = '{{tenant}}' and ";
 

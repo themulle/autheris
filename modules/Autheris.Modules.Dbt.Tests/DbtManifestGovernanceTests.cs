@@ -70,8 +70,7 @@ public class DbtManifestGovernanceTests
         """;
 
         var caller = new DbtGovernanceImportCaller(
-            new VirtualFilterActor(new Sid("S-1-USER"), IsSync: false),
-            new TenantId("tenant_x"));
+            new VirtualFilterActor(new Sid("S-1-USER"), IsSync: false));
 
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(manifestJson));
         var result = await service.IngestManifestStreamAsync(stream, caller);
@@ -137,8 +136,7 @@ public class DbtManifestGovernanceTests
         """;
 
         var caller = new DbtGovernanceImportCaller(
-            new VirtualFilterActor(new Sid("S-1-USER"), IsSync: false),
-            new TenantId("tenant_x"));
+            new VirtualFilterActor(new Sid("S-1-USER"), IsSync: false));
 
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(manifestJson));
         var result = await service.IngestManifestStreamAsync(stream, caller);

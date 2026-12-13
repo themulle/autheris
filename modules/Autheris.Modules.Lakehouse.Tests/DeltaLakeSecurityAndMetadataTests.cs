@@ -201,8 +201,7 @@ public sealed class DeltaLakeSecurityAndMetadataTests
             new List<string> { "id" },
             null,
             1000,
-            0,
-            null); // Missing tenant context
+            0); // Missing tenant context
 
         // Act
         var result = await executor.ExecuteAsync(context);
@@ -240,8 +239,7 @@ public sealed class DeltaLakeSecurityAndMetadataTests
             new List<string> { "id" },
             null,
             1000,
-            0,
-            new TenantId("tenant-1"));
+            0);
 
         // Act
         var result = await executor.ExecuteAsync(context);

@@ -67,7 +67,6 @@ public sealed partial class PermissionInboxService(
     /// <exception cref="ArgumentException">The cursor is malformed.</exception>
     public async Task<PermissionInboxPage> GetInboxAsync(
         SecurityPrincipalContext caller,
-        TenantId tenant,
         string? cursor,
         int limit,
         CancellationToken ct = default)
@@ -93,13 +92,13 @@ public sealed partial class PermissionInboxService(
 
         // The caller's active deputy relations are read once per inbox call (issue #1126) and reused for every request of the page.
         var deputies = _deputies is null ? null : new MemoizedDeputyAuthority(_deputies);
-        if (!MayHoldAnyDeciderCapacity(caller, tenant) &&
-            (deputies is null || (await deputies.GetActiveRelationsAsync(caller, tenant, ct).ConfigureAwait(false)).Count == 0))
+        if (!MayHoldAnyDeciderCapacity(caller) &&
+            (deputies is null || (await deputies.GetActiveRelationsAsync(caller, ct).ConfigureAwait(false)).Count == 0))
         {
             return new PermissionInboxPage([], null);
         }
 
-        var evaluation = new InboxEvaluation(caller, tenant, _capabilities, deputies);
+        var evaluation = new InboxEvaluation(caller, _capabilities, deputies);
         var items = new List<PermissionInboxItem>(size);
         var next = cursor;
         var resume = cursor;
@@ -109,7 +108,7 @@ public sealed partial class PermissionInboxService(
         {
             var page = await _approvals.QueryTenantConsentRequestsAsync(
                 new ConsentRequestPageQuery(
-                    tenant, PendingStatus, Cursor: next, Limit: RepositoryPageSize, AdditionalStatus: SecretFourEyesRule.PendingSecondApproval),
+PendingStatus, Cursor: next, Limit: RepositoryPageSize, AdditionalStatus: SecretFourEyesRule.PendingSecondApproval),
                 ct).ConfigureAwait(false);
 
             var index = 0;
@@ -148,10 +147,10 @@ public sealed partial class PermissionInboxService(
         return new PermissionInboxPage(items, hasMore ? resume : null);
     }
 
-    private bool MayHoldAnyDeciderCapacity(SecurityPrincipalContext caller, TenantId tenant) =>
+    private bool MayHoldAnyDeciderCapacity(SecurityPrincipalContext caller) =>
         caller.GroupSids is { Count: > 0 } ||
-        _capabilities.IsGovernance(caller.Principal, tenant) ||
-        _capabilities.IsItAdmin(caller.Principal, tenant);
+        _capabilities.IsGovernance(caller.Principal) ||
+        _capabilities.IsItAdmin(caller.Principal);
 
     internal static bool IsDegraded(SecurityPrincipalContext caller) =>
         caller.GroupResolutionStatus != GroupResolutionStatus.Complete ||
@@ -174,7 +173,7 @@ public sealed partial class PermissionInboxService(
         try
         {
             var set = await _approverResolver.ResolveAsync(
-                request.TenantId, request.RequestKind, TargetOf(request), request.RequesterSid, request.RequestedGranteeRef,
+request.RequestKind, TargetOf(request), request.RequesterSid, request.RequestedGranteeRef,
                 evaluation.Resolutions, ct).ConfigureAwait(false);
             var eligible = await evaluation.Eligibility.EvaluateDetailedAsync(evaluation.Caller, set, ct).ConfigureAwait(false);
             ApproverCapacity? capacity = eligible?.Capacity;
@@ -183,7 +182,7 @@ public sealed partial class PermissionInboxService(
                 return null;
             }
 
-            var verdict = await _sod.CheckPermissionDecisionAsync(request.TenantId, evaluation.Caller, request, ct).ConfigureAwait(false);
+            var verdict = await _sod.CheckPermissionDecisionAsync(evaluation.Caller, request, ct).ConfigureAwait(false);
             if (string.Equals(request.Status, SecretFourEyesRule.PendingSecondApproval, StringComparison.OrdinalIgnoreCase))
             {
                 // Issue #1121: awaiting the second approval of a grant on secret data. Only an owner-group member or Data Governance who
@@ -217,7 +216,7 @@ public sealed partial class PermissionInboxService(
     {
         var withSteps = request.ApprovalSteps.Count > 0
             ? request
-            : await _approvals.GetConsentRequestAsync(request.TenantId, request.Id, ct).ConfigureAwait(false);
+            : await _approvals.GetConsentRequestAsync(request.Id, ct).ConfigureAwait(false);
         if (withSteps is null)
         {
             return false;
@@ -230,11 +229,11 @@ public sealed partial class PermissionInboxService(
 
     /// <summary>Per-call state: one caller, one tenant, memoized container, owner-membership and deputyship lookups.</summary>
     private sealed class InboxEvaluation(
-        SecurityPrincipalContext caller, TenantId tenant, IGovernanceCapabilities capabilities, IDeputyAuthority? deputies)
+        SecurityPrincipalContext caller, IGovernanceCapabilities capabilities, IDeputyAuthority? deputies)
     {
         public SecurityPrincipalContext Caller { get; } = caller;
 
-        public ApproverResolutionCache Resolutions { get; } = new(tenant);
+        public ApproverResolutionCache Resolutions { get; } = new();
 
         public ApproverEligibility Eligibility { get; } = new(new OwnerMembershipMemo(capabilities), deputies);
     }
@@ -244,9 +243,9 @@ public sealed partial class PermissionInboxService(
     {
         private readonly Dictionary<ContainerRef, bool> _membership = [];
 
-        public bool IsGovernance(ClaimsPrincipal? principal, TenantId tenant) => inner.IsGovernance(principal, tenant);
+        public bool IsGovernance(ClaimsPrincipal? principal) => inner.IsGovernance(principal);
 
-        public bool IsItAdmin(ClaimsPrincipal? principal, TenantId tenant) => inner.IsItAdmin(principal, tenant);
+        public bool IsItAdmin(ClaimsPrincipal? principal) => inner.IsItAdmin(principal);
 
         public async ValueTask<bool> IsOwnerMemberAsync(SecurityPrincipalContext principal, ContainerRef container, CancellationToken ct)
         {
@@ -260,9 +259,9 @@ public sealed partial class PermissionInboxService(
             return member;
         }
 
-        public ValueTask<bool> CanClassifyAsync(SecurityPrincipalContext principal, ContainerRef container, TenantId objectTenant, CancellationToken ct) =>
-            inner.CanClassifyAsync(principal, container, objectTenant, ct);
+        public ValueTask<bool> CanClassifyAsync(SecurityPrincipalContext principal, ContainerRef container, CancellationToken ct) =>
+            inner.CanClassifyAsync(principal, container, ct);
 
-        public bool CanEditPolicy(ClaimsPrincipal? principal, TenantId objectTenant) => inner.CanEditPolicy(principal, objectTenant);
+        public bool CanEditPolicy(ClaimsPrincipal? principal) => inner.CanEditPolicy(principal);
     }
 }

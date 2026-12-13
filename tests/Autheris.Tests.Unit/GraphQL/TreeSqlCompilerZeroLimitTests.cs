@@ -28,8 +28,7 @@ public sealed class TreeSqlCompilerZeroLimitTests
                 ]
             },
             TableAccessDecision.Allowed(Logs, new Dictionary<string, ColumnAccessLevel>(), null, hasUnconstrainedColumnAllow: true),
-            "tenant_id",
-            "tenant-1")
+            "tenant_id")
     };
 
     [Fact]

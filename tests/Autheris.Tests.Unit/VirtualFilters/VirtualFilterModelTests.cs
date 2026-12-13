@@ -11,7 +11,6 @@ using Xunit;
 /// <summary>Virtual filters, phase 1: validation of filters and bindings (no silent defaults).</summary>
 public sealed class VirtualFilterModelTests
 {
-    private static readonly TenantId Tenant = new("tenant_lwe");
 
     internal static VirtualFilter DavidFilter(string name = "nicht_ausgelieferte_krane") => VirtualFilterTestData.DavidFilter(name);
 

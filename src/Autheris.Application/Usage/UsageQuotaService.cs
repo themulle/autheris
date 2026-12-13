@@ -61,9 +61,9 @@ public sealed class UsageQuotaService : IUsageQuotaService
             identity.GroupSids,
             _options.ExcludedGroupSidPrefixes,
             _options.IncludedGroupSidPrefixes);
-        var billingGroup = UsageAttribution.ResolveBillingGroup(identity.Tenant, normalizedGroups, _options.BillingGroups);
+        var billingGroup = UsageAttribution.ResolveBillingGroup(normalizedGroups, _options.BillingGroups);
 
-        var applicable = CollectApplicableQuotas(quotas, identity.Tenant, identity.UserSid, normalizedGroups, billingGroup);
+        var applicable = CollectApplicableQuotas(quotas, identity.UserSid, normalizedGroups, billingGroup);
         if (applicable.Count == 0)
         {
             return UsageQuotaDecision.AllowDecision;
@@ -73,7 +73,7 @@ public sealed class UsageQuotaService : IUsageQuotaService
         var staleness = TimeSpan.FromSeconds(
             _options.QuotaStalenessSeconds > 0 ? _options.QuotaStalenessSeconds : UsageAccountingOptions.DefaultQuotaStalenessSeconds);
 
-        if (!TryGetFreshSnapshot(identity.Tenant, now, staleness, out var dbSnapshot))
+        if (!TryGetFreshSnapshot(now, staleness, out var dbSnapshot))
         {
             return new UsageQuotaDecision(UsageQuotaDecisionKind.Unavailable, RetryAfterSeconds: UnavailableRetryAfterSeconds);
         }
@@ -84,10 +84,9 @@ public sealed class UsageQuotaService : IUsageQuotaService
         var mergedEntries = new List<UsageQuotaSeriesEntry>(dbSnapshot.Series.Count + 16);
         mergedEntries.AddRange(dbSnapshot.Series);
         var mergedGroupSets = new Dictionary<string, IReadOnlyList<Sid>>(dbSnapshot.GroupSets, StringComparer.Ordinal);
-        _aggregator.CollectQuotaUsage(identity.Tenant, monthStartUtc, todayUtc, mergedEntries, mergedGroupSets);
+        _aggregator.CollectQuotaUsage(monthStartUtc, todayUtc, mergedEntries, mergedGroupSets);
 
         return EvaluateApplicableQuotas(
-            identity.Tenant,
             userKey,
             normalizedGroups,
             billingGroup,
@@ -111,8 +110,6 @@ public sealed class UsageQuotaService : IUsageQuotaService
         var now = _timeProvider.GetUtcNow();
         var todayUtc = DateOnly.FromDateTime(now.UtcDateTime);
         var monthStartUtc = new DateOnly(todayUtc.Year, todayUtc.Month, 1);
-
-        var targetTenants = new HashSet<TenantId>();
         bool hasWildcardTenant = false;
         foreach (var quota in quotas)
         {
@@ -143,7 +140,6 @@ public sealed class UsageQuotaService : IUsageQuotaService
         {
             try
             {
-                var active = await _repository.GetActiveUsageTenantsAsync(monthStartUtc, todayUtc, ct).ConfigureAwait(false);
                 foreach (var t in active)
                 {
                     targetTenants.Add(t);
@@ -165,7 +161,7 @@ public sealed class UsageQuotaService : IUsageQuotaService
         {
             try
             {
-                var snap = await _repository.GetQuotaSnapshotAsync(tenant, monthStartUtc, todayUtc, ct).ConfigureAwait(false);
+                var snap = await _repository.GetQuotaSnapshotAsync(monthStartUtc, todayUtc, ct).ConfigureAwait(false);
                 _snapshots[tenant] = new CachedTenantSnapshot(snap, _timeProvider.GetUtcNow());
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -186,7 +182,6 @@ public sealed class UsageQuotaService : IUsageQuotaService
     }
 
     private bool TryGetFreshSnapshot(
-        TenantId tenant,
         DateTimeOffset now,
         TimeSpan staleness,
         out UsageQuotaTenantSnapshot snapshot)
@@ -214,7 +209,6 @@ public sealed class UsageQuotaService : IUsageQuotaService
 
     private static List<UsageQuota> CollectApplicableQuotas(
         List<UsageQuota> quotas,
-        TenantId tenant,
         Sid userSid,
         IReadOnlyList<Sid> filteredGroups,
         string billingGroup)
@@ -233,7 +227,7 @@ public sealed class UsageQuotaService : IUsageQuotaService
                 continue;
             }
 
-            if (MatchesSubject(quota, tenant, userSid, filteredGroups, billingGroup))
+            if (MatchesSubject(quota, userSid, filteredGroups, billingGroup))
             {
                 applicable.Add(quota);
             }
@@ -244,7 +238,6 @@ public sealed class UsageQuotaService : IUsageQuotaService
 
     private static bool MatchesSubject(
         UsageQuota quota,
-        TenantId tenant,
         Sid userSid,
         IReadOnlyList<Sid> filteredGroups,
         string billingGroup) =>
@@ -269,7 +262,6 @@ public sealed class UsageQuotaService : IUsageQuotaService
         };
 
     private UsageQuotaDecision EvaluateApplicableQuotas(
-        TenantId tenant,
         string callerUserKey,
         IReadOnlyList<Sid> callerGroups,
         string callerBillingGroup,
@@ -288,7 +280,6 @@ public sealed class UsageQuotaService : IUsageQuotaService
         foreach (var quota in applicable)
         {
             decimal used = ComputeUsageForQuota(
-                tenant,
                 quota,
                 callerUserKey,
                 callerGroups,
@@ -342,7 +333,6 @@ public sealed class UsageQuotaService : IUsageQuotaService
     }
 
     private decimal ComputeUsageForQuota(
-        TenantId tenant,
         UsageQuota quota,
         string callerUserKey,
         IReadOnlyList<Sid> callerGroups,
@@ -361,7 +351,6 @@ public sealed class UsageQuotaService : IUsageQuotaService
             foreach (var groupSid in callerGroups)
             {
                 decimal groupUsed = SumMatchingEntries(
-                    tenant,
                     quota,
                     windowStart,
                     todayUtc,
@@ -388,7 +377,6 @@ public sealed class UsageQuotaService : IUsageQuotaService
             : callerBillingGroup;
 
         return SumMatchingEntries(
-            tenant,
             quota,
             windowStart,
             todayUtc,
@@ -401,7 +389,6 @@ public sealed class UsageQuotaService : IUsageQuotaService
     }
 
     private static decimal SumMatchingEntries(
-        TenantId tenant,
         UsageQuota quota,
         DateOnly windowStart,
         DateOnly todayUtc,
@@ -425,7 +412,7 @@ public sealed class UsageQuotaService : IUsageQuotaService
                 continue;
             }
 
-            total += ExtractMetricValue(tenant, quota, entry, tariffs);
+            total += ExtractMetricValue(quota, entry, tariffs);
         }
 
         return quota.Metric == UsageQuotaMetric.CostUnits
@@ -454,7 +441,6 @@ public sealed class UsageQuotaService : IUsageQuotaService
         };
 
     private static decimal ExtractMetricValue(
-        TenantId tenant,
         UsageQuota quota,
         UsageQuotaSeriesEntry entry,
         IReadOnlyList<UsageTariffVersion> tariffs)
@@ -472,7 +458,6 @@ public sealed class UsageQuotaService : IUsageQuotaService
             case UsageQuotaMetric.CostUnits:
                 var cost = UsageTariffCalculator.CalculateRow(
                     new UsageTariffRowInput(
-                        tenant.Value,
                         entry.DayUtc,
                         entry.DataSource,
                         entry.AllowCount > 0,

@@ -19,7 +19,7 @@ using Xunit;
 public sealed class McpQueryGuideTests
 {
     private static readonly McpSessionContext Session = new(
-        "s-1", "sp-1", "tenant-1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
+        "s-1", "sp-1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
         UserSid: "S-1-5-21-1", Roles: ["Analyst"], IsReadOnly: true);
 
     private static IReadPathSwitches SwitchesFrom(GatewayOptions? options = null) =>

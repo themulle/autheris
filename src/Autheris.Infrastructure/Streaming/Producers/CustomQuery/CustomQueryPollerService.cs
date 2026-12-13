@@ -312,7 +312,6 @@ public class CustomQueryPollerService : ClusterPartitionedService
             poller.KeyColumns,
             columns,
             poller.TenantColumn,
-            poller.OwnerTenantId,
             new DataSourceConnectionOptions { ConnectionString = string.Empty });
 
         var built = await _eventBuilder.BuildChangesAsync(activation, stream.HeadOffset, sourceRows, ct).ConfigureAwait(false);

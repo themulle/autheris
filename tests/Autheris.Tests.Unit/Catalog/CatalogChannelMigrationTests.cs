@@ -37,7 +37,7 @@ public sealed class CatalogChannelMigrationTests
     };
 
     private static IConsentRepository ConsentsFor(string sid, params TableMetadata[] tables) =>
-        Wp0.Consents(tables.Select(t => Wp0.Allow(t.Identifier, sid, Wp0.TenantA, "id")).ToArray());
+        Wp0.Consents(tables.Select(t => Wp0.Allow(t.Identifier, sid, "id")).ToArray());
 
     private static (McpDatasetCatalog Mcp, CatalogDiscoveryService RestService, ICatalogVisibilityService Service) Channels(
         ITableMetadataRepository tables, IConsentRepository consents, GatewayOptions options,
@@ -72,8 +72,8 @@ public sealed class CatalogChannelMigrationTests
         var tables = Wp0.Tables(Ok);
         var consents = ConsentsFor("S-USER", Ok);
         var (_, rest, _) = Channels(tables, consents, Opts());
-        var principal = Wp0.User("S-USER", "tenant-a");
-        var forged = new RequestContext(Wp0.TenantA, new Sid("S-OTHER"), User: principal);
+        var principal = Wp0.User("S-USER");
+        var forged = new RequestContext(new Sid("S-OTHER"), User: principal);
 
         (await rest.ListDatasetsAsync(forged)).ShouldBeEmpty();
         (await rest.GetDatasetDetailAsync(Ok.Identifier, forged)).ShouldBeNull();
@@ -112,14 +112,14 @@ public sealed class CatalogChannelMigrationTests
         tables.ClearReceivedCalls();
         consents.ClearReceivedCalls();
 
-        (await rest.ListDatasetsAsync(new RequestContext(nameOnly, Wp0.TenantA))).ShouldBeEmpty();
-        (await rest.GetDatasetDetailAsync(Ok.Identifier, new RequestContext(nameOnly, Wp0.TenantA))).ShouldBeNull();
+        (await rest.ListDatasetsAsync(new RequestContext(nameOnly))).ShouldBeEmpty();
+        (await rest.GetDatasetDetailAsync(Ok.Identifier, new RequestContext(nameOnly))).ShouldBeNull();
         (await mcp.ListDatasetsAsync(nameOnly)).Total.ShouldBe(0);
         await Should.ThrowAsync<TableNotFoundException>(() => mcp.DescribeDatasetAsync(nameOnly, "sales.dbo.ok_t"));
 
         await tables.DidNotReceiveWithAnyArgs().GetAllTablesAsync(default);
         await tables.DidNotReceiveWithAnyArgs().GetTableMetadataAsync(default!, default);
-        await consents.DidNotReceiveWithAnyArgs().GetAllActiveConsentsForSubjectsAsync(default!, default, default, default, default);
+        await consents.DidNotReceiveWithAnyArgs().GetAllActiveConsentsForSubjectsAsync(default!, default, default, default);
     }
 
     // ------------------------------------------------------------------------------------------------------------------------------
@@ -134,7 +134,7 @@ public sealed class CatalogChannelMigrationTests
         var mcp = new McpDatasetCatalog(
             tables, consents, Substitute.For<IGatewayExecutionService>(), Substitute.For<IAuditLogRepository>(), options: Options.Create(Opts()));
         var rest = new CatalogDiscoveryService(tables, global::Autheris.Tests.Unit.TestDoubles.AuditWriterTestServices.Over(Substitute.For<IAuditLogRepository>()), Options.Create(Opts()));
-        var user = Wp0.User("S-USER", "tenant-a");
+        var user = Wp0.User("S-USER");
 
         (await mcp.ListDatasetsAsync(user)).Total.ShouldBe(0);
         await Should.ThrowAsync<TableNotFoundException>(() => mcp.DescribeDatasetAsync(user, "sales.dbo.ok_t"));

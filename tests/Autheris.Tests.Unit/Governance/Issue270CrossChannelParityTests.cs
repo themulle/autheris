@@ -161,11 +161,8 @@ public sealed class Issue270CrossChannelParityTests
             HmacKeyId = "tenant-master-salt"
         };
 
-        var tenantA = new TenantId("tenant-alpha");
-        var tenantB = new TenantId("tenant-beta");
-
-        var ruleTenantA = MaskingRule.CreateTenantScopedHmacRule(baseRule, tenantA);
-        var ruleTenantB = MaskingRule.CreateTenantScopedHmacRule(baseRule, tenantB);
+        var ruleTenantA = MaskingRule.CreateTenantScopedHmacRule(baseRule);
+        var ruleTenantB = MaskingRule.CreateTenantScopedHmacRule(baseRule);
 
         const long rawId = 9876543210L;
 

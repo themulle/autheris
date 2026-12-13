@@ -83,13 +83,11 @@ public sealed class TypedRowFilterBuilderIntegrationTests
 
         var a1 = new Consent
         {
-            TenantId = TestTenants.Default,
             Effect = ConsentEffect.Allow,
             RowFilters = [Filter("region", "IN", "[\"EU\",\"US\"]", 0), Filter("amount", "GTE", "100", 0), Filter("region", "EQ", "\"APAC\"", 1)]
         };
         var d1 = new Consent
         {
-            TenantId = TestTenants.Default,
             Effect = ConsentEffect.Deny,
             RowFilters = [Filter("secret", "EQ", "true")]
         };

@@ -76,7 +76,6 @@ public sealed class RestDatasetPolicySpliceTests
     private static Consent AllowConsent(string? purpose = null, params ConsentRowFilter[] filters) => new()
     {
         TableIdentifier = Customers,
-        TenantId = new TenantId(TenantValue),
         GranteeType = GranteeType.User,
         GranteeSid = new Sid("S-1-5-21-REST-ALICE"),
         Effect = ConsentEffect.Allow,
@@ -111,7 +110,7 @@ public sealed class RestDatasetPolicySpliceTests
             Metadata.GetTableMetadataAsync(Customers, Arg.Any<CancellationToken>()).Returns(meta);
             Pdp.DecideAsync(Arg.Is<AccessRequest>(r => r.Object == meta), Arg.Any<CancellationToken>())
             .Returns(decision ?? SqlServerPolicyDecision());
-            Sql.ExecuteQueryBufferedAsync(Arg.Do<GovernedSqlQueryRequest>(Captured.Add), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+            Sql.ExecuteQueryBufferedAsync(Arg.Do<GovernedSqlQueryRequest>(Captured.Add), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
                 .Returns(new GovernedSqlResult("q", ["id"], [], 0, 1));
         }
 
@@ -126,7 +125,7 @@ public sealed class RestDatasetPolicySpliceTests
 
         await fx.Service().ExecuteQueryAsync(
             new DatasetQueryRequest(Customers, SelectColumns: ["id", "name"], Limit: 10, Transport: "Rest"),
-            new RequestContext(Alice(), new TenantId(TenantValue)));
+            new RequestContext(Alice()));
 
         var sql = fx.Captured.ShouldHaveSingleItem().Sql;
         sql.ShouldNotContain("[");
@@ -143,7 +142,7 @@ public sealed class RestDatasetPolicySpliceTests
 
         await fx.Service().ExecuteQueryAsync(
             new DatasetQueryRequest(Customers, SelectColumns: ["id", "name"], FilterExpression: "name eq 'Anna' and id gt 5", OrderBy: "name desc", Limit: 10),
-            new RequestContext(Alice(), new TenantId(TenantValue)));
+            new RequestContext(Alice()));
 
         fx.Captured.ShouldHaveSingleItem().Sql.ShouldBe(
             "SELECT \"id\", \"name\" FROM default.dbo.customers WHERE \"name\" = 'Anna' AND \"id\" > 5 ORDER BY \"name\" DESC, \"id\" LIMIT 11");
@@ -159,7 +158,7 @@ public sealed class RestDatasetPolicySpliceTests
 
         await Should.ThrowAsync<ArgumentException>(() => fx.Service().ExecuteQueryAsync(
             new DatasetQueryRequest(Customers, SelectColumns: ["id"], OrderBy: orderBy, Limit: 10),
-            new RequestContext(Alice(), new TenantId(TenantValue))));
+            new RequestContext(Alice())));
 
         fx.Captured.ShouldBeEmpty();
     }
@@ -175,7 +174,7 @@ public sealed class RestDatasetPolicySpliceTests
 
         await Should.ThrowAsync<UnauthorizedAccessException>(() => fx.Service().ExecuteQueryAsync(
             new DatasetQueryRequest(Customers, SelectColumns: ["id"], Limit: 10),
-            new RequestContext(user, new TenantId(TenantValue))));
+            new RequestContext(user)));
 
         fx.Captured.ShouldBeEmpty();
     }
@@ -216,7 +215,7 @@ public sealed class RestDatasetPolicySpliceTests
         var pdp = new AccessDecisionPoint(
             Options.Create(options), resolution, repo, new global::Autheris.Tests.Common.Fakes.InMemoryConsentCacheService());
         var restDecision = await pdp.DecideAsync(
-            new AccessRequest(SecurityPrincipalContext.FromPrincipal(user, new TenantId(TenantValue)), meta, AccessOperation.Read, AccessTransport.Rest, ["id", "name"]),
+            new AccessRequest(SecurityPrincipalContext.FromPrincipal(user), meta, AccessOperation.Read, AccessTransport.Rest, ["id", "name"]),
             CancellationToken.None);
         var restResolution = rec.Resolutions.Single();
         rec.Resolutions.Clear();
@@ -228,7 +227,7 @@ public sealed class RestDatasetPolicySpliceTests
             Options.Create(options), global::Autheris.Tests.Unit.TestDoubles.NullAuditLogRepository.Instance, executionGuard: GovernedTestSupport.Guard, consentResolution: resolution, tableRepository: tableRepo, policyFactory: global::Autheris.Tests.Unit.GovernedTestSupport.PolicyFactory(tableRepo), typedPolicies: global::Autheris.Tests.Unit.GovernedTestSupport.TypedPolicies(),
             connectionFactory: null, clientIpResolver: null, environment: env, logger: NullLogger<GovernedSqlExecutionService>.Instance,
             consentRepository: repo, secretProvider: null);
-        await service.RewriteSqlAsync("SELECT \"id\", \"name\" FROM default.dbo.customers LIMIT 11", user, new TenantId(TenantValue));
+        await service.RewriteSqlAsync("SELECT \"id\", \"name\" FROM default.dbo.customers LIMIT 11", user);
         var rewriterResolution = rec.Resolutions.Single();
 
         restResolution.User.ShouldBe(rewriterResolution.User);
@@ -255,7 +254,7 @@ public sealed class RestDatasetPolicySpliceTests
 
         await fx.Service().ExecuteQueryAsync(
             new DatasetQueryRequest(Customers, SelectColumns: ["id", "name"], Limit: 10),
-            new RequestContext(Alice(), new TenantId(TenantValue)));
+            new RequestContext(Alice()));
         var emitted = fx.Captured.ShouldHaveSingleItem().Sql;
 
         var tableRepo = new InMemoryTableMetadataRepository(meta);
@@ -265,8 +264,8 @@ public sealed class RestDatasetPolicySpliceTests
             connectionFactory: null, clientIpResolver: null, environment: env, logger: NullLogger<GovernedSqlExecutionService>.Instance,
             consentRepository: repo, secretProvider: null);
 
-        var rewritten = await service.CompileAsync(emitted, Alice(), new TenantId(TenantValue));
-        var baseline = await service.CompileAsync("SELECT \"id\", \"name\" FROM default.dbo.customers ORDER BY \"id\" LIMIT 11", Alice(), new TenantId(TenantValue));
+        var rewritten = await service.CompileAsync(emitted, Alice());
+        var baseline = await service.CompileAsync("SELECT \"id\", \"name\" FROM default.dbo.customers ORDER BY \"id\" LIMIT 11", Alice());
 
         // X1: the policy value is a bound parameter. It appears exactly once (no second copy from a splice) and never in the text.
         rewritten.CountOfValue(TrinoSqlEngine.Ast.Emit.ParameterOrigin.Policy, "EU").ShouldBe(1);
@@ -285,7 +284,7 @@ public sealed class RestDatasetPolicySpliceTests
             new Dictionary<string, object?> { ["id"] = 2, ["name"] = "Ben" }
         };
         var rest = new Fixture();
-        rest.Sql.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        rest.Sql.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
             .Returns(ci =>
             {
                 rest.Captured.Add(ci.Arg<GovernedSqlQueryRequest>());
@@ -293,10 +292,10 @@ public sealed class RestDatasetPolicySpliceTests
             });
         var restEnvelope = await rest.Service().ExecuteQueryAsync(
             new DatasetQueryRequest(Customers, ["id", "name"], "id gt 0", "name", 10, 0, SqlTransports.Rest),
-            new RequestContext(Alice(), new TenantId(TenantValue)));
+            new RequestContext(Alice()));
 
         var mcp = new Fixture();
-        mcp.Sql.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        mcp.Sql.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
             .Returns(ci =>
             {
                 mcp.Captured.Add(ci.Arg<GovernedSqlQueryRequest>());
@@ -306,7 +305,7 @@ public sealed class RestDatasetPolicySpliceTests
             new global::Autheris.Tests.Common.Fakes.StubGovernedSqlExecutionService(), new Services(mcp), Substitute.For<ICatalogDiscoveryService>(),
             Substitute.For<IApiDispatcherService>(), new global::Autheris.Tests.Common.Fakes.InMemoryLineageGraphStore(), new InMemoryTableMetadataRepository());
         var tool = McpDatasetTools.Definitions().First(t => t.Name == McpDatasetTools.QueryDataset);
-        var session = new McpSessionContext("s", "S-1-5-21-REST-ALICE", TenantValue, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
+        var session = new McpSessionContext("s", "S-1-5-21-REST-ALICE", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
             "S-1-5-21-REST-ALICE", ["analyst"], [], "10.0.0.1", false, new Dictionary<string, string> { ["purpose"] = "marketing" });
 
         var json = await handler.ExecuteToolAsync(tool, JsonSerializer.Serialize(new
@@ -359,13 +358,13 @@ public sealed class RestDatasetPolicySpliceTests
             TableAccessDecision.Allowed(CrmCustomers.Identifier, new Dictionary<string, ColumnAccessLevel>(), "[status] = @p0", hasUnconstrainedColumnAllow: true));
         GovernedSqlQueryRequest? seen = null;
         var federated = Substitute.For<IFederatedQueryExecutionService>();
-        federated.ExecuteQueryBufferedAsync(Arg.Do<GovernedSqlQueryRequest>(r => seen = r), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
-            .Returns(ci => pipeline.Service.ExecuteQueryBufferedAsync(ci.Arg<GovernedSqlQueryRequest>(), ci.Arg<ClaimsPrincipal>(), ci.Arg<TenantId>(), ci.Arg<CancellationToken>()));
+        federated.ExecuteQueryBufferedAsync(Arg.Do<GovernedSqlQueryRequest>(r => seen = r), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
+            .Returns(ci => pipeline.Service.ExecuteQueryBufferedAsync(ci.Arg<GovernedSqlQueryRequest>(), ci.Arg<ClaimsPrincipal>(), ci.Arg<CancellationToken>()));
         var service = new GovernedDataQueryService(metadata, pdp, new global::Autheris.Tests.Common.Fakes.StubGovernedSqlExecutionService(), federated, global::Autheris.Tests.Common.Fakes.StubColumnMaskingProvider.Null);
 
         var envelope = await service.ExecuteQueryAsync(
             new DatasetQueryRequest(CrmCustomers.Identifier, SelectColumns: ["id", "name", "status"], Limit: 10, Transport: "WebSql"),
-            new RequestContext(User(FederatedServiceHarness.AliceSid), Tenant));
+            new RequestContext(User(FederatedServiceHarness.AliceSid)));
 
         seen.ShouldNotBeNull();
         seen.Sql.ShouldNotContain("[");
@@ -391,7 +390,7 @@ public sealed class RestDatasetPolicySpliceTests
                 new ConsentRowFilter { ColumnName = "tenant_id", Operator = "EQ", ValueType = "string", ValueJson = "\"" + FederatedVfPipelineHarness.TenantValue + "\"" })));
         var crossRows = await pipeline.Service.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest("SELECT \"id\", \"tenant_id\" FROM crm_api.public.customers ORDER BY \"id\" LIMIT 11", Transport: "WebSql"),
-            User(FederatedServiceHarness.AliceSid), Tenant);
+            User(FederatedServiceHarness.AliceSid));
         crossRows.Rows.Select(r => r["tenant_id"]?.ToString()).ShouldAllBe(t => t == FederatedVfPipelineHarness.TenantValue);
         crossRows.Rows.Count.ShouldBe(2);
 
@@ -403,7 +402,7 @@ public sealed class RestDatasetPolicySpliceTests
         fx.Pdp.DecideAsync(Arg.Is<AccessRequest>(r => r.Object == meta), Arg.Any<CancellationToken>())
             .Returns(SqlServerPolicyDecision());
         await fx.Service().ExecuteQueryAsync(
-            new DatasetQueryRequest(Customers, SelectColumns: ["id"], Limit: 10), new RequestContext(Alice(), new TenantId(TenantValue)));
+            new DatasetQueryRequest(Customers, SelectColumns: ["id"], Limit: 10), new RequestContext(Alice()));
         var emitted = fx.Captured.ShouldHaveSingleItem().Sql;
 
         var (repo, resolution, _) = Recorders(AllowConsent());
@@ -418,9 +417,9 @@ public sealed class RestDatasetPolicySpliceTests
             Options.Create(options), global::Autheris.Tests.Unit.TestDoubles.NullAuditLogRepository.Instance, executionGuard: GovernedTestSupport.Guard, consentResolution: resolution, tableRepository: tableRepo, policyFactory: global::Autheris.Tests.Unit.GovernedTestSupport.PolicyFactory(tableRepo), typedPolicies: global::Autheris.Tests.Unit.GovernedTestSupport.TypedPolicies(),
             connectionFactory: null, clientIpResolver: null, environment: env, logger: NullLogger<GovernedSqlExecutionService>.Instance,
             consentRepository: repo, secretProvider: null);
-        var rewritten = await service.CompileAsync(emitted, Alice(), new TenantId(TenantValue));
+        var rewritten = await service.CompileAsync(emitted, Alice());
 
-        rewritten.ShouldBindTenant(TenantValue);
+        rewritten.ShouldBindTenant();
         rewritten.Sql.ShouldNotContain("tenant_b");
         rewritten.ValuesOf(TrinoSqlEngine.Ast.Emit.ParameterOrigin.Tenant).ShouldNotContain("tenant_b");
     }

@@ -35,7 +35,6 @@ public sealed record PermissionTarget(
 public sealed class CatalogVisibilityGrant
 {
     public Guid Id { get; init; } = Guid.NewGuid();
-    public TenantId TenantId { get; init; }
     public ContainerKind ContainerKind { get; init; }
     public Guid ContainerId { get; init; }
     public GranteeType GranteeType { get; init; } = GranteeType.User;
@@ -68,7 +67,6 @@ public sealed record MigrationPurgeReportEntry(
 /// <summary>Archived tenant ledger head captured before a D13 purge.</summary>
 public sealed record GrantRecordHeadArchiveEntry(
     string Step,
-    string TenantId,
     long LastSeq,
     string LastHash,
     DateTimeOffset ArchivedAt);

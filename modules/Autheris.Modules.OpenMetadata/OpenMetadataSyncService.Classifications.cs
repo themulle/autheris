@@ -31,7 +31,6 @@ public sealed partial class OpenMetadataSyncService
         foreach (var (source, target) in targets)
         {
             var storedCols = target.Columns.ToDictionary(static c => c.ColumnName, StringComparer.OrdinalIgnoreCase);
-            var tenant = TenantId.TryParse(target.OwnerTenantId, out var owner) ? owner : (TenantId?)null;
             foreach (var omCol in source.Columns)
             {
                 if (!storedCols.TryGetValue(omCol.Name, out var targetCol) || omCol.Tags.Count == 0) continue;
@@ -41,7 +40,7 @@ public sealed partial class OpenMetadataSyncService
                     _classificationRepo, "OpenMetadata table", targetName, targetCol.Id, codes, unknown, warnings, _logger, ct).ConfigureAwait(false);
                 if (edit is null) continue;
                 var result = await _ingestionColumnWriter.ApplyAsync(
-                    SyncActorSid.Value, tenant, targetCol.Id, edit, dryRun: false, "OpenMetadata table", targetName, warnings, ct).ConfigureAwait(false);
+                    SyncActorSid.Value, targetCol.Id, edit, dryRun: false, "OpenMetadata table", targetName, warnings, ct).ConfigureAwait(false);
                 if (result.SkippedByPrecedence) skipped++;
             }
         }

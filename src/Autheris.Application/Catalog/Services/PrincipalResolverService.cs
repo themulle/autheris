@@ -36,11 +36,6 @@ public sealed class PrincipalResolverService : IPrincipalResolverService
         ct.ThrowIfCancellationRequested();
 
         var normalizedQuery = query.Trim();
-        var callerTenant = context.TenantId.Value;
-
-        // Filter users belonging to caller's tenant
-        // DT-A-7: configured users without a tenant belong to the default tenant (the catalog owner), in every deployment shape.
-        var defaultTenant = Autheris.Application.Tenancy.TenantResolver.EffectiveDefaultOf(_gatewayOptions.Value.Tenancy);
         var users = _gatewayOptions.Value.Authentication.BasicAuth.Users
             .Where(u => string.Equals(u.TenantId, callerTenant, StringComparison.OrdinalIgnoreCase) ||
                         (string.IsNullOrWhiteSpace(u.TenantId) && defaultTenant is { } d && string.Equals(d.Value, callerTenant, StringComparison.Ordinal)))

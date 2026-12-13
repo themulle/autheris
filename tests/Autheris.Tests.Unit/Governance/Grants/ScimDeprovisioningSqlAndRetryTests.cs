@@ -28,7 +28,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class ScimDeprovisioningSqlAndRetryTests
 {
-    private static readonly TenantId Tenant = new("tenant-w5");
     private static readonly Sid Subject = new("S-1-5-21-1000-2000-3000-9001");
     private static readonly Sid OtherRequester = new("S-1-5-21-1000-2000-3000-9999");
     private static readonly DateTimeOffset Now = new(2026, 11, 25, 10, 0, 0, TimeSpan.Zero);
@@ -49,7 +48,7 @@ public sealed class ScimDeprovisioningSqlAndRetryTests
         var consents = CreateConsentsFake([], new Dictionary<Guid, int>(), []);
         var sut = new GrantRevocationService(consents, approvals, new RecordingAuditWriter(), timeProvider: new FakeTimeProvider(Now));
 
-        var result = await sut.RevokeAllForSubjectAsync(Tenant, Subject, "SCIM_DEPROVISION");
+        var result = await sut.RevokeAllForSubjectAsync(Subject, "SCIM_DEPROVISION");
 
         result.Complete.ShouldBeTrue();
         result.RequestsWithdrawn.ShouldBe(4);
@@ -64,7 +63,6 @@ public sealed class ScimDeprovisioningSqlAndRetryTests
         var catalog = new CatalogVisibilityGrant
         {
             Id = Guid.NewGuid(),
-            TenantId = Tenant,
             ContainerKind = ContainerKind.Domain,
             ContainerId = Guid.NewGuid(),
             GranteeSid = Subject
@@ -97,7 +95,7 @@ public sealed class ScimDeprovisioningSqlAndRetryTests
         var audit = new RecordingAuditWriter { ShouldFail = true };
         var sut = new GrantRevocationService(consents, approvals, audit, catalogRepo, timeProvider: new FakeTimeProvider(Now));
 
-        var failedRun = await sut.RevokeAllForSubjectAsync(Tenant, Subject, "SCIM_DEPROVISION");
+        var failedRun = await sut.RevokeAllForSubjectAsync(Subject, "SCIM_DEPROVISION");
 
         failedRun.Complete.ShouldBeFalse();
         failedRun.Failed.ShouldBe(3);
@@ -106,7 +104,7 @@ public sealed class ScimDeprovisioningSqlAndRetryTests
         withdrawnReqs.ShouldBeEmpty();
 
         audit.ShouldFail = false;
-        var retryRun = await sut.RevokeAllForSubjectAsync(Tenant, Subject, "SCIM_DEPROVISION");
+        var retryRun = await sut.RevokeAllForSubjectAsync(Subject, "SCIM_DEPROVISION");
 
         retryRun.Complete.ShouldBeTrue();
         retryRun.GrantsRevoked.ShouldBe(1);
@@ -132,7 +130,7 @@ public sealed class ScimDeprovisioningSqlAndRetryTests
         var approvals = CreateApprovalsFake([], []);
         var sut = new GrantRevocationService(consents, approvals, new RecordingAuditWriter(), timeProvider: new FakeTimeProvider(Now));
 
-        var result = await sut.RevokeAllForSubjectAsync(Tenant, Subject, "SCIM_DEPROVISION");
+        var result = await sut.RevokeAllForSubjectAsync(Subject, "SCIM_DEPROVISION");
 
         result.Complete.ShouldBeFalse();
         result.Failed.ShouldBe(1);
@@ -149,7 +147,7 @@ public sealed class ScimDeprovisioningSqlAndRetryTests
         var nonAdvancingConsents = CreateConsentsFake(grants, dupAttempts, dupRevoked, failId: failingId, ignoreAfterId: true);
         var dupSut = new GrantRevocationService(nonAdvancingConsents, approvals, new RecordingAuditWriter(), timeProvider: new FakeTimeProvider(Now));
 
-        var dupResult = await dupSut.RevokeAllForSubjectAsync(Tenant, Subject, "SCIM_DEPROVISION");
+        var dupResult = await dupSut.RevokeAllForSubjectAsync(Subject, "SCIM_DEPROVISION");
 
         dupResult.Complete.ShouldBeFalse();
         dupResult.Failed.ShouldBe(1);
@@ -166,7 +164,7 @@ public sealed class ScimDeprovisioningSqlAndRetryTests
         conn.EnqueueReader(ConsentTable(futureGrantId, Now.AddDays(5), Now.AddDays(30)));
         await using var repo = CreateRepo(dialectName, conn);
 
-        var grants = await repo.GetActiveGrantsForSubjectsAsync(Tenant, [Subject], Now, maxResults: 25);
+        var grants = await repo.GetActiveGrantsForSubjectsAsync([Subject], Now, maxResults: 25);
 
         grants.ShouldContain(g => g.Id == futureGrantId);
         var select = conn.Commands.First(c => c.CommandText.Contains("FROM CONSENTS", StringComparison.Ordinal));
@@ -188,7 +186,7 @@ public sealed class ScimDeprovisioningSqlAndRetryTests
         conn.EnqueueReader(ConsentTable(nextId, Now.AddDays(-1), Now.AddDays(30)));
         await using var repo = CreateRepo(dialectName, conn);
 
-        var grants = await repo.GetActiveGrantsForSubjectsAfterAsync(Tenant, [Subject], Now, afterId, maxResults: 10);
+        var grants = await repo.GetActiveGrantsForSubjectsAfterAsync([Subject], Now, afterId, maxResults: 10);
 
         grants.ShouldHaveSingleItem().Id.ShouldBe(nextId);
         var select = conn.Commands.First(c => c.CommandText.Contains("FROM CONSENTS", StringComparison.Ordinal));
@@ -207,7 +205,7 @@ public sealed class ScimDeprovisioningSqlAndRetryTests
         conn.EnqueueReader(ConsentTable(futureGrantId, Now.AddDays(5), Now.AddDays(30)));
         await using var repo = CreateRepo(dialectName, conn);
 
-        var grants = await repo.GetAllActiveConsentsForSubjectsAsync([Subject], null, Now, Tenant);
+        var grants = await repo.GetAllActiveConsentsForSubjectsAsync([Subject], null, Now);
 
         grants.ShouldNotContain(g => g.Id == futureGrantId);
     }
@@ -225,7 +223,7 @@ public sealed class ScimDeprovisioningSqlAndRetryTests
             (groupColidingReqId, OtherRequester.Value, "GROUP", Subject.Value, "PENDING")));
         await using var repo = CreateRepo(dialectName, conn);
 
-        var results = await repo.GetPendingRequestsForSubjectAsync(Subject, Tenant);
+        var results = await repo.GetPendingRequestsForSubjectAsync(Subject);
 
         results.ShouldHaveSingleItem().Id.ShouldBe(userGranteeReqId);
         var select = conn.Commands.First(c => c.CommandText.Contains("FROM CONSENT_REQUESTS", StringComparison.Ordinal));
@@ -251,8 +249,8 @@ public sealed class ScimDeprovisioningSqlAndRetryTests
             : new PostgreSqlGovernanceDialect(() => conn);
         var store = new CatalogVisibilityGrantStore(dialect, new FakeTimeProvider(Now));
 
-        var forDeprov = await store.ListForDeprovisioningAsync(Tenant, [Subject], Now);
-        var activeOnly = await store.ListActiveForSubjectsAsync(Tenant, [Subject], Now);
+        var forDeprov = await store.ListForDeprovisioningAsync([Subject], Now);
+        var activeOnly = await store.ListActiveForSubjectsAsync([Subject], Now);
 
         forDeprov.ShouldHaveSingleItem().Id.ShouldBe(futureId);
         activeOnly.ShouldBeEmpty();
@@ -352,7 +350,6 @@ public sealed class ScimDeprovisioningSqlAndRetryTests
     private static Consent NewConsent() => new()
     {
         Id = Guid.NewGuid(),
-        TenantId = Tenant,
         TableIdentifier = new TableIdentifier("s", "dbo", "t"),
         GranteeSid = Subject,
         GrantKind = PermissionGrantKind.Data,
@@ -364,7 +361,6 @@ public sealed class ScimDeprovisioningSqlAndRetryTests
     private static ConsentRequest NewRequest(Sid requester, Sid grantee, GranteeType type, string status) => new()
     {
         Id = Guid.NewGuid(),
-        TenantId = Tenant,
         TableIdentifier = new TableIdentifier("s", "dbo", "t"),
         RequesterSid = requester,
         RequestedGranteeType = type,
@@ -537,7 +533,7 @@ public sealed class ScimDeprovisioningSqlAndRetryTests
     private sealed class StubGrantWriter : IGrantWriter
     {
         private static GrantRecord Dummy(GrantRecordType type, Consent? c, GrantRecordInput input) =>
-            new(input.TenantId, 1L, Guid.NewGuid(), type, c?.Id, input.RequestId,
+            new(1L, Guid.NewGuid(), type, c?.Id, input.RequestId,
                 c?.GrantSource ?? ConsentGrantSource.Declarative, c?.ProfileAssignmentId,
                 input.GranteeType ?? "User", input.GranteeRef ?? string.Empty, input.ObjectId ?? string.Empty,
                 input.ScopeJson, input.ValidFrom, input.ValidUntil, input.RequestedBy,

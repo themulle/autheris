@@ -32,7 +32,6 @@ public sealed class ConsentBatchPrefetch
     private readonly IReadOnlyDictionary<TableIdentifier, IReadOnlySet<string>>? _authorizedApproversByTable;
 
     private ConsentBatchPrefetch(
-        TenantId tenant,
         HashSet<Sid> subjects,
         DateTimeOffset readAt,
         IReadOnlyDictionary<TableIdentifier, IReadOnlyList<Consent>> byTable,
@@ -42,7 +41,6 @@ public sealed class ConsentBatchPrefetch
         IIndividualGrantLimits? individualGrantLimits = null)
     {
         _grantLimits = individualGrantLimits ?? IndividualGrantLimits.Unbounded;
-        Tenant = tenant;
         _subjects = subjects;
         ReadAt = readAt;
         _byTable = byTable;
@@ -54,8 +52,6 @@ public sealed class ConsentBatchPrefetch
     /// <summary>The longest time after <see cref="ReadAt"/> a decision may use the prefetch.</summary>
     public static readonly TimeSpan MaxAge = TimeSpan.FromSeconds(5);
 
-    public TenantId Tenant { get; }
-
     public DateTimeOffset ReadAt { get; }
 
     /// <summary>Reads the consents of <paramref name="subjects"/> for <paramref name="tables"/> and the tenant's pattern consents at <paramref name="readAt"/>.</summary>
@@ -63,7 +59,6 @@ public sealed class ConsentBatchPrefetch
         IConsentRepository repository,
         IEnumerable<Sid> subjects,
         IReadOnlyCollection<TableIdentifier> tables,
-        TenantId tenant,
         DateTimeOffset readAt,
         IIndividualGrantLimits grantLimits,
         CancellationToken ct,
@@ -75,8 +70,8 @@ public sealed class ConsentBatchPrefetch
         ArgumentNullException.ThrowIfNull(tables);
         ArgumentNullException.ThrowIfNull(grantLimits);
         var subjectSet = subjects.ToHashSet();
-        var byTable = await repository.GetActiveConsentsForSubjectsBatchAsync(subjectSet, tables, readAt, tenant, ct).ConfigureAwait(false);
-        var patterns = await repository.GetPatternConsentsForSubjectsWithPendingDeniesAsync(subjectSet, tenant, readAt, ct).ConfigureAwait(false);
+        var byTable = await repository.GetActiveConsentsForSubjectsBatchAsync(subjectSet, tables, readAt, ct).ConfigureAwait(false);
+        var patterns = await repository.GetPatternConsentsForSubjectsWithPendingDeniesAsync(subjectSet, readAt, ct).ConfigureAwait(false);
 
         HashSet<string>? candidateApprovers = null;
         IReadOnlyDictionary<TableIdentifier, IReadOnlySet<string>>? authorizedByTable = null;
@@ -100,7 +95,7 @@ public sealed class ConsentBatchPrefetch
             }
         }
 
-        return new ConsentBatchPrefetch(tenant, subjectSet, readAt, byTable, patterns, candidateApprovers, authorizedByTable, grantLimits);
+        return new ConsentBatchPrefetch(subjectSet, readAt, byTable, patterns, candidateApprovers, authorizedByTable, grantLimits);
     }
 
     internal bool TryIsAnyApproverAuthorized(TableIdentifier table, IReadOnlyCollection<string> ownerSids, DateTimeOffset now, out bool authorized)
@@ -127,7 +122,6 @@ public sealed class ConsentBatchPrefetch
         IEnumerable<Sid> subjects,
         TableIdentifier table,
         DateTimeOffset now,
-        TenantId tenant,
         out List<Consent> consents)
     {
         consents = [];
@@ -166,14 +160,14 @@ public sealed class ConsentBatchPrefetch
     }
 
     /// <summary>The result of <see cref="IConsentRepository.GetActivePatternConsentsAsync"/> for <paramref name="tenant"/> at <paramref name="now"/>.</summary>
-    public bool TryGetActivePatternConsents(TenantId tenant, DateTimeOffset now, out List<Consent> consents) =>
-        TryGetActivePatternConsents(_subjects, tenant, now, out consents);
+    public bool TryGetActivePatternConsents(DateTimeOffset now, out List<Consent> consents) =>
+        TryGetActivePatternConsents(_subjects, now, out consents);
 
     /// <summary>
     /// The result of <see cref="IConsentRepository.GetActivePatternConsentsForSubjectsAsync"/> for
     /// <paramref name="subjects"/> and <paramref name="tenant"/> at <paramref name="now"/>, when this prefetch covers the subjects.
     /// </summary>
-    public bool TryGetActivePatternConsents(IEnumerable<Sid> subjects, TenantId tenant, DateTimeOffset now, out List<Consent> consents)
+    public bool TryGetActivePatternConsents(IEnumerable<Sid> subjects, DateTimeOffset now, out List<Consent> consents)
     {
         consents = [];
         if (tenant != Tenant || !IsFresh(now))

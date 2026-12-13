@@ -35,8 +35,6 @@ public sealed class ProcedureVirtualFilterTests
         row_scope_key: serial_number
         """;
 
-    private static readonly TenantId Tenant = new("tenant-a");
-
     private sealed class RecordingResolver(MandatoryFilterOutcome outcome) : IMandatoryRowFilterResolver
     {
         public List<MandatoryFilterQuery> Queries { get; } = [];
@@ -47,7 +45,7 @@ public sealed class ProcedureVirtualFilterTests
             return ValueTask.FromResult(outcome);
         }
 
-        public ValueTask<bool> HasActiveProfilesAsync(Autheris.Domain.Common.TenantId tenant, CancellationToken ct = default) => ValueTask.FromResult(false);
+        public ValueTask<bool> HasActiveProfilesAsync(CancellationToken ct = default) => ValueTask.FromResult(false);
     }
 
     private static readonly MandatoryFilterOutcome Applied =
@@ -84,7 +82,7 @@ public sealed class ProcedureVirtualFilterTests
             Identifier = new TableIdentifier("default", "md", "crane"),
             Columns = [new TableColumn { ColumnName = "serial_number" }, new TableColumn { ColumnName = "name" }]
         });
-        f.Consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        f.Consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(new List<Consent>());
         f.Resolution.ResolveAccess(Arg.Any<Sid>(), Arg.Any<IReadOnlySet<Sid>>(), Arg.Any<IReadOnlySet<string>>(), Arg.Any<TableIdentifier>(), Arg.Any<IReadOnlyList<Consent>>(), Arg.Any<DatabaseDialect>())
             .Returns(ci => TableAccessDecision.Allowed(ci.ArgAt<TableIdentifier>(3),
@@ -106,7 +104,7 @@ public sealed class ProcedureVirtualFilterTests
         var f = Active();
         var resolver = new RecordingResolver(Applied);
 
-        var result = await f.Create(resolver).ExecuteAsync("get_cranes", null, User(), Tenant);
+        var result = await f.Create(resolver).ExecuteAsync("get_cranes", null, User());
 
         result.Rows.Select(r => r["serial_number"]).ShouldBe(["200"]);
         resolver.Queries.ShouldAllBe(q => q.ObjectKind == FilterObjectKinds.ProcedureResult);
@@ -124,7 +122,7 @@ public sealed class ProcedureVirtualFilterTests
     {
         var f = Active(Header.Replace("row_scope_key: serial_number", string.Empty));
 
-        await Should.ThrowAsync<KeyNotFoundException>(() => f.Create(new RecordingResolver(Applied)).ExecuteAsync("get_cranes", null, User(), Tenant));
+        await Should.ThrowAsync<KeyNotFoundException>(() => f.Create(new RecordingResolver(Applied)).ExecuteAsync("get_cranes", null, User()));
         await f.Invoker.DidNotReceiveWithAnyArgs().ExecuteReadAsync(default!, default!, default!, default, default);
     }
 
@@ -133,7 +131,7 @@ public sealed class ProcedureVirtualFilterTests
     {
         var f = Active();
 
-        await Should.ThrowAsync<KeyNotFoundException>(() => f.Create(new RecordingResolver(MandatoryFilterOutcome.Deny("uncovered"))).ExecuteAsync("get_cranes", null, User(), Tenant));
+        await Should.ThrowAsync<KeyNotFoundException>(() => f.Create(new RecordingResolver(MandatoryFilterOutcome.Deny("uncovered"))).ExecuteAsync("get_cranes", null, User()));
         await f.Invoker.DidNotReceiveWithAnyArgs().ExecuteReadAsync(default!, default!, default!, default, default);
     }
 
@@ -142,7 +140,7 @@ public sealed class ProcedureVirtualFilterTests
     {
         var f = Active();
 
-        var result = await f.Create(new RecordingResolver(MandatoryFilterOutcome.None)).ExecuteAsync("get_cranes", null, User(), Tenant);
+        var result = await f.Create(new RecordingResolver(MandatoryFilterOutcome.None)).ExecuteAsync("get_cranes", null, User());
 
         result.RowCount.ShouldBe(2);
         await f.RowScope.DidNotReceiveWithAnyArgs().GetAllowedKeysAsync(default!, default!, default!, default!, default!, default!, default);
@@ -155,7 +153,7 @@ public sealed class ProcedureVirtualFilterTests
         var f = Active();
         var options = new GatewayOptions { Insecure = new InsecureGettingStartedOptions { danger_bypass_consent_checks = true } };
 
-        var result = await f.Create(new RecordingResolver(Applied), options, withConsents: false).ExecuteAsync("get_cranes", null, User(), Tenant);
+        var result = await f.Create(new RecordingResolver(Applied), options, withConsents: false).ExecuteAsync("get_cranes", null, User());
 
         result.Rows.Select(r => r["serial_number"]).ShouldBe(["200"]);
     }

@@ -275,7 +275,7 @@ public sealed class CdcWebhookDeliveryService : BackgroundService
 
         await using var scope = _scopeFactory.CreateAsyncScope();
         return await HitLStepUpStreamFilter.IsBlockedAsync(
-            scope.ServiceProvider.GetService<IHitLStepUpEnforcer>(), cdcEvent.Table, cdcEvent.TenantId, _logger, ct).ConfigureAwait(false);
+            scope.ServiceProvider.GetService<IHitLStepUpEnforcer>(), cdcEvent.Table, _logger, ct).ConfigureAwait(false);
     }
 
     private async Task EvaluateSubscriptionAsync(
@@ -395,8 +395,6 @@ public sealed class CdcWebhookDeliveryService : BackgroundService
         {
             return (true, snapshotPrincipal);
         }
-
-        var tId = new TenantId(subscription.TenantId);
         var ttlSeconds = Math.Max(0, options.CreatorGroupCacheSeconds);
         var now = _time.GetUtcNow();
         var cacheKey = (tId.Value ?? string.Empty, subscription.CreatedBySid);
@@ -425,19 +423,19 @@ public sealed class CdcWebhookDeliveryService : BackgroundService
         {
             foreach (var realm in candidateRealms.Distinct(StringComparer.OrdinalIgnoreCase))
             {
-                if (await identityStore.IsSubjectLockedAsync(tId, realm, subscription.CreatedBySid, ct).ConfigureAwait(false))
+                if (await identityStore.IsSubjectLockedAsync(realm, subscription.CreatedBySid, ct).ConfigureAwait(false))
                 {
                     Drop("subject_locked");
                     return (false, null);
                 }
 
-                var user = await identityStore.GetUserAsync(tId, realm, subscription.CreatedBySid, ct).ConfigureAwait(false)
-                    ?? await identityStore.GetUserByObjectSidAsync(tId, realm, subscription.CreatedBySid, ct).ConfigureAwait(false);
+                var user = await identityStore.GetUserAsync(realm, subscription.CreatedBySid, ct).ConfigureAwait(false)
+                    ?? await identityStore.GetUserByObjectSidAsync(realm, subscription.CreatedBySid, ct).ConfigureAwait(false);
                 if (user != null)
                 {
                     if (!string.IsNullOrWhiteSpace(user.Id) &&
                         !string.Equals(user.Id, subscription.CreatedBySid, StringComparison.Ordinal) &&
-                        await identityStore.IsSubjectLockedAsync(tId, realm, user.Id, ct).ConfigureAwait(false))
+                        await identityStore.IsSubjectLockedAsync(realm, user.Id, ct).ConfigureAwait(false))
                     {
                         Drop("subject_locked");
                         return (false, null);
@@ -466,7 +464,7 @@ public sealed class CdcWebhookDeliveryService : BackgroundService
             var userKey = string.IsNullOrWhiteSpace(activeUser.UserKey) ? subscription.CreatedBySid : activeUser.UserKey;
             realmsById.TryGetValue(activeRealm, out var activeRealmObj);
             var liveGroups = await ResolveCreatorGroupsAsync(
-                tId, activeRealm, activeRealmObj, userKey, identityStore, ct).ConfigureAwait(false);
+activeRealm, activeRealmObj, userKey, identityStore, ct).ConfigureAwait(false);
             if (liveGroups is null)
             {
                 Drop("groups_unresolved");
@@ -481,7 +479,6 @@ public sealed class CdcWebhookDeliveryService : BackgroundService
                     activeUser.ResolvedUserPrincipalName,
                     activeUser.DisplayName,
                     activeUser.Email,
-                    tId,
                     activeRealm,
                     []);
 
@@ -553,7 +550,6 @@ public sealed class CdcWebhookDeliveryService : BackgroundService
     }
 
     private static async ValueTask<IReadOnlyList<string>?> ResolveCreatorGroupsAsync(
-        TenantId tenantId,
         string realmId,
         Autheris.Domain.Identity.IdentityRealm? realm,
         string userKey,
@@ -561,7 +557,7 @@ public sealed class CdcWebhookDeliveryService : BackgroundService
         CancellationToken ct)
     {
         var effective = await identityStore.GetEffectiveGroupSidsForUserAsync(
-            tenantId, realmId, userKey, maxDepth: 16, ct: ct).ConfigureAwait(false);
+realmId, userKey, maxDepth: 16, ct: ct).ConfigureAwait(false);
         if (effective is null)
         {
             // Unimplemented test fake: never fall back to frozen snapshot groups.
@@ -658,12 +654,11 @@ public sealed class CdcWebhookDeliveryService : BackgroundService
     private async ValueTask<IReadOnlyList<CloudEventWebhookSubscription>> GetSubscriptionsAsync(
         CdcEvent cdcEvent, CdcWebhooksOptions options, CancellationToken ct)
     {
-        var tenant = cdcEvent.TenantId!;
         var now = _time.GetUtcNow();
         if (!_cache.TryGetValue(tenant, out var entry) || entry.ExpiresAt <= now)
         {
             // All subscriptions of the tenant are cached (not per table), then matched in memory.
-            var all = await _store.ListSubscriptionsAsync(tenant, ct).ConfigureAwait(false);
+            var all = await _store.ListSubscriptionsAsync(ct).ConfigureAwait(false);
             entry = new CacheEntry(now.AddSeconds(options.SubscriptionCacheSeconds), all);
             if (_cache.Count >= MaxCachedTenants)
             {
@@ -738,7 +733,6 @@ public sealed class CdcWebhookDeliveryService : BackgroundService
 
             await _audit.RecordBestEffortAsync(new AuditLogEntry
             {
-                TenantId = new TenantId(key.Tenant),
                 EventType = AuditEventTypes.CdcWebhookDeliveryBatch,
                 ActorSid = new Sid(batch.ActorSid ?? string.Empty),
                 Decision = batch.Enqueued == 0 && batch.Deduped == 0 && (batch.DroppedDenied > 0 || batch.DroppedBounds > 0 || batch.DroppedStepUp > 0) ? "DENY" : "ALLOW",

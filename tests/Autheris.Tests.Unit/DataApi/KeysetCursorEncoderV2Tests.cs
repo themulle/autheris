@@ -25,7 +25,6 @@ public sealed class KeysetCursorEncoderV2Tests
     private const string RotatedKey = "keyset-v2-rotated-signing-key-9876543210";
 
     private static readonly KeysetCursorContext Context = new(
-        TenantId: "tenant-1",
         DataSource: "sales",
         TableName: "orders",
         Direction: "asc",
@@ -204,11 +203,11 @@ public sealed class KeysetCursorEncoderV2Tests
         var encoder = new KeysetCursorEncoder(PrimaryKey, clock);
         var metadata = CreateTableMetadata();
 
-        var issuedContext = Context with { TenantId = "a|b", DataSource = "c" };
+        var issuedContext = Context with { DataSource = "c" };
         var cursor = encoder.EncodeCursor(new Dictionary<string, object?> { ["id"] = 12 }, issuedContext);
 
         Should.Throw<InvalidCursorException>(() =>
-            encoder.DecodeCursor(cursor, metadata, Context with { TenantId = "a", DataSource = "b|c" }));
+            encoder.DecodeCursor(cursor, metadata, Context with { DataSource = "b|c" }));
 
         Should.Throw<InvalidCursorException>(() =>
             encoder.DecodeCursor(cursor, metadata, issuedContext with { Caller = "S-1-5-21-test-caller|extra" }));

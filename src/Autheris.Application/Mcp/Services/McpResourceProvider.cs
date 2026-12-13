@@ -459,9 +459,7 @@ public sealed class McpResourceProvider : IMcpResourceProvider
                 UserSid: new Sid(!string.IsNullOrWhiteSpace(session.UserSid) ? session.UserSid : session.ServicePrincipalId),
                 GroupSids: EffectiveGroupSids(session).Select(g => new Sid(g)).ToArray(),
                 Roles: roles,
-                Tenant: new TenantId(session.TenantId),
-                IsGovernanceAdmin: false,
-                IsClusterAdmin: false),
+                IsGovernanceAdmin: false),
             session.SessionId);
 
         // The administrator flags above are deliberately false: the discovery service decides the caller class from the principal only, so the

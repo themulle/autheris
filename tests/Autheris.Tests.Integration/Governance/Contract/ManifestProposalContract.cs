@@ -19,10 +19,9 @@ public abstract class ManifestProposalContract : GovernanceContractBase
 
     private IManifestProposalRepository Repo => Store.ManifestProposals;
 
-    private static ManifestProposal NewProposal(TenantId tenant, string scope = "analytics", DateTimeOffset? expiresAt = null) => new()
+    private static ManifestProposal NewProposal(string scope = "analytics", DateTimeOffset? expiresAt = null) => new()
     {
         Id = Guid.NewGuid(),
-        TenantId = tenant,
         ScopeName = scope,
         SubmittedBy = ItAdmin,
         SubmittedAt = Now,
@@ -39,11 +38,11 @@ public abstract class ManifestProposalContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
 
-        var proposal = NewProposal(Store.TenantA);
+        var proposal = NewProposal();
         await Repo.CreateAsync(proposal);
 
-        (await Repo.GetAsync(Store.TenantA, proposal.Id)).ShouldNotBeNull().ScopeName.ShouldBe("analytics");
-        (await Repo.GetAsync(Store.TenantB, proposal.Id)).ShouldBeNull();
+        (await Repo.GetAsync(proposal.Id)).ShouldNotBeNull().ScopeName.ShouldBe("analytics");
+        (await Repo.GetAsync(proposal.Id)).ShouldBeNull();
     }
 
     [RequiresContainerRuntimeFact]
@@ -52,15 +51,15 @@ public abstract class ManifestProposalContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
 
-        var proposal = NewProposal(Store.TenantA);
+        var proposal = NewProposal();
         await Repo.CreateAsync(proposal);
 
-        (await Repo.TryTransitionAsync(Store.TenantB, proposal.Id, ManifestProposalStatus.Pending, ManifestProposalStatus.Confirmed, DgAdmin, Now, null)).ShouldBeFalse();
-        (await Repo.UpdateDiffAsync(Store.TenantB, proposal.Id, "[1]", new string('b', 64))).ShouldBeFalse();
+        (await Repo.TryTransitionAsync(proposal.Id, ManifestProposalStatus.Pending, ManifestProposalStatus.Confirmed, DgAdmin, Now, null)).ShouldBeFalse();
+        (await Repo.UpdateDiffAsync(proposal.Id, "[1]", new string('b', 64))).ShouldBeFalse();
 
         // A proposal of the same scope in another tenant never supersedes this one.
-        await Repo.CreateAsync(NewProposal(Store.TenantB));
-        var stored = await Repo.GetAsync(Store.TenantA, proposal.Id);
+        await Repo.CreateAsync(NewProposal());
+        var stored = await Repo.GetAsync(proposal.Id);
         stored!.Status.ShouldBe(ManifestProposalStatus.Pending);
         stored.StateHash.ShouldBe(new string('a', 64));
     }
@@ -71,9 +70,9 @@ public abstract class ManifestProposalContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
 
-        await Should.ThrowAsync<ArgumentException>(() => Repo.CreateAsync(NewProposal(default)));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.CreateAsync(NewProposal(TenantId.Platform)));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.GetAsync(default, Guid.NewGuid()));
+        await Should.ThrowAsync<ArgumentException>(() => Repo.CreateAsync(NewProposal()));
+        await Should.ThrowAsync<ArgumentException>(() => Repo.CreateAsync(NewProposal()));
+        await Should.ThrowAsync<ArgumentException>(() => Repo.GetAsync(Guid.NewGuid()));
     }
 
     [RequiresContainerRuntimeFact]
@@ -83,14 +82,14 @@ public abstract class ManifestProposalContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
 
         // A decision is a conditional status update: only the first one applies.
-        var proposal = NewProposal(Store.TenantA);
+        var proposal = NewProposal();
         await Repo.CreateAsync(proposal);
 
-        (await Repo.TryTransitionAsync(Store.TenantA, proposal.Id, ManifestProposalStatus.Pending, ManifestProposalStatus.Confirmed, DgAdmin, Now, null)).ShouldBeTrue();
-        (await Repo.TryTransitionAsync(Store.TenantA, proposal.Id, ManifestProposalStatus.Pending, ManifestProposalStatus.Rejected, DgAdmin, Now, "late")).ShouldBeFalse();
-        (await Repo.UpdateDiffAsync(Store.TenantA, proposal.Id, "[1]", new string('b', 64))).ShouldBeFalse();
+        (await Repo.TryTransitionAsync(proposal.Id, ManifestProposalStatus.Pending, ManifestProposalStatus.Confirmed, DgAdmin, Now, null)).ShouldBeTrue();
+        (await Repo.TryTransitionAsync(proposal.Id, ManifestProposalStatus.Pending, ManifestProposalStatus.Rejected, DgAdmin, Now, "late")).ShouldBeFalse();
+        (await Repo.UpdateDiffAsync(proposal.Id, "[1]", new string('b', 64))).ShouldBeFalse();
 
-        var stored = await Repo.GetAsync(Store.TenantA, proposal.Id);
+        var stored = await Repo.GetAsync(proposal.Id);
         stored!.Status.ShouldBe(ManifestProposalStatus.Confirmed);
         stored.DecidedBy.ShouldBe(DgAdmin);
         stored.RejectReason.ShouldBeNull();
@@ -102,7 +101,7 @@ public abstract class ManifestProposalContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
 
-        var proposal = NewProposal(Store.TenantA, "unique-" + Guid.NewGuid().ToString("N")[..6]);
+        var proposal = NewProposal("unique-" + Guid.NewGuid().ToString("N")[..6]);
         await Repo.CreateAsync(proposal);
         await Should.ThrowAsync<Exception>(() => Repo.CreateAsync(proposal));
     }
@@ -112,11 +111,11 @@ public abstract class ManifestProposalContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
 
-        var later = NewProposal(Store.TenantA, "expiry-late", Now.AddDays(-1));
-        var earlier = NewProposal(Store.TenantA, "expiry-early", Now.AddDays(-2));
+        var later = NewProposal("expiry-late", Now.AddDays(-1));
+        var earlier = NewProposal("expiry-early", Now.AddDays(-2));
         await Repo.CreateAsync(later);
         await Repo.CreateAsync(earlier);
-        await Repo.CreateAsync(NewProposal(Store.TenantA, "expiry-open", Now.AddDays(5)));
+        await Repo.CreateAsync(NewProposal("expiry-open", Now.AddDays(5)));
 
         var due = await Repo.ListExpiredPendingAsync(Now, 10);
         due.Select(p => p.Id).ShouldBe([earlier.Id, later.Id]);
@@ -137,15 +136,15 @@ public abstract class ManifestProposalContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
 
         // A superseded proposal stays readable for review but is never pending (it can no longer be decided or expired).
-        var older = NewProposal(Store.TenantA, "supersede");
+        var older = NewProposal("supersede");
         await Repo.CreateAsync(older);
-        var newer = NewProposal(Store.TenantA, "supersede");
+        var newer = NewProposal("supersede");
         (await Repo.CreateAsync(newer)).ShouldBe([older.Id]);
 
-        (await Repo.GetAsync(Store.TenantA, older.Id))!.Status.ShouldBe(ManifestProposalStatus.Superseded);
-        (await Repo.TryTransitionAsync(Store.TenantA, older.Id, ManifestProposalStatus.Pending, ManifestProposalStatus.Confirmed, DgAdmin, Now, null)).ShouldBeFalse();
-        (await Repo.UpdateDiffAsync(Store.TenantA, newer.Id, "[{\"action\":\"Add\"}]", new string('c', 64))).ShouldBeTrue();
-        (await Repo.GetAsync(Store.TenantA, newer.Id))!.StateHash.ShouldBe(new string('c', 64));
+        (await Repo.GetAsync(older.Id))!.Status.ShouldBe(ManifestProposalStatus.Superseded);
+        (await Repo.TryTransitionAsync(older.Id, ManifestProposalStatus.Pending, ManifestProposalStatus.Confirmed, DgAdmin, Now, null)).ShouldBeFalse();
+        (await Repo.UpdateDiffAsync(newer.Id, "[{\"action\":\"Add\"}]", new string('c', 64))).ShouldBeTrue();
+        (await Repo.GetAsync(newer.Id))!.StateHash.ShouldBe(new string('c', 64));
     }
 
     [RequiresContainerRuntimeFact]
@@ -154,15 +153,15 @@ public abstract class ManifestProposalContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
 
         var retention = (Autheris.Application.Governance.Retention.IGovernanceRetentionStore)Store.PolicyEpochs;
-        var old = NewProposal(Store.TenantA, "retention-old", expiresAt: DateTimeOffset.Parse("2020-01-01T00:00:00Z"));
-        var current = NewProposal(Store.TenantB, "retention-current");
+        var old = NewProposal("retention-old", expiresAt: DateTimeOffset.Parse("2020-01-01T00:00:00Z"));
+        var current = NewProposal("retention-current");
         await Repo.CreateAsync(old);
         await Repo.CreateAsync(current);
 
         (await retention.PurgeManifestProposalsAsync(DateTimeOffset.Parse("2021-01-01T00:00:00Z"), 100)).ShouldBeGreaterThanOrEqualTo(1);
 
-        (await Repo.GetAsync(Store.TenantA, old.Id)).ShouldBeNull();
-        (await Repo.GetAsync(Store.TenantB, current.Id)).ShouldNotBeNull();
+        (await Repo.GetAsync(old.Id)).ShouldBeNull();
+        (await Repo.GetAsync(current.Id)).ShouldNotBeNull();
     }
 }
 

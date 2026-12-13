@@ -13,7 +13,6 @@ namespace Autheris.Application.Governance.Requests;
 /// </summary>
 public sealed record PermissionRequestSubmission(
     ClaimsPrincipal Caller,
-    TenantId TenantId,
     ConsentRequestKind RequestKind,
     PermissionTarget Target,
     GranteeType GranteeType,

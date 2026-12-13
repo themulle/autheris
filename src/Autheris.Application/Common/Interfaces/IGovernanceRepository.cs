@@ -239,7 +239,7 @@ public interface ITableMetadataRepository : Autheris.Application.Catalog.ICatalo
     /// The stored table protection row of <paramref name="tenant"/> only (class, mask, writer source); null when that tenant has none. It is the
     /// protection part of the dataset settings entity tag, so another tenant's row never influences it. Stores without protection return null.
     /// </summary>
-    Task<ObjectProtection?> GetTableProtectionAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default)
+    Task<ObjectProtection?> GetTableProtectionAsync(TableIdentifier table, CancellationToken ct = default)
         => Task.FromResult<ObjectProtection?>(null);
 
     /// <summary>
@@ -343,7 +343,7 @@ public interface ITableMetadataRepository : Autheris.Application.Catalog.ICatalo
 
 public interface IConsentRepository
 {
-    Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, TenantId? tenantId, CancellationToken ct = default);
+    Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default);
 
     /// <summary>
     /// Issue #1043: <see cref="GetActiveConsentsForSubjectsAsync"/> for several tables in a few set-based statements. Each requested table
@@ -351,7 +351,7 @@ public interface IConsentRepository
     /// <paramref name="atTime"/>. Default: one per-table read per table.
     /// </summary>
     async Task<IReadOnlyDictionary<TableIdentifier, IReadOnlyList<Consent>>> GetActiveConsentsForSubjectsBatchAsync(
-        IEnumerable<Sid> subjects, IReadOnlyCollection<TableIdentifier> tables, DateTimeOffset atTime, TenantId? tenantId, CancellationToken ct = default)
+        IEnumerable<Sid> subjects, IReadOnlyCollection<TableIdentifier> tables, DateTimeOffset atTime, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(subjects);
         ArgumentNullException.ThrowIfNull(tables);
@@ -361,26 +361,26 @@ public interface IConsentRepository
         {
             if (!result.ContainsKey(table))
             {
-                result[table] = await GetActiveConsentsForSubjectsAsync(subjectList, table, atTime, tenantId, ct).ConfigureAwait(false);
+                result[table] = await GetActiveConsentsForSubjectsAsync(subjectList, table, atTime, ct).ConfigureAwait(false);
             }
         }
 
         return result;
     }
 
-    Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, TenantId? tenantId, CancellationToken ct = default);
+    Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, CancellationToken ct = default);
 
     /// <summary>
     /// Reads active data-consent headers (without hydrating child rule tables) for grant candidate pre-screening.
     /// </summary>
-    Task<IReadOnlyList<Consent>> GetAllActiveConsentHeadersForSubjectsAsync(IEnumerable<Sid> subjects, DateTimeOffset? atTime, TenantId tenantId, CancellationToken ct = default) =>
-        GetAllActiveConsentsForSubjectsAsync(subjects, null, atTime, tenantId, ct);
+    Task<IReadOnlyList<Consent>> GetAllActiveConsentHeadersForSubjectsAsync(IEnumerable<Sid> subjects, DateTimeOffset? atTime, CancellationToken ct = default) =>
+        GetAllActiveConsentsForSubjectsAsync(subjects, null, atTime, ct);
 
     /// <summary>
     /// Earliest <c>ValidFrom</c> strictly after <paramref name="atTime"/> among non-revoked data Allow consents for
     /// <paramref name="subjects"/> in <paramref name="tenantId"/> (#1063 §4d), or null when none are scheduled.
     /// </summary>
-    Task<DateTimeOffset?> GetNextScheduledAllowAsync(IEnumerable<Sid> subjects, DateTimeOffset atTime, TenantId tenantId, CancellationToken ct = default)
+    Task<DateTimeOffset?> GetNextScheduledAllowAsync(IEnumerable<Sid> subjects, DateTimeOffset atTime, CancellationToken ct = default)
         => Task.FromResult<DateTimeOffset?>(null);
     Task<Consent> CreateConsentAsync(Consent consent, CancellationToken ct = default);
     Task<Consent?> GetConsentByIdAsync(Guid consentId, CancellationToken ct = default);
@@ -416,7 +416,7 @@ public interface IConsentRepository
     /// grant was announced by a committed grant.renewed. Implementations must override; the default fails closed.
     /// </summary>
     Task<bool> RevokeSystemConsentByIdAsync(
-        TenantId tenantId, Guid consentId, Sid revokedBySid, string reason, SystemRevocationKind kind = SystemRevocationKind.Revoked, Guid? renewedConsentId = null, CancellationToken ct = default)
+Guid consentId, Sid revokedBySid, string reason, SystemRevocationKind kind = SystemRevocationKind.Revoked, Guid? renewedConsentId = null, CancellationToken ct = default)
         => throw new NotSupportedException("RevokeSystemConsentByIdAsync is not implemented by this repository.");
 
     /// <summary>
@@ -425,7 +425,7 @@ public interface IConsentRepository
     /// <see cref="GetAllActiveConsentsForSubjectsAsync"/> it is not restricted to data grants and is meant for revocation sweeps only.
     /// Implementations must override; the default fails closed.
     /// </summary>
-    Task<IReadOnlyList<Consent>> GetActiveGrantsForSubjectsAsync(TenantId tenantId, IReadOnlyCollection<Sid> subjects, DateTimeOffset atTime, int maxResults, CancellationToken ct = default)
+    Task<IReadOnlyList<Consent>> GetActiveGrantsForSubjectsAsync(IReadOnlyCollection<Sid> subjects, DateTimeOffset atTime, int maxResults, CancellationToken ct = default)
         => throw new NotSupportedException("GetActiveGrantsForSubjectsAsync is not implemented by this repository.");
 
     /// <summary>
@@ -433,9 +433,9 @@ public interface IConsentRepository
     /// <paramref name="afterId"/> so a failing or large batch never starves later active grants.
     /// </summary>
     Task<IReadOnlyList<Consent>> GetActiveGrantsForSubjectsAfterAsync(
-        TenantId tenantId, IReadOnlyCollection<Sid> subjects, DateTimeOffset atTime, Guid? afterId, int maxResults, CancellationToken ct = default)
+IReadOnlyCollection<Sid> subjects, DateTimeOffset atTime, Guid? afterId, int maxResults, CancellationToken ct = default)
         => afterId is null
-            ? GetActiveGrantsForSubjectsAsync(tenantId, subjects, atTime, maxResults, ct)
+            ? GetActiveGrantsForSubjectsAsync(subjects, atTime, maxResults, ct)
             : Task.FromResult<IReadOnlyList<Consent>>(Array.Empty<Consent>());
 
     /// <summary>
@@ -443,7 +443,7 @@ public interface IConsentRepository
     /// Consent-derived tenant ownership signal for catalog isolation (decision G-11: <c>TableMetadata</c> has no owner tenant).
     /// The default returns nothing (fail-closed: no consent-derived visibility).
     /// </summary>
-    Task<IReadOnlyList<TableIdentifier>> GetTablesWithConsentsForTenantAsync(TenantId tenantId, CancellationToken ct = default)
+    Task<IReadOnlyList<TableIdentifier>> GetTablesWithConsentsForTenantAsync(CancellationToken ct = default)
         => Task.FromResult<IReadOnlyList<TableIdentifier>>(Array.Empty<TableIdentifier>());
 
     /// <summary>
@@ -486,12 +486,12 @@ public interface IConsentRepository
     /// <c>Expired</c> vs <c>None</c>; never grants access.
     /// </summary>
     Task<IReadOnlySet<TableIdentifier>> GetRecentlyExpiredTableIdsAsync(
-        Sid userSid, TenantId tenantId, DateTimeOffset since, CancellationToken ct = default)
+        Sid userSid, DateTimeOffset since, CancellationToken ct = default)
         => Task.FromResult<IReadOnlySet<TableIdentifier>>(new HashSet<TableIdentifier>());
 
     /// <summary>Returns all active non-revoked pattern grants in <paramref name="tenantId"/> at <paramref name="atTime"/>.</summary>
     Task<IReadOnlyList<Consent>> GetActivePatternConsentsAsync(
-        TenantId tenantId, DateTimeOffset atTime, CancellationToken ct = default)
+DateTimeOffset atTime, CancellationToken ct = default)
         => Task.FromResult<IReadOnlyList<Consent>>([]);
 
     /// <summary>
@@ -499,24 +499,24 @@ public interface IConsentRepository
     /// targeting any SID in <paramref name="subjects"/>.
     /// </summary>
     Task<IReadOnlyList<Consent>> GetActivePatternConsentsForSubjectsAsync(
-        IEnumerable<Sid> subjects, TenantId tenantId, DateTimeOffset atTime, CancellationToken ct = default)
-        => FilterPatternConsentsBySubjectsAsync(GetActivePatternConsentsAsync(tenantId, atTime, ct), subjects);
+        IEnumerable<Sid> subjects, DateTimeOffset atTime, CancellationToken ct = default)
+        => FilterPatternConsentsBySubjectsAsync(GetActivePatternConsentsAsync(atTime, ct), subjects);
 
     /// <summary>
     /// Issue #1043: <see cref="GetActivePatternConsentsAsync"/> plus the not-yet-valid Deny pattern grants, for a batch prefetch that
     /// re-applies the activity rule at each decision's time (a Deny that starts during the batch must not be lost).
     /// </summary>
     Task<IReadOnlyList<Consent>> GetPatternConsentsWithPendingDeniesAsync(
-        TenantId tenantId, DateTimeOffset atTime, CancellationToken ct = default)
-        => GetActivePatternConsentsAsync(tenantId, atTime, ct);
+DateTimeOffset atTime, CancellationToken ct = default)
+        => GetActivePatternConsentsAsync(atTime, ct);
 
     /// <summary>
     /// Returns active data pattern grants plus not-yet-valid Deny pattern grants in <paramref name="tenantId"/>
     /// targeting any SID in <paramref name="subjects"/>.
     /// </summary>
     Task<IReadOnlyList<Consent>> GetPatternConsentsForSubjectsWithPendingDeniesAsync(
-        IEnumerable<Sid> subjects, TenantId tenantId, DateTimeOffset atTime, CancellationToken ct = default)
-        => FilterPatternConsentsBySubjectsAsync(GetPatternConsentsWithPendingDeniesAsync(tenantId, atTime, ct), subjects);
+        IEnumerable<Sid> subjects, DateTimeOffset atTime, CancellationToken ct = default)
+        => FilterPatternConsentsBySubjectsAsync(GetPatternConsentsWithPendingDeniesAsync(atTime, ct), subjects);
 
     private static async Task<IReadOnlyList<Consent>> FilterPatternConsentsBySubjectsAsync(
         Task<IReadOnlyList<Consent>> sourceTask, IEnumerable<Sid> subjects)
@@ -560,7 +560,6 @@ public interface IConsentRepository
         IEnumerable<Sid> subjects,
         TableIdentifier table,
         DateTimeOffset atTime,
-        TenantId tenantId,
         CancellationToken ct = default)
         => Task.FromResult<IReadOnlyList<Consent>>([]);
 }
@@ -578,13 +577,12 @@ public interface IAuditLogRepository
             await RecordAuditEventAsync(entries[i], ct).ConfigureAwait(false);
         }
     }
-    Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, TenantId? tenantId = null, CancellationToken ct = default);
+    Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, CancellationToken ct = default);
     Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(
         string? targetTable = null,
         Sid? actorSid = null,
         DateTimeOffset? since = null,
         int limit = 1000,
-        TenantId? tenantId = null,
         CancellationToken ct = default);
     Task<bool> VerifyAuditHashChainAsync(CancellationToken ct = default);
 
@@ -640,21 +638,21 @@ public interface IConsentApprovalRepository
     /// Tenant-bound request lookup (<c>WHERE r.id = @id AND r.tenant_id = @tenant</c>).
     /// Default implementation delegates to <see cref="GetConsentRequestAsync(Guid, CancellationToken)"/> and filters by <paramref name="tenantId"/>.
     /// </summary>
-    async Task<ConsentRequest?> GetConsentRequestAsync(TenantId tenantId, Guid requestId, CancellationToken ct = default)
+    async Task<ConsentRequest?> GetConsentRequestAsync(Guid requestId, CancellationToken ct = default)
     {
         var req = await GetConsentRequestAsync(requestId, ct).ConfigureAwait(false);
         return req is not null && req.TenantId == tenantId ? req : null;
     }
-    Task<IReadOnlyList<ConsentRequest>> GetRequestsByRequesterSidAsync(Sid requesterSid, TenantId tenantId, string? status = null, CancellationToken ct = default)
+    Task<IReadOnlyList<ConsentRequest>> GetRequestsByRequesterSidAsync(Sid requesterSid, string? status = null, CancellationToken ct = default)
         => Task.FromResult<IReadOnlyList<ConsentRequest>>(Array.Empty<ConsentRequest>());
 
     /// <summary>
     /// Pending approval requests in <paramref name="tenantId"/> where <paramref name="subject"/> is either the requester
     /// or the target grantee, across all withdrawable pending workflow states.
     /// </summary>
-    Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForSubjectAsync(Sid subject, TenantId tenantId, CancellationToken ct = default)
-        => GetRequestsByRequesterSidAsync(subject, tenantId, status: null, ct);
-    Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForApproverAsync(Sid approverSid, TenantId tenantId, CancellationToken ct = default);
+    Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForSubjectAsync(Sid subject, CancellationToken ct = default)
+        => GetRequestsByRequesterSidAsync(subject, status: null, ct);
+    Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForApproverAsync(Sid approverSid, CancellationToken ct = default);
     Task<ConsentRequest> RejectConsentRequestAsync(Guid requestId, Sid approverSid, string reason, CancellationToken ct = default);
 
     /// <summary>
@@ -670,7 +668,7 @@ public interface IConsentApprovalRepository
     /// <summary>
     /// Deletes a consent request and its approval steps within <paramref name="tenantId"/>.
     /// </summary>
-    Task DeleteConsentRequestAsync(TenantId tenantId, Guid requestId, CancellationToken ct = default)
+    Task DeleteConsentRequestAsync(Guid requestId, CancellationToken ct = default)
         => DeleteConsentRequestAsync(requestId, ct);
 
     /// <summary>
@@ -680,7 +678,6 @@ public interface IConsentApprovalRepository
     Task<ConsentRequest?> GetConsentRequestByExternalReferenceAsync(
         Guid externalSystemId,
         string externalReference,
-        TenantId tenantId,
         CancellationToken ct = default)
         => throw new NotSupportedException(
             $"{GetType().Name} does not implement tenant-scoped external reference lookup.");
@@ -689,7 +686,6 @@ public interface IConsentApprovalRepository
     /// Counts pending permission requests submitted by <paramref name="requesterSid"/> in <paramref name="tenantId"/>.
     /// </summary>
     Task<int> CountPendingRequestsForRequesterAsync(
-        TenantId tenantId,
         Sid requesterSid,
         CancellationToken ct = default) =>
         Task.FromResult(0);
@@ -733,9 +729,9 @@ public interface IConsentApprovalRepository
     /// Default implementation verifies <paramref name="tenantId"/> via <see cref="GetConsentRequestAsync(TenantId, Guid, CancellationToken)"/>
     /// before delegating to <see cref="WithdrawConsentRequestAsync(Guid, Sid, CancellationToken)"/>.
     /// </summary>
-    async Task<bool> WithdrawConsentRequestAsync(TenantId tenantId, Guid requestId, Sid requesterSid, CancellationToken ct = default)
+    async Task<bool> WithdrawConsentRequestAsync(Guid requestId, Sid requesterSid, CancellationToken ct = default)
     {
-        var existing = await GetConsentRequestAsync(tenantId, requestId, ct).ConfigureAwait(false);
+        var existing = await GetConsentRequestAsync(requestId, ct).ConfigureAwait(false);
         if (existing is null)
         {
             return false;
@@ -752,7 +748,6 @@ public interface IConsentApprovalRepository
 
 /// <param name="AdditionalStatus">A second status matched besides <paramref name="Status"/> (the decision inbox lists PENDING and PENDING_SECOND_APPROVAL).</param>
 public sealed record ConsentRequestPageQuery(
-    TenantId TenantId,
     string? Status = null,
     Guid? ExternalSystemId = null,
     DateTimeOffset? UpdatedSince = null,
@@ -824,7 +819,7 @@ public interface IConsentDescriptionRepository
     /// (an audit failure rolls the update back). Touches only <c>description</c>: no epoch bump, no validity or rule change. Returns false, changes nothing and
     /// writes no audit row when no such consent exists.
     /// </summary>
-    Task<bool> UpdateConsentDescriptionWithAuditAsync(Guid consentId, TenantId tenant, string? description, AuditLogEntry audit, CancellationToken ct = default);
+    Task<bool> UpdateConsentDescriptionWithAuditAsync(Guid consentId, string? description, AuditLogEntry audit, CancellationToken ct = default);
 
     /// <summary>
     /// Opt-in load of <c>CONSENTS.description</c> into <paramref name="consents"/> (matched by id). The read methods of <see cref="IConsentRepository"/>

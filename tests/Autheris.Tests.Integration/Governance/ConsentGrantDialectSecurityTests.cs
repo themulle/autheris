@@ -13,8 +13,6 @@ namespace Autheris.Tests.Integration.Governance;
 [Trait("Category", "Security")]
 public sealed class ConsentGrantDialectSecurityTests : IDisposable
 {
-    private static readonly TenantId TenantA = new("tenant-a");
-    private static readonly TenantId TenantB = new("tenant-b");
     private static readonly Sid Admin = new("S-1-5-21-ADMIN");
 
     private readonly PostgreSqlGovernanceRepository _repo = GovernanceTestDatabase.CreateRepository(new EpochValidationService());
@@ -45,9 +43,9 @@ public sealed class ConsentGrantDialectSecurityTests : IDisposable
         })).Table.Id;
     }
 
-    private Consent UserConsent(string sid, TenantId tenant) => new()
+    private Consent UserConsent(string sid) => new()
     {
-        TableId = _tableId, TableIdentifier = _table, TenantId = tenant, GranteeType = GranteeType.User, GranteeSid = new Sid(sid), Effect = ConsentEffect.Allow,
+        TableId = _tableId, TableIdentifier = _table, GranteeType = GranteeType.User, GranteeSid = new Sid(sid), Effect = ConsentEffect.Allow,
         ValidFrom = DateTimeOffset.UtcNow.AddDays(-1), ValidTo = DateTimeOffset.UtcNow.AddDays(30), CreatedBySid = Admin
     };
 
@@ -57,7 +55,7 @@ public sealed class ConsentGrantDialectSecurityTests : IDisposable
     {
         // ARCH-MNT-22-T-04 (PostgreSQL).
         await EnsureTableAsync();
-        var consent = await _repo.CreateConsentAsync(UserConsent("S-1-5-21-Alice", TenantA));
+        var consent = await _repo.CreateConsentAsync(UserConsent("S-1-5-21-Alice"));
         var epochBefore = await _repo.GetTableEpochAsync(_table);
         var auditBefore = (await _repo.GetAuditLogEntriesAsync(100)).Count(e => e.EventType == "CONSENT_REVOKED");
 
@@ -82,8 +80,8 @@ public sealed class ConsentGrantDialectSecurityTests : IDisposable
         // ARCH-MNT-22-T-05 (PostgreSQL): the revoke-by-id exemption (SC-04 a) touches exactly the addressed row; the other tenant's consent stays active,
         // and the audit entry carries the tenant read from the addressed (locked) row.
         await EnsureTableAsync();
-        var mine = await _repo.CreateConsentAsync(UserConsent("S-1-5-21-Alice", TenantA));
-        var foreign = await _repo.CreateConsentAsync(UserConsent("S-1-5-21-Alice", TenantB));
+        var mine = await _repo.CreateConsentAsync(UserConsent("S-1-5-21-Alice"));
+        var foreign = await _repo.CreateConsentAsync(UserConsent("S-1-5-21-Alice"));
         var tenantAAdmin = Autheris.Domain.Security.ConsentRevocationAuthority.FromPrincipal(new System.Security.Claims.ClaimsPrincipal(
             new System.Security.Claims.ClaimsIdentity(
             [
@@ -96,7 +94,7 @@ public sealed class ConsentGrantDialectSecurityTests : IDisposable
 
         (await _repo.GetConsentByIdAsync(mine.Id))!.IsRevoked.ShouldBeTrue();
         (await _repo.GetConsentByIdAsync(foreign.Id))!.IsRevoked.ShouldBeFalse();
-        (await _repo.GetActiveConsentsForSubjectsAsync([new Sid("S-1-5-21-Alice")], _table, DateTimeOffset.UtcNow, TenantB)).Select(c => c.Id).ShouldBe([foreign.Id]);
+        (await _repo.GetActiveConsentsForSubjectsAsync([new Sid("S-1-5-21-Alice")], _table, DateTimeOffset.UtcNow)).Select(c => c.Id).ShouldBe([foreign.Id]);
         (await _repo.GetAuditLogEntriesAsync(100)).ShouldContain(e => e.EventType == "CONSENT_REVOKED" && e.TenantId == TenantA);
     }
 
@@ -106,7 +104,7 @@ public sealed class ConsentGrantDialectSecurityTests : IDisposable
     {
         // The audit decision literal is "REVOKED" in every dialect (DEF-03).
         await EnsureTableAsync();
-        var consent = await _repo.CreateConsentAsync(UserConsent("S-1-5-21-Alice", TenantA));
+        var consent = await _repo.CreateConsentAsync(UserConsent("S-1-5-21-Alice"));
 
         var aliceAuth = Autheris.Domain.Security.ConsentRevocationAuthority.FromPrincipal(new System.Security.Claims.ClaimsPrincipal(
             new System.Security.Claims.ClaimsIdentity(

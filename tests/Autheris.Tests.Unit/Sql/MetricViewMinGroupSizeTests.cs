@@ -15,7 +15,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class MetricViewMinGroupSizeTests
 {
-    private static readonly TenantId Tenant = new("tenant_a");
 
     private static TableMetadata MetricView(int? catalogMinGroupSize) => new()
     {
@@ -44,10 +43,10 @@ public sealed class MetricViewMinGroupSizeTests
         var view = MetricView(catalog);
         var rewriter = new GovernedSqlRewriter(Options.Create(new GatewayOptions()), analyticsOptions: Options.Create(analytics));
 
-        var direct = await MetricViewMinGroupSize.ResolveAsync(view, Tenant, analytics, null, null, CancellationToken.None);
+        var direct = await MetricViewMinGroupSize.ResolveAsync(view, analytics, null, null, CancellationToken.None);
 
         direct.ShouldBe(expected);
-        (await rewriter.ResolveMetricViewMinGroupSizeAsync(view, Tenant, CancellationToken.None)).ShouldBe(direct);
+        (await rewriter.ResolveMetricViewMinGroupSizeAsync(view, CancellationToken.None)).ShouldBe(direct);
     }
 
     [Fact]
@@ -58,12 +57,12 @@ public sealed class MetricViewMinGroupSizeTests
         var provider = new ThrowingProvider(cts.Token);
 
         await Should.ThrowAsync<System.OperationCanceledException>(
-            () => MetricViewMinGroupSize.ResolveAsync(MetricView(1), Tenant, new AnalyticsOptions(), provider, null, cts.Token));
+            () => MetricViewMinGroupSize.ResolveAsync(MetricView(1), new AnalyticsOptions(), provider, null, cts.Token));
     }
 
     private sealed class ThrowingProvider(CancellationToken token) : Autheris.Application.Common.Interfaces.IProtectionSnapshotProvider
     {
-        public ValueTask<EffectiveProtection> GetAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default) =>
+        public ValueTask<EffectiveProtection> GetAsync(TableIdentifier table, CancellationToken ct = default) =>
             throw new System.OperationCanceledException(token);
     }
 }

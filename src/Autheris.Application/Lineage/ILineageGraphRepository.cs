@@ -13,7 +13,7 @@ public interface ILineageGraphRepository
 {
     Task<IReadOnlyList<LineageNode>> LoadAllAsync(CancellationToken ct = default);
 
-    Task ReplaceTenantGraphAsync(string? tenantId, IReadOnlyCollection<LineageNode> nodes, CancellationToken ct = default);
+    Task ReplaceTenantGraphAsync(IReadOnlyCollection<LineageNode> nodes, CancellationToken ct = default);
 
     /// <summary>
     /// A monotonic version of the whole persisted graph: it grows with every replace of any tenant group, so a replica reloads the graph
@@ -29,7 +29,7 @@ public sealed class NullLineageGraphRepository : ILineageGraphRepository
 
     public Task<IReadOnlyList<LineageNode>> LoadAllAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<LineageNode>>([]);
 
-    public Task ReplaceTenantGraphAsync(string? tenantId, IReadOnlyCollection<LineageNode> nodes, CancellationToken ct = default) => Task.CompletedTask;
+    public Task ReplaceTenantGraphAsync(IReadOnlyCollection<LineageNode> nodes, CancellationToken ct = default) => Task.CompletedTask;
 
     public Task<long> GetGraphVersionAsync(CancellationToken ct = default) => Task.FromResult(0L);
 }

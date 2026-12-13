@@ -24,22 +24,20 @@ public sealed record ProcedureVisibilityQuery(
 /// </summary>
 public interface IProcedureCatalog
 {
-    Task<IReadOnlyList<RegisteredProcedure>> ListVisibleAsync(ClaimsPrincipal user, TenantId tenantId, CancellationToken ct);
+    Task<IReadOnlyList<RegisteredProcedure>> ListVisibleAsync(ClaimsPrincipal user, CancellationToken ct);
 
     Task<IReadOnlyList<RegisteredProcedure>> ListVisibleAsync(
         ClaimsPrincipal user,
-        TenantId tenantId,
         ProcedureVisibilityQuery? query,
         CancellationToken ct) =>
-        ListVisibleAsync(user, tenantId, ct);
+        ListVisibleAsync(user, ct);
 
-    Task<RegisteredProcedure?> FindVisibleAsync(string name, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct);
+    Task<RegisteredProcedure?> FindVisibleAsync(string name, ClaimsPrincipal user, CancellationToken ct);
 
     Task<RegisteredProcedure?> FindVisibleAsync(
         string name,
         ClaimsPrincipal user,
-        TenantId tenantId,
         ProcedureVisibilityQuery? query,
         CancellationToken ct) =>
-        FindVisibleAsync(name, user, tenantId, ct);
+        FindVisibleAsync(name, user, ct);
 }

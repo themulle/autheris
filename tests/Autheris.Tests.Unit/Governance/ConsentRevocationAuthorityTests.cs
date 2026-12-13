@@ -23,8 +23,6 @@ namespace Autheris.Tests.Unit.Governance;
 [Trait("Category", "Security")]
 public sealed class ConsentRevocationAuthorityTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
-    private static readonly TenantId TenantB = new("tenant-b");
     private static readonly Sid Actor = new("S-1-5-21-ACTOR");
     private static readonly Sid Other = new("S-1-5-21-OTHER");
 
@@ -44,10 +42,10 @@ public sealed class ConsentRevocationAuthorityTests
 
         authority.Scope.ShouldBe(ConsentRevocationScope.TenantGovernanceAdmin);
         authority.TenantId.ShouldBe(TenantA);
-        authority.AllowsAdminForTenant(TenantA).ShouldBeTrue();
-        authority.AllowsAdminForTenant(TenantB).ShouldBeFalse();
-        authority.CanAccessTenant(TenantA).ShouldBeTrue();
-        authority.CanAccessTenant(TenantB).ShouldBeFalse();
+        authority.AllowsAdminForTenant().ShouldBeTrue();
+        authority.AllowsAdminForTenant().ShouldBeFalse();
+        authority.CanAccessTenant().ShouldBeTrue();
+        authority.CanAccessTenant().ShouldBeFalse();
     }
 
     [Fact]
@@ -62,8 +60,8 @@ public sealed class ConsentRevocationAuthorityTests
         var bound = ConsentRevocationAuthority.FromPrincipal(withTenant);
         bound.Scope.ShouldBe(ConsentRevocationScope.TenantGovernanceAdmin);
         bound.TenantId.ShouldBe(TenantA);
-        bound.AllowsAdminForTenant(TenantA).ShouldBeTrue();
-        bound.AllowsAdminForTenant(TenantB).ShouldBeFalse();
+        bound.AllowsAdminForTenant().ShouldBeTrue();
+        bound.AllowsAdminForTenant().ShouldBeFalse();
 
         var withoutTenant = PrincipalWith(claims:
         [
@@ -72,10 +70,10 @@ public sealed class ConsentRevocationAuthorityTests
         ]);
         var unbound = ConsentRevocationAuthority.FromPrincipal(withoutTenant);
         unbound.Scope.ShouldBe(ConsentRevocationScope.GranteeOrApproverOnly);
-        unbound.AllowsAdminForTenant(TenantA).ShouldBeFalse();
-        unbound.AllowsAdminForTenant(TenantB).ShouldBeFalse();
-        unbound.CanAccessTenant(TenantA).ShouldBeFalse();
-        unbound.CanAccessTenant(TenantB).ShouldBeFalse();
+        unbound.AllowsAdminForTenant().ShouldBeFalse();
+        unbound.AllowsAdminForTenant().ShouldBeFalse();
+        unbound.CanAccessTenant().ShouldBeFalse();
+        unbound.CanAccessTenant().ShouldBeFalse();
     }
 
     [Fact]
@@ -90,11 +88,11 @@ public sealed class ConsentRevocationAuthorityTests
         var authority = ConsentRevocationAuthority.FromPrincipal(principal);
 
         authority.Scope.ShouldBe(ConsentRevocationScope.GranteeOrApproverOnly);
-        authority.AllowsAdminForTenant(TenantA).ShouldBeFalse();
-        authority.AllowsAdminForTenant(TenantB).ShouldBeFalse();
-        authority.AllowsAdminForTenant(new TenantId("default")).ShouldBeFalse();
-        authority.CanAccessTenant(TenantA).ShouldBeFalse();
-        authority.CanAccessTenant(TenantB).ShouldBeFalse();
+        authority.AllowsAdminForTenant().ShouldBeFalse();
+        authority.AllowsAdminForTenant().ShouldBeFalse();
+        authority.AllowsAdminForTenant().ShouldBeFalse();
+        authority.CanAccessTenant().ShouldBeFalse();
+        authority.CanAccessTenant().ShouldBeFalse();
     }
 
     [Fact]
@@ -110,10 +108,10 @@ public sealed class ConsentRevocationAuthorityTests
 
         authority.Scope.ShouldBe(ConsentRevocationScope.ClusterAdmin);
         authority.TenantId.ShouldBeNull();
-        authority.AllowsAdminForTenant(TenantA).ShouldBeTrue();
-        authority.AllowsAdminForTenant(TenantB).ShouldBeTrue();
-        authority.CanAccessTenant(TenantA).ShouldBeTrue();
-        authority.CanAccessTenant(TenantB).ShouldBeTrue();
+        authority.AllowsAdminForTenant().ShouldBeTrue();
+        authority.AllowsAdminForTenant().ShouldBeTrue();
+        authority.CanAccessTenant().ShouldBeTrue();
+        authority.CanAccessTenant().ShouldBeTrue();
     }
 
     [Fact]
@@ -131,7 +129,7 @@ public sealed class ConsentRevocationAuthorityTests
         var authority = ConsentRevocationAuthority.FromPrincipal(principal);
 
         authority.Scope.ShouldNotBe(ConsentRevocationScope.ClusterAdmin);
-        authority.AllowsAdminForTenant(TenantA).ShouldBeFalse();
+        authority.AllowsAdminForTenant().ShouldBeFalse();
     }
 
     [Fact]
@@ -221,7 +219,6 @@ public sealed class ConsentRevocationAuthorityTests
         {
             TableId = Guid.NewGuid(),
             TableIdentifier = new TableIdentifier("Sales", "Crm", "Orders"),
-            TenantId = TenantA,
             GranteeType = GranteeType.User,
             GranteeSid = Other,
             Effect = ConsentEffect.Allow,
@@ -249,24 +246,24 @@ public sealed class ConsentRevocationAuthorityTests
     public async Task FromPrincipal_NullOrUnauthenticatedOrTenantless_DeniesAllTenants()
     {
         var fromNull = ConsentRevocationAuthority.FromPrincipal(null);
-        fromNull.CanAccessTenant(TenantA).ShouldBeFalse();
-        fromNull.CanAccessTenant(TenantB).ShouldBeFalse();
-        fromNull.AllowsAdminForTenant(TenantA).ShouldBeFalse();
-        fromNull.TryCheckTenantAccess(TenantA.Value, out _, out _).ShouldBeFalse();
+        fromNull.CanAccessTenant().ShouldBeFalse();
+        fromNull.CanAccessTenant().ShouldBeFalse();
+        fromNull.AllowsAdminForTenant().ShouldBeFalse();
+        fromNull.TryCheckTenantAccess(out _).ShouldBeFalse();
 
         var unauthenticated = ConsentRevocationAuthority.FromPrincipal(new ClaimsPrincipal(new ClaimsIdentity(
             [new Claim(ClaimTypes.PrimarySid, Actor.Value), new Claim("tenant_id", TenantA.Value)])));
-        unauthenticated.CanAccessTenant(TenantA).ShouldBeFalse();
-        unauthenticated.AllowsAdminForTenant(TenantA).ShouldBeFalse();
+        unauthenticated.CanAccessTenant().ShouldBeFalse();
+        unauthenticated.AllowsAdminForTenant().ShouldBeFalse();
 
         var tenantless = ConsentRevocationAuthority.FromPrincipal(PrincipalWith(claims:
         [
             new Claim(ClaimTypes.PrimarySid, Actor.Value),
             new Claim(ClaimTypes.Role, "Consumer")
         ]));
-        tenantless.CanAccessTenant(TenantA).ShouldBeFalse();
-        tenantless.CanAccessTenant(TenantB).ShouldBeFalse();
-        tenantless.AllowsAdminForTenant(TenantA).ShouldBeFalse();
+        tenantless.CanAccessTenant().ShouldBeFalse();
+        tenantless.CanAccessTenant().ShouldBeFalse();
+        tenantless.AllowsAdminForTenant().ShouldBeFalse();
 
         using var conn = DialectKit.PostgreSql.NewConnection();
         await using var repo = CreateRepo(conn);
@@ -301,7 +298,7 @@ public sealed class ConsentRevocationAuthorityTests
             Autheris.Domain.Grants.GrantRecordType type,
             Consent? consent,
             Autheris.Application.Governance.Grants.Records.GrantRecordInput input) =>
-            new(input.TenantId, 1L, Guid.NewGuid(), type, consent?.Id, input.RequestId,
+            new(1L, Guid.NewGuid(), type, consent?.Id, input.RequestId,
                 consent?.GrantSource ?? ConsentGrantSource.Declarative, consent?.ProfileAssignmentId,
                 input.GranteeType ?? "User", input.GranteeRef ?? string.Empty, input.ObjectId ?? string.Empty,
                 input.ScopeJson, input.ValidFrom, input.ValidUntil, input.RequestedBy,

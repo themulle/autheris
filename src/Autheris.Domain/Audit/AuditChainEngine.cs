@@ -31,8 +31,7 @@ public static class AuditChainEngine
         string? targetColumn,
         string? decision,
         string? traceId,
-        string? detailsJson,
-        string? tenantId = null)
+        string? detailsJson)
     {
         if (hmacKey is { Length: > 0 })
         {
@@ -48,8 +47,7 @@ public static class AuditChainEngine
                 targetColumn,
                 decision,
                 traceId,
-                detailsJson,
-                tenantId);
+                detailsJson);
         }
 
         return AuditCanonicalizer.HashCanonicalPayload(
@@ -64,8 +62,7 @@ public static class AuditChainEngine
             targetColumn,
             decision,
             traceId,
-            detailsJson,
-            tenantId);
+            detailsJson);
     }
 
     /// <summary>
@@ -88,7 +85,6 @@ public static class AuditChainEngine
             currentSeq++;
             entry.ChainSequence = currentSeq;
             entry.PrevHash = currentPrevHash;
-            var effectiveTenantId = StoredTenant.RequireWritable(entry.TenantId);
 
             entry.EntryHash = ComputeEntryHash(
                 hmacKey,
@@ -102,8 +98,7 @@ public static class AuditChainEngine
                 entry.TargetColumn,
                 entry.Decision,
                 entry.TraceId,
-                entry.DetailsJson,
-                effectiveTenantId);
+                entry.DetailsJson);
 
             currentPrevHash = entry.EntryHash;
         }
@@ -134,7 +129,6 @@ public static class AuditChainEngine
             long? sequence = startSequence.HasValue ? startSequence.Value + i : entry.ChainSequence;
             entry.ChainSequence = sequence;
             entry.PrevHash = currentPrevHash;
-            string effectiveTenantId = StoredTenant.RequireWritable(entry.TenantId);
             entry.EntryHash = ComputeEntryHash(
                 hmacKey,
                 sequence,
@@ -147,8 +141,7 @@ public static class AuditChainEngine
                 entry.TargetColumn,
                 entry.Decision,
                 entry.TraceId,
-                entry.DetailsJson,
-                effectiveTenantId);
+                entry.DetailsJson);
 
             currentPrevHash = entry.EntryHash;
         }

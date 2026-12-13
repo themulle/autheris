@@ -34,7 +34,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class WebSqlHeterogeneousJoinTests
 {
-    private const string Tenant = "tenant_test";
 
     private static ClaimsPrincipal CreateUser() =>
         Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
@@ -219,7 +218,7 @@ public sealed class WebSqlHeterogeneousJoinTests
         var request = new GovernedSqlQueryRequest(query, Transport: "WebSql");
 
         // Act
-        var result = await governedSqlService.ExecuteQueryBufferedAsync(request, CreateUser(), new TenantId(Tenant));
+        var result = await governedSqlService.ExecuteQueryBufferedAsync(request, CreateUser());
 
         // Assert - Only order 102 has status 'IN_TRANSIT'
         result.ShouldNotBeNull();
@@ -283,7 +282,7 @@ public sealed class WebSqlHeterogeneousJoinTests
 
         // Act & Assert (E-3)
         var ex = await Should.ThrowAsync<GatewaySecurityException>(async () =>
-            await federatedService.ExecuteQueryBufferedAsync(request, CreateUser(), new TenantId(Tenant)));
+            await federatedService.ExecuteQueryBufferedAsync(request, CreateUser()));
 
         ex.Message.ShouldContain("CompleteResponse");
     }
@@ -296,7 +295,7 @@ public sealed class WebSqlHeterogeneousJoinTests
         var request = new GovernedSqlQueryRequest("SELECT 1", Transport: "ArrowExport");
 
         var ex = await Should.ThrowAsync<WebSqlPolicyException>(async () =>
-            await federatedService.ExecuteQueryBufferedAsync(request, CreateUser(), new TenantId(Tenant)));
+            await federatedService.ExecuteQueryBufferedAsync(request, CreateUser()));
 
         ex.Message.ShouldContain("Cross-catalog");
     }
@@ -309,7 +308,7 @@ public sealed class WebSqlHeterogeneousJoinTests
         var request = new GovernedSqlQueryRequest("SELECT 1", Transport: null);
 
         var ex = await Should.ThrowAsync<WebSqlPolicyException>(async () =>
-            await federatedService.ExecuteQueryBufferedAsync(request, CreateUser(), new TenantId(Tenant)));
+            await federatedService.ExecuteQueryBufferedAsync(request, CreateUser()));
 
         ex.Message.ShouldContain("Cross-catalog");
     }
@@ -322,7 +321,7 @@ public sealed class WebSqlHeterogeneousJoinTests
         var request = new GovernedSqlQueryRequest("SELECT 1", Transport: "Rest");
 
         var ex = await Should.ThrowAsync<WebSqlPolicyException>(async () =>
-            await federatedService.ExecuteQueryBufferedAsync(request, CreateUser(), new TenantId(Tenant)));
+            await federatedService.ExecuteQueryBufferedAsync(request, CreateUser()));
 
         ex.Message.ShouldContain("Cross-catalog");
     }
@@ -392,7 +391,7 @@ public sealed class WebSqlHeterogeneousJoinTests
 
         // Act & Assert (INV-14: all-or-nothing, no partial results)
         await Should.ThrowAsync<Exception>(async () =>
-            await federatedService.ExecuteQueryBufferedAsync(request, CreateUser(), new TenantId(Tenant)));
+            await federatedService.ExecuteQueryBufferedAsync(request, CreateUser()));
     }
 
     [Fact]
@@ -432,7 +431,7 @@ public sealed class WebSqlHeterogeneousJoinTests
 
         // Act & Assert (INV-17: fail-closed audit)
         await Should.ThrowAsync<InvalidOperationException>(async () =>
-            await federatedService.ExecuteQueryBufferedAsync(request, CreateUser(), new TenantId(Tenant)));
+            await federatedService.ExecuteQueryBufferedAsync(request, CreateUser()));
     }
 
     [Fact]
@@ -455,7 +454,7 @@ public sealed class WebSqlHeterogeneousJoinTests
         };
 
         var stagingService = Substitute.For<IFederatedStagingService>();
-        stagingService.StageAsync(Arg.Any<IReadOnlyList<StagingTableRequest>>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<FederationBudget>(), Arg.Any<CancellationToken>())
+        stagingService.StageAsync(Arg.Any<IReadOnlyList<StagingTableRequest>>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<FederationBudget>(), Arg.Any<CancellationToken>())
             .Returns(async callInfo =>
             {
                 var token = callInfo.Arg<CancellationToken>();
@@ -479,6 +478,6 @@ public sealed class WebSqlHeterogeneousJoinTests
 
         // Act & Assert (INV-13)
         await Should.ThrowAsync<OperationCanceledException>(async () =>
-            await federatedService.ExecuteQueryBufferedAsync(request, CreateUser(), new TenantId(Tenant), cts.Token).WaitAsync(TimeSpan.FromSeconds(30)));
+            await federatedService.ExecuteQueryBufferedAsync(request, CreateUser(), cts.Token).WaitAsync(TimeSpan.FromSeconds(30)));
     }
 }

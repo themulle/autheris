@@ -38,7 +38,6 @@ public interface IWebSqlPageTokenCodec
         string sql,
         IReadOnlyDictionary<string, object?>? parameters,
         ClaimsPrincipal user,
-        TenantId tenantId,
         string resolvedDataSource,
         string transport,
         long offset,
@@ -54,7 +53,6 @@ public interface IWebSqlPageTokenCodec
         string sql,
         IReadOnlyDictionary<string, object?>? parameters,
         ClaimsPrincipal user,
-        TenantId tenantId,
         string resolvedDataSource,
         string transport,
         long logicalOffset,
@@ -70,7 +68,6 @@ public interface IWebSqlPageTokenCodec
         string sql,
         IReadOnlyDictionary<string, object?>? parameters,
         ClaimsPrincipal user,
-        TenantId tenantId,
         string resolvedDataSource,
         string transport,
         long maxOffset);
@@ -98,7 +95,6 @@ public sealed class WebSqlPageTokenCodec : IWebSqlPageTokenCodec
         string sql,
         IReadOnlyDictionary<string, object?>? parameters,
         ClaimsPrincipal user,
-        TenantId tenantId,
         string resolvedDataSource,
         string transport,
         long offset,
@@ -119,14 +115,13 @@ public sealed class WebSqlPageTokenCodec : IWebSqlPageTokenCodec
 
         long exp = _timeProvider.GetUtcNow().Add(lifetime).ToUnixTimeSeconds();
         var payloadObj = new WebSqlPageTokenPayload(1, offset, size, pageNumber, exp);
-        return Seal(payloadObj, sql, parameters, userSid, tenantId.Value, resolvedDataSource, transport);
+        return Seal(payloadObj, sql, parameters, userSid, resolvedDataSource, transport);
     }
 
     public string? EncodeKeysetToken(
         string sql,
         IReadOnlyDictionary<string, object?>? parameters,
         ClaimsPrincipal user,
-        TenantId tenantId,
         string resolvedDataSource,
         string transport,
         long logicalOffset,
@@ -178,7 +173,7 @@ public sealed class WebSqlPageTokenCodec : IWebSqlPageTokenCodec
 
         long exp = _timeProvider.GetUtcNow().Add(lifetime).ToUnixTimeSeconds();
         var payloadObj = new WebSqlPageTokenPayload(2, logicalOffset, size, pageNumber, exp, shapeHash, encodedKeys);
-        string token = Seal(payloadObj, sql, parameters, userSid, tenantId.Value, resolvedDataSource, transport);
+        string token = Seal(payloadObj, sql, parameters, userSid, resolvedDataSource, transport);
         return token.Length > MaxTokenLength ? null : token;
     }
 
@@ -187,12 +182,11 @@ public sealed class WebSqlPageTokenCodec : IWebSqlPageTokenCodec
         string sql,
         IReadOnlyDictionary<string, object?>? parameters,
         string userSid,
-        string tenantId,
         string resolvedDataSource,
         string transport)
     {
         byte[] payloadBytes = JsonSerializer.SerializeToUtf8Bytes(payload);
-        byte[] mac = ComputeMac(payloadBytes, sql, parameters, userSid, tenantId, resolvedDataSource, transport);
+        byte[] mac = ComputeMac(payloadBytes, sql, parameters, userSid, resolvedDataSource, transport);
         return $"{Base64Url.EncodeToString(payloadBytes)}.{Base64Url.EncodeToString(mac)}";
     }
 
@@ -219,7 +213,6 @@ public sealed class WebSqlPageTokenCodec : IWebSqlPageTokenCodec
         string sql,
         IReadOnlyDictionary<string, object?>? parameters,
         ClaimsPrincipal user,
-        TenantId tenantId,
         string resolvedDataSource,
         string transport,
         long maxOffset)
@@ -256,7 +249,7 @@ public sealed class WebSqlPageTokenCodec : IWebSqlPageTokenCodec
             throw new SqlPagingTokenInvalidException();
         }
 
-        byte[] expectedMac = ComputeMac(payloadBytes, sql, parameters, userSid, tenantId.Value, resolvedDataSource, transport);
+        byte[] expectedMac = ComputeMac(payloadBytes, sql, parameters, userSid, resolvedDataSource, transport);
         if (!CryptographicOperations.FixedTimeEquals(expectedMac, providedMac))
         {
             throw new SqlPagingTokenInvalidException();
@@ -330,7 +323,6 @@ public sealed class WebSqlPageTokenCodec : IWebSqlPageTokenCodec
         string sql,
         IReadOnlyDictionary<string, object?>? parameters,
         string userSid,
-        string tenantId,
         string resolvedDataSource,
         string transport)
     {

@@ -12,8 +12,8 @@ using Autheris.Domain.Options;
 
 public static class DebeziumCdcParser
 {
-    public static CdcEvent Parse(string jsonString, string? defaultTenantId = null)
-        => Parse(jsonString, defaultTenantId, null);
+    public static CdcEvent Parse(string jsonString)
+        => Parse(jsonString, null);
 
     /// <summary>
     /// SEC SR-L-20: parses a Debezium event and reads the row tenant from <paramref name="tenantColumn"/> (the registered tenant
@@ -21,7 +21,7 @@ public static class DebeziumCdcParser
     /// removing <c>_</c>/<c>-</c> (same rule as <c>TableMetadata.TenantColumnName</c>). A conflicting tenant between the
     /// before and after image is rejected with an <see cref="InvalidOperationException"/>.
     /// </summary>
-    public static CdcEvent Parse(string jsonString, string? defaultTenantId, string? tenantColumn)
+    public static CdcEvent Parse(string jsonString, string? tenantColumn)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(jsonString);
 
@@ -75,17 +75,14 @@ public static class DebeziumCdcParser
             throw new InvalidOperationException("CDC event carries different tenant values in the before and after image.");
         }
 
-        var tenantId = afterTenant ?? beforeTenant ?? defaultTenantId;
-
         // Deterministic, tenant-bound id computed after tenant resolution: the same event ingested twice dedupes, a byte-identical event of
         // another tenant does not, and no row value leaks into the id (it is a hash).
-        var eventId = BuildEventId(root, tenantId, op, serverName, schemaName, tableName);
+        var eventId = BuildEventId(root, op, serverName, schemaName, tableName);
 
         return new CdcEvent(
             EventId: eventId,
             Table: tableIdentifier,
             Operation: op,
-            TenantId: tenantId,
             Before: before,
             After: after,
             Timestamp: timestamp
@@ -94,7 +91,7 @@ public static class DebeziumCdcParser
 
     private static readonly string[] PositionKeys = ["lsn", "txId", "pos", "change_lsn", "commit_lsn", "event_serial_no", "file", "sequence"];
 
-    private static string BuildEventId(JsonElement root, string? tenantId, CdcOperation op, string server, string schema, string table)
+    private static string BuildEventId(JsonElement root, CdcOperation op, string server, string schema, string table)
     {
         var key = new StringBuilder();
         var hasPosition = false;

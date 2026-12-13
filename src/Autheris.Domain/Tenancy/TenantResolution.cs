@@ -25,14 +25,6 @@ public enum TenantResolutionOutcome
 }
 
 /// <summary>DT-A-2: the result of resolving a principal's tenant.</summary>
-public readonly record struct TenantResolution(TenantResolutionOutcome Outcome, TenantId? Tenant)
+public readonly record struct TenantResolution(TenantResolutionOutcome Outcome)
 {
-    /// <summary>The tenant, or a fixed-message <see cref="GatewaySecurityException"/> without any claim value (DT-SC-02).</summary>
-    public TenantId RequireTenant() => Outcome switch
-    {
-        TenantResolutionOutcome.FromClaim or TenantResolutionOutcome.FromRealm or TenantResolutionOutcome.DefaultAssigned
-            when Tenant is { } tenant && tenant.Value is not null => tenant,
-        TenantResolutionOutcome.Invalid => throw new TenantClaimInvalidException(),
-        _ => throw new TenantUnresolvedException()
-    };
 }

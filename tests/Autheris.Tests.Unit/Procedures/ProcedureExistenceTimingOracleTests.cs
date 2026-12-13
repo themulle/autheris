@@ -25,7 +25,6 @@ namespace Autheris.Tests.Unit.Procedures;
 [Trait("Category", "Security")]
 public sealed class ProcedureExistenceTimingOracleTests
 {
-    private static readonly TenantId Tenant = new("tenant-a");
     private static readonly TableIdentifier Orders = new("default", "sales", "orders");
 
     [Fact]
@@ -34,7 +33,7 @@ public sealed class ProcedureExistenceTimingOracleTests
     {
         var env = new Env();
 
-        var ex = await Should.ThrowAsync<KeyNotFoundException>(() => env.Service.ExecuteAsync("nope", Inputs(), User(), Tenant));
+        var ex = await Should.ThrowAsync<KeyNotFoundException>(() => env.Service.ExecuteAsync("nope", Inputs(), User()));
 
         ex.Message.ShouldBe(GovernedProcedureExecutionService.NotFoundMessage);
         env.Tables.Reads.ShouldBe([GovernedProcedureExecutionService.PlaceholderTable]);
@@ -49,8 +48,8 @@ public sealed class ProcedureExistenceTimingOracleTests
         var ungranted = new Env();
         var missing = new Env();
 
-        var ungrantedEx = await Should.ThrowAsync<KeyNotFoundException>(() => ungranted.Service.ExecuteAsync("get_orders", Inputs(), User(), Tenant));
-        var missingEx = await Should.ThrowAsync<KeyNotFoundException>(() => missing.Service.ExecuteAsync("nope", Inputs(), User(), Tenant));
+        var ungrantedEx = await Should.ThrowAsync<KeyNotFoundException>(() => ungranted.Service.ExecuteAsync("get_orders", Inputs(), User()));
+        var missingEx = await Should.ThrowAsync<KeyNotFoundException>(() => missing.Service.ExecuteAsync("nope", Inputs(), User()));
 
         missingEx.Message.ShouldBe(ungrantedEx.Message);
         missingEx.GetType().ShouldBe(ungrantedEx.GetType());
@@ -67,9 +66,9 @@ public sealed class ProcedureExistenceTimingOracleTests
     public async Task Foreign_tenant_procedure_runs_the_visibility_evaluator_against_the_placeholder()
     {
         var env = new Env();
-        env.Registry.Register(OrdersProcedure("tenant_b_orders") with { TenantId = "tenant-b" });
+        env.Registry.Register(OrdersProcedure("tenant_b_orders") with { });
 
-        await Should.ThrowAsync<KeyNotFoundException>(() => env.Service.ExecuteAsync("tenant_b_orders", Inputs(), User(), Tenant));
+        await Should.ThrowAsync<KeyNotFoundException>(() => env.Service.ExecuteAsync("tenant_b_orders", Inputs(), User()));
 
         env.Decisions.Decided.ShouldBe([GovernedProcedureExecutionService.PlaceholderTable]);
         env.Invoker.Calls.ShouldBe(0);
@@ -84,7 +83,7 @@ public sealed class ProcedureExistenceTimingOracleTests
         env.Registry.Register(write);
         env.Registry.MarkActive(write.Name, Validation());
 
-        var ex = await Should.ThrowAsync<KeyNotFoundException>(() => env.Service.ExecuteAsync("approve_order", Inputs(), User(), Tenant));
+        var ex = await Should.ThrowAsync<KeyNotFoundException>(() => env.Service.ExecuteAsync("approve_order", Inputs(), User()));
 
         ex.Message.ShouldBe(GovernedProcedureExecutionService.NotFoundMessage);
         env.Tables.Reads.ShouldBe([GovernedProcedureExecutionService.PlaceholderTable]);
@@ -100,13 +99,13 @@ public sealed class ProcedureExistenceTimingOracleTests
         var env = new Env(allow: true, catalog: id => FullTable(id));
         var service = env.Service;
 
-        await Should.ThrowAsync<KeyNotFoundException>(() => service.ExecuteAsync("nope", Inputs(), User(), Tenant));
+        await Should.ThrowAsync<KeyNotFoundException>(() => service.ExecuteAsync("nope", Inputs(), User()));
         (await service.EvaluateTableAsync(
-            GovernedProcedureExecutionService.PlaceholderTable, User(), new Sid("S-1-5-21-1001"), Tenant, consentBypassed: false, allowRowFilter: true, CancellationToken.None))
+            GovernedProcedureExecutionService.PlaceholderTable, User(), new Sid("S-1-5-21-1001"), consentBypassed: false, allowRowFilter: true, CancellationToken.None))
             .ShouldBeNull();
-        (await service.EvaluateVisibilityAsync(GovernedProcedureExecutionService.UnknownProcedurePlaceholder, User(), Tenant, traceId: null, CancellationToken.None))
+        (await service.EvaluateVisibilityAsync(GovernedProcedureExecutionService.UnknownProcedurePlaceholder, User(), traceId: null, CancellationToken.None))
             .Visible.ShouldBeFalse();
-        (await service.IsVisibleAsync(GovernedProcedureExecutionService.UnknownProcedurePlaceholder, User(), Tenant)).ShouldBeFalse();
+        (await service.IsVisibleAsync(GovernedProcedureExecutionService.UnknownProcedurePlaceholder, User())).ShouldBeFalse();
 
         env.Decisions.Decided.ShouldAllBe(id => id.Equals(GovernedProcedureExecutionService.PlaceholderTable));
         env.Decisions.DecidedObjects.ShouldAllBe(meta => meta.Columns.Count == 1 && meta.Columns[0].ColumnName == "value");
@@ -123,11 +122,11 @@ public sealed class ProcedureExistenceTimingOracleTests
         placeholder.State.ShouldBe(ProcedureState.Disabled);
         placeholder.Validation.ShouldBeNull();
         placeholder.Definition.RequiredRoles.ShouldBeEmpty();
-        env.Registry.TryGet(Tenant, placeholder.Definition.Name, out _).ShouldBeFalse();
+        env.Registry.TryGet(placeholder.Definition.Name, out _).ShouldBeFalse();
 
         foreach (var name in new[] { placeholder.Definition.Name, placeholder.Definition.ProcedureName, "unknown_procedure", "autheris-placeholder" })
         {
-            var ex = await Should.ThrowAsync<KeyNotFoundException>(() => env.Service.ExecuteAsync(name, Inputs(), User(), Tenant));
+            var ex = await Should.ThrowAsync<KeyNotFoundException>(() => env.Service.ExecuteAsync(name, Inputs(), User()));
             ex.Message.ShouldBe(GovernedProcedureExecutionService.NotFoundMessage);
         }
 
@@ -143,7 +142,7 @@ public sealed class ProcedureExistenceTimingOracleTests
             ? throw new InvalidOperationException("secret-placeholder-detail")
             : FullTable(id));
 
-        var ex = await Should.ThrowAsync<KeyNotFoundException>(() => env.Service.ExecuteAsync("nope", Inputs(), User(), Tenant));
+        var ex = await Should.ThrowAsync<KeyNotFoundException>(() => env.Service.ExecuteAsync("nope", Inputs(), User()));
 
         ex.Message.ShouldBe(GovernedProcedureExecutionService.NotFoundMessage);
         ex.InnerException.ShouldBeNull();
@@ -156,7 +155,7 @@ public sealed class ProcedureExistenceTimingOracleTests
     {
         var env = new Env();
 
-        await Should.ThrowAsync<KeyNotFoundException>(() => env.Service.ExecuteAsync("nope", Inputs(), User(), Tenant));
+        await Should.ThrowAsync<KeyNotFoundException>(() => env.Service.ExecuteAsync("nope", Inputs(), User()));
 
         var entry = env.Audit.Entries.ShouldHaveSingleItem();
         entry.EventType.ShouldBe("PROCEDURE_DENIED");
@@ -172,7 +171,7 @@ public sealed class ProcedureExistenceTimingOracleTests
         var env = new Env();
         var pending = new RegisteredProcedure(OrdersProcedure("pending_orders"), ProcedureState.Pending, null, null, null);
 
-        (await env.Service.IsVisibleAsync(pending, User(), Tenant)).ShouldBeFalse();
+        (await env.Service.IsVisibleAsync(pending, User())).ShouldBeFalse();
 
         env.Decisions.Decided.ShouldBe([GovernedProcedureExecutionService.PlaceholderTable]);
     }
@@ -184,8 +183,8 @@ public sealed class ProcedureExistenceTimingOracleTests
         var ungranted = new Env();
         var missing = new Env();
 
-        (await new ProcedureCatalog(ungranted.Registry, ungranted.Service).FindVisibleAsync("get_orders", User(), Tenant, CancellationToken.None)).ShouldBeNull();
-        (await new ProcedureCatalog(missing.Registry, missing.Service).FindVisibleAsync("nope", User(), Tenant, CancellationToken.None)).ShouldBeNull();
+        (await new ProcedureCatalog(ungranted.Registry, ungranted.Service).FindVisibleAsync("get_orders", User(), CancellationToken.None)).ShouldBeNull();
+        (await new ProcedureCatalog(missing.Registry, missing.Service).FindVisibleAsync("nope", User(), CancellationToken.None)).ShouldBeNull();
 
         missing.Decisions.Decided.ShouldBe([GovernedProcedureExecutionService.PlaceholderTable]);
         missing.Decisions.Decided.Count.ShouldBe(ungranted.Decisions.Decided.Count);
@@ -200,8 +199,8 @@ public sealed class ProcedureExistenceTimingOracleTests
         var catalog = new ProcedureCatalog(env.Registry, env.Service);
 
         // get_orders exists but the mode filter excludes it: answered like an unknown name.
-        (await catalog.FindVisibleAsync("get_orders", User(), Tenant, new ProcedureVisibilityQuery(Mode: ProcedureMode.Write), CancellationToken.None)).ShouldBeNull();
-        (await catalog.ListVisibleAsync(User(), Tenant, new ProcedureVisibilityQuery(Name: "nope"), CancellationToken.None)).ShouldBeEmpty();
+        (await catalog.FindVisibleAsync("get_orders", User(), new ProcedureVisibilityQuery(Mode: ProcedureMode.Write), CancellationToken.None)).ShouldBeNull();
+        (await catalog.ListVisibleAsync(User(), new ProcedureVisibilityQuery(Name: "nope"), CancellationToken.None)).ShouldBeEmpty();
 
         env.Decisions.Decided.ShouldBe([GovernedProcedureExecutionService.PlaceholderTable, GovernedProcedureExecutionService.PlaceholderTable]);
     }
@@ -214,7 +213,7 @@ public sealed class ProcedureExistenceTimingOracleTests
         var env = new Env();
         var known = new Dictionary<TableIdentifier, TableMetadata> { [Orders] = FullTable(Orders) };
 
-        (await new ProcedureCatalog(env.Registry, env.Service).FindVisibleAsync("nope", User(), Tenant, new ProcedureVisibilityQuery(KnownTables: known), CancellationToken.None))
+        (await new ProcedureCatalog(env.Registry, env.Service).FindVisibleAsync("nope", User(), new ProcedureVisibilityQuery(KnownTables: known), CancellationToken.None))
             .ShouldBeNull();
 
         env.Tables.Reads.ShouldBeEmpty();
@@ -360,11 +359,11 @@ public sealed class ProcedureExistenceTimingOracleTests
         public Task RecordAuditEventAsync(AuditLogEntry entry, DbTransaction existingTx, CancellationToken ct = default) =>
             RecordAuditEventAsync(entry, ct);
 
-        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, TenantId? tenantId = null, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
 
         public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(
-            string? targetTable = null, Sid? actorSid = null, DateTimeOffset? since = null, int limit = 1000, TenantId? tenantId = null, CancellationToken ct = default) =>
+            string? targetTable = null, Sid? actorSid = null, DateTimeOffset? since = null, int limit = 1000, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
 
         public Task<bool> VerifyAuditHashChainAsync(CancellationToken ct = default) => Task.FromResult(true);

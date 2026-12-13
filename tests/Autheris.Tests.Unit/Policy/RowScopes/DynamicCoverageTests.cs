@@ -27,7 +27,6 @@ namespace Autheris.Tests.Unit.Policy.RowScopes;
 [Trait("Category", "Security")]
 public sealed class DynamicCoverageTests
 {
-    private static readonly TenantId Tenant = new("tenant-1");
     private static readonly Sid UserSid = new("S-1-5-21-1001");
     private static readonly Sid OwnerA = new("S-1-5-21-9001");
     private static readonly Sid OwnerB = new("S-1-5-21-9002");
@@ -202,7 +201,7 @@ public sealed class DynamicCoverageTests
         // Issue #1121: clear text of secret data needs an unmask grant with two approvals; an Unmasked profile is enforced as Default there.
         var table = BuildTable("pg", "finance", "payroll", col("id"), col("ssn", sensitive: true));
         var consent = TableAccessDecision.Allowed(table.Identifier, new Dictionary<string, ColumnAccessLevel>(), rowFilterSql: null, hasUnconstrainedColumnAllow: true);
-        var profile = new AccessProfile { ProfileId = "p-1", TenantId = Tenant, Name = "unmasked", MaskingMode = MaskingPolicyMode.Unmasked, TargetTables = ["pg.finance.*"] };
+        var profile = new AccessProfile { ProfileId = "p-1", Name = "unmasked", MaskingMode = MaskingPolicyMode.Unmasked, TargetTables = ["pg.finance.*"] };
 
         var onSecret = TableAccessPolicy.ApplyAccessProfilesCore(consent, [profile], table, null, Protection(ProtectionClass.Secret, null));
         var onConfidential = TableAccessPolicy.ApplyAccessProfilesCore(consent, [profile], table, null, Protection(ProtectionClass.Confidential, null));
@@ -258,7 +257,6 @@ public sealed class DynamicCoverageTests
             TableId = Guid.NewGuid(),
             TableIdentifier = new TableIdentifier("pg", "sales", "orders"),
             Effect = ConsentEffect.Deny,
-            TenantId = Tenant,
             GranteeType = GranteeType.User,
             GranteeSid = UserSid,
             ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
@@ -342,7 +340,7 @@ public sealed class DynamicCoverageTests
     }
 
     private static TableAccessQuery BuildQuery(TableMetadata metadata) =>
-        new(UserSid, Tenant, new HashSet<Sid>(), new HashSet<string>(StringComparer.OrdinalIgnoreCase), metadata);
+        new(UserSid, new HashSet<Sid>(), new HashSet<string>(StringComparer.OrdinalIgnoreCase), metadata);
 
     private static Consent BuildPatternGrant(
         string pattern,
@@ -360,7 +358,6 @@ public sealed class DynamicCoverageTests
             ColumnSetMode = columnSetMode,
             WorkflowMode = mode,
             Effect = ConsentEffect.Allow,
-            TenantId = Tenant,
             GranteeType = GranteeType.User,
             GranteeSid = UserSid,
             ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
@@ -403,13 +400,13 @@ public sealed class DynamicCoverageTests
     {
         public int ReadCount { get; private set; }
 
-        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, TenantId? tenantId, CancellationToken ct = default)
+        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default)
         {
             ReadCount++;
             return Task.FromResult(consents);
         }
 
-        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, TenantId? tenantId, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, CancellationToken ct = default) =>
             Task.FromResult(consents);
 
         public Task<IReadOnlyList<Consent>> GetActiveInternalPatternConsentsAsync(DateTimeOffset atTime, CancellationToken ct = default) =>
@@ -452,7 +449,7 @@ public sealed class DynamicCoverageTests
         public List<ConsentRequest> CreatedRequests { get; } = [];
         public Task<ConsentRequest> CreateConsentRequestAsync(ConsentRequest request, CancellationToken ct = default) { CreatedRequests.Add(request); return Task.FromResult(request); }
         public Task<ConsentRequest?> GetConsentRequestAsync(Guid requestId, CancellationToken ct = default) => Task.FromResult<ConsentRequest?>(null);
-        public Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForApproverAsync(Sid approverSid, TenantId tenantId, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ConsentRequest>>([]);
+        public Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForApproverAsync(Sid approverSid, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ConsentRequest>>([]);
         public Task<ConsentRequest> RejectConsentRequestAsync(Guid requestId, Sid approverSid, string reason, CancellationToken ct = default) => throw new NotImplementedException();
         public Task ActivateConsentAsync(Guid requestId, CancellationToken ct = default) => Task.CompletedTask;
         public Task DeleteConsentRequestAsync(Guid requestId, CancellationToken ct = default) => Task.CompletedTask;
@@ -463,8 +460,8 @@ public sealed class DynamicCoverageTests
         public List<AuditLogEntry> Entries { get; } = [];
         public Task RecordAuditEventAsync(AuditLogEntry entry, CancellationToken ct = default) { Entries.Add(entry); return Task.CompletedTask; }
         public Task RecordAuditEventAsync(AuditLogEntry entry, DbTransaction existingTx, CancellationToken ct = default) { Entries.Add(entry); return Task.CompletedTask; }
-        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, TenantId? tenantId = null, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
-        public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(string? targetTable = null, Sid? actorSid = null, DateTimeOffset? since = null, int limit = 1000, TenantId? tenantId = null, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
+        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
+        public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(string? targetTable = null, Sid? actorSid = null, DateTimeOffset? since = null, int limit = 1000, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
         public Task<bool> VerifyAuditHashChainAsync(CancellationToken ct = default) => Task.FromResult(true);
     }
 

@@ -37,7 +37,6 @@ using Xunit;
 /// </summary>
 public sealed class SemanticResultCacheGovernanceSecurityTests
 {
-    private static readonly TenantId DefaultTenant = new("default");
     private static readonly TableIdentifier OrdersTable = new("sales_db", "dbo", "orders");
     private static readonly TableIdentifier CustomersTable = new("crm_db", "dbo", "customers");
     private const string RevenueSql = "SELECT region, total_revenue FROM semantic.metrics GROUP BY region";
@@ -438,7 +437,7 @@ public sealed class SemanticResultCacheGovernanceSecurityTests
             };
 
             var catalog = new InMemorySemanticCatalog(Options.Create(options));
-            await catalog.RegisterManifestAsync(BuildManifest("1.0"), DefaultTenant);
+            await catalog.RegisterManifestAsync(BuildManifest("1.0"));
 
             var ordersMeta = new TableMetadata
             {
@@ -491,18 +490,18 @@ public sealed class SemanticResultCacheGovernanceSecurityTests
                 new Claim(ClaimTypes.Role, role)
             ], "TestAuth"));
 
-            var result = await _webSql.ExecuteQueryBufferedAsync(request, user, DefaultTenant);
+            var result = await _webSql.ExecuteQueryBufferedAsync(request, user);
             return (result, outcomes);
         }
 
         public void BumpGovernanceEpoch()
         {
             EpochStore.Epoch++;
-            Governance.InvalidateTenant(DefaultTenant.Value);
+            Governance.InvalidateTenant();
         }
 
         public Task RegisterManifestVersionAsync(string version) =>
-            Catalog.RegisterManifestAsync(BuildManifest(version), DefaultTenant);
+            Catalog.RegisterManifestAsync(BuildManifest(version));
 
         public Task UpdateOrdersMaskRuleAsync(string columnName, MaskingRule rule)
         {
@@ -623,7 +622,6 @@ public sealed class SemanticResultCacheGovernanceSecurityTests
 
         public Task<SemanticBackendResult> ExecuteAsync(
             ClaimsPrincipal principal,
-            TenantId tenantId,
             SemanticQueryPlan plan,
             CancellationToken ct = default)
         {

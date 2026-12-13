@@ -96,14 +96,13 @@ public static partial class WebSqlEndpoints
 
         var user = httpContext.User;
         var securityContext = EndpointSecurity.GetSecurityContext(httpContext);
-        var tenantId = securityContext?.TenantId ?? EndpointSecurity.GetRequestTenant(httpContext);
 
         // Visibility-only lookup (returns null for unknown, inactive or unauthorized procedures — zero existence oracle).
         RegisteredProcedure? visible = null;
         var catalog = httpContext.RequestServices?.GetService<IProcedureCatalog>();
         if (catalog is not null)
         {
-            visible = await catalog.FindVisibleAsync(parsed.ProcedureName, user, tenantId, ct).ConfigureAwait(false);
+            visible = await catalog.FindVisibleAsync(parsed.ProcedureName, user, ct).ConfigureAwait(false);
         }
 
         if (!WebSqlProcedureCallParser.TryBindInputs(
@@ -136,7 +135,7 @@ public static partial class WebSqlEndpoints
             GovernedProcedureResult result;
             using (ProcedureCallScope.Enter(ProcedureCallTransport.WebSql))
             {
-                result = await procedureService.ExecuteAsync(parsed.ProcedureName, boundInputs, user, tenantId, ct).ConfigureAwait(false);
+                result = await procedureService.ExecuteAsync(parsed.ProcedureName, boundInputs, user, ct).ConfigureAwait(false);
             }
 
             IReadOnlyList<IReadOnlyDictionary<string, object?>> rows = result.Rows;
@@ -157,7 +156,7 @@ public static partial class WebSqlEndpoints
             {
                 datasetFacts = await SqlDatasetFacts.ResolveAsync(
                     httpContext.RequestServices?.GetService<ICatalogVisibilityService>(),
-                    new CatalogCaller(user, tenantId, CatalogChannel.Rest),
+                    new CatalogCaller(user, CatalogChannel.Rest),
                     result.DatasetFacts,
                     BuildDatasetFactsContext(httpContext.RequestServices),
                     ct).ConfigureAwait(false);

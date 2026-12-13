@@ -120,7 +120,7 @@ public sealed class MyActiveConsentsPagingTests
     public async Task Rest_route_cursor_is_INVALID_CURSOR()
     {
         var h = HarnessWith(2);
-        var rest = ValidCursor(h, MyActiveConsentsHarness.Binding("tenant-a", MyActiveConsentsHarness.UserSid, "grants.list:Self"));
+        var rest = ValidCursor(h, MyActiveConsentsHarness.Binding(MyActiveConsentsHarness.UserSid, "grants.list:Self"));
 
         var ex = await FailureAsync(() => h.RunAsync(after: rest));
 
@@ -134,8 +134,7 @@ public sealed class MyActiveConsentsPagingTests
     public async Task Cursor_of_other_caller_or_tenant_is_INVALID_CURSOR()
     {
         var h = HarnessWith(2);
-        var otherCaller = ValidCursor(h, MyActiveConsentsHarness.Binding("tenant-a", "S-1-5-21-OTHER"));
-        var otherTenant = ValidCursor(h, MyActiveConsentsHarness.Binding("tenant-b", MyActiveConsentsHarness.UserSid));
+        var otherCaller = ValidCursor(h, MyActiveConsentsHarness.Binding("S-1-5-21-OTHER"));
 
         foreach (var cursor in new[] { otherCaller, otherTenant })
         {
@@ -151,7 +150,7 @@ public sealed class MyActiveConsentsPagingTests
     public async Task Cursor_with_changed_table_is_INVALID_CURSOR()
     {
         var h = HarnessWith(2);
-        var forOrders = ValidCursor(h, MyActiveConsentsHarness.Binding("tenant-a", MyActiveConsentsHarness.UserSid, table: GrantListHarness.Orders));
+        var forOrders = ValidCursor(h, MyActiveConsentsHarness.Binding(MyActiveConsentsHarness.UserSid, table: GrantListHarness.Orders));
 
         var otherTable = await FailureAsync(() => h.RunAsync(table: GrantListHarness.Payroll.ToString(), after: forOrders));
         var noTable = await FailureAsync(() => h.RunAsync(after: forOrders));
@@ -167,7 +166,7 @@ public sealed class MyActiveConsentsPagingTests
     public async Task Tampered_or_non_guid_cursor_is_INVALID_CURSOR()
     {
         var h = HarnessWith(2);
-        var binding = MyActiveConsentsHarness.Binding("tenant-a", MyActiveConsentsHarness.UserSid);
+        var binding = MyActiveConsentsHarness.Binding(MyActiveConsentsHarness.UserSid);
         var valid = ValidCursor(h, binding);
         var parts = valid.Split('.');
         var tampered = $"{parts[0]}.{parts[1]}A.{parts[2]}";
@@ -222,7 +221,7 @@ public sealed class MyActiveConsentsPagingTests
     public async Task Cursor_is_not_decoded_before_authorization()
     {
         var h = HarnessWith(2);
-        var foreign = ValidCursor(h, MyActiveConsentsHarness.Binding("tenant-b", "S-1-5-21-OTHER"));
+        var foreign = ValidCursor(h, MyActiveConsentsHarness.Binding("S-1-5-21-OTHER"));
 
         var ex = await FailureAsync(() => h.RunAsync(table: GrantListHarness.HiddenTable.ToString(), after: foreign));
 
@@ -238,10 +237,8 @@ public sealed class MyActiveConsentsPagingTests
         var unauthenticatedContext = new SecurityPrincipalContext
         {
             UserSid = new Sid(MyActiveConsentsHarness.UserSid),
-            TenantId = MyActiveConsentsHarness.TenantA,
             GroupSids = new HashSet<Sid>(),
             TenantRoles = new HashSet<string>(),
-            ClusterRoles = new HashSet<string>(),
             AuthenticationScheme = "Bearer",
             Principal = principal,
             IsAuthenticated = false
@@ -311,8 +308,8 @@ public sealed class MyActiveConsentsPagingTests
         query.Grantees.ShouldBe([other.Value]);
         query.Grantee.ShouldBeNull();
         query.Table.ShouldBe(GrantListHarness.Orders);
-        h.Codec.TryDecode(page.NextCursor, MyActiveConsentsHarness.Binding("tenant-a", other.Value, table: GrantListHarness.Orders), out _).ShouldBeTrue();
-        h.Codec.TryDecode(page.NextCursor, MyActiveConsentsHarness.Binding("tenant-a", MyActiveConsentsHarness.UserSid, table: GrantListHarness.Orders), out _).ShouldBeFalse();
+        h.Codec.TryDecode(page.NextCursor, MyActiveConsentsHarness.Binding(other.Value, table: GrantListHarness.Orders), out _).ShouldBeTrue();
+        h.Codec.TryDecode(page.NextCursor, MyActiveConsentsHarness.Binding(MyActiveConsentsHarness.UserSid, table: GrantListHarness.Orders), out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -320,7 +317,7 @@ public sealed class MyActiveConsentsPagingTests
     public async Task Session_principal_override_uses_override_tenant_and_sid()
     {
         var h = HarnessWith(2);
-        var overridePrincipal = MyActiveConsentsHarness.Principal("S-1-5-21-OVR", "tenant-o");
+        var overridePrincipal = MyActiveConsentsHarness.Principal("S-1-5-21-OVR");
         var httpPrincipal = MyActiveConsentsHarness.Principal();
         var httpContext = GrantListHarness.Context(MyActiveConsentsHarness.UserSid);
 
@@ -333,8 +330,8 @@ public sealed class MyActiveConsentsPagingTests
         var query = h.Grants.Queries.ShouldHaveSingleItem();
         query.Tenant.Value.ShouldBe("tenant-o");
         query.Grantees.ShouldBe(["S-1-5-21-OVR"]);
-        h.Codec.TryDecode(page.NextCursor, MyActiveConsentsHarness.Binding("tenant-o", "S-1-5-21-OVR"), out _).ShouldBeTrue();
-        h.Codec.TryDecode(page.NextCursor, MyActiveConsentsHarness.Binding("tenant-a", MyActiveConsentsHarness.UserSid), out _).ShouldBeFalse();
+        h.Codec.TryDecode(page.NextCursor, MyActiveConsentsHarness.Binding("S-1-5-21-OVR"), out _).ShouldBeTrue();
+        h.Codec.TryDecode(page.NextCursor, MyActiveConsentsHarness.Binding(MyActiveConsentsHarness.UserSid), out _).ShouldBeFalse();
     }
 
     [Fact]

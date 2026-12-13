@@ -57,14 +57,14 @@ public sealed partial class ScimService : IScimService
         _privilegedGroupAuditor = privilegedGroupAuditor;
     }
 
-    public async Task<ScimUser?> GetUserAsync(TenantId tenantId, string realmId, string userKey, CancellationToken ct = default)
+    public async Task<ScimUser?> GetUserAsync(string realmId, string userKey, CancellationToken ct = default)
     {
-        var user = await _repository.GetUserAsync(tenantId, realmId, userKey, ct).ConfigureAwait(false);
-        await RecordReadContactAsync(tenantId, realmId, ct).ConfigureAwait(false);
+        var user = await _repository.GetUserAsync(realmId, userKey, ct).ConfigureAwait(false);
+        await RecordReadContactAsync(realmId, ct).ConfigureAwait(false);
         return user;
     }
 
-    public async Task<ScimUser> CreateUserAsync(TenantId tenantId, string realmId, ScimUser user, CancellationToken ct = default)
+    public async Task<ScimUser> CreateUserAsync(string realmId, ScimUser user, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(user);
         ScimRequestValidator.ValidateUserCreate(user);
@@ -88,7 +88,6 @@ public sealed partial class ScimService : IScimService
             EntraObjectId: ScimRequestValidator.NormalizeEntraObjectId(user.ResolvedEntraObjectId));
 
         await RecordRequiredScimAuditAsync(
-            tenantId,
             realmId,
             AuditEventTypes.ScimUserProvisioned,
             "IDENTITY_USERS",
@@ -96,17 +95,17 @@ public sealed partial class ScimService : IScimService
             new { realm_id = realmId, user_key = userKey, active = entity.Active },
             ct).ConfigureAwait(false);
 
-        await _repository.CreateUserAsync(tenantId, realmId, entity, ct).ConfigureAwait(false);
-        await RecordWriteContactAsync(tenantId, realmId, now, ct).ConfigureAwait(false);
+        await _repository.CreateUserAsync(realmId, entity, ct).ConfigureAwait(false);
+        await RecordWriteContactAsync(realmId, now, ct).ConfigureAwait(false);
         return entity;
     }
 
-    public async Task<ScimUser?> UpdateUserAsync(TenantId tenantId, string realmId, string userKey, ScimUser user, CancellationToken ct = default)
+    public async Task<ScimUser?> UpdateUserAsync(string realmId, string userKey, ScimUser user, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(user);
         ScimRequestValidator.ValidateUserUpdate(user);
 
-        var existing = await _repository.GetUserAsync(tenantId, realmId, userKey, ct).ConfigureAwait(false);
+        var existing = await _repository.GetUserAsync(realmId, userKey, ct).ConfigureAwait(false);
         if (existing == null)
         {
             return null;
@@ -130,9 +129,8 @@ public sealed partial class ScimService : IScimService
 
         if (!updated.Active)
         {
-            await EnsureMassChangeAllowedAsync(tenantId, realmId, userKey, ct).ConfigureAwait(false);
+            await EnsureMassChangeAllowedAsync(realmId, userKey, ct).ConfigureAwait(false);
             await RecordRequiredScimAuditAsync(
-                tenantId,
                 realmId,
                 AuditEventTypes.ScimUserDeprovisioned,
                 "IDENTITY_USERS",
@@ -140,34 +138,33 @@ public sealed partial class ScimService : IScimService
                 new { realm_id = realmId, user_key = userKey, operation = "deactivate" },
                 ct).ConfigureAwait(false);
             await _deprovisioningService.DeprovisionAndLockSubjectAsync(
-                tenantId, realmId, userKey, "SCIM_DEPROVISION", "SCIM_PUT", ct).ConfigureAwait(false);
-            await _repository.IncrementRealmDeprovisionEpochAsync(tenantId, realmId, ct).ConfigureAwait(false);
+realmId, userKey, "SCIM_DEPROVISION", "SCIM_PUT", ct).ConfigureAwait(false);
+            await _repository.IncrementRealmDeprovisionEpochAsync(realmId, ct).ConfigureAwait(false);
             _roleCache?.Invalidate(realmId, userKey);
-            await NotifyIdentityGovernanceChangeAsync(tenantId, realmId, userKey, groupId: null, now, ct).ConfigureAwait(false);
+            await NotifyIdentityGovernanceChangeAsync(realmId, userKey, groupId: null, now, ct).ConfigureAwait(false);
         }
         else
         {
             await RecordRequiredScimAuditAsync(
-                tenantId,
                 realmId,
                 AuditEventTypes.ScimUserUpdated,
                 "IDENTITY_USERS",
                 now,
                 new { realm_id = realmId, user_key = userKey, active = updated.Active },
                 ct).ConfigureAwait(false);
-            await _repository.UpdateUserAsync(tenantId, realmId, updated, ct).ConfigureAwait(false);
+            await _repository.UpdateUserAsync(realmId, updated, ct).ConfigureAwait(false);
         }
 
-        await RecordWriteContactAsync(tenantId, realmId, now, ct).ConfigureAwait(false);
+        await RecordWriteContactAsync(realmId, now, ct).ConfigureAwait(false);
         return updated;
     }
 
-    public async Task<ScimUser?> PatchUserAsync(TenantId tenantId, string realmId, string userKey, ScimPatchRequest patch, CancellationToken ct = default)
+    public async Task<ScimUser?> PatchUserAsync(string realmId, string userKey, ScimPatchRequest patch, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(patch);
         ScimRequestValidator.ValidatePatchRequest(patch, isGroup: false);
 
-        var existing = await _repository.GetUserAsync(tenantId, realmId, userKey, ct).ConfigureAwait(false);
+        var existing = await _repository.GetUserAsync(realmId, userKey, ct).ConfigureAwait(false);
         if (existing == null)
         {
             return null;
@@ -199,9 +196,8 @@ public sealed partial class ScimService : IScimService
 
         if (!activeStatus)
         {
-            await EnsureMassChangeAllowedAsync(tenantId, realmId, userKey, ct).ConfigureAwait(false);
+            await EnsureMassChangeAllowedAsync(realmId, userKey, ct).ConfigureAwait(false);
             await RecordRequiredScimAuditAsync(
-                tenantId,
                 realmId,
                 AuditEventTypes.ScimUserDeprovisioned,
                 "IDENTITY_USERS",
@@ -209,11 +205,11 @@ public sealed partial class ScimService : IScimService
                 new { realm_id = realmId, user_key = userKey, operation = "deactivate" },
                 ct).ConfigureAwait(false);
             await _deprovisioningService.DeprovisionAndLockSubjectAsync(
-                tenantId, realmId, userKey, "SCIM_DEPROVISION", "SCIM_PATCH", ct).ConfigureAwait(false);
-            await _repository.IncrementRealmDeprovisionEpochAsync(tenantId, realmId, ct).ConfigureAwait(false);
+realmId, userKey, "SCIM_DEPROVISION", "SCIM_PATCH", ct).ConfigureAwait(false);
+            await _repository.IncrementRealmDeprovisionEpochAsync(realmId, ct).ConfigureAwait(false);
             _roleCache?.Invalidate(realmId, userKey);
-            await NotifyIdentityGovernanceChangeAsync(tenantId, realmId, userKey, groupId: null, now, ct).ConfigureAwait(false);
-            await RecordWriteContactAsync(tenantId, realmId, now, ct).ConfigureAwait(false);
+            await NotifyIdentityGovernanceChangeAsync(realmId, userKey, groupId: null, now, ct).ConfigureAwait(false);
+            await RecordWriteContactAsync(realmId, now, ct).ConfigureAwait(false);
 
             return existing with { Active = false, DeactivatedAt = now, UpdatedAt = now };
         }
@@ -231,30 +227,28 @@ public sealed partial class ScimService : IScimService
         };
 
         await RecordRequiredScimAuditAsync(
-            tenantId,
             realmId,
             AuditEventTypes.ScimUserUpdated,
             "IDENTITY_USERS",
             now,
             new { realm_id = realmId, user_key = userKey, active = updated.Active },
             ct).ConfigureAwait(false);
-        await _repository.UpdateUserAsync(tenantId, realmId, updated, ct).ConfigureAwait(false);
-        await RecordWriteContactAsync(tenantId, realmId, now, ct).ConfigureAwait(false);
+        await _repository.UpdateUserAsync(realmId, updated, ct).ConfigureAwait(false);
+        await RecordWriteContactAsync(realmId, now, ct).ConfigureAwait(false);
         return updated;
     }
 
-    public async Task<bool> DeleteUserAsync(TenantId tenantId, string realmId, string userKey, CancellationToken ct = default)
+    public async Task<bool> DeleteUserAsync(string realmId, string userKey, CancellationToken ct = default)
     {
-        var existing = await _repository.GetUserAsync(tenantId, realmId, userKey, ct).ConfigureAwait(false);
+        var existing = await _repository.GetUserAsync(realmId, userKey, ct).ConfigureAwait(false);
         if (existing == null)
         {
             return false;
         }
 
         var now = _timeProvider.GetUtcNow();
-        await EnsureMassChangeAllowedAsync(tenantId, realmId, userKey, ct).ConfigureAwait(false);
+        await EnsureMassChangeAllowedAsync(realmId, userKey, ct).ConfigureAwait(false);
         await RecordRequiredScimAuditAsync(
-            tenantId,
             realmId,
             AuditEventTypes.ScimUserDeprovisioned,
             "IDENTITY_USERS",
@@ -262,51 +256,51 @@ public sealed partial class ScimService : IScimService
             new { realm_id = realmId, user_key = userKey, operation = "delete" },
             ct).ConfigureAwait(false);
         await _deprovisioningService.DeprovisionAndLockSubjectAsync(
-            tenantId, realmId, userKey, "SCIM_DEPROVISION", "SCIM_DELETE", ct).ConfigureAwait(false);
+realmId, userKey, "SCIM_DEPROVISION", "SCIM_DELETE", ct).ConfigureAwait(false);
 
-        await _repository.DeleteUserAsync(tenantId, realmId, userKey, ct).ConfigureAwait(false);
-        await _repository.IncrementRealmDeprovisionEpochAsync(tenantId, realmId, ct).ConfigureAwait(false);
+        await _repository.DeleteUserAsync(realmId, userKey, ct).ConfigureAwait(false);
+        await _repository.IncrementRealmDeprovisionEpochAsync(realmId, ct).ConfigureAwait(false);
         _roleCache?.Invalidate(realmId, userKey);
-        await NotifyIdentityGovernanceChangeAsync(tenantId, realmId, userKey, groupId: null, now, ct).ConfigureAwait(false);
-        await RecordWriteContactAsync(tenantId, realmId, now, ct).ConfigureAwait(false);
+        await NotifyIdentityGovernanceChangeAsync(realmId, userKey, groupId: null, now, ct).ConfigureAwait(false);
+        await RecordWriteContactAsync(realmId, now, ct).ConfigureAwait(false);
         return true;
     }
 
-    private Task EnsureMassChangeAllowedAsync(TenantId tenantId, string realmId, string userKey, CancellationToken ct) =>
-        _massChangeGuard?.EnsureAllowedAsync(tenantId, realmId, userKey, ct) ?? Task.CompletedTask;
+    private Task EnsureMassChangeAllowedAsync(string realmId, string userKey, CancellationToken ct) =>
+        _massChangeGuard?.EnsureAllowedAsync(realmId, userKey, ct) ?? Task.CompletedTask;
 
-    private Task RecordReadContactAsync(TenantId tenantId, string realmId, CancellationToken ct) =>
-        _syncStateTracker?.RecordAuthenticatedContactAsync(tenantId, realmId, isWrite: false, ct) ?? Task.CompletedTask;
+    private Task RecordReadContactAsync(string realmId, CancellationToken ct) =>
+        _syncStateTracker?.RecordAuthenticatedContactAsync(realmId, isWrite: false, ct) ?? Task.CompletedTask;
 
-    private Task RecordWriteContactAsync(TenantId tenantId, string realmId, DateTimeOffset now, CancellationToken ct) =>
+    private Task RecordWriteContactAsync(string realmId, DateTimeOffset now, CancellationToken ct) =>
         _syncStateTracker is not null
-            ? _syncStateTracker.RecordAuthenticatedContactAsync(tenantId, realmId, isWrite: true, ct)
-            : _repository.UpsertRealmSyncStateAsync(tenantId, realmId, now, now, ct);
+            ? _syncStateTracker.RecordAuthenticatedContactAsync(realmId, isWrite: true, ct)
+            : _repository.UpsertRealmSyncStateAsync(realmId, now, now, ct);
 
-    public async Task<ScimListResponse<ScimUser>> ListUsersAsync(TenantId tenantId, string realmId, int startIndex = 1, int count = 100, string? filter = null, CancellationToken ct = default)
+    public async Task<ScimListResponse<ScimUser>> ListUsersAsync(string realmId, int startIndex = 1, int count = 100, string? filter = null, CancellationToken ct = default)
     {
-        var users = await _repository.ListUsersAsync(tenantId, realmId, startIndex, count, filter, ct).ConfigureAwait(false);
-        await RecordReadContactAsync(tenantId, realmId, ct).ConfigureAwait(false);
+        var users = await _repository.ListUsersAsync(realmId, startIndex, count, filter, ct).ConfigureAwait(false);
+        await RecordReadContactAsync(realmId, ct).ConfigureAwait(false);
         return new ScimListResponse<ScimUser>(users.Count, startIndex, count, users, [ScimSchemaUris.ListResponse]);
     }
 
-    public async Task<ScimGroup?> GetGroupAsync(TenantId tenantId, string realmId, string groupId, CancellationToken ct = default)
+    public async Task<ScimGroup?> GetGroupAsync(string realmId, string groupId, CancellationToken ct = default)
     {
-        var group = await GetGroupInternalAsync(tenantId, realmId, groupId, ct).ConfigureAwait(false);
-        await RecordReadContactAsync(tenantId, realmId, ct).ConfigureAwait(false);
+        var group = await GetGroupInternalAsync(realmId, groupId, ct).ConfigureAwait(false);
+        await RecordReadContactAsync(realmId, ct).ConfigureAwait(false);
         return group;
     }
 
-    private async Task<ScimGroup?> GetGroupInternalAsync(TenantId tenantId, string realmId, string groupId, CancellationToken ct)
+    private async Task<ScimGroup?> GetGroupInternalAsync(string realmId, string groupId, CancellationToken ct)
     {
-        var group = await _repository.GetGroupAsync(tenantId, realmId, groupId, ct).ConfigureAwait(false);
+        var group = await _repository.GetGroupAsync(realmId, groupId, ct).ConfigureAwait(false);
         if (group == null)
         {
             return null;
         }
 
-        var userMembers = await _repository.GetGroupMembersAsync(tenantId, realmId, groupId, ct).ConfigureAwait(false);
-        var childGroups = await _repository.GetChildGroupIdsAsync(tenantId, realmId, groupId, ct).ConfigureAwait(false);
+        var userMembers = await _repository.GetGroupMembersAsync(realmId, groupId, ct).ConfigureAwait(false);
+        var childGroups = await _repository.GetChildGroupIdsAsync(realmId, groupId, ct).ConfigureAwait(false);
         var memberList = new List<ScimGroupMember>(userMembers.Count + childGroups.Count);
         foreach (var u in userMembers)
         {
@@ -321,7 +315,7 @@ public sealed partial class ScimService : IScimService
         return group with { Members = memberList };
     }
 
-    public async Task<ScimGroup> CreateGroupAsync(TenantId tenantId, string realmId, ScimGroup group, CancellationToken ct = default)
+    public async Task<ScimGroup> CreateGroupAsync(string realmId, ScimGroup group, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(group);
         var realm = _realmRegistry?.GetRealm(realmId);
@@ -346,11 +340,10 @@ public sealed partial class ScimService : IScimService
             .ToList();
 
         var privilegedClassification = initialChanges.Count > 0
-            ? await PreparePrivilegedGroupAuditAsync(tenantId, realmId, groupId, entity.ObjectSid, null, initialChanges, "add", now, ct).ConfigureAwait(false)
+            ? await PreparePrivilegedGroupAuditAsync(realmId, groupId, entity.ObjectSid, null, initialChanges, "add", now, ct).ConfigureAwait(false)
             : null;
 
         await RecordRequiredScimAuditAsync(
-            tenantId,
             realmId,
             AuditEventTypes.ScimGroupProvisioned,
             "IDENTITY_GROUPS",
@@ -364,11 +357,11 @@ public sealed partial class ScimService : IScimService
             {
                 var memberType = ScimRequestValidator.NormalizeMemberType(m.Type);
                 await RecordMembershipChangeAuditAsync(
-                    tenantId, realmId, groupId, entity.ObjectSid, m.Value, memberType, "add", now, ct).ConfigureAwait(false);
+realmId, groupId, entity.ObjectSid, m.Value, memberType, "add", now, ct).ConfigureAwait(false);
             }
         }
 
-        await _repository.CreateGroupAsync(tenantId, realmId, entity, ct).ConfigureAwait(false);
+        await _repository.CreateGroupAsync(realmId, entity, ct).ConfigureAwait(false);
 
         if (group.Members is { Count: > 0 })
         {
@@ -379,11 +372,11 @@ public sealed partial class ScimService : IScimService
                 if (memberType == ScimMemberTypes.Group)
                 {
                     hasNestedGroup = true;
-                    await _repository.AddGroupNestingEdgeAsync(tenantId, realmId, groupId, m.Value, ct).ConfigureAwait(false);
+                    await _repository.AddGroupNestingEdgeAsync(realmId, groupId, m.Value, ct).ConfigureAwait(false);
                 }
                 else
                 {
-                    await _repository.AddGroupMemberAsync(tenantId, realmId, groupId, m.Value, ct).ConfigureAwait(false);
+                    await _repository.AddGroupMemberAsync(realmId, groupId, m.Value, ct).ConfigureAwait(false);
                     _roleCache?.Invalidate(realmId, m.Value);
                 }
             }
@@ -393,15 +386,15 @@ public sealed partial class ScimService : IScimService
                 _roleCache?.InvalidateAll();
             }
 
-            await _repository.IncrementRealmDeprovisionEpochAsync(tenantId, realmId, ct).ConfigureAwait(false);
-            await CompleteGroupChangeNotificationsAsync(tenantId, realmId, groupId, "add", privilegedClassification, now, ct).ConfigureAwait(false);
+            await _repository.IncrementRealmDeprovisionEpochAsync(realmId, ct).ConfigureAwait(false);
+            await CompleteGroupChangeNotificationsAsync(realmId, groupId, "add", privilegedClassification, now, ct).ConfigureAwait(false);
         }
 
-        await RecordWriteContactAsync(tenantId, realmId, now, ct).ConfigureAwait(false);
+        await RecordWriteContactAsync(realmId, now, ct).ConfigureAwait(false);
         return entity;
     }
 
-    public async Task<ScimGroup?> UpdateGroupAsync(TenantId tenantId, string realmId, string groupId, ScimGroup group, CancellationToken ct = default)
+    public async Task<ScimGroup?> UpdateGroupAsync(string realmId, string groupId, ScimGroup group, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(group);
         var realm = _realmRegistry?.GetRealm(realmId);
@@ -409,7 +402,7 @@ public sealed partial class ScimService : IScimService
         ScimRequestValidator.ValidateGroupUpdate(group with { ObjectSid = resolvedObjectSid }, ScimRequestValidator.UsesRealmBoundGroupKey(realm));
         ValidateNoSelfNesting(groupId, group.Members);
 
-        var existing = await _repository.GetGroupAsync(tenantId, realmId, groupId, ct).ConfigureAwait(false);
+        var existing = await _repository.GetGroupAsync(realmId, groupId, ct).ConfigureAwait(false);
         if (existing == null)
         {
             return null;
@@ -432,8 +425,8 @@ public sealed partial class ScimService : IScimService
 
         if (group.Members != null)
         {
-            var currentUsers = (await _repository.GetGroupMembersAsync(tenantId, realmId, groupId, ct).ConfigureAwait(false)).ToHashSet(StringComparer.Ordinal);
-            var currentChildren = (await _repository.GetChildGroupIdsAsync(tenantId, realmId, groupId, ct).ConfigureAwait(false)).ToHashSet(StringComparer.Ordinal);
+            var currentUsers = (await _repository.GetGroupMembersAsync(realmId, groupId, ct).ConfigureAwait(false)).ToHashSet(StringComparer.Ordinal);
+            var currentChildren = (await _repository.GetChildGroupIdsAsync(realmId, groupId, ct).ConfigureAwait(false)).ToHashSet(StringComparer.Ordinal);
 
             var targetUsers = group.Members
                 .Where(m => ScimRequestValidator.NormalizeMemberType(m.Type) == ScimMemberTypes.User)
@@ -452,7 +445,7 @@ public sealed partial class ScimService : IScimService
             if (_membershipValidator != null && usersToRemove.Count > 0)
             {
                 await _membershipValidator.ValidateMembershipChangeAsync(
-                    tenantId, realmId, groupId, currentUsers.Count, usersToRemove.Count, updated.ObjectSid, existing.ObjectSid, ct).ConfigureAwait(false);
+realmId, groupId, currentUsers.Count, usersToRemove.Count, updated.ObjectSid, existing.ObjectSid, ct).ConfigureAwait(false);
             }
         }
 
@@ -465,7 +458,6 @@ public sealed partial class ScimService : IScimService
         var sidChanged = !string.Equals(existing.ObjectSid, updated.ObjectSid, StringComparison.OrdinalIgnoreCase);
         var privilegedClassification = (auditChanges.Count > 0 || sidChanged)
             ? await PreparePrivilegedGroupAuditAsync(
-                tenantId,
                 realmId,
                 groupId,
                 updated.ObjectSid,
@@ -479,7 +471,6 @@ public sealed partial class ScimService : IScimService
         if (auditChanges.Count == 0)
         {
             await RecordRequiredScimAuditAsync(
-                tenantId,
                 realmId,
                 AuditEventTypes.ScimGroupMembershipChanged,
                 "IDENTITY_GROUPS",
@@ -492,49 +483,49 @@ public sealed partial class ScimService : IScimService
             foreach (var removedUser in usersToRemove)
             {
                 await RecordMembershipChangeAuditAsync(
-                    tenantId, realmId, groupId, updated.ObjectSid, removedUser, ScimMemberTypes.User, "remove", now, ct).ConfigureAwait(false);
+realmId, groupId, updated.ObjectSid, removedUser, ScimMemberTypes.User, "remove", now, ct).ConfigureAwait(false);
             }
             foreach (var removedChild in removedChildren)
             {
                 await RecordMembershipChangeAuditAsync(
-                    tenantId, realmId, groupId, updated.ObjectSid, removedChild, ScimMemberTypes.Group, "remove", now, ct).ConfigureAwait(false);
+realmId, groupId, updated.ObjectSid, removedChild, ScimMemberTypes.Group, "remove", now, ct).ConfigureAwait(false);
             }
             foreach (var addedUser in addedUsers)
             {
                 await RecordMembershipChangeAuditAsync(
-                    tenantId, realmId, groupId, updated.ObjectSid, addedUser, ScimMemberTypes.User, "add", now, ct).ConfigureAwait(false);
+realmId, groupId, updated.ObjectSid, addedUser, ScimMemberTypes.User, "add", now, ct).ConfigureAwait(false);
             }
             foreach (var addedChild in addedChildren)
             {
                 await RecordMembershipChangeAuditAsync(
-                    tenantId, realmId, groupId, updated.ObjectSid, addedChild, ScimMemberTypes.Group, "add", now, ct).ConfigureAwait(false);
+realmId, groupId, updated.ObjectSid, addedChild, ScimMemberTypes.Group, "add", now, ct).ConfigureAwait(false);
             }
         }
 
-        await _repository.UpdateGroupAsync(tenantId, realmId, updated, ct).ConfigureAwait(false);
+        await _repository.UpdateGroupAsync(realmId, updated, ct).ConfigureAwait(false);
 
         if (group.Members != null)
         {
             foreach (var removedUser in usersToRemove)
             {
-                await _repository.RemoveGroupMemberAsync(tenantId, realmId, groupId, removedUser, ct).ConfigureAwait(false);
+                await _repository.RemoveGroupMemberAsync(realmId, groupId, removedUser, ct).ConfigureAwait(false);
                 _roleCache?.Invalidate(realmId, removedUser);
             }
 
             foreach (var addedUser in addedUsers)
             {
-                await _repository.AddGroupMemberAsync(tenantId, realmId, groupId, addedUser, ct).ConfigureAwait(false);
+                await _repository.AddGroupMemberAsync(realmId, groupId, addedUser, ct).ConfigureAwait(false);
                 _roleCache?.Invalidate(realmId, addedUser);
             }
 
             foreach (var removedChild in removedChildren)
             {
-                await _repository.RemoveGroupNestingEdgeAsync(tenantId, realmId, groupId, removedChild, ct).ConfigureAwait(false);
+                await _repository.RemoveGroupNestingEdgeAsync(realmId, groupId, removedChild, ct).ConfigureAwait(false);
             }
 
             foreach (var addedChild in addedChildren)
             {
-                await _repository.AddGroupNestingEdgeAsync(tenantId, realmId, groupId, addedChild, ct).ConfigureAwait(false);
+                await _repository.AddGroupNestingEdgeAsync(realmId, groupId, addedChild, ct).ConfigureAwait(false);
             }
 
             if (removedChildren.Count > 0 || addedChildren.Count > 0 || sidChanged)
@@ -544,7 +535,7 @@ public sealed partial class ScimService : IScimService
 
             if (usersToRemove.Count > 0 || removedChildren.Count > 0 || addedUsers.Count > 0 || addedChildren.Count > 0)
             {
-                await _repository.IncrementRealmDeprovisionEpochAsync(tenantId, realmId, ct).ConfigureAwait(false);
+                await _repository.IncrementRealmDeprovisionEpochAsync(realmId, ct).ConfigureAwait(false);
             }
         }
         else if (sidChanged)
@@ -555,7 +546,6 @@ public sealed partial class ScimService : IScimService
         if (auditChanges.Count > 0 || sidChanged)
         {
             await CompleteGroupChangeNotificationsAsync(
-                tenantId,
                 realmId,
                 groupId,
                 auditChanges.Count == 0 ? "update" : "membership_change",
@@ -564,25 +554,25 @@ public sealed partial class ScimService : IScimService
                 ct).ConfigureAwait(false);
         }
 
-        await RecordWriteContactAsync(tenantId, realmId, now, ct).ConfigureAwait(false);
+        await RecordWriteContactAsync(realmId, now, ct).ConfigureAwait(false);
         return updated;
     }
 
-    public async Task<ScimGroup?> PatchGroupAsync(TenantId tenantId, string realmId, string groupId, ScimPatchRequest patch, CancellationToken ct = default)
+    public async Task<ScimGroup?> PatchGroupAsync(string realmId, string groupId, ScimPatchRequest patch, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(patch);
         var realm = _realmRegistry?.GetRealm(realmId);
         var allowRealmGroupKey = ScimRequestValidator.UsesRealmBoundGroupKey(realm);
         ScimRequestValidator.ValidatePatchRequest(patch, isGroup: true, allowRealmGroupKey: allowRealmGroupKey);
 
-        var existing = await _repository.GetGroupAsync(tenantId, realmId, groupId, ct).ConfigureAwait(false);
+        var existing = await _repository.GetGroupAsync(realmId, groupId, ct).ConfigureAwait(false);
         if (existing == null)
         {
             return null;
         }
 
         var now = _timeProvider.GetUtcNow();
-        var currentUserMembers = await _repository.GetGroupMembersAsync(tenantId, realmId, groupId, ct).ConfigureAwait(false);
+        var currentUserMembers = await _repository.GetGroupMembersAsync(realmId, groupId, ct).ConfigureAwait(false);
         var membersToRemove = new List<(string Value, string? ExplicitType)>();
         var membersToAdd = new List<(string Value, string Type)>();
         string? newObjectSid = existing.ObjectSid;
@@ -664,7 +654,7 @@ public sealed partial class ScimService : IScimService
         if (_membershipValidator != null && userRemovals.Count > 0)
         {
             await _membershipValidator.ValidateMembershipChangeAsync(
-                tenantId, realmId, groupId, currentUserMembers.Count, userRemovals.Count, effectiveGroupSid, existing.ObjectSid, ct).ConfigureAwait(false);
+realmId, groupId, currentUserMembers.Count, userRemovals.Count, effectiveGroupSid, existing.ObjectSid, ct).ConfigureAwait(false);
         }
 
         var currentUserSet = currentUserMembers.ToHashSet(StringComparer.Ordinal);
@@ -683,7 +673,6 @@ public sealed partial class ScimService : IScimService
         var hasChange = patchAuditChanges.Count > 0 || metadataChanged;
         var privilegedPatchClassification = hasChange
             ? await PreparePrivilegedGroupAuditAsync(
-                tenantId,
                 realmId,
                 groupId,
                 effectiveGroupSid,
@@ -697,7 +686,6 @@ public sealed partial class ScimService : IScimService
         if (membersToRemove.Count == 0 && membersToAdd.Count == 0 && metadataChanged)
         {
             await RecordRequiredScimAuditAsync(
-                tenantId,
                 realmId,
                 AuditEventTypes.ScimGroupMembershipChanged,
                 "IDENTITY_GROUPS",
@@ -710,13 +698,13 @@ public sealed partial class ScimService : IScimService
             foreach (var change in patchAuditChanges)
             {
                 await RecordMembershipChangeAuditAsync(
-                    tenantId, realmId, groupId, effectiveGroupSid, change.MemberKey, change.MemberType, change.Operation, now, ct).ConfigureAwait(false);
+realmId, groupId, effectiveGroupSid, change.MemberKey, change.MemberType, change.Operation, now, ct).ConfigureAwait(false);
             }
         }
 
         if (updatedGroup is not null)
         {
-            await _repository.UpdateGroupAsync(tenantId, realmId, updatedGroup, ct).ConfigureAwait(false);
+            await _repository.UpdateGroupAsync(realmId, updatedGroup, ct).ConfigureAwait(false);
         }
 
         var invalidateAllRoles = updatedGroup is not null && !string.Equals(existing.ObjectSid, updatedGroup.ObjectSid, StringComparison.OrdinalIgnoreCase);
@@ -725,18 +713,18 @@ public sealed partial class ScimService : IScimService
             if (explicitType == ScimMemberTypes.Group)
             {
                 invalidateAllRoles = true;
-                await _repository.RemoveGroupNestingEdgeAsync(tenantId, realmId, groupId, toRemove, ct).ConfigureAwait(false);
+                await _repository.RemoveGroupNestingEdgeAsync(realmId, groupId, toRemove, ct).ConfigureAwait(false);
             }
             else if (explicitType == ScimMemberTypes.User)
             {
-                await _repository.RemoveGroupMemberAsync(tenantId, realmId, groupId, toRemove, ct).ConfigureAwait(false);
+                await _repository.RemoveGroupMemberAsync(realmId, groupId, toRemove, ct).ConfigureAwait(false);
                 _roleCache?.Invalidate(realmId, toRemove);
             }
             else
             {
                 invalidateAllRoles = true;
-                await _repository.RemoveGroupMemberAsync(tenantId, realmId, groupId, toRemove, ct).ConfigureAwait(false);
-                await _repository.RemoveGroupNestingEdgeAsync(tenantId, realmId, groupId, toRemove, ct).ConfigureAwait(false);
+                await _repository.RemoveGroupMemberAsync(realmId, groupId, toRemove, ct).ConfigureAwait(false);
+                await _repository.RemoveGroupNestingEdgeAsync(realmId, groupId, toRemove, ct).ConfigureAwait(false);
                 _roleCache?.Invalidate(realmId, toRemove);
             }
         }
@@ -746,11 +734,11 @@ public sealed partial class ScimService : IScimService
             if (memberType == ScimMemberTypes.Group)
             {
                 invalidateAllRoles = true;
-                await _repository.AddGroupNestingEdgeAsync(tenantId, realmId, groupId, toAdd, ct).ConfigureAwait(false);
+                await _repository.AddGroupNestingEdgeAsync(realmId, groupId, toAdd, ct).ConfigureAwait(false);
             }
             else
             {
-                await _repository.AddGroupMemberAsync(tenantId, realmId, groupId, toAdd, ct).ConfigureAwait(false);
+                await _repository.AddGroupMemberAsync(realmId, groupId, toAdd, ct).ConfigureAwait(false);
                 _roleCache?.Invalidate(realmId, toAdd);
             }
         }
@@ -762,13 +750,12 @@ public sealed partial class ScimService : IScimService
 
         if (membersToRemove.Count > 0 || membersToAdd.Count > 0)
         {
-            await _repository.IncrementRealmDeprovisionEpochAsync(tenantId, realmId, ct).ConfigureAwait(false);
+            await _repository.IncrementRealmDeprovisionEpochAsync(realmId, ct).ConfigureAwait(false);
         }
 
         if (hasChange)
         {
             await CompleteGroupChangeNotificationsAsync(
-                tenantId,
                 realmId,
                 groupId,
                 patchAuditChanges.Count == 0 ? "update" : "membership_change",
@@ -777,13 +764,13 @@ public sealed partial class ScimService : IScimService
                 ct).ConfigureAwait(false);
         }
 
-        await RecordWriteContactAsync(tenantId, realmId, now, ct).ConfigureAwait(false);
-        return await GetGroupInternalAsync(tenantId, realmId, groupId, ct).ConfigureAwait(false);
+        await RecordWriteContactAsync(realmId, now, ct).ConfigureAwait(false);
+        return await GetGroupInternalAsync(realmId, groupId, ct).ConfigureAwait(false);
     }
 
-    public async Task<bool> DeleteGroupAsync(TenantId tenantId, string realmId, string groupId, CancellationToken ct = default)
+    public async Task<bool> DeleteGroupAsync(string realmId, string groupId, CancellationToken ct = default)
     {
-        var existing = await _repository.GetGroupAsync(tenantId, realmId, groupId, ct).ConfigureAwait(false);
+        var existing = await _repository.GetGroupAsync(realmId, groupId, ct).ConfigureAwait(false);
         if (existing == null)
         {
             return false;
@@ -791,10 +778,9 @@ public sealed partial class ScimService : IScimService
 
         var now = _timeProvider.GetUtcNow();
         var privilegedDeleteClassification = await PreparePrivilegedGroupAuditAsync(
-            tenantId, realmId, groupId, existing.ObjectSid, null, [], "delete", now, ct).ConfigureAwait(false);
+realmId, groupId, existing.ObjectSid, null, [], "delete", now, ct).ConfigureAwait(false);
 
         await RecordRequiredScimAuditAsync(
-            tenantId,
             realmId,
             AuditEventTypes.ScimGroupDeleted,
             "IDENTITY_GROUPS",
@@ -802,31 +788,31 @@ public sealed partial class ScimService : IScimService
             new { realm_id = realmId, group_id = groupId, group_sid = existing.ObjectSid },
             ct).ConfigureAwait(false);
 
-        var formerMembers = await _repository.DeleteGroupAsync(tenantId, realmId, groupId, ct).ConfigureAwait(false);
+        var formerMembers = await _repository.DeleteGroupAsync(realmId, groupId, ct).ConfigureAwait(false);
         foreach (var memberKey in formerMembers)
         {
             _roleCache?.Invalidate(realmId, memberKey);
         }
         _roleCache?.InvalidateAll();
 
-        await _repository.IncrementRealmDeprovisionEpochAsync(tenantId, realmId, ct).ConfigureAwait(false);
-        await CompleteGroupChangeNotificationsAsync(tenantId, realmId, groupId, "delete", privilegedDeleteClassification, now, ct).ConfigureAwait(false);
-        await RecordWriteContactAsync(tenantId, realmId, now, ct).ConfigureAwait(false);
+        await _repository.IncrementRealmDeprovisionEpochAsync(realmId, ct).ConfigureAwait(false);
+        await CompleteGroupChangeNotificationsAsync(realmId, groupId, "delete", privilegedDeleteClassification, now, ct).ConfigureAwait(false);
+        await RecordWriteContactAsync(realmId, now, ct).ConfigureAwait(false);
         return true;
     }
 
-    public async Task<ScimListResponse<ScimGroup>> ListGroupsAsync(TenantId tenantId, string realmId, int startIndex = 1, int count = 100, string? filter = null, CancellationToken ct = default)
+    public async Task<ScimListResponse<ScimGroup>> ListGroupsAsync(string realmId, int startIndex = 1, int count = 100, string? filter = null, CancellationToken ct = default)
     {
-        var groups = await _repository.ListGroupsAsync(tenantId, realmId, startIndex, count, filter, ct).ConfigureAwait(false);
-        await RecordReadContactAsync(tenantId, realmId, ct).ConfigureAwait(false);
+        var groups = await _repository.ListGroupsAsync(realmId, startIndex, count, filter, ct).ConfigureAwait(false);
+        await RecordReadContactAsync(realmId, ct).ConfigureAwait(false);
         return new ScimListResponse<ScimGroup>(groups.Count, startIndex, count, groups, [ScimSchemaUris.ListResponse]);
     }
 
-    public async Task EnsureJitUserProvisionedAsync(TenantId tenantId, string realmId, ResolvedIdentity identity, CancellationToken ct = default)
+    public async Task EnsureJitUserProvisionedAsync(string realmId, ResolvedIdentity identity, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(identity);
 
-        var existing = await _repository.GetUserAsync(tenantId, realmId, identity.UserKey, ct).ConfigureAwait(false);
+        var existing = await _repository.GetUserAsync(realmId, identity.UserKey, ct).ConfigureAwait(false);
         if (existing == null)
         {
             var now = _timeProvider.GetUtcNow();
@@ -842,12 +828,11 @@ public sealed partial class ScimService : IScimService
                 UpdatedAt: now
             );
 
-            await _repository.UpsertUserAsync(jitUser, tenantId, realmId, ct).ConfigureAwait(false);
+            await _repository.UpsertUserAsync(jitUser, realmId, ct).ConfigureAwait(false);
         }
     }
 
     private Task RecordMembershipChangeAuditAsync(
-        TenantId tenantId,
         string realmId,
         string groupId,
         string? groupSid,
@@ -857,7 +842,6 @@ public sealed partial class ScimService : IScimService
         DateTimeOffset occurredAt,
         CancellationToken ct) =>
         RecordRequiredScimAuditAsync(
-            tenantId,
             realmId,
             AuditEventTypes.ScimGroupMembershipChanged,
             "IDENTITY_GROUP_MEMBERS",
@@ -874,7 +858,6 @@ public sealed partial class ScimService : IScimService
             ct);
 
     private Task RecordRequiredScimAuditAsync(
-        TenantId tenantId,
         string realmId,
         string eventType,
         string targetTable,
@@ -890,7 +873,6 @@ public sealed partial class ScimService : IScimService
         return _auditWriter.RecordRequiredAsync(
             new AuditLogEntry
             {
-                TenantId = tenantId,
                 OccurredAt = occurredAt,
                 EventType = eventType,
                 ActorSid = new Sid($"scim-client:{realmId}"),

@@ -25,8 +25,6 @@ public static partial class GovernanceEndpoints
         {
             return ApiProblems.Forbidden(httpContext: context);
         }
-
-        var callerTenant = EndpointSecurity.GetRequestTenant(context);
         var isClusterAdmin = EndpointSecurity.IsCanonicalClusterAdmin(context.User);
 
         string? domain = context.Request.Query.TryGetValue("domain", out var dVal) && !string.IsNullOrWhiteSpace(dVal)
@@ -38,7 +36,7 @@ public static partial class GovernanceEndpoints
             : null;
 
         // Reject before the body is read; IngestAsync re-checks the same authorization.
-        if (!ingestionUseCase.IsAuthorized(context.User, callerTenant, isClusterAdmin, domain))
+        if (!ingestionUseCase.IsAuthorized(context.User, isClusterAdmin, domain))
         {
             return ApiProblems.Forbidden(httpContext: context);
         }
@@ -55,7 +53,7 @@ public static partial class GovernanceEndpoints
         }
 
         var outcome = await ingestionUseCase.IngestAsync(
-            context.User, callerTenant, isClusterAdmin, domain, baseUrl, json, context.TraceIdentifier, context.RequestAborted);
+            context.User, isClusterAdmin, domain, baseUrl, json, context.TraceIdentifier, context.RequestAborted);
         return outcome.Kind switch
         {
             OpenApiIngestionOutcomeKind.Forbidden => ApiProblems.Forbidden(httpContext: context),

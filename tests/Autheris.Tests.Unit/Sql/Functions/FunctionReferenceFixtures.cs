@@ -18,9 +18,8 @@ using TrinoSqlEngine;
 /// <summary>Catalog, consent and options fakes shared by the SHOW FUNCTIONS tests.</summary>
 internal static class FunctionReferenceFixtures
 {
-    public static readonly TenantId Tenant = Wp0.TenantA;
 
-    public static ClaimsPrincipal User(string sid = "S-1-5-21-USER") => Wp0.User(sid, Tenant.Value);
+    public static ClaimsPrincipal User(string sid = "S-1-5-21-USER") => Wp0.User(sid);
 
     public static TableMetadata SqlTable(string source, string name, string sourceType = "PostgreSql") => new()
     {
@@ -68,7 +67,7 @@ internal static class FunctionReferenceFixtures
     {
         var all = catalog.ToArray();
         var repo = Wp0.Tables(all);
-        var consents = Wp0.Consents([.. consented.Select(t => Wp0.Allow(t.Identifier, "S-1-5-21-USER", Tenant, [.. t.Columns.Select(c => c.ColumnName)]))]);
+        var consents = Wp0.Consents([.. consented.Select(t => Wp0.Allow(t.Identifier, "S-1-5-21-USER", [.. t.Columns.Select(c => c.ColumnName)]))]);
         var visibility = TrinoMetadataVisibilityFakes.AllowAll(discovered ?? all);
         var monitor = new MutableMonitor(options ?? Options());
         var service = new WebSqlFunctionReferenceService(repo, visibility.Discovery, visibility.DecisionPoint, monitor, consents, new AllAvailable());

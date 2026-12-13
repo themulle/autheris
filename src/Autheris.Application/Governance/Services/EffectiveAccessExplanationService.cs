@@ -43,8 +43,6 @@ public sealed class EffectiveAccessExplanationService(
     /// <summary>Upper bound of <see cref="EffectiveTableAccessDto.ConsentDescriptions"/> (decision 9).</summary>
     internal const int MaxDescriptions = 10;
 
-    private TenantId? CatalogOwner => TenantResolver.EffectiveDefaultOf(gatewayOptions?.Value.Tenancy);
-
     /// <summary>Answer for tables that do not exist or that the caller may not discover (identical on purpose).</summary>
     internal const string TableNotFoundMessage = "Table not found in catalog.";
 
@@ -77,9 +75,8 @@ public sealed class EffectiveAccessExplanationService(
         }
 
         var metadata = await metadataRepository.GetTableMetadataAsync(table, ct).ConfigureAwait(false);
-        var tenantId = principal.GetTenantId();
         var roles = principal.GetUserRoles();
-        var isAdmin = IsGovernanceAdmin(principal, tenantId);
+        var isAdmin = IsGovernanceAdmin(principal);
 
         if (metadata == null)
         {
@@ -87,7 +84,7 @@ public sealed class EffectiveAccessExplanationService(
             if (catalogVisibility is not null)
             {
                 await catalogVisibility.FindVisibleAsync(
-                    new CatalogCaller(principal, tenantId, CatalogChannel.Mcp),
+                    new CatalogCaller(principal, CatalogChannel.Mcp),
                     table,
                     ct).ConfigureAwait(false);
             }
@@ -96,10 +93,8 @@ public sealed class EffectiveAccessExplanationService(
                 await CatalogVisibility.VisibleTablesAsync(
                     Array.Empty<TableMetadata>(),
                     principal,
-                    tenantId,
                     consentRepository,
                     contract: null,
-                    CatalogOwner,
                     gatewayOptions?.Value.Catalog.SharedTables,
                     ct).ConfigureAwait(false);
             }
@@ -121,22 +116,22 @@ public sealed class EffectiveAccessExplanationService(
         List<Consent> activeConsents;
         if (decisionPoint is not null)
         {
-            var subject = SecurityPrincipalContext.FromPrincipal(principal, tenantId, timeProvider: clock);
+            var subject = SecurityPrincipalContext.FromPrincipal(principal, timeProvider: clock);
             decision = await decisionPoint.DecideAsync(
                 new AccessRequest(subject, metadata, AccessOperation.Read, AccessTransport.Mcp),
                 ct).ConfigureAwait(false);
             if (!decision.IsAllowed)
             {
-                return await DeniedExplanationAsync(principal, tenantId, metadata, table, decision, ct).ConfigureAwait(false);
+                return await DeniedExplanationAsync(principal, metadata, table, decision, ct).ConfigureAwait(false);
             }
 
-            activeConsents = await LoadActiveConsentsWithPatternsAsync(subjects, table, now, tenantId, ct).ConfigureAwait(false);
+            activeConsents = await LoadActiveConsentsWithPatternsAsync(subjects, table, now, ct).ConfigureAwait(false);
         }
         else
         {
             // Claims overload, as the data path: it also reads a plain 'scope' claim (issue #127).
             var callerScopes = TokenAccessScope.GetScopeSet(principal.Claims);
-            activeConsents = (await consentRepository.GetActiveConsentsForSubjectsAsync(subjects, table, now, tenantId, ct).ConfigureAwait(false))
+            activeConsents = (await consentRepository.GetActiveConsentsForSubjectsAsync(subjects, table, now, ct).ConfigureAwait(false))
                 .Where(c => c.TenantId == tenantId)
                 .ToList();
             decision = (activeConsents.Any(static c => c.IsPatternGrant) || metadata.Table.ObjectKind == DiscoveryObjectKind.MetricView)
@@ -161,7 +156,7 @@ public sealed class EffectiveAccessExplanationService(
                     callerScopes);
             if (!decision.IsAllowed)
             {
-                return await DeniedExplanationAsync(principal, tenantId, metadata, table, decision, ct).ConfigureAwait(false);
+                return await DeniedExplanationAsync(principal, metadata, table, decision, ct).ConfigureAwait(false);
             }
         }
 
@@ -233,7 +228,7 @@ public sealed class EffectiveAccessExplanationService(
         var descriptions = describing.OfType<string>().Distinct(StringComparer.Ordinal).Take(MaxDescriptions).ToList();
         var description = descriptions.FirstOrDefault();
 
-        var decisionTrace = await BuildDecisionTraceAsync(principal, tenantId, metadata, decision, clock, ct).ConfigureAwait(false);
+        var decisionTrace = await BuildDecisionTraceAsync(principal, metadata, decision, clock, ct).ConfigureAwait(false);
 
         return new EffectiveTableAccessDto(
             table.ToString(),
@@ -259,7 +254,6 @@ public sealed class EffectiveAccessExplanationService(
     /// </summary>
     private async Task<IReadOnlyList<DecisionTraceEntry>> BuildDecisionTraceAsync(
         ClaimsPrincipal principal,
-        TenantId tenantId,
         TableMetadata metadata,
         TableAccessDecision decision,
         TimeProvider clock,
@@ -272,7 +266,7 @@ public sealed class EffectiveAccessExplanationService(
 
         try
         {
-            var caller = SecurityPrincipalContext.FromPrincipal(principal, tenantId, timeProvider: clock);
+            var caller = SecurityPrincipalContext.FromPrincipal(principal, timeProvider: clock);
             var audience = audienceResolver is null
                 ? DecisionTraceAudience.Self
                 : await audienceResolver.ResolveAsync(caller, metadata.Identifier, DecisionTraceAudiences.RestrictedScopeHeld(caller, decision), ct).ConfigureAwait(false);
@@ -313,7 +307,6 @@ public sealed class EffectiveAccessExplanationService(
 
     private async Task<EffectiveTableAccessDto> DeniedExplanationAsync(
         ClaimsPrincipal principal,
-        TenantId tenantId,
         TableMetadata metadata,
         TableIdentifier table,
         TableAccessDecision decision,
@@ -325,7 +318,7 @@ public sealed class EffectiveAccessExplanationService(
         if (catalogVisibility is not null)
         {
             if (await catalogVisibility.FindVisibleAsync(
-                new CatalogCaller(principal, tenantId, CatalogChannel.Mcp),
+                new CatalogCaller(principal, CatalogChannel.Mcp),
                 table,
                 ct).ConfigureAwait(false) is not { } visibleRow)
             {
@@ -337,7 +330,7 @@ public sealed class EffectiveAccessExplanationService(
         else
         {
             var visible = await CatalogVisibility.VisibleTablesAsync(
-                [metadata], principal, tenantId, consentRepository, contract: null, CatalogOwner, gatewayOptions?.Value.Catalog.SharedTables, ct).ConfigureAwait(false);
+                [metadata], principal, consentRepository, contract: null, gatewayOptions?.Value.Catalog.SharedTables, ct).ConfigureAwait(false);
             if (visible.Count == 0)
             {
                 return NotFound(table);
@@ -362,11 +355,10 @@ public sealed class EffectiveAccessExplanationService(
         IReadOnlyList<Sid> subjects,
         TableIdentifier table,
         DateTimeOffset now,
-        TenantId tenantId,
         CancellationToken ct)
     {
-        var direct = await consentRepository.GetActiveConsentsForSubjectsAsync(subjects, table, now, tenantId, ct).ConfigureAwait(false);
-        var patterns = await consentRepository.GetActivePatternConsentsForSubjectsAsync(subjects, tenantId, now, ct).ConfigureAwait(false);
+        var direct = await consentRepository.GetActiveConsentsForSubjectsAsync(subjects, table, now, ct).ConfigureAwait(false);
+        var patterns = await consentRepository.GetActivePatternConsentsForSubjectsAsync(subjects, now, ct).ConfigureAwait(false);
         var merged = new List<Consent>(direct.Count + patterns.Count);
         var seenIds = new HashSet<Guid>();
         foreach (var c in direct.Concat(patterns))
@@ -380,8 +372,8 @@ public sealed class EffectiveAccessExplanationService(
         return merged;
     }
 
-    private static bool IsGovernanceAdmin(ClaimsPrincipal principal, TenantId tenantId) =>
-        Autheris.Application.Security.GatewayRoleEvaluator.HasTenantBoundRole(principal, nameof(GatewayRole.GovernanceAdmin), tenantId.Value) ||
+    private static bool IsGovernanceAdmin(ClaimsPrincipal principal) =>
+        Autheris.Application.Security.GatewayRoleEvaluator.HasTenantBoundRole(principal, nameof(GatewayRole.GovernanceAdmin)) ||
         ClusterAdminPolicy.IsCanonicalClusterAdmin(principal);
 
     /// <summary>Data owner or active delegate of the table (fail-closed: errors mean no).</summary>

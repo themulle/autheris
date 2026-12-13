@@ -42,7 +42,6 @@ namespace Autheris.Tests.Unit.Policy;
 /// </summary>
 public sealed class TypedPolicySourcesWiringTests
 {
-    private static readonly TenantId Tenant = new("tenant_a");
     private static readonly Sid UserSid = new("S-1-5-21-USER");
     private static readonly TableIdentifier Orders = new("sales", "main", "orders");
 
@@ -60,7 +59,6 @@ public sealed class TypedPolicySourcesWiringTests
     private static Consent EuConsent() => new()
     {
         TableIdentifier = Orders,
-        TenantId = Tenant,
         GranteeType = GranteeType.User,
         GranteeSid = UserSid,
         Effect = ConsentEffect.Allow,
@@ -72,7 +70,7 @@ public sealed class TypedPolicySourcesWiringTests
     private static IConsentRepository Consents()
     {
         var repo = Substitute.For<IConsentRepository>();
-        repo.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        repo.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>([EuConsent()]));
         return repo;
     }
@@ -98,11 +96,9 @@ public sealed class TypedPolicySourcesWiringTests
         var context = new SecurityPrincipalContext
         {
             UserSid = UserSid,
-            TenantId = Tenant,
             GroupSids = new HashSet<Sid>(),
             GroupResolutionStatus = Autheris.Domain.Identity.GroupResolutionStatus.Complete,
             TenantRoles = new HashSet<string>(),
-            ClusterRoles = new HashSet<string>(),
             AuthenticationScheme = "Bearer"
         };
 
@@ -116,7 +112,7 @@ public sealed class TypedPolicySourcesWiringTests
             Autheris.Application.Policy.Services.NullConsentCacheService.Instance, typedPolicies: Sources());
         var resolver = new DefaultCrossDomainAccessResolver(pdp);
 
-        AssertTyped(await resolver.ResolveAccessAsync(User(), Orders, Meta(), Tenant));
+        AssertTyped(await resolver.ResolveAccessAsync(User(), Orders, Meta()));
     }
 
     [Fact]
@@ -129,7 +125,7 @@ public sealed class TypedPolicySourcesWiringTests
             Substitute.For<IAuditLogRepository>(), tables, Consents(), new ConsentResolutionService(), Substitute.For<IColumnMaskingProvider>(),
             typedPolicies: Sources());
 
-        var result = await service.EvaluateTableAsync("sales", "main.orders", User(), UserSid, Tenant, consentBypassed: false, allowRowFilter: true, CancellationToken.None);
+        var result = await service.EvaluateTableAsync("sales", "main.orders", User(), UserSid, consentBypassed: false, allowRowFilter: true, CancellationToken.None);
 
         result.ShouldNotBeNull();
         AssertTyped(result.Value.Decision);
@@ -187,7 +183,6 @@ public sealed class TypedPolicySourcesWiringTests
         {
             ProfileId = "prof-strict-sites",
             Name = "Strict",
-            TenantId = Tenant,
             MaskingMode = MaskingPolicyMode.Strict,
             TargetTables = ["main.orders"],
             Assignments = TestAssign.Users(UserSid.Value),
@@ -205,11 +200,9 @@ public sealed class TypedPolicySourcesWiringTests
         var context = new SecurityPrincipalContext
         {
             UserSid = UserSid,
-            TenantId = Tenant,
             GroupSids = new HashSet<Sid>(),
             GroupResolutionStatus = Autheris.Domain.Identity.GroupResolutionStatus.Complete,
             TenantRoles = new HashSet<string>(),
-            ClusterRoles = new HashSet<string>(),
             AuthenticationScheme = "Bearer"
         };
         var meta = MetaWithSensitiveColumn();
@@ -230,19 +223,19 @@ public sealed class TypedPolicySourcesWiringTests
         var resolver = new DefaultCrossDomainAccessResolver(pdp);
         var meta = MetaWithSensitiveColumn();
 
-        var decision = await resolver.ResolveAccessAsync(User(), Orders, meta, Tenant);
+        var decision = await resolver.ResolveAccessAsync(User(), Orders, meta);
 
         decision.IsAllowed.ShouldBeTrue();
         decision.GetEffectiveColumnAccess("ssn", meta).ShouldBe(ColumnAccessLevel.Deny);
     }
 
     private static Task<TableAccessDecision> Decide(TableAccessPolicy policy) =>
-        policy.DecideAsync(new TableAccessQuery(UserSid, Tenant, new HashSet<Sid>(), new HashSet<string>(), Meta()), CancellationToken.None);
+        policy.DecideAsync(new TableAccessQuery(UserSid, new HashSet<Sid>(), new HashSet<string>(), Meta()), CancellationToken.None);
 
     private static async Task<TableAccessDecision> Decide(Autheris.Application.Policy.Pdp.IAccessDecisionPoint pdp)
     {
         var meta = Meta();
-        var secContext = SecurityPrincipalContext.FromPrincipal(User(), Tenant);
+        var secContext = SecurityPrincipalContext.FromPrincipal(User());
         var req = new Autheris.Application.Policy.Pdp.AccessRequest(secContext, meta, Autheris.Application.Policy.Pdp.AccessOperation.Read, Autheris.Application.Policy.Pdp.AccessTransport.WebSql);
         return await pdp.DecideAsync(req, CancellationToken.None);
     }

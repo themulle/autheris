@@ -15,7 +15,6 @@ public sealed partial class ClassificationAccessResolver
     /// </summary>
     private async Task<IReadOnlyDictionary<string, IReadOnlyList<T>>> LoadPerTableAsync<T>(
         TableMetadata metadata,
-        string tenantId,
         ColumnPolicyRowPrefetch? prefetch,
         Func<ColumnPolicyRowPrefetch, string, IReadOnlyList<T>> fromPrefetch,
         Func<IReadOnlyCollection<string>, CancellationToken, Task<IReadOnlyDictionary<string, IReadOnlyList<T>>>> read,
@@ -27,7 +26,7 @@ public sealed partial class ClassificationAccessResolver
             return new Dictionary<string, IReadOnlyList<T>>(StringComparer.OrdinalIgnoreCase);
         }
 
-        if (prefetch is not null && prefetch.Covers(tenantId, ids, _timeProvider.GetUtcNow()))
+        if (prefetch is not null && prefetch.Covers(ids, _timeProvider.GetUtcNow()))
         {
             var fromBatch = new Dictionary<string, IReadOnlyList<T>>(StringComparer.OrdinalIgnoreCase);
             foreach (var id in ids)
@@ -65,11 +64,9 @@ public sealed partial class ClassificationAccessResolver
     /// </summary>
     public async ValueTask<ColumnPolicyRowPrefetch?> PrefetchColumnRowsAsync(
         IReadOnlyList<TableMetadata> tables,
-        string tenantId,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(tables);
-        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
         if (_repository is null)
         {
             return null;
@@ -90,9 +87,9 @@ public sealed partial class ClassificationAccessResolver
         }
 
         var readAt = _timeProvider.GetUtcNow();
-        var catalog = await LoadCatalogAsync(tenantId, ct).ConfigureAwait(false);
+        var catalog = await LoadCatalogAsync(ct).ConfigureAwait(false);
         var classifications = await _repository.GetColumnClassificationsBatchAsync(ids, tenantId, ct).ConfigureAwait(false);
         var overrides = await _repository.GetColumnMaskOverridesBatchAsync(ids, tenantId, ct).ConfigureAwait(false);
-        return new ColumnPolicyRowPrefetch(tenantId, readAt, ids, classifications, overrides, catalog);
+        return new ColumnPolicyRowPrefetch(readAt, ids, classifications, overrides, catalog);
     }
 }

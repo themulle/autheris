@@ -110,9 +110,8 @@ public static class GatewayRoleExtensions
     /// Strict parser for a tenant-scoped role value "tenant:Role": requires exactly one ':' with a non-empty tenant part and an exactly
     /// matching role name. Anything else (leading colon, multiple colons, empty parts) is rejected.
     /// </summary>
-    public static bool TryParseTenantScopedRole(string? raw, out string tenant, out GatewayRole role)
+    public static bool TryParseTenantScopedRole(string? raw, out GatewayRole role)
     {
-        tenant = string.Empty;
         role = default;
         if (string.IsNullOrWhiteSpace(raw))
         {
@@ -136,8 +135,6 @@ public static class GatewayRoleExtensions
         {
             return false;
         }
-
-        tenant = tenantPart;
         return true;
     }
 
@@ -145,9 +142,8 @@ public static class GatewayRoleExtensions
     /// Case-insensitive strict parser for either a global role ("GovernanceAdmin") or a single-colon
     /// tenant-scoped role ("tenant-a:GovernanceAdmin"). Rejects numeric strings, empty parts, and multiple colons.
     /// </summary>
-    public static bool TryParseGatewayRoleValue(string? raw, out string? tenant, out GatewayRole role)
+    public static bool TryParseGatewayRoleValue(string? raw, out GatewayRole role)
     {
-        tenant = null;
         role = default;
         if (string.IsNullOrWhiteSpace(raw))
         {
@@ -170,8 +166,6 @@ public static class GatewayRoleExtensions
             {
                 return false;
             }
-
-            tenant = tenantPart;
         }
         else
         {
@@ -186,8 +180,6 @@ public static class GatewayRoleExtensions
                 return true;
             }
         }
-
-        tenant = null;
         return false;
     }
 

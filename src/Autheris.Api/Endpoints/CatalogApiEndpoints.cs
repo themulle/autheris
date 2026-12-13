@@ -77,7 +77,7 @@ public static partial class CatalogApiEndpoints
             HttpContext httpContext,
             CancellationToken ct) =>
         {
-            var scope = CallerScopeResolver.Resolve(httpContext.User, TenantResolver.EffectiveDefaultOf(gatewayOptions.Value.Tenancy));
+            var scope = CallerScopeResolver.Resolve(httpContext.User);
             if (scope == CallerScope.None && httpContext.User.Identity?.IsAuthenticated == true)
             {
                 return CallerScopeResolver.HasInvalidTenantClaim(httpContext.User)
@@ -91,18 +91,14 @@ public static partial class CatalogApiEndpoints
             RequestContext context;
             if (scope == CallerScope.Global)
             {
-                TenantId globalTenant;
                 try
                 {
-                    globalTenant = EndpointSecurity.GetRequestTenant(httpContext);
                 }
                 catch (TenantUnresolvedException)
                 {
-                    globalTenant = TenantId.Platform;
                 }
 
                 context = new RequestContext(
-                    globalTenant,
                     httpContext.User.GetUserSid() ?? new Sid("anonymous"),
                     httpContext.User.GetUserRoles(),
                     httpContext.TraceIdentifier,
@@ -168,7 +164,7 @@ public static partial class CatalogApiEndpoints
             {
                 return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The datasource identifier is invalid.", httpContext);
             }
-            if (ResolveTenantRestriction(httpContext, out var restrictToTenant) is { } denied)
+            if (ResolveTenantRestriction(httpContext) is { } denied)
             {
                 return denied;
             }
@@ -176,7 +172,7 @@ public static partial class CatalogApiEndpoints
             try
             {
                 var effectiveRequest = request ?? new DatasourceTestRequest();
-                var result = await testingService.TestDatasourceAsync(id, effectiveRequest, httpContext.User, restrictToTenant, ct);
+                var result = await testingService.TestDatasourceAsync(id, effectiveRequest, httpContext.User, ct);
                 return Results.Ok(result);
             }
             catch (System.Collections.Generic.KeyNotFoundException)
@@ -357,12 +353,10 @@ public static partial class CatalogApiEndpoints
     private static IResult DatasetKeysNotFound() => ApiProblems.Indistinguishable(StatusCodes.Status404NotFound, ApiErrorCodes.ResourceNotFound, "The dataset was not found.");
 
     /// <summary>Resolves the tenant a governance admin is confined to (null for global scope); returns a denial result when the tenant cannot be resolved.</summary>
-    private static IResult? ResolveTenantRestriction(HttpContext httpContext, out TenantId? restrictToTenant)
+    private static IResult? ResolveTenantRestriction(HttpContext httpContext)
     {
-        restrictToTenant = null;
         var gatewayOptions = (httpContext.RequestServices?.GetService(typeof(IOptions<GatewayOptions>)) as IOptions<GatewayOptions>)?.Value ?? new GatewayOptions();
-        var defaultTenant = TenantResolver.EffectiveDefaultOf(gatewayOptions.Tenancy);
-        var scope = CallerScopeResolver.Resolve(httpContext.User, defaultTenant);
+        var scope = CallerScopeResolver.Resolve(httpContext.User);
 
         if (scope == CallerScope.None && httpContext.User.Identity?.IsAuthenticated == true &&
             CallerScopeResolver.HoldsGovernanceAdminRole(httpContext.User))
@@ -374,10 +368,6 @@ public static partial class CatalogApiEndpoints
                     "The principal has no resolvable tenant: carry a tenant claim or configure Gateway:Tenancy:DefaultTenantId.",
                     httpContext);
         }
-
-        restrictToTenant = scope == CallerScope.Tenant
-            ? CallerScopeResolver.ResolutionOf(httpContext.User, defaultTenant).Tenant
-            : null;
 
         return null;
     }
@@ -565,9 +555,8 @@ public static partial class CatalogApiEndpoints
 
     private static RequestContext CreateRequestContext(HttpContext httpContext, string? language = null)
     {
-        var tenant = EndpointSecurity.GetRequestTenant(httpContext);
         var sid = httpContext.User.GetUserSid() ?? new Sid("anonymous");
         var roles = httpContext.User.GetUserRoles();
-        return new RequestContext(tenant, sid, roles, httpContext.TraceIdentifier, httpContext.User, Language: language);
+        return new RequestContext(sid, roles, httpContext.TraceIdentifier, httpContext.User, Language: language);
     }
 }

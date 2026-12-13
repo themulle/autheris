@@ -92,7 +92,6 @@ public sealed record ReferencedTableContainer(string Table, string Container);
 public sealed record VirtualFilter
 {
     public Guid Id { get; init; } = Guid.NewGuid();
-    public TenantId TenantId { get; init; }
     public string Name { get; init; } = string.Empty;
 
     /// <summary>Data source (catalog domain) of every table of the definition.</summary>
@@ -471,7 +470,6 @@ public sealed record FilterBinding
 public sealed record VirtualFilterAccessProfile
 {
     public Guid Id { get; init; } = Guid.NewGuid();
-    public TenantId TenantId { get; init; }
     public string Name { get; init; } = string.Empty;
     public GranteeType GranteeType { get; init; } = GranteeType.User;
     public Sid? GranteeSid { get; init; }

@@ -33,9 +33,9 @@ public sealed class InMemoryClassificationProposalStore : IClassificationProposa
         return Task.CompletedTask;
     }
 
-    public Task<TableClassificationProposal?> GetProposalByIdAsync(Guid proposalId, TenantId tenantId, CancellationToken ct = default)
+    public Task<TableClassificationProposal?> GetProposalByIdAsync(Guid proposalId, CancellationToken ct = default)
     {
-        if (_proposals.TryGetValue(proposalId, out var proposal) && MatchesTenant(proposal, tenantId))
+        if (_proposals.TryGetValue(proposalId, out var proposal) && MatchesTenant(proposal))
         {
             return Task.FromResult<TableClassificationProposal?>(proposal);
         }
@@ -44,7 +44,6 @@ public sealed class InMemoryClassificationProposalStore : IClassificationProposa
     }
 
     public Task<IReadOnlyList<TableClassificationProposal>> GetPendingProposalsAsync(
-        TenantId tenantId,
         string? reviewerRole = null,
         Sid? ownerSid = null,
         CancellationToken ct = default)
@@ -55,7 +54,7 @@ public sealed class InMemoryClassificationProposalStore : IClassificationProposa
         }
 
         IEnumerable<TableClassificationProposal> query = _proposals.Values
-            .Where(p => MatchesTenant(p, tenantId));
+            .Where(p => MatchesTenant(p));
 
         // Single approval (Amendment 2): either decider (owner or Data Governance) sees every open proposal; a legacy proposal waiting
         // for the retired second stage is open as well.
@@ -75,7 +74,7 @@ public sealed class InMemoryClassificationProposalStore : IClassificationProposa
         return Task.FromResult(results);
     }
 
-    public Task<TableClassificationProposal?> GetProposalByTableAsync(TableIdentifier table, TenantId tenantId, CancellationToken ct = default)
+    public Task<TableClassificationProposal?> GetProposalByTableAsync(TableIdentifier table, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(tenantId.Value))
         {
@@ -83,14 +82,14 @@ public sealed class InMemoryClassificationProposalStore : IClassificationProposa
         }
 
         var proposal = _proposals.Values
-            .Where(p => MatchesTenant(p, tenantId) && p.TableIdentifier.Equals(table))
+            .Where(p => MatchesTenant(p) && p.TableIdentifier.Equals(table))
             .OrderByDescending(p => p.CreatedAtUtc)
             .FirstOrDefault();
 
         return Task.FromResult(proposal);
     }
 
-    private static bool MatchesTenant(TableClassificationProposal proposal, TenantId tenantId) =>
+    private static bool MatchesTenant(TableClassificationProposal proposal) =>
         !string.IsNullOrWhiteSpace(tenantId.Value) &&
         proposal.TenantId is { } proposalTenant &&
         !string.IsNullOrWhiteSpace(proposalTenant.Value) &&

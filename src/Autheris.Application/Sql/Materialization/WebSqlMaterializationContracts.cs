@@ -81,7 +81,6 @@ public interface IWebSqlMaterializationService
     Task<WebSqlMaterializationCreated> MaterializeAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
-        TenantId tenantId,
         CancellationToken ct = default);
 
     /// <summary>
@@ -91,7 +90,6 @@ public interface IWebSqlMaterializationService
     Task<WebSqlMaterializationStatus> GetStatusAsync(
         string handle,
         ClaimsPrincipal user,
-        TenantId tenantId,
         CancellationToken ct = default);
 
     /// <summary>
@@ -102,7 +100,6 @@ public interface IWebSqlMaterializationService
         string rewrittenDuckDbSql,
         string handle,
         ClaimsPrincipal user,
-        TenantId tenantId,
         int? limit = null,
         CancellationToken ct = default);
 }

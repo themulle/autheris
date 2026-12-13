@@ -96,8 +96,8 @@ public sealed class SqlDataSourceResolverMappingTests
         }, "pgdata");
 
         // the mapping target is a connection key, not an enabled data source name
-        sut.TryResolveAllowedDataSource("pgdata", new TenantId("t"), out _).ShouldBeFalse();
-        sut.TryResolveAllowedDataSource("sales", new TenantId("t"), out var resolved).ShouldBeTrue();
+        sut.TryResolveAllowedDataSource("pgdata", out _).ShouldBeFalse();
+        sut.TryResolveAllowedDataSource("sales", out var resolved).ShouldBeTrue();
         resolved.ShouldBe("sales");   // the logical name stays the allowlist and catalog name
     }
 
@@ -107,9 +107,9 @@ public sealed class SqlDataSourceResolverMappingTests
     {
         var sut = Build(o => o.WebSql.DataSourceMappings["sales"] = "pgdata", "pgdata", "hidden");
 
-        var disabled = Should.Throw<WebSqlPolicyException>(() => sut.ResolveAllowedDataSource("hidden", new TenantId("t")));
-        var mappedButNotListed = Should.Throw<WebSqlPolicyException>(() => sut.ResolveAllowedDataSource("sales", new TenantId("t")));
-        var unknown = Should.Throw<WebSqlPolicyException>(() => sut.ResolveAllowedDataSource("never_heard_of_it", new TenantId("t")));
+        var disabled = Should.Throw<WebSqlPolicyException>(() => sut.ResolveAllowedDataSource("hidden"));
+        var mappedButNotListed = Should.Throw<WebSqlPolicyException>(() => sut.ResolveAllowedDataSource("sales"));
+        var unknown = Should.Throw<WebSqlPolicyException>(() => sut.ResolveAllowedDataSource("never_heard_of_it"));
 
         disabled.Message.ShouldBe(unknown.Message);
         mappedButNotListed.Message.ShouldBe(unknown.Message);
@@ -130,8 +130,8 @@ public sealed class SqlDataSourceResolverMappingTests
             o.WebSql.TenantDataSourceAllowlist["tenant_b"] = ["pgdata"];
         }, "pgdata");
 
-        sut.TryResolveAllowedDataSource("sales", new TenantId("tenant_a"), out _).ShouldBeTrue();
-        sut.TryResolveAllowedDataSource("sales", new TenantId("tenant_b"), out _).ShouldBeFalse();
+        sut.TryResolveAllowedDataSource("sales", out _).ShouldBeTrue();
+        sut.TryResolveAllowedDataSource("sales", out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -147,8 +147,7 @@ public sealed class SqlDataSourceResolverMappingTests
         using var enablement = new Autheris.Application.DataSources.HierarchicalDataSourceOptionsResolver(
             new DataSources.DataSourceTransportGateTests.FixedMonitor<Autheris.Domain.Options.DataSources.DataSourceConfigurationOptions>(new()), live);
         var sut = new SqlDataSourceResolver(Options.Create(gateway), liveEnablement: enablement);
-        var tenant = new TenantId("t1");
-        sut.TryResolveAllowedDataSource("sales", tenant, out var resolved).ShouldBeTrue();
+        sut.TryResolveAllowedDataSource("sales", out var resolved).ShouldBeTrue();
         resolved.ShouldBe("sales");
 
         live.Update(new GatewayOptions
@@ -158,12 +157,12 @@ public sealed class SqlDataSourceResolverMappingTests
         });
 
         // the configured options still list "sales" (an addition or removal needs a restart there), the live snapshot does not
-        sut.TryResolveAllowedDataSource("sales", tenant, out _).ShouldBeFalse();
-        var removed = Should.Throw<WebSqlPolicyException>(() => sut.ResolveAllowedDataSource("sales", tenant));
-        var unknown = Should.Throw<WebSqlPolicyException>(() => sut.ResolveAllowedDataSource("never_enabled", tenant));
+        sut.TryResolveAllowedDataSource("sales", out _).ShouldBeFalse();
+        var removed = Should.Throw<WebSqlPolicyException>(() => sut.ResolveAllowedDataSource("sales"));
+        var unknown = Should.Throw<WebSqlPolicyException>(() => sut.ResolveAllowedDataSource("never_enabled"));
         removed.Message.ShouldBe(unknown.Message);
         Should.Throw<WebSqlPolicyException>(() => sut.ResolveGloballyAllowedDataSource("sales")).Message.ShouldBe(unknown.Message);
-        sut.TryResolveAllowedDataSource(null, tenant, out var def).ShouldBeTrue();
+        sut.TryResolveAllowedDataSource(null, out var def).ShouldBeTrue();
         def.ShouldBe("default");
     }
 

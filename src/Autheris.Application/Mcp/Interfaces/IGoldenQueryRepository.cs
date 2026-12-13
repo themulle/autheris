@@ -51,12 +51,11 @@ public interface IGoldenQueryRepository
     /// content version so cached readers refresh. Other tenants, tables and sources are never touched.
     /// </summary>
     Task ReplaceForTableAsync(
-        TenantId tenant,
         string tableId,
         GoldenQuerySource source,
         IReadOnlyList<GoldenQueryStoreEntry> entries,
         CancellationToken ct = default);
 
     /// <summary>All entries of the tenant that belong to active datasets.</summary>
-    Task<IReadOnlyList<GoldenQueryStoreRecord>> GetForTenantAsync(TenantId tenant, CancellationToken ct = default);
+    Task<IReadOnlyList<GoldenQueryStoreRecord>> GetForTenantAsync(CancellationToken ct = default);
 }

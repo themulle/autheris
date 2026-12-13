@@ -24,7 +24,7 @@ public sealed class NoDbtHealthData : IDbtHealthCircuitBreaker
     public Task<IReadOnlyDictionary<TableIdentifier, DbtHealthState>> GetAllHealthStatesAsync(CancellationToken ct = default) =>
         Task.FromResult<IReadOnlyDictionary<TableIdentifier, DbtHealthState>>(FrozenDictionary<TableIdentifier, DbtHealthState>.Empty);
 
-    public Task<DbtRunResultsReport> RecordRunResultsAsync(Stream runResultsStream, TenantId tenant, CancellationToken ct = default) =>
+    public Task<DbtRunResultsReport> RecordRunResultsAsync(Stream runResultsStream, CancellationToken ct = default) =>
         Task.FromResult(new DbtRunResultsReport("unknown", TimeProvider.System.GetUtcNow(), TimeSpan.Zero, []));
 
     public Task ResetTableHealthAsync(TableIdentifier table, CancellationToken ct = default) => Task.CompletedTask;

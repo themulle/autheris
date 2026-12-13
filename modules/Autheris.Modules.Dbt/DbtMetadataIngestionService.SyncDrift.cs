@@ -250,13 +250,9 @@ public sealed partial class DbtMetadataIngestionService
         var now = _timeProvider.GetUtcNow();
         foreach (var entry in entries)
         {
-            var tenant = !string.IsNullOrWhiteSpace(entry.OwnerTenantId) && TenantId.TryParse(entry.OwnerTenantId, out var owner)
-                ? owner
-                : caller.Tenant;
             var table = DbtIdentifierSanitizer.ForLog(entry.Identifier.ToString());
             var audit = new AuditLogEntry
             {
-                TenantId = tenant.Value is null ? TenantId.Platform : tenant,
                 OccurredAt = now,
                 ActorSid = actor,
                 EventType = AuditEventTypes.DbtOrphanDeactivated,

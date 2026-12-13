@@ -80,7 +80,7 @@ public sealed class GatewayExecutionRequestValidationTests
             new Dictionary<string, ColumnAccessLevel>(StringComparer.OrdinalIgnoreCase) { ["secret_col"] = ColumnAccessLevel.Deny },
             hasUnconstrainedColumnAllow: true);
         var cache = Substitute.For<IConsentCacheService>();
-        cache.GetCachedDecisionAsync(Arg.Any<TenantId>(), Arg.Any<Sid>(), Arg.Any<TableIdentifier>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+        cache.GetCachedDecisionAsync(Arg.Any<Sid>(), Arg.Any<TableIdentifier>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(decision);
 
         return new GatewayExecutionService(
@@ -262,7 +262,7 @@ public sealed class GatewayExecutionRequestValidationTests
             new Dictionary<string, ColumnAccessLevel>(StringComparer.OrdinalIgnoreCase) { ["secret_col"] = ColumnAccessLevel.Deny },
             hasUnconstrainedColumnAllow: true);
         var cache = Substitute.For<IConsentCacheService>();
-        cache.GetCachedDecisionAsync(Arg.Any<TenantId>(), Arg.Any<Sid>(), Arg.Any<TableIdentifier>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+        cache.GetCachedDecisionAsync(Arg.Any<Sid>(), Arg.Any<TableIdentifier>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(decision);
 
         var audit = Substitute.For<IAuditLogRepository>();
@@ -304,7 +304,7 @@ public sealed class GatewayExecutionRequestValidationTests
             new Dictionary<string, ColumnAccessLevel>(StringComparer.OrdinalIgnoreCase) { ["secret_col"] = ColumnAccessLevel.Deny },
             hasUnconstrainedColumnAllow: true);
         var cache = Substitute.For<IConsentCacheService>();
-        cache.GetCachedDecisionAsync(Arg.Any<TenantId>(), Arg.Any<Sid>(), Arg.Any<TableIdentifier>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+        cache.GetCachedDecisionAsync(Arg.Any<Sid>(), Arg.Any<TableIdentifier>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(decision);
 
         var audit = Substitute.For<IAuditLogRepository>();

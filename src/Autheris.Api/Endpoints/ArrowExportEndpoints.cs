@@ -69,8 +69,6 @@ public static class ArrowExportEndpoints
             return ApiProblems.Problem(StatusCodes.Status401Unauthorized, ApiErrorCodes.Unauthorized, "Authentication required for Arrow export.", httpContext, "Unauthorized");
         }
 
-        var tenant = EndpointSecurity.GetRequestTenant(httpContext);
-
         // 2. Resolve Table or SQL from Query or Body
         string? table = httpContext.Request.Query["table"].ToString();
         string? sql = null;
@@ -176,7 +174,7 @@ public static class ArrowExportEndpoints
                 if (!clientSql)
                 {
                     // A table-only export is a gateway-built single-table read: outside the cost bucket by policy.
-                    var tableResult = await sqlExecutionService.ExecuteQueryBufferedAsync(queryRequest, httpContext.User, tenant, scopedCt).ConfigureAwait(false);
+                    var tableResult = await sqlExecutionService.ExecuteQueryBufferedAsync(queryRequest, httpContext.User, scopedCt).ConfigureAwait(false);
                     return await arrowService.ExportToBytesAsync(tableResult.Rows, scopedCt).ConfigureAwait(false);
                 }
 
@@ -190,7 +188,7 @@ public static class ArrowExportEndpoints
                 bool failed = true;
                 try
                 {
-                    var queryResult = await sqlExecutionService.ExecuteQueryBufferedAsync(queryRequest, httpContext.User, tenant, scopedCt).ConfigureAwait(false);
+                    var queryResult = await sqlExecutionService.ExecuteQueryBufferedAsync(queryRequest, httpContext.User, scopedCt).ConfigureAwait(false);
                     rows = queryResult.RowCount;
                     var bytes = await arrowService.ExportToBytesAsync(queryResult.Rows, scopedCt).ConfigureAwait(false);
                     failed = false;

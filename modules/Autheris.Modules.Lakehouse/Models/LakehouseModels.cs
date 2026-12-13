@@ -84,7 +84,6 @@ public sealed record LakehouseScanRequest(
     string TableName,
     IReadOnlyList<string> SelectedColumns,
     IReadOnlyDictionary<string, string> FilterPredicates,
-    string TenantId,
     int Limit = 1000
 );
 

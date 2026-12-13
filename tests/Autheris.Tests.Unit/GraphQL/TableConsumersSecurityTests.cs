@@ -27,7 +27,6 @@ public sealed class TableConsumersSecurityTests
 
     private static IHttpContextAccessor CreateAccessor(
         string userSid,
-        string tenantId,
         IEnumerable<string>? roles = null,
         IEnumerable<string>? groups = null)
     {
@@ -66,14 +65,13 @@ public sealed class TableConsumersSecurityTests
     public async Task TableConsumers_CallerWithoutConsent_ThrowsForbidden()
     {
         // GQL-6: Non-admin caller without consent must receive FORBIDDEN
-        var accessor = CreateAccessor("S-1-5-21-USER1", "tenant-1", roles: ["Analyst"]);
+        var accessor = CreateAccessor("S-1-5-21-USER1", roles: ["Analyst"]);
         var table = new TableIdentifier("sales", "dbo", "orders");
 
         _consentRepo.GetActiveConsentsForSubjectsAsync(
             Arg.Any<IEnumerable<Sid>>(),
             table,
             Arg.Any<DateTimeOffset>(),
-            new TenantId("tenant-1"),
             Arg.Any<CancellationToken>())
             .Returns(Array.Empty<Consent>());
 
@@ -96,14 +94,13 @@ public sealed class TableConsumersSecurityTests
     public async Task TableConsumers_CallerFromForeignTenantWithoutConsent_ThrowsForbidden()
     {
         // GQL-6: Cross-tenant isolation - caller in tenant-2 has no consent in tenant-2
-        var accessor = CreateAccessor("S-1-5-21-USER2", "tenant-2", roles: ["Analyst"]);
+        var accessor = CreateAccessor("S-1-5-21-USER2", roles: ["Analyst"]);
         var table = new TableIdentifier("sales", "dbo", "orders");
 
         _consentRepo.GetActiveConsentsForSubjectsAsync(
             Arg.Any<IEnumerable<Sid>>(),
             table,
             Arg.Any<DateTimeOffset>(),
-            new TenantId("tenant-2"),
             Arg.Any<CancellationToken>())
             .Returns(Array.Empty<Consent>());
 
@@ -125,13 +122,12 @@ public sealed class TableConsumersSecurityTests
     public async Task TableConsumers_CallerWithUnconditionalDeny_ThrowsForbidden()
     {
         // GQL-6: Unconditional DENY consent blocks access
-        var accessor = CreateAccessor("S-1-5-21-USER1", "tenant-1", roles: ["Analyst"]);
+        var accessor = CreateAccessor("S-1-5-21-USER1", roles: ["Analyst"]);
         var table = new TableIdentifier("sales", "dbo", "orders");
 
         var denyConsent = new Consent
         {
             Id = Guid.NewGuid(),
-            TenantId = new TenantId("tenant-1"),
             TableIdentifier = table,
             Effect = ConsentEffect.Deny,
             GranteeType = GranteeType.User,
@@ -144,7 +140,6 @@ public sealed class TableConsumersSecurityTests
             Arg.Any<IEnumerable<Sid>>(),
             table,
             Arg.Any<DateTimeOffset>(),
-            new TenantId("tenant-1"),
             Arg.Any<CancellationToken>())
             .Returns(new[] { denyConsent });
 
@@ -166,13 +161,12 @@ public sealed class TableConsumersSecurityTests
     public async Task TableConsumers_CallerWithActiveAllowConsent_Succeeds()
     {
         // GQL-6: Active Allow consent grants access to consumer analyses
-        var accessor = CreateAccessor("S-1-5-21-USER1", "tenant-1", roles: ["Analyst"]);
+        var accessor = CreateAccessor("S-1-5-21-USER1", roles: ["Analyst"]);
         var table = new TableIdentifier("sales", "dbo", "orders");
 
         var allowConsent = new Consent
         {
             Id = Guid.NewGuid(),
-            TenantId = new TenantId("tenant-1"),
             TableIdentifier = table,
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
@@ -185,7 +179,6 @@ public sealed class TableConsumersSecurityTests
             Arg.Any<IEnumerable<Sid>>(),
             table,
             Arg.Any<DateTimeOffset>(),
-            new TenantId("tenant-1"),
             Arg.Any<CancellationToken>())
             .Returns(new[] { allowConsent });
 
@@ -207,7 +200,7 @@ public sealed class TableConsumersSecurityTests
     public async Task TableConsumers_CallerIsDataOwner_SucceedsWithoutConsent()
     {
         // GQL-6: Data owner / approver has access even without active consent record
-        var accessor = CreateAccessor("S-1-5-21-OWNER", "tenant-1", roles: ["Analyst"]);
+        var accessor = CreateAccessor("S-1-5-21-OWNER", roles: ["Analyst"]);
         var table = new TableIdentifier("sales", "dbo", "orders");
 
         _ownershipRepo.IsAuthorizedApproverForTableAsync(table, new Sid("S-1-5-21-OWNER"), Arg.Any<CancellationToken>())
@@ -231,7 +224,7 @@ public sealed class TableConsumersSecurityTests
     public async Task TableConsumers_CallerIsGovernanceAdmin_BypassesConsentCheck()
     {
         // GQL-6: GovernanceAdmin has access without explicit consent
-        var accessor = CreateAccessor("S-1-5-21-ADMIN", "tenant-1", roles: ["GovernanceAdmin"]);
+        var accessor = CreateAccessor("S-1-5-21-ADMIN", roles: ["GovernanceAdmin"]);
         var table = new TableIdentifier("sales", "dbo", "orders");
 
         var expectedReport = new TableConsumersReport("sales.dbo.orders", "LOW", 0, 0, null, [], [], []);
@@ -246,14 +239,14 @@ public sealed class TableConsumersSecurityTests
             _ownershipRepo);
 
         report.ShouldBe(expectedReport);
-        await _consentRepo.DidNotReceiveWithAnyArgs().GetActiveConsentsForSubjectsAsync(default!, default!, default, default, default);
+        await _consentRepo.DidNotReceiveWithAnyArgs().GetActiveConsentsForSubjectsAsync(default!, default!, default, default);
     }
 
     [Fact]
     public async Task TableConsumers_CallerIsClusterAdmin_BypassesConsentAndTenantCheck()
     {
         // GQL-6: ClusterAdmin has cross-tenant access without explicit consent
-        var accessor = CreateAccessor("S-1-5-21-CLUSTER-ADMIN", "tenant-2", roles: ["ClusterAdmin"]);
+        var accessor = CreateAccessor("S-1-5-21-CLUSTER-ADMIN", roles: ["ClusterAdmin"]);
         var table = new TableIdentifier("sales", "dbo", "orders");
 
         var expectedReport = new TableConsumersReport("sales.dbo.orders", "LOW", 0, 0, null, [], [], []);
@@ -268,6 +261,6 @@ public sealed class TableConsumersSecurityTests
             _ownershipRepo);
 
         report.ShouldBe(expectedReport);
-        await _consentRepo.DidNotReceiveWithAnyArgs().GetActiveConsentsForSubjectsAsync(default!, default!, default, default, default);
+        await _consentRepo.DidNotReceiveWithAnyArgs().GetActiveConsentsForSubjectsAsync(default!, default!, default, default);
     }
 }

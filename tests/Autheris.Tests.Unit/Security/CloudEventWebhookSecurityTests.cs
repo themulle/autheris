@@ -37,7 +37,6 @@ public sealed class CloudEventWebhookSecurityTests
             EventId: "evt-12345",
             Table: new TableIdentifier("sales", "public", "orders"),
             Operation: CdcOperation.Insert,
-            TenantId: "tenant-acme",
             Before: null,
             After: new Dictionary<string, object?> { ["id"] = 42, ["amount"] = 199.99 },
             Timestamp: DateTimeOffset.Parse("2026-10-04T10:00:00Z")
@@ -66,7 +65,6 @@ public sealed class CloudEventWebhookSecurityTests
 
         var subTenantA = new CloudEventWebhookSubscription(
             Id: "sub-1",
-            TenantId: "tenant-A",
             TargetUrl: "https://api.partner.com/webhook",
             FilterTable: "orders",
             FilterOperations: [CdcOperation.Insert],
@@ -75,7 +73,6 @@ public sealed class CloudEventWebhookSecurityTests
 
         var subTenantB = new CloudEventWebhookSubscription(
             Id: "sub-2",
-            TenantId: "tenant-B",
             TargetUrl: "https://api.tenant-b.com/webhook",
             FilterTable: "orders",
             FilterOperations: [CdcOperation.Insert, CdcOperation.Update],
@@ -86,16 +83,16 @@ public sealed class CloudEventWebhookSecurityTests
         await store.RegisterSubscriptionAsync(subTenantB);
 
         // Act 1: Query for Tenant-A Insert on orders
-        var matchedA = await store.GetSubscriptionsAsync("tenant-A", "orders", CdcOperation.Insert);
+        var matchedA = await store.GetSubscriptionsAsync("orders", CdcOperation.Insert);
         matchedA.Count.ShouldBe(1);
         matchedA.ShouldContain(s => s.Id == "sub-1");
 
         // Act 2: Query for Tenant-A Update on orders (not subscribed)
-        var matchedAUpdate = await store.GetSubscriptionsAsync("tenant-A", "orders", CdcOperation.Update);
+        var matchedAUpdate = await store.GetSubscriptionsAsync("orders", CdcOperation.Update);
         matchedAUpdate.ShouldBeEmpty();
 
         // Act 3: Query for Tenant-B (must never return Tenant-A subscriptions)
-        var matchedB = await store.GetSubscriptionsAsync("tenant-B", "orders", CdcOperation.Insert);
+        var matchedB = await store.GetSubscriptionsAsync("orders", CdcOperation.Insert);
         matchedB.Count.ShouldBe(1);
         matchedB.ShouldContain(s => s.Id == "sub-2");
         matchedB.ShouldNotContain(s => s.TenantId == "tenant-A");
@@ -108,12 +105,10 @@ public sealed class CloudEventWebhookSecurityTests
         Type: "autheris.cdc.update",
         Time: DateTimeOffset.Parse("2026-10-04T12:00:00Z"),
         DataContentType: "application/json",
-        TenantId: "tenant-A",
         Data: new Dictionary<string, object?> { ["id"] = "C-1", ["name"] = "Alice" });
 
     private static CloudEventWebhookSubscription Subscription(string url, string secret = "super-secret-key-12345") => new(
         Id: "sub-valid",
-        TenantId: "tenant-A",
         TargetUrl: url,
         FilterTable: "customers",
         FilterOperations: [CdcOperation.Update],
@@ -210,8 +205,8 @@ public sealed class CloudEventWebhookSecurityTests
         var store = new InMemoryCloudEventSubscriptionStore();
         await store.RegisterSubscriptionAsync(Subscription("https://example.com/a"));
 
-        (await store.GetSubscriptionAsync("tenant-A", "sub-valid")).ShouldNotBeNull();
-        (await store.GetSubscriptionAsync("tenant-B", "sub-valid")).ShouldBeNull();
-        (await store.GetSubscriptionAsync("tenant-A", "unknown")).ShouldBeNull();
+        (await store.GetSubscriptionAsync("sub-valid")).ShouldNotBeNull();
+        (await store.GetSubscriptionAsync("sub-valid")).ShouldBeNull();
+        (await store.GetSubscriptionAsync("unknown")).ShouldBeNull();
     }
 }

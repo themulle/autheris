@@ -81,8 +81,8 @@ public sealed partial class DeclarativeConsentApplyService(
         ArgumentNullException.ThrowIfNull(caller);
         ArgumentNullException.ThrowIfNull(manifest);
 
-        AuthorizeCaller(caller, manifest, out _, out var tenantId);
-        await using var granteeLocks = await AcquireGranteeLocksAsync(dryRun ? [] : LockKeys(manifest, tenantId), ct).ConfigureAwait(false);
+        AuthorizeCaller(caller, manifest, out _);
+        await using var granteeLocks = await AcquireGranteeLocksAsync(dryRun ? [] : LockKeys(manifest), ct).ConfigureAwait(false);
 
         var build = await BuildAsync(caller, manifest, dryRun, callerContext, pruneMode, BuildMode.Direct, proposalId: null, ct).ConfigureAwait(false);
         if (!dryRun)
@@ -106,7 +106,7 @@ public sealed partial class DeclarativeConsentApplyService(
 
         // Side-effect free: nothing is written, no lock is taken, no audit entry is produced.
         var build = await BuildAsync(caller, manifest, dryRun: true, callerContext, pruneMode, BuildMode.Direct, proposalId: null, ct).ConfigureAwait(false);
-        return new DeclarativeManifestPlan(manifest, pruneMode, callerContext, build.TenantId, build.ActorSid, build.StateHash, build.Result, build.Diff);
+        return new DeclarativeManifestPlan(manifest, pruneMode, callerContext, build.ActorSid, build.StateHash, build.Result, build.Diff);
     }
 
     /// <inheritdoc />
@@ -123,7 +123,7 @@ public sealed partial class DeclarativeConsentApplyService(
         // Amendment 6: the same full validation as a Data Governance apply, side-effect free. The submitter may be a beneficiary (Data Governance
         // decides, as for a request) and needs no revocation authority for a prune; the confirmer is checked for both when the proposal is applied.
         var build = await BuildAsync(submitter, manifest, dryRun: true, callerContext, pruneMode, BuildMode.Proposal, proposalId: null, ct).ConfigureAwait(false);
-        return new DeclarativeManifestPlan(manifest, pruneMode, callerContext, build.TenantId, build.ActorSid, build.StateHash, build.Result, build.Diff);
+        return new DeclarativeManifestPlan(manifest, pruneMode, callerContext, build.ActorSid, build.StateHash, build.Result, build.Diff);
     }
 
     /// <inheritdoc />
@@ -135,13 +135,13 @@ public sealed partial class DeclarativeConsentApplyService(
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(caller);
 
-        AuthorizeCaller(caller, plan.Manifest, out var actorSid, out var tenantId);
+        AuthorizeCaller(caller, plan.Manifest, out var actorSid);
         if (tenantId != plan.TenantId || actorSid != plan.ActorSid)
         {
             throw new ConsentApplyForbiddenException();
         }
 
-        await using var granteeLocks = await AcquireGranteeLocksAsync(LockKeys(plan.Manifest, tenantId), ct).ConfigureAwait(false);
+        await using var granteeLocks = await AcquireGranteeLocksAsync(LockKeys(plan.Manifest), ct).ConfigureAwait(false);
 
         // The plan is re-validated against the current state under the grantee locks: a grant set that changed since the diff makes the plan stale.
         var build = await BuildAsync(caller, plan.Manifest, dryRun: false, plan.CallerContext, plan.PruneMode, BuildMode.Direct, plan.ProposalId, ct).ConfigureAwait(false);
@@ -154,7 +154,7 @@ public sealed partial class DeclarativeConsentApplyService(
         return build.Result;
     }
 
-    private static string[] LockKeys(DeclarativeConsentManifest manifest, TenantId tenantId) =>
+    private static string[] LockKeys(DeclarativeConsentManifest manifest) =>
         manifest.Policies is { Count: > 0 } policies
             ? policies
                 .Where(p => !string.IsNullOrWhiteSpace(p.GranteeRef))
@@ -166,7 +166,6 @@ public sealed partial class DeclarativeConsentApplyService(
 
     private sealed record BuildResult(
         DeclarativeApplyResult Result,
-        TenantId TenantId,
         Sid ActorSid,
         string StateHash,
         string ManifestVersion,
@@ -199,14 +198,13 @@ public sealed partial class DeclarativeConsentApplyService(
     {
         var proposal = mode == BuildMode.Proposal;
         Sid actorSid;
-        TenantId tenantId;
         if (proposal)
         {
-            AuthorizeProposalSubmitter(caller, manifest, out actorSid, out tenantId);
+            AuthorizeProposalSubmitter(caller, manifest, out actorSid);
         }
         else
         {
-            AuthorizeCaller(caller, manifest, out actorSid, out tenantId);
+            AuthorizeCaller(caller, manifest, out actorSid);
         }
 
         var now = DateTimeOffset.UtcNow;
@@ -245,7 +243,6 @@ public sealed partial class DeclarativeConsentApplyService(
                     ["Empty manifest; 0 policies processed."],
                     PrunedCount: 0,
                     Pruned: pruneMode != DeclarativePruneMode.False ? Array.Empty<DeclarativePrunedConsentDto>() : null),
-                tenantId,
                 actorSid,
                 ComputeStateHash(stateParts),
                 manifest.Version,
@@ -330,7 +327,7 @@ public sealed partial class DeclarativeConsentApplyService(
             totalEvaluated++;
             var tableId = new TableIdentifier(policy.Domain, policy.Schema, policy.TableName);
             var metadata = await metadataRepository.GetTableMetadataAsync(tableId, ct).ConfigureAwait(false);
-            if (!Autheris.Application.Catalog.CatalogTenantOwnership.IsEligibleTargetInTenant(metadata, tenantId, allowDiscoveryHidden: true))
+            if (!Autheris.Application.Catalog.CatalogTenantOwnership.IsEligibleTargetInTenant(metadata, allowDiscoveryHidden: true))
             {
                 metadata = null;
             }
@@ -380,7 +377,7 @@ public sealed partial class DeclarativeConsentApplyService(
             // that passed the tenant eligibility check above, never the request text.
             if (effect == ConsentEffect.Allow && protectionProvider is not null)
             {
-                var protection = await protectionProvider.GetAsync(tenantId, metadata.Identifier, ct).ConfigureAwait(false);
+                var protection = await protectionProvider.GetAsync(metadata.Identifier, ct).ConfigureAwait(false);
                 if (SecretFourEyesRule.MaxEffectiveClass(protection) == ProtectionClass.Secret)
                 {
                     if (secretViolations.Count == SecretFourEyesRule.MaxReportedViolations)
@@ -449,7 +446,7 @@ public sealed partial class DeclarativeConsentApplyService(
                 policyEvaluatedGrants++;
             }
 
-            var existingConsents = await consentRepository.GetActiveConsentsForSubjectsAsync(new[] { granteeSid!.Value }, tableId, now, tenantId, ct).ConfigureAwait(false);
+            var existingConsents = await consentRepository.GetActiveConsentsForSubjectsAsync(new[] { granteeSid!.Value }, tableId, now, ct).ConfigureAwait(false);
 
             // Issue #806: the subject read also returns the grantee's pattern grants of the whole domain. Only grants for exactly this table are
             // what the policy replaces: a pattern grant must neither count as the identical consent nor be revoked by the change path.
@@ -486,7 +483,7 @@ public sealed partial class DeclarativeConsentApplyService(
                 if (!string.Equals(storedNormalized, description, StringComparison.Ordinal))
                 {
                     updated++;
-                    descriptionUpdates.Add(new ConsentDescriptionUpdate(matchingConsent.Id, tenantId, description));
+                    descriptionUpdates.Add(new ConsentDescriptionUpdate(matchingConsent.Id, description));
                     var (length, prefix) = ConsentDescriptionText.Fingerprint(description);
                     auditEntries.Add(new AuditLogEntry
                     {
@@ -496,9 +493,7 @@ public sealed partial class DeclarativeConsentApplyService(
                         ActorSid = actorSid,
                         TargetTable = tableId.ToString(),
                         Decision = "APPLIED",
-                        DetailsJson = System.Text.Json.JsonSerializer.Serialize(new { Version = manifest.Version, Update = "description", DescriptionLength = length, DescriptionSha256Prefix = prefix, ProposalId = proposalId }),
-                        TenantId = tenantId
-                    });
+                        DetailsJson = System.Text.Json.JsonSerializer.Serialize(new { Version = manifest.Version, Update = "description", DescriptionLength = length, DescriptionSha256Prefix = prefix, ProposalId = proposalId })                    });
 
                     details.Add($"{(dryRun ? "[DryRun] Would update" : "Updated")} description for '{tableId}' -> '{policy.GranteeRef}'.");
                     diff.Add(DiffEntry(DeclarativeDiffAction.Update, policy, tableId, description));
@@ -522,7 +517,6 @@ public sealed partial class DeclarativeConsentApplyService(
                 Id = consentId,
                 TableId = metadata.Table.Id,
                 TableIdentifier = tableId,
-                TenantId = tenantId,
                 Effect = effect,
                 GranteeType = granteeType,
                 GranteeSid = granteeSid,
@@ -594,9 +588,7 @@ public sealed partial class DeclarativeConsentApplyService(
                     DescriptionLength = fingerprintLength,
                     DescriptionSha256Prefix = fingerprintPrefix,
                     ProposalId = proposalId
-                }),
-                TenantId = tenantId
-            });
+                })            });
 
             applied++;
             details.Add($"{(dryRun ? "[DryRun] Would apply" : "Applied")} policy for '{tableId}' -> '{policy.GranteeRef}'.");
@@ -661,7 +653,7 @@ public sealed partial class DeclarativeConsentApplyService(
         {
             var manifestSids = manifestGrantees.Select(g => g.Sid).Distinct().ToList();
             var activeForGrantees = await consentRepository
-                .GetAllActiveConsentsForSubjectsAsync(manifestSids, roles: null, atTime: now, tenantId: tenantId, ct)
+                .GetAllActiveConsentsForSubjectsAsync(manifestSids, roles: null, atTime: now, ct)
                 .ConfigureAwait(false);
 
             var activeDeclarative = activeForGrantees
@@ -687,12 +679,12 @@ public sealed partial class DeclarativeConsentApplyService(
             if (pruneCandidates.Count > 0)
             {
                 // The revocation authority of a proposal is the confirmer's: it is checked when the proposal is applied, not at submit.
-                if (!proposal && !authority.CanAccessTenant(tenantId))
+                if (!proposal && !authority.CanAccessTenant())
                 {
                     throw new ConsentRevocationForbiddenException();
                 }
 
-                if (!proposal && !authority.AllowsAdminForTenant(tenantId))
+                if (!proposal && !authority.AllowsAdminForTenant())
                 {
                     foreach (var table in pruneCandidates.Select(c => c.TableIdentifier).Distinct())
                     {
@@ -752,9 +744,7 @@ public sealed partial class DeclarativeConsentApplyService(
                             Reason = PrunedByManifestReason,
                             ManifestSha256 = manifestSha256,
                             ProposalId = proposalId
-                        }),
-                        TenantId = tenantId
-                    });
+                        })                    });
                 }
             }
         }
@@ -772,7 +762,6 @@ public sealed partial class DeclarativeConsentApplyService(
 
         return new BuildResult(
             result,
-            tenantId,
             actorSid,
             ComputeStateHash(stateParts),
             manifest.Version,

@@ -36,7 +36,6 @@ using Xunit;
 /// </summary>
 public sealed class SemanticCorrectnessAndGuardrailTests
 {
-    private static readonly TenantId DefaultTenant = new("default");
 
     private static ClaimsPrincipal MakeCaller() =>
         new(new ClaimsIdentity(
@@ -247,8 +246,7 @@ public sealed class SemanticCorrectnessAndGuardrailTests
             new DbtSemanticManifest(
                 [new DbtSemanticModel("orders", "", "erp.dbo.orders", [new DbtEntity("id", "primary")], [new DbtMeasure("rev", "sum", "amount", null)], [new DbtDimension("region", "categorical", null), new DbtDimension("category", "categorical", null)])],
                 [new DbtMetric("total_revenue", "simple", null, null, null, null, ["region", "category"], ["rev"], new Dictionary<string, string>())],
-                "1.12"),
-            DefaultTenant);
+                "1.12"));
 
         var webSql = new SemanticWebSqlExecutionService(catalog, new StaticMetricQueryService(), opts);
         const string baseSql = "SELECT region, category, total_revenue FROM semantic.metrics GROUP BY region, category";
@@ -266,14 +264,14 @@ public sealed class SemanticCorrectnessAndGuardrailTests
         var countReq = groupedPlan.ApplyCount(new GovernedSqlQueryRequest(groupedPlan.Sql))!;
 
         var dataEx = await Should.ThrowAsync<WebSqlPolicyException>(() =>
-            webSql.ExecuteQueryBufferedAsync(dataReq, MakeCaller(), DefaultTenant));
+            webSql.ExecuteQueryBufferedAsync(dataReq, MakeCaller()));
         dataEx.Code.ShouldBe(SemanticWebSqlParser.ViewGroupingNotSupportedCode);
         SqlCompilerErrorMapper.TryMap(dataEx, out var dataMapping).ShouldBeTrue();
         dataMapping.Status.ShouldBe(400);
         dataMapping.Code.ShouldBe(SemanticWebSqlParser.ViewGroupingNotSupportedCode);
 
         var countEx = await Should.ThrowAsync<WebSqlPolicyException>(() =>
-            webSql.ExecuteQueryBufferedAsync(countReq, MakeCaller(), DefaultTenant));
+            webSql.ExecuteQueryBufferedAsync(countReq, MakeCaller()));
         countEx.Code.ShouldBe(SemanticWebSqlParser.ViewGroupingNotSupportedCode);
 
         // 2. view.aggregates without groupBy -> also refused with SEMANTIC_VIEW_GROUPING_NOT_SUPPORTED.
@@ -284,7 +282,7 @@ public sealed class SemanticCorrectnessAndGuardrailTests
         """);
         var aggOnlyPlan = WebSqlViewComposer.Plan(baseSql, aggOnlyView.RootElement);
         var aggOnlyEx = await Should.ThrowAsync<WebSqlPolicyException>(() =>
-            webSql.ExecuteQueryBufferedAsync(aggOnlyPlan.Apply(new GovernedSqlQueryRequest(aggOnlyPlan.Sql)), MakeCaller(), DefaultTenant));
+            webSql.ExecuteQueryBufferedAsync(aggOnlyPlan.Apply(new GovernedSqlQueryRequest(aggOnlyPlan.Sql)), MakeCaller()));
         aggOnlyEx.Code.ShouldBe(SemanticWebSqlParser.ViewGroupingNotSupportedCode);
 
         // 3. Counter-test: ungrouped view.filter + view.orderBy + view.totalCount works identically.
@@ -296,10 +294,10 @@ public sealed class SemanticCorrectnessAndGuardrailTests
         }
         """);
         var filterPlan = WebSqlViewComposer.Plan(baseSql, filterView.RootElement);
-        var filteredCount = await webSql.ExecuteQueryBufferedAsync(filterPlan.ApplyCount(new GovernedSqlQueryRequest(filterPlan.Sql))!, MakeCaller(), DefaultTenant);
+        var filteredCount = await webSql.ExecuteQueryBufferedAsync(filterPlan.ApplyCount(new GovernedSqlQueryRequest(filterPlan.Sql))!, MakeCaller());
         filteredCount.Rows[0]["total_count"].ShouldBe(2L);
 
-        var filteredData = await webSql.ExecuteQueryBufferedAsync(filterPlan.Apply(new GovernedSqlQueryRequest(filterPlan.Sql)), MakeCaller(), DefaultTenant);
+        var filteredData = await webSql.ExecuteQueryBufferedAsync(filterPlan.Apply(new GovernedSqlQueryRequest(filterPlan.Sql)), MakeCaller());
         filteredData.RowCount.ShouldBe(2);
         filteredData.Rows[0]["category"].ShouldBe("Hardware");
         filteredData.Rows[1]["category"].ShouldBe("Software");
@@ -330,7 +328,7 @@ public sealed class SemanticCorrectnessAndGuardrailTests
             Numerator: new DbtMetricInput("revenue_mobile"),
             Denominator: new DbtMetricInput("revenue_tower"));
 
-        await catalog.RegisterManifestAsync(new DbtSemanticManifest([salesModel], [revMobile, revTower, totalRev, ratio], "1.12"), DefaultTenant);
+        await catalog.RegisterManifestAsync(new DbtSemanticManifest([salesModel], [revMobile, revTower, totalRev, ratio], "1.12"));
 
         var table = CreateSimpleTable("erp", "dbo", "sales", ["sale_id", "region", "segment", "amount"]);
         var repo = new InMemoryTableMetadataRepository();

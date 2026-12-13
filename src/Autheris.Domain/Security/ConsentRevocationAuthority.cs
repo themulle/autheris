@@ -20,21 +20,18 @@ public enum ConsentRevocationScope
 public sealed class ConsentRevocationAuthority
 {
     internal static readonly ConsentRevocationAuthority GranteeOrApproverInternal =
-        new(ConsentRevocationScope.GranteeOrApproverOnly, null, denyAllTenants: true);
+        new(ConsentRevocationScope.GranteeOrApproverOnly, denyAllTenants: true);
 
     private readonly bool _denyAllTenants;
 
-    private ConsentRevocationAuthority(ConsentRevocationScope scope, TenantId? tenantId, bool denyAllTenants = false, string? verifiedCapacity = null)
+    private ConsentRevocationAuthority(ConsentRevocationScope scope, bool denyAllTenants = false, string? verifiedCapacity = null)
     {
         Scope = scope;
-        TenantId = tenantId;
         _denyAllTenants = denyAllTenants;
         VerifiedCapacity = verifiedCapacity;
     }
 
     public ConsentRevocationScope Scope { get; }
-
-    public TenantId? TenantId { get; }
 
     /// <summary>
     /// The capacity the grant revoke authority verified (for example <c>ContainerOwner</c>); recorded in the revocation
@@ -52,7 +49,7 @@ public sealed class ConsentRevocationAuthority
         VerifiedCapacity
         ?? (isAdminForTenant ? Scope.ToString() : isGranteeSelf ? "Grantee" : "Approver");
 
-    public static ConsentRevocationAuthority ForVerifiedRevocation(TenantId tenant, string capacity)
+    public static ConsentRevocationAuthority ForVerifiedRevocation(string capacity)
     {
         if (string.IsNullOrWhiteSpace(tenant.Value) || Autheris.Domain.Common.TenantId.IsReserved(tenant))
         {
@@ -60,7 +57,7 @@ public sealed class ConsentRevocationAuthority
         }
 
         ArgumentException.ThrowIfNullOrWhiteSpace(capacity);
-        return new(ConsentRevocationScope.TenantGovernanceAdmin, tenant, verifiedCapacity: capacity);
+        return new(ConsentRevocationScope.TenantGovernanceAdmin, verifiedCapacity: capacity);
     }
 
     public static ConsentRevocationAuthority FromPrincipal(ClaimsPrincipal? principal)
@@ -72,18 +69,17 @@ public sealed class ConsentRevocationAuthority
 
         if (ClusterAdminPolicy.IsCanonicalClusterAdmin(principal))
         {
-            return new ConsentRevocationAuthority(ConsentRevocationScope.ClusterAdmin, null);
+            return new ConsentRevocationAuthority(ConsentRevocationScope.ClusterAdmin);
         }
 
         var claimTenant = TenantClaimReader.Read(principal);
         if (claimTenant.Kind == ClaimTenantKind.Invalid)
         {
-            return new ConsentRevocationAuthority(ConsentRevocationScope.GranteeOrApproverOnly, null, denyAllTenants: true);
+            return new ConsentRevocationAuthority(ConsentRevocationScope.GranteeOrApproverOnly, denyAllTenants: true);
         }
 
         var roles = principal.GetUserRoles();
         var hasUnprefixedGovernanceAdmin = false;
-        var prefixedTenants = new HashSet<TenantId>();
 
         foreach (var raw in roles)
         {
@@ -92,7 +88,7 @@ public sealed class ConsentRevocationAuthority
             {
                 hasUnprefixedGovernanceAdmin = true;
             }
-            else if (GatewayRoleExtensions.TryParseTenantScopedRole(raw, out var rawTenant, out var scopedRole) &&
+            else if (GatewayRoleExtensions.TryParseTenantScopedRole(raw, out var scopedRole) &&
                      scopedRole == GatewayRole.GovernanceAdmin &&
                      Autheris.Domain.Common.TenantId.TryParse(rawTenant, out var parsedRoleTenant))
             {
@@ -102,7 +98,7 @@ public sealed class ConsentRevocationAuthority
 
         if (hasUnprefixedGovernanceAdmin && claimTenant.Kind == ClaimTenantKind.Valid)
         {
-            return new ConsentRevocationAuthority(ConsentRevocationScope.TenantGovernanceAdmin, claimTenant.Tenant);
+            return new ConsentRevocationAuthority(ConsentRevocationScope.TenantGovernanceAdmin);
         }
 
         if (prefixedTenants.Count > 0)
@@ -111,29 +107,29 @@ public sealed class ConsentRevocationAuthority
             {
                 if (prefixedTenants.Contains(claimTenant.Tenant))
                 {
-                    return new ConsentRevocationAuthority(ConsentRevocationScope.TenantGovernanceAdmin, claimTenant.Tenant);
+                    return new ConsentRevocationAuthority(ConsentRevocationScope.TenantGovernanceAdmin);
                 }
 
-                return new ConsentRevocationAuthority(ConsentRevocationScope.GranteeOrApproverOnly, null, denyAllTenants: true);
+                return new ConsentRevocationAuthority(ConsentRevocationScope.GranteeOrApproverOnly, denyAllTenants: true);
             }
 
             if (prefixedTenants.Count == 1)
             {
-                return new ConsentRevocationAuthority(ConsentRevocationScope.TenantGovernanceAdmin, prefixedTenants.First());
+                return new ConsentRevocationAuthority(ConsentRevocationScope.TenantGovernanceAdmin);
             }
 
-            return new ConsentRevocationAuthority(ConsentRevocationScope.GranteeOrApproverOnly, null, denyAllTenants: true);
+            return new ConsentRevocationAuthority(ConsentRevocationScope.GranteeOrApproverOnly, denyAllTenants: true);
         }
 
         if (claimTenant.Kind == ClaimTenantKind.Valid)
         {
-            return new ConsentRevocationAuthority(ConsentRevocationScope.GranteeOrApproverOnly, claimTenant.Tenant);
+            return new ConsentRevocationAuthority(ConsentRevocationScope.GranteeOrApproverOnly);
         }
 
         return GranteeOrApproverInternal;
     }
 
-    public bool CanAccessTenant(TenantId consentTenant)
+    public bool CanAccessTenant()
     {
         if (_denyAllTenants)
         {
@@ -148,7 +144,7 @@ public sealed class ConsentRevocationAuthority
         };
     }
 
-    public bool AllowsAdminForTenant(TenantId consentTenant)
+    public bool AllowsAdminForTenant()
     {
         if (_denyAllTenants)
         {
@@ -163,18 +159,17 @@ public sealed class ConsentRevocationAuthority
         };
     }
 
-    public bool TryCheckTenantAccess(string? rawTenant, out bool isAdminForTenant, out TenantId auditTenant)
+    public bool TryCheckTenantAccess(out bool isAdminForTenant)
     {
         var hasValidTenant = Autheris.Domain.Common.TenantId.TryParse(rawTenant, out var parsedTenant);
-        auditTenant = hasValidTenant ? parsedTenant : Autheris.Domain.Common.TenantId.Platform;
-        if (_denyAllTenants || (hasValidTenant && !CanAccessTenant(parsedTenant)))
+        if (_denyAllTenants || (hasValidTenant && !CanAccessTenant()))
         {
             isAdminForTenant = false;
             return false;
         }
 
         isAdminForTenant = (!_denyAllTenants && Scope == ConsentRevocationScope.ClusterAdmin)
-                           || (hasValidTenant && AllowsAdminForTenant(parsedTenant));
+                           || (hasValidTenant && AllowsAdminForTenant());
         return true;
     }
 }

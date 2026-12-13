@@ -256,7 +256,6 @@ public static class BasicAuthPrincipalFactory
     public static List<Claim> BuildClaims(BasicAuthUserConfig user)
     {
         var sid = ResolveSid(user);
-        var tenant = ResolveTenant(user);
 
         var claims = new List<Claim>
         {

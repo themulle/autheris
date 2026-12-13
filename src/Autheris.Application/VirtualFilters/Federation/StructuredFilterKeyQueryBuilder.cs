@@ -30,12 +30,10 @@ internal static class StructuredFilterKeyQueryBuilder
         VirtualFilter filter,
         DatabaseDialect dialect,
         IReadOnlyDictionary<string, string> tenantColumnsByAlias,
-        string tenantId,
         int maxRows)
     {
         ArgumentNullException.ThrowIfNull(filter);
         ArgumentNullException.ThrowIfNull(tenantColumnsByAlias);
-        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
         ArgumentOutOfRangeException.ThrowIfLessThan(maxRows, 1);
         if (dialect is not (DatabaseDialect.SqlServer or DatabaseDialect.PostgreSql))
         {

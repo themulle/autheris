@@ -34,7 +34,7 @@ public sealed partial class QueryAnalysisService
         IReadOnlyList<string>? extraValidationColumns = null)
     {
         if (!tableLookup.TryGetValue(rawDatasetName, out var table) ||
-            !Autheris.Application.Catalog.CatalogTenantOwnership.IsEligibleTargetInTenant(table, effectivePrincipal.GetTenantId(), allowDiscoveryHidden: true))
+            !Autheris.Application.Catalog.CatalogTenantOwnership.IsEligibleTargetInTenant(table, allowDiscoveryHidden: true))
         {
             outcome.Diagnostics.Add(UnknownDatasetDiagnostic(rawDatasetName, queryName));
             return;
@@ -383,8 +383,7 @@ public sealed partial class QueryAnalysisService
 
         if (_accessProfileRepository != null)
         {
-            var tenantId = effectivePrincipal.GetTenantId();
-            var profiles = await _accessProfileRepository.GetProfilesForSubjectAsync(tenantId, effectiveSid.Value, ct).ConfigureAwait(false);
+            var profiles = await _accessProfileRepository.GetProfilesForSubjectAsync(effectiveSid.Value, ct).ConfigureAwait(false);
             if (profiles.Count > 0)
             {
                 outcome.HasMandatoryVirtualFilters = true;
@@ -464,7 +463,6 @@ public sealed partial class QueryAnalysisService
         var resolverAllowed = false;
         try
         {
-            var tenantId = principal.GetTenantId();
             var tenantConsents = activeConsents.Where(c => c.TenantId == tenantId).ToList();
             var groups = principal.GetGroupSids();
             var roles = principal.GetUserRoles();

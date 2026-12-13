@@ -47,7 +47,6 @@ public sealed record McpToolCallResult(
 public sealed record McpSessionContext(
     string SessionId,
     string ServicePrincipalId,
-    string TenantId,
     DateTimeOffset CreatedAt,
     DateTimeOffset LastActiveAt,
     string? UserSid = null,

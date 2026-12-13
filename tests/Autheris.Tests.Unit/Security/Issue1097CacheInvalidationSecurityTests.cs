@@ -44,8 +44,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class Issue1097CacheInvalidationSecurityTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
-    private static readonly TenantId TenantB = new("tenant-b");
     private static readonly Sid UserAlice = new("S-1-5-21-1097-ALICE");
     private static readonly TableIdentifier OrdersTable = new("postgres", "public", "orders");
     private static readonly byte[] SigningKey = Encoding.UTF8.GetBytes("issue-1097-test-signing-key-32b!");
@@ -85,20 +83,20 @@ public sealed class Issue1097CacheInvalidationSecurityTests
 
         var decisionA = TableAccessDecision.Allowed(OrdersTable, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true);
         var decisionB = TableAccessDecision.Allowed(OrdersTable, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true);
-        await nodeA.SetCachedDecisionAsync(TenantA, UserAlice, OrdersTable, decisionA, TimeSpan.FromMinutes(10));
-        await nodeA.SetCachedDecisionAsync(TenantB, UserAlice, OrdersTable, decisionB, TimeSpan.FromMinutes(10));
+        await nodeA.SetCachedDecisionAsync(UserAlice, OrdersTable, decisionA, TimeSpan.FromMinutes(10));
+        await nodeA.SetCachedDecisionAsync(UserAlice, OrdersTable, decisionB, TimeSpan.FromMinutes(10));
 
         // Node B has an empty L1 (_tenantTables does not contain OrdersTable for TenantA).
-        nodeA.InvalidateTenant(TenantA.Value);
+        nodeA.InvalidateTenant();
 
-        var resurrected = await nodeB.GetCachedDecisionAsync(TenantA, UserAlice, OrdersTable);
+        var resurrected = await nodeB.GetCachedDecisionAsync(UserAlice, OrdersTable);
         resurrected.ShouldBeNull("stale L2 entries for an invalidated tenant must not resurrect into another node's L1 cache");
 
         // Second check confirms it was not promoted to Node B's L1 cache either.
-        (await nodeB.GetCachedDecisionAsync(TenantA, UserAlice, OrdersTable)).ShouldBeNull();
+        (await nodeB.GetCachedDecisionAsync(UserAlice, OrdersTable)).ShouldBeNull();
 
         // Other tenant's cached decision remains valid.
-        (await nodeB.GetCachedDecisionAsync(TenantB, UserAlice, OrdersTable)).ShouldNotBeNull();
+        (await nodeB.GetCachedDecisionAsync(UserAlice, OrdersTable)).ShouldNotBeNull();
     }
 
     [Fact]
@@ -113,17 +111,17 @@ public sealed class Issue1097CacheInvalidationSecurityTests
         using var nodeB = CreateRedisConsentCache(mux, epochs, clock);
 
         var allow = TableAccessDecision.Allowed(OrdersTable, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true);
-        await nodeA.SetCachedDecisionAsync(TenantA, UserAlice, OrdersTable, allow, TimeSpan.FromMinutes(10));
+        await nodeA.SetCachedDecisionAsync(UserAlice, OrdersTable, allow, TimeSpan.FromMinutes(10));
 
         nodeA.InvalidateAll();
 
-        (await nodeB.GetCachedDecisionAsync(TenantA, UserAlice, OrdersTable)).ShouldBeNull();
+        (await nodeB.GetCachedDecisionAsync(UserAlice, OrdersTable)).ShouldBeNull();
 
         // Re-populate and test async ClearL1CacheAsync.
-        await nodeA.SetCachedDecisionAsync(TenantA, UserAlice, OrdersTable, allow, TimeSpan.FromMinutes(10));
+        await nodeA.SetCachedDecisionAsync(UserAlice, OrdersTable, allow, TimeSpan.FromMinutes(10));
         await nodeA.ClearL1CacheAsync();
 
-        (await nodeB.GetCachedDecisionAsync(TenantA, UserAlice, OrdersTable)).ShouldBeNull();
+        (await nodeB.GetCachedDecisionAsync(UserAlice, OrdersTable)).ShouldBeNull();
     }
 
     [Fact]
@@ -138,7 +136,7 @@ public sealed class Issue1097CacheInvalidationSecurityTests
         using var reader = CreateRedisConsentCache(mux, epochs, clock);
 
         var allow = TableAccessDecision.Allowed(OrdersTable, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true);
-        await writer.SetCachedDecisionAsync(TenantA, UserAlice, OrdersTable, allow, TimeSpan.FromMinutes(10));
+        await writer.SetCachedDecisionAsync(UserAlice, OrdersTable, allow, TimeSpan.FromMinutes(10));
 
         var pauseGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var enteredGet = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -148,17 +146,17 @@ public sealed class Issue1097CacheInvalidationSecurityTests
             return pauseGate.Task;
         };
 
-        var readTask = reader.GetCachedDecisionAsync(TenantA, UserAlice, OrdersTable);
+        var readTask = reader.GetCachedDecisionAsync(UserAlice, OrdersTable);
         await enteredGet.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
-        reader.InvalidateTenant(TenantA.Value);
+        reader.InvalidateTenant();
         pauseGate.SetResult();
 
         var result = await readTask.WaitAsync(TimeSpan.FromSeconds(5));
         result.ShouldBeNull();
 
         redis.BeforeStringGetAsync = null;
-        (await reader.GetCachedDecisionAsync(TenantA, UserAlice, OrdersTable)).ShouldBeNull();
+        (await reader.GetCachedDecisionAsync(UserAlice, OrdersTable)).ShouldBeNull();
     }
 
     [Fact]
@@ -176,7 +174,7 @@ public sealed class Issue1097CacheInvalidationSecurityTests
             changeNotifier: notifier,
             timeProvider: clock);
 
-        await invalidator.InvalidateTablesAsync(null, [OrdersTable]);
+        await invalidator.InvalidateTablesAsync([OrdersTable]);
 
         notifier.Events.ShouldContain(e => e.IsFullInvalidation);
         target.InvalidateAllCount.ShouldBeGreaterThan(0);
@@ -186,7 +184,7 @@ public sealed class Issue1097CacheInvalidationSecurityTests
     [Trait("Category", "Security")]
     public async Task GovernanceRepository_RevokeConsentAsync_PassesResolvedTenantToWriteInvalidator()
     {
-        var store = new FakeRevokeStore(OrdersTable, TenantA.Value, UserAlice.Value);
+        var store = new FakeRevokeStore(OrdersTable, UserAlice.Value);
         var dialect = new PostgreSqlGovernanceDialect(() => new FakeRevokeConnection(store));
         var invalidator = new RecordingWriteInvalidator();
         var consentId = store.ConsentId;
@@ -204,7 +202,7 @@ public sealed class Issue1097CacheInvalidationSecurityTests
             consentId,
             UserAlice,
             "revoke test",
-            ConsentRevocationAuthority.ForVerifiedRevocation(TenantA, OrdersTable.ToString()));
+            ConsentRevocationAuthority.ForVerifiedRevocation(OrdersTable.ToString()));
 
         invalidator.TableCalls.Count.ShouldBe(1);
         invalidator.TableCalls[0].Tenant.ShouldBe(TenantA);
@@ -273,7 +271,7 @@ public sealed class Issue1097CacheInvalidationSecurityTests
     {
         public int InvalidateAllCount { get; private set; }
         public List<string> Tenants { get; } = [];
-        public void InvalidateTenant(string tenantId) => Tenants.Add(tenantId);
+        public void InvalidateTenant() => Tenants.Add(tenantId);
         public void InvalidateAll() => InvalidateAllCount++;
     }
 
@@ -283,7 +281,6 @@ public sealed class Issue1097CacheInvalidationSecurityTests
         public List<(TenantId? Tenant, CatalogVersion? Version)> WideCalls { get; } = [];
 
         public Task InvalidateTablesAsync(
-            TenantId? tenant,
             IEnumerable<TableIdentifier> tables,
             CatalogVersion? catalogVersion = null,
             Action<string>? metadataInvalidator = null,
@@ -294,7 +291,6 @@ public sealed class Issue1097CacheInvalidationSecurityTests
         }
 
         public Task InvalidateWideAsync(
-            TenantId? tenant,
             CatalogVersion? catalogVersion = null,
             long governanceEpoch = 0,
             Guid? tableId = null,
@@ -490,12 +486,11 @@ public sealed class Issue1097CacheInvalidationSecurityTests
         }
     }
 
-    private sealed class FakeRevokeStore(TableIdentifier table, string tenantId, string granteeSid)
+    private sealed class FakeRevokeStore(TableIdentifier table, string granteeSid)
     {
         public Guid ConsentId { get; } = Guid.NewGuid();
         public Guid TableId { get; } = Guid.NewGuid();
         public TableIdentifier Table { get; } = table;
-        public string TenantId { get; } = tenantId;
         public string GranteeSid { get; } = granteeSid;
     }
 

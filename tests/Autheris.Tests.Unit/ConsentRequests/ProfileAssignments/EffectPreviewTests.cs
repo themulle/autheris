@@ -26,7 +26,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class EffectPreviewTests
 {
-    private static readonly TenantId Tenant = new("tenant-a");
     private static readonly Sid Requester = new("S-1-5-21-USER-REQ");
     private static readonly Sid Approver = new("S-1-5-21-OWNER-APPR");
 
@@ -37,7 +36,6 @@ public sealed class EffectPreviewTests
         var request = new ConsentRequest
         {
             Id = Guid.NewGuid(),
-            TenantId = Tenant,
             RequesterSid = Requester,
             RequestedGranteeType = GranteeType.User,
             RequestedGranteeRef = Requester.Value,
@@ -77,7 +75,6 @@ public sealed class EffectPreviewTests
         var pending = new ConsentRequest
         {
             Id = Guid.NewGuid(),
-            TenantId = Tenant,
             RequesterSid = Requester,
             RequestedGranteeType = GranteeType.User,
             RequestedGranteeRef = Requester.Value,
@@ -92,7 +89,6 @@ public sealed class EffectPreviewTests
         var approved = new ConsentRequest
         {
             Id = pending.Id,
-            TenantId = Tenant,
             RequesterSid = Requester,
             RequestedGranteeType = GranteeType.User,
             RequestedGranteeRef = Requester.Value,
@@ -113,7 +109,6 @@ public sealed class EffectPreviewTests
         var req = new ConsentRequest
         {
             Id = Guid.NewGuid(),
-            TenantId = new TenantId("tenant-a"),
             RequesterSid = Requester,
             RequestedGranteeType = GranteeType.User,
             RequestedGranteeRef = Requester.Value,
@@ -183,7 +178,6 @@ public sealed class EffectPreviewTests
         var req = new ConsentRequest
         {
             Id = Guid.NewGuid(),
-            TenantId = Tenant,
             RequesterSid = Requester,
             RequestedGranteeType = GranteeType.User,
             RequestedGranteeRef = Requester.Value,

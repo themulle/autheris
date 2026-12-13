@@ -32,7 +32,6 @@ public enum AuditReadOutcome
 /// <param name="TenantWide">True for Data Governance, Security Auditor and canonical ClusterAdmin; false for an owner-group member.</param>
 public sealed record AuditReadRequest(
     SecurityPrincipalContext Caller,
-    TenantId Tenant,
     bool TenantWide,
     string? TargetTable,
     string? Actor,
@@ -89,7 +88,7 @@ public sealed class AuditReadService(
         var scopeTruncated = false;
         if (!request.TenantWide)
         {
-            var scope = await ResolveOwnedObjectsAsync(request.Caller, request.Tenant, ct).ConfigureAwait(false);
+            var scope = await ResolveOwnedObjectsAsync(request.Caller, ct).ConfigureAwait(false);
             var owned = scope.Objects;
             if (!IsOwnerScopeAuthorized(owned, singleTable))
             {
@@ -120,7 +119,6 @@ public sealed class AuditReadService(
         {
             var page = await auditRepository.QueryAuditLogPageAsync(
                 new AuditLogPageQuery(
-                    request.Tenant,
                     singleTable,
                     string.IsNullOrWhiteSpace(request.Actor) ? (Sid?)null : new Sid(request.Actor),
                     request.Since,
@@ -180,7 +178,7 @@ public sealed class AuditReadService(
             return true;
         }
 
-        var scope = await ResolveOwnedObjectsAsync(request.Caller, request.Tenant, ct).ConfigureAwait(false);
+        var scope = await ResolveOwnedObjectsAsync(request.Caller, ct).ConfigureAwait(false);
         var singleTable = string.IsNullOrWhiteSpace(request.TargetTable) ? null : request.TargetTable;
         return IsOwnerScopeAuthorized(scope.Objects, singleTable);
     }
@@ -194,7 +192,7 @@ public sealed class AuditReadService(
     /// Resolves the objects of the containers whose owner group the caller belongs to. Containers come first (bounded domain and product pages);
     /// without an owned container no table is looked up at all. The cut at <see cref="MaxScopedObjects"/> is deterministic (ordinal identifier order).
     /// </summary>
-    private async Task<OwnedScope> ResolveOwnedObjectsAsync(SecurityPrincipalContext caller, TenantId tenant, CancellationToken ct)
+    private async Task<OwnedScope> ResolveOwnedObjectsAsync(SecurityPrincipalContext caller, CancellationToken ct)
     {
         var owned = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (metadataRepository is null || domainRepository is null || capabilities is null)
@@ -209,7 +207,7 @@ public sealed class AuditReadService(
         {
             for (var page = 0; page < MaxContainerPages; page++)
             {
-                var domains = await domainRepository.ListAsync(tenant, ContainerPageSize, page * ContainerPageSize, ct).ConfigureAwait(false);
+                var domains = await domainRepository.ListAsync(ContainerPageSize, page * ContainerPageSize, ct).ConfigureAwait(false);
                 foreach (var domain in domains)
                 {
                     if (domain.OwnerGroupSid is not null
@@ -232,13 +230,13 @@ public sealed class AuditReadService(
                 string? afterKey = null;
                 for (var page = 0; page < MaxContainerPages; page++)
                 {
-                    var products = await productRepository.ListProductsAsync(tenant, afterKey, ContainerPageSize, ct).ConfigureAwait(false);
+                    var products = await productRepository.ListProductsAsync(afterKey, ContainerPageSize, ct).ConfigureAwait(false);
                     foreach (var product in products)
                     {
                         if (product.OwnerGroupSid is not null
                             && await capabilities.IsOwnerMemberAsync(caller, new ContainerRef(ContainerKind.DataProduct, product.Id), ct).ConfigureAwait(false))
                         {
-                            owned.Add(ProductSource.ObjectOf(tenant, product.Schema, product.Name).ToString());
+                            owned.Add(ProductSource.ObjectOf(product.Schema, product.Name).ToString());
                         }
                     }
 
@@ -259,7 +257,7 @@ public sealed class AuditReadService(
                     break;
                 }
 
-                var tableIds = await domainRepository.ListDomainTableIdsAsync(tenant, domainId, MaxScopedObjects + 1, ct).ConfigureAwait(false);
+                var tableIds = await domainRepository.ListDomainTableIdsAsync(domainId, MaxScopedObjects + 1, ct).ConfigureAwait(false);
                 foreach (var tableId in tableIds)
                 {
                     if (owned.Count > MaxScopedObjects)

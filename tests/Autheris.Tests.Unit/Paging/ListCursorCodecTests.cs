@@ -22,7 +22,7 @@ public sealed class ListCursorCodecTests
     private const string Key = "list-cursor-codec-test-key-0123456789abcdef";
     private static readonly DateTimeOffset Start = new(2026, 12, 6, 12, 0, 0, TimeSpan.Zero);
 
-    private static readonly ListCursorBinding Binding = new("tenant-a", "S-1-5-21-1", "usage:users", ListCursorBinding.ComputeFilterHash([new("tenant", "tenant-a")]));
+    private static readonly ListCursorBinding Binding = new("S-1-5-21-1", "usage:users", ListCursorBinding.ComputeFilterHash([new("tenant", "tenant-a")]));
 
     private static IOptions<GatewayOptions> Options(string? key) =>
         Microsoft.Extensions.Options.Options.Create(new GatewayOptions
@@ -81,7 +81,7 @@ public sealed class ListCursorCodecTests
         var cursor = codec.Encode("p1", Binding);
         var other = mutation switch
         {
-            "tenant" => Binding with { TenantId = "tenant-b" },
+            "tenant" => Binding with { },
             "caller" => Binding with { CallerId = "S-1-5-21-2" },
             "route" => Binding with { RouteId = "usage:groups" },
             _ => Binding with { FilterHash = ListCursorBinding.ComputeFilterHash([new("tenant", "tenant-b")]) },
@@ -139,7 +139,7 @@ public sealed class ListCursorCodecTests
         var codec = Create();
         var keyset = new KeysetCursorEncoder(Key).EncodeCursor(
             new Dictionary<string, object?> { ["id"] = 1 },
-            new KeysetCursorContext(TenantId: "tenant-a", DataSource: "s", TableName: "t", Caller: "S-1-5-21-1", Schema: "dbo", RequestHash: "h"));
+            new KeysetCursorContext(DataSource: "s", TableName: "t", Caller: "S-1-5-21-1", Schema: "dbo", RequestHash: "h"));
 
         codec.TryDecode(keyset, Binding, out _).ShouldBeFalse();
         codec.TryDecode(PageCursor.Encode("v2|pg.dbo.t|5|binding|mac"), Binding, out _).ShouldBeFalse();
@@ -159,7 +159,7 @@ public sealed class ListCursorCodecTests
             PrimaryKeyColumns = ["id"],
             Columns = [new TableColumn { ColumnName = "id", DataType = "integer" }],
         };
-        var context = new KeysetCursorContext(TenantId: "tenant-a", DataSource: "s", TableName: "t", Caller: "S-1-5-21-1", Schema: "dbo");
+        var context = new KeysetCursorContext(DataSource: "s", TableName: "t", Caller: "S-1-5-21-1", Schema: "dbo");
 
         Should.Throw<InvalidCursorException>(() => encoder.DecodeCursor(listCursor, metadata, context));
     }
@@ -237,7 +237,7 @@ public sealed class ListCursorCodecTests
     {
         var codec = Create();
 
-        Should.Throw<ArgumentException>(() => codec.Encode("p1", Binding with { TenantId = " " }));
+        Should.Throw<ArgumentException>(() => codec.Encode("p1", Binding with { }));
         Should.Throw<ArgumentException>(() => codec.Encode("p1", Binding with { CallerId = string.Empty }));
         Should.Throw<ArgumentException>(() => codec.Encode("p1", Binding with { RouteId = string.Empty }));
         Should.Throw<ArgumentException>(() => codec.Encode(string.Empty, Binding));

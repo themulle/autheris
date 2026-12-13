@@ -228,7 +228,6 @@ public sealed class SqlConnector : IAutherisConnector
                 RequestHeaders: session.RequestHeaders,
                 Limit: clampedLimit,
                 Offset: Math.Max(0, session.Offset ?? 0),
-                Tenant: session.Tenant,
                 Items: session.Items)
             {
                 Attestation = session.Attestation

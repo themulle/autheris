@@ -61,7 +61,6 @@ public sealed class SqlServerGovernanceContractTests : IAsyncLifetime
 
     private static AuditLogEntry Entry(string type, string actor) => new()
     {
-        TenantId = Autheris.Tests.Common.TestTenants.Default,
         EventType = type,
         ActorSid = new Sid(actor),
         TargetTable = "dbo.t",
@@ -140,7 +139,7 @@ public sealed class SqlServerGovernanceContractTests : IAsyncLifetime
         long? before = null;
         do
         {
-            var page = await repo.QueryAuditLogPageAsync(new Autheris.Application.Governance.Paging.AuditLogPageQuery(null, BeforeSequence: before, PageSize: 10));
+            var page = await repo.QueryAuditLogPageAsync(new Autheris.Application.Governance.Paging.AuditLogPageQuery(BeforeSequence: before, PageSize: 10));
             seen.AddRange(page.Items.Select(e => e.ChainSequence!.Value));
             before = page.NextBeforeSequence;
         }

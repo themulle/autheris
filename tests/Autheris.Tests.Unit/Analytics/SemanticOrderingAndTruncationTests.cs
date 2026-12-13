@@ -31,7 +31,6 @@ using Xunit;
 
 public sealed class SemanticOrderingAndTruncationTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private const string AggOnlySid = "S-1-5-21-AGG-ONLY";
 
     private static ClaimsPrincipal MakePrincipal(string sid = AggOnlySid) =>
@@ -76,14 +75,13 @@ public sealed class SemanticOrderingAndTruncationTests
         public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(
             GovernedSqlQueryRequest request,
             ClaimsPrincipal user,
-            TenantId tenantId,
             CancellationToken ct = default)
         {
             CapturedSqls.Add(request.Sql);
             return Task.FromResult(responder(request.Sql));
         }
 
-        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) =>
+        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, CancellationToken ct = default) =>
             Task.CompletedTask;
     }
 
@@ -190,7 +188,7 @@ public sealed class SemanticOrderingAndTruncationTests
             HasMetricScopedConsent: false,
             ManifestVersion: "2.0");
 
-        var result = await backend.ExecuteAsync(MakePrincipal(), TenantA, plan);
+        var result = await backend.ExecuteAsync(MakePrincipal(), plan);
 
         result.Metadata.Suppressed.ShouldBeTrue();
         result.Groups.Count.ShouldBe(2);
@@ -256,7 +254,7 @@ public sealed class SemanticOrderingAndTruncationTests
             HasMetricScopedConsent: false,
             ManifestVersion: "2.0");
 
-        var result = await backend.ExecuteAsync(MakePrincipal(), TenantA, plan);
+        var result = await backend.ExecuteAsync(MakePrincipal(), plan);
 
         result.Metadata.Suppressed.ShouldBeTrue();
         result.Groups.Count.ShouldBe(2);
@@ -363,7 +361,7 @@ public sealed class SemanticOrderingAndTruncationTests
             HasMetricScopedConsent: false,
             ManifestVersion: "2.0");
 
-        var result = await backend.ExecuteAsync(MakePrincipal(), TenantA, plan);
+        var result = await backend.ExecuteAsync(MakePrincipal(), plan);
 
         result.Metadata.Truncated.ShouldBeTrue();
     }
@@ -415,7 +413,7 @@ public sealed class SemanticOrderingAndTruncationTests
             HasMetricScopedConsent: false,
             ManifestVersion: "2.0");
 
-        var result = await backend.ExecuteAsync(MakePrincipal(), TenantA, plan);
+        var result = await backend.ExecuteAsync(MakePrincipal(), plan);
 
         result.Metadata.Truncated.ShouldBeTrue();
     }
@@ -451,7 +449,7 @@ public sealed class SemanticOrderingAndTruncationTests
             WebSql = new WebSqlOptions { Enabled = true, DefaultDataSourceName = "sqlsrv" }
         });
         var catalog = new InMemorySemanticCatalog(opts);
-        await catalog.RegisterManifestAsync(new DbtSemanticManifest([OrdersModel, CustomersModel, returnsModel], metrics, "2.0"), TenantA);
+        await catalog.RegisterManifestAsync(new DbtSemanticManifest([OrdersModel, CustomersModel, returnsModel], metrics, "2.0"));
 
         var consents = new[]
         {
@@ -459,7 +457,6 @@ public sealed class SemanticOrderingAndTruncationTests
             {
                 Id = Guid.NewGuid(),
                 TableIdentifier = new TableIdentifier("metric", "default", "metric:net_revenue"),
-                TenantId = TenantA,
                 Effect = ConsentEffect.Allow,
                 GranteeType = GranteeType.User,
                 GranteeSid = new Sid(AggOnlySid),
@@ -474,7 +471,6 @@ public sealed class SemanticOrderingAndTruncationTests
             {
                 Id = Guid.NewGuid(),
                 TableIdentifier = new TableIdentifier("metric", "default", "metric:completed_revenue"),
-                TenantId = TenantA,
                 Effect = ConsentEffect.Allow,
                 GranteeType = GranteeType.User,
                 GranteeSid = new Sid(AggOnlySid),
@@ -489,7 +485,6 @@ public sealed class SemanticOrderingAndTruncationTests
             {
                 Id = Guid.NewGuid(),
                 TableIdentifier = new TableIdentifier("metric", "default", "metric:pending_revenue"),
-                TenantId = TenantA,
                 Effect = ConsentEffect.Allow,
                 GranteeType = GranteeType.User,
                 GranteeSid = new Sid(AggOnlySid),

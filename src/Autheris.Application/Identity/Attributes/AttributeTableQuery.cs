@@ -40,7 +40,6 @@ public sealed record AttributeTableSpec(
         var key = Get(KeyColumnKey);
         var value = Get(ValueColumnKey);
         var schema = Get(SchemaKey);
-        var tenant = Get(TenantColumnKey);
         var issuer = Get(IssuerColumnKey);
         if (dataSource is null || table is null || key is null || value is null)
         {
@@ -87,10 +86,9 @@ public static class AttributeTableQuery
     public const string TenantParameter = "ca_tenant";
     public const string IssuerParameter = "ca_issuer";
 
-    public static AttributeTableStatement Build(AttributeTableSpec spec, DatabaseDialect dialect, string tenant, string subjectKey, string? issuer, int maxValues)
+    public static AttributeTableStatement Build(AttributeTableSpec spec, DatabaseDialect dialect, string subjectKey, string? issuer, int maxValues)
     {
         ArgumentNullException.ThrowIfNull(spec);
-        ArgumentException.ThrowIfNullOrEmpty(tenant);
         ArgumentException.ThrowIfNullOrEmpty(subjectKey);
         ArgumentOutOfRangeException.ThrowIfLessThan(maxValues, 1);
         if (dialect is not (DatabaseDialect.SqlServer or DatabaseDialect.PostgreSql))

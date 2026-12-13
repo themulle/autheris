@@ -24,8 +24,7 @@ using Xunit;
 /// <summary>Trino <c>system.jdbc</c> metadata and the shared listing source (discovery visible set plus one decision call).</summary>
 public sealed class TrinoMetadataJdbcTests
 {
-    private static readonly TenantId Tenant = Wp0.TenantA;
-    private static readonly System.Security.Claims.ClaimsPrincipal Caller = Wp0.User("S-1-5-21-USER", Tenant.Value);
+    private static readonly System.Security.Claims.ClaimsPrincipal Caller = Wp0.User("S-1-5-21-USER");
 
     private static TableAccessDecision Decision(TableMetadata table, bool allowed, params string[] deniedColumns) => new(
         table.Identifier,
@@ -335,7 +334,7 @@ public sealed class TrinoMetadataJdbcTests
     public async Task SystemJdbc_WithoutVisibleSet_FailsClosed()
     {
         await Should.ThrowAsync<ArgumentNullException>(() => TrinoMetadataQueryHandler.TryExecuteAsync(
-            "SELECT * FROM system.jdbc.tables", Caller, Tenant, Wp0.Tables(Orders), Wp0.Consents(), Wp0.Options(), null, null!));
+            "SELECT * FROM system.jdbc.tables", Caller, Wp0.Tables(Orders), Wp0.Consents(), Wp0.Options(), null, null!));
     }
 
     [Fact]
@@ -556,7 +555,7 @@ public sealed class TrinoMetadataJdbcTests
             Func<IReadOnlyList<TableMetadata>, IReadOnlyList<TableAccessDecision>>? many = null)
         {
             Repository = Wp0.Tables([.. catalog]);
-            _consents = Wp0.Consents([.. catalog.Select(t => Wp0.Allow(t.Identifier, "S-1-5-21-USER", Tenant, [.. t.Columns.Select(c => c.ColumnName)]))]);
+            _consents = Wp0.Consents([.. catalog.Select(t => Wp0.Allow(t.Identifier, "S-1-5-21-USER", [.. t.Columns.Select(c => c.ColumnName)]))]);
             Discovery = new StubDiscovery(visible);
             decide ??= t => Decision(t, allowed: true);
             DecisionPoint = new StubDecisionPoint(tables => many != null ? many(tables) : tables.Select(decide).ToList());
@@ -564,7 +563,7 @@ public sealed class TrinoMetadataJdbcTests
 
         public Task<GovernedSqlResult?> RunAsync(string sql, int? rowLimit = null) =>
             TrinoMetadataQueryHandler.TryExecuteAsync(
-                sql, Caller, Tenant, Repository, _consents, Wp0.Options(), null, new TrinoMetadataVisibility(Discovery, DecisionPoint, IndividualGrantLimits.Unbounded), rowLimit);
+                sql, Caller, Repository, _consents, Wp0.Options(), null, new TrinoMetadataVisibility(Discovery, DecisionPoint, IndividualGrantLimits.Unbounded), rowLimit);
     }
 
     private sealed class StubDiscovery(IReadOnlyList<DiscoveryObject> visible) : IDiscoveryService

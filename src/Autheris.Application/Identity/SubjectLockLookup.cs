@@ -49,7 +49,6 @@ public static class SubjectLockLookup
     /// </summary>
     public static async Task<bool> IsLockedAsync(
         IIdentityStoreRepository store,
-        TenantId tenantId,
         string realmId,
         IReadOnlyList<string> candidateKeys,
         CancellationToken ct)
@@ -58,7 +57,7 @@ public static class SubjectLockLookup
         ArgumentNullException.ThrowIfNull(candidateKeys);
         foreach (var key in candidateKeys)
         {
-            if (await store.IsSubjectLockedAsync(tenantId, realmId, key, ct).ConfigureAwait(false))
+            if (await store.IsSubjectLockedAsync(realmId, key, ct).ConfigureAwait(false))
             {
                 return true;
             }

@@ -127,7 +127,7 @@ public static partial class ConsentWorkflowAdminEndpoints
             }
 
             var system = await configRepo.GetExternalWorkflowSystemAsync(
-                tenantId, body.ExternalSystemId.Value, ct).ConfigureAwait(false);
+body.ExternalSystemId.Value, ct).ConfigureAwait(false);
             if (system is null || !system.Enabled)
             {
                 return SafeErrorResults.Problem(
@@ -151,7 +151,7 @@ public static partial class ConsentWorkflowAdminEndpoints
         if (parsedScope == WorkflowRouteScopeKind.Domain)
         {
             var tenantRoute = await adminRepo.GetWorkflowRouteAsync(
-                tenantId, WorkflowRouteScopeKind.Tenant, "*", ct).ConfigureAwait(false);
+WorkflowRouteScopeKind.Tenant, "*", ct).ConfigureAwait(false);
             if (tenantRoute is not null && body.MaxDurationDays > tenantRoute.MaxDurationDays)
             {
                 return SafeErrorResults.Problem(
@@ -163,7 +163,7 @@ public static partial class ConsentWorkflowAdminEndpoints
         }
 
         // The precondition is judged on this read; the store then writes only if the row is still the one read (its row version).
-        var current = await adminRepo.GetWorkflowRouteAsync(tenantId, parsedScope, normalizedScopeRef, ct).ConfigureAwait(false);
+        var current = await adminRepo.GetWorkflowRouteAsync(parsedScope, normalizedScopeRef, ct).ConfigureAwait(false);
         if (!EntityTagMatch.Matches(ifMatch, current is null ? null : RouteETag(current)))
         {
             return IfMatchPrecondition.Failed(context);
@@ -171,7 +171,6 @@ public static partial class ConsentWorkflowAdminEndpoints
 
         var now = (timeProvider ?? TimeProvider.System).GetUtcNow();
         var route = new ConsentWorkflowRoute(
-            tenantId.Value,
             parsedScope,
             normalizedScopeRef,
             parsedMode,
@@ -215,7 +214,7 @@ public static partial class ConsentWorkflowAdminEndpoints
     {
         // The caller's tenant only: there is deliberately no tenant parameter.
         var (tenantId, _) = ResolveTenantAndActor(context);
-        var routes = await adminRepo.ListWorkflowRoutesAsync(tenantId, ct).ConfigureAwait(false);
+        var routes = await adminRepo.ListWorkflowRoutesAsync(ct).ConfigureAwait(false);
         return Results.Ok(new
         {
             items = routes.Take(MaxListedRoutes).Select(ToRouteResponse).ToArray(),
@@ -243,7 +242,7 @@ public static partial class ConsentWorkflowAdminEndpoints
             return ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "Workflow route was not found.");
         }
 
-        var route = await adminRepo.GetWorkflowRouteAsync(tenantId, parsedScope, normalizedScopeRef, ct).ConfigureAwait(false);
+        var route = await adminRepo.GetWorkflowRouteAsync(parsedScope, normalizedScopeRef, ct).ConfigureAwait(false);
         return route is null
             ? ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "Workflow route was not found.")
             : RouteResult(context, route);
@@ -269,7 +268,7 @@ public static partial class ConsentWorkflowAdminEndpoints
             return ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "Workflow route was not found.");
         }
 
-        var deleted = await adminRepo.DeleteWorkflowRouteAsync(tenantId, parsedScope, normalizedScopeRef, ct).ConfigureAwait(false);
+        var deleted = await adminRepo.DeleteWorkflowRouteAsync(parsedScope, normalizedScopeRef, ct).ConfigureAwait(false);
         return deleted
             ? Results.NoContent()
             : ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "Workflow route was not found.");
@@ -314,7 +313,7 @@ public static partial class ConsentWorkflowAdminEndpoints
         }
 
         var (tenantId, actorSid) = ResolveTenantAndActor(context);
-        var existing = await configRepo.GetExternalWorkflowSystemAsync(tenantId, id, ct).ConfigureAwait(false);
+        var existing = await configRepo.GetExternalWorkflowSystemAsync(id, ct).ConfigureAwait(false);
 
         // The read is tenant-scoped: a system of another tenant and an unknown id give the same answer.
         if (!EntityTagMatch.Matches(ifMatch, existing is null ? null : ExternalSystemETag(existing)))
@@ -384,7 +383,7 @@ public static partial class ConsentWorkflowAdminEndpoints
                         context);
                 }
 
-                protectedSecret = protector.Protect(tenantId.Value, id.ToString("D"), body.WebhookSecret);
+                protectedSecret = protector.Protect(id.ToString("D"), body.WebhookSecret);
             }
             else if (existing is not null && !string.IsNullOrEmpty(existing.WebhookSecretProtected))
             {
@@ -401,7 +400,6 @@ public static partial class ConsentWorkflowAdminEndpoints
         var now = (timeProvider ?? TimeProvider.System).GetUtcNow();
         var system = new ExternalWorkflowSystem(
             id,
-            tenantId.Value,
             body.Name.Trim(),
             body.ClientId.Trim(),
             normalizedWebhookUrl,
@@ -442,7 +440,7 @@ public static partial class ConsentWorkflowAdminEndpoints
         CancellationToken ct)
     {
         var (tenantId, _) = ResolveTenantAndActor(context);
-        var system = await configRepo.GetExternalWorkflowSystemAsync(tenantId, id, ct).ConfigureAwait(false);
+        var system = await configRepo.GetExternalWorkflowSystemAsync(id, ct).ConfigureAwait(false);
         return system is null
             ? ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "External workflow system was not found.")
             : ExternalSystemResult(context, system);
@@ -458,7 +456,7 @@ public static partial class ConsentWorkflowAdminEndpoints
         var (tenantId, actorSid) = ResolveTenantAndActor(context);
         var now = (timeProvider ?? TimeProvider.System).GetUtcNow();
         var (system, rerouteResult) = await adminRepo.DisableExternalWorkflowSystemAsync(
-            tenantId, id, actorSid, now, ct).ConfigureAwait(false);
+id, actorSid, now, ct).ConfigureAwait(false);
 
         if (system is null)
         {
@@ -506,7 +504,7 @@ public static partial class ConsentWorkflowAdminEndpoints
             }
 
             var targetSystem = await configRepo.GetExternalWorkflowSystemAsync(
-                tenantId, body.TargetExternalSystemId.Value, ct).ConfigureAwait(false);
+body.TargetExternalSystemId.Value, ct).ConfigureAwait(false);
             if (targetSystem is null || !targetSystem.Enabled)
             {
                 return SafeErrorResults.Problem(
@@ -531,7 +529,6 @@ public static partial class ConsentWorkflowAdminEndpoints
         {
             var now = (timeProvider ?? TimeProvider.System).GetUtcNow();
             var result = await adminRepo.RerouteOpenRequestsAsync(
-                tenantId,
                 body.FromExternalSystemId,
                 fromMode,
                 targetMode,
@@ -561,7 +558,6 @@ public static partial class ConsentWorkflowAdminEndpoints
     private static (TenantId TenantId, string ActorSid) ResolveTenantAndActor(HttpContext context)
     {
         var security = EndpointSecurity.GetSecurityContext(context);
-        var tenantId = security?.TenantId ?? EndpointSecurity.GetRequestTenant(context);
         var actorSid = security?.UserSid.Value
             ?? context.User.FindFirst(ClaimTypes.NameIdentifier)?.Value
             ?? context.User.FindFirst("sub")?.Value
@@ -638,7 +634,6 @@ public static partial class ConsentWorkflowAdminEndpoints
 
     private static object ToRouteResponse(ConsentWorkflowRoute route) => new
     {
-        tenantId = route.TenantId,
         scopeKind = route.ScopeKind.ToSqlString(),
         scopeRef = route.ScopeRef,
         mode = route.Mode.ToSqlString(),
@@ -653,7 +648,6 @@ public static partial class ConsentWorkflowAdminEndpoints
     private static object ToExternalSystemResponse(ExternalWorkflowSystem system) => new
     {
         id = system.Id,
-        tenantId = system.TenantId,
         name = system.Name,
         clientId = system.ClientId,
         webhookUrl = system.HasWebhook ? system.WebhookUrl : null,

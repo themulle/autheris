@@ -184,7 +184,7 @@ public sealed class OpenApiContractTests
     public async Task ExternalOpenApiEndpoint_ServesEmbeddedDocument_WithETagAnd304()
     {
         await using var harness = ExternalCatalogTestHarness.Create();
-        var caller = ExternalCatalogTestHarness.BuildAppPrincipal("tenant-a", "catalog-sync");
+        var caller = ExternalCatalogTestHarness.BuildAppPrincipal("catalog-sync");
 
         var first = await harness.GetExternalOpenApiSpecAsync(caller);
         first.StatusCode.Should().Be(StatusCodes.Status200OK);

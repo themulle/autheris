@@ -44,7 +44,7 @@ internal static class ODataExtensionTestSupport
 
     public static TableMetadata SecretsTable() => Table(Secrets, ["id", "customer_id", "payload"]);
 
-    public static ClaimsPrincipal Caller(string sid = "S-1-5-21-ANALYST", string tenant = "sales") => new(new ClaimsIdentity(
+    public static ClaimsPrincipal Caller(string sid = "S-1-5-21-ANALYST") => new(new ClaimsIdentity(
         [new Claim(ClaimTypes.PrimarySid, sid), new Claim("tenant_id", tenant)], "TestAuth"));
 
     public static TableAccessDecision Clear(TableIdentifier table, params (string Column, ColumnAccessLevel Level)[] overrides) =>

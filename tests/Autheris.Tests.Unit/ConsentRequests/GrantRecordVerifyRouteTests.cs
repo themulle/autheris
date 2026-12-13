@@ -25,20 +25,20 @@ public sealed class GrantRecordVerifyRouteTests
     private static async Task<ConsentApiTestHarness> SeededAsync(int? proofPerMinute = null)
     {
         var harness = ConsentApiTestHarness.Create(proofPerMinute: proofPerMinute);
-        var req = harness.SeedExternalRequest("tenant-a", harness.RegisteredSystemId, "ext-verify-1");
-        var decideClient = ConsentApiTestHarness.BuildAppPrincipal("tenant-a", harness.RegisteredClientId, ExternalApiPermissions.ConsentDecide);
+        var req = harness.SeedExternalRequest(harness.RegisteredSystemId, "ext-verify-1");
+        var decideClient = ConsentApiTestHarness.BuildAppPrincipal(harness.RegisteredClientId, ExternalApiPermissions.ConsentDecide);
         (await harness.DecideAsync(decideClient, req.Id, "APPROVE", "idem-verify-1", "\"r1\"", approverSid: "S-1-5-21-APPR-1")).StatusCode.ShouldBe(StatusCodes.Status200OK);
         return harness;
     }
 
-    private static ClaimsPrincipal ServicePrincipal(ConsentApiTestHarness harness, string tenant = "tenant-a")
-        => ConsentApiTestHarness.BuildAppPrincipal(tenant, harness.RegisteredClientId, ExternalApiPermissions.GrantsVerify);
+    private static ClaimsPrincipal ServicePrincipal(ConsentApiTestHarness harness)
+        => ConsentApiTestHarness.BuildAppPrincipal(harness.RegisteredClientId, ExternalApiPermissions.GrantsVerify);
 
-    private static ClaimsPrincipal Auditor(string tenant = "tenant-a")
-        => ConsentApiTestHarness.BuildUserPrincipal(tenant, "S-1-5-21-AUDITOR", "SecurityAuditor");
+    private static ClaimsPrincipal Auditor()
+        => ConsentApiTestHarness.BuildUserPrincipal("S-1-5-21-AUDITOR", "SecurityAuditor");
 
     private static ClaimsPrincipal ClusterAdmin()
-        => ConsentApiTestHarness.BuildUserPrincipal("tenant-a", "S-1-5-21-ROOT", "ClusterAdmin");
+        => ConsentApiTestHarness.BuildUserPrincipal("S-1-5-21-ROOT", "ClusterAdmin");
 
     [Fact]
     public async Task GrantVerifyCaller_Allowed()
@@ -63,8 +63,8 @@ public sealed class GrantRecordVerifyRouteTests
     {
         // SEC-1622-10
         await using var harness = await SeededAsync();
-        var catalogOnly = ConsentApiTestHarness.BuildAppPrincipal("tenant-a", harness.RegisteredClientId, ExternalApiPermissions.CatalogRead);
-        var consumer = ConsentApiTestHarness.BuildUserPrincipal("tenant-a", "S-1-5-21-CONSUMER", "Consumer");
+        var catalogOnly = ConsentApiTestHarness.BuildAppPrincipal(harness.RegisteredClientId, ExternalApiPermissions.CatalogRead);
+        var consumer = ConsentApiTestHarness.BuildUserPrincipal("S-1-5-21-CONSUMER", "Consumer");
 
         (await harness.VerifyGrantRecordsRangeAsync(catalogOnly, Range)).StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
         (await harness.VerifyGrantRecordsRangeAsync(consumer, Range)).StatusCode.ShouldBe(StatusCodes.Status403Forbidden);

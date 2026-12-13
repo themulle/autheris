@@ -37,7 +37,7 @@ public sealed class UsageGroupNameResolver : IUsageGroupNameResolver
             timeProvider ?? TimeProvider.System);
     }
 
-    public async Task<string> ResolveGroupNameAsync(TenantId tenant, string groupSid, CancellationToken ct = default)
+    public async Task<string> ResolveGroupNameAsync(string groupSid, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(groupSid))
         {
@@ -66,7 +66,7 @@ public sealed class UsageGroupNameResolver : IUsageGroupNameResolver
         if (_groupStore is not null)
         {
             var canonicalSid = new Sid(trimmed);
-            string? dbName = await _groupStore.GetGroupDisplayNameBySidAsync(tenant, canonicalSid, ct).ConfigureAwait(false);
+            string? dbName = await _groupStore.GetGroupDisplayNameBySidAsync(canonicalSid, ct).ConfigureAwait(false);
             if (!string.IsNullOrWhiteSpace(dbName))
             {
                 _cache.Set(cacheKey, dbName);

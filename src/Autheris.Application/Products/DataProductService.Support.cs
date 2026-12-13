@@ -83,7 +83,7 @@ public sealed partial class DataProductService
         {
             if (existing is null)
             {
-                await _products.DeleteCreatedProductAsync(stored.Tenant, stored.Id, stored.Version, CancellationToken.None).ConfigureAwait(false);
+                await _products.DeleteCreatedProductAsync(stored.Id, stored.Version, CancellationToken.None).ConfigureAwait(false);
                 if (catalogPersisted && _catalogStore is not null)
                 {
                     await _catalogStore.PersistAsync(stored with { Status = DataProductStatus.Retired }, null, procedure, CancellationToken.None).ConfigureAwait(false);
@@ -92,7 +92,6 @@ public sealed partial class DataProductService
             else
             {
                 await _products.RevertReplacedProductAsync(
-                    stored.Tenant,
                     existing,
                     stored.Version,
                     definitionChanged ? stored.Version : null,
@@ -108,7 +107,7 @@ public sealed partial class DataProductService
             _logger?.LogWarning("Compensating rollback for a failed data product write did not complete ({ExceptionType}).", ex.GetType().Name);
         }
 
-        await InvalidateAfterCompensationAsync(stored.Tenant).ConfigureAwait(false);
+        await InvalidateAfterCompensationAsync().ConfigureAwait(false);
     }
 
     internal async Task RollbackCreatedAsync(DataProduct created, int currentVersion, Sid actorSid, ProcedureDefinition? procedure = null)
@@ -118,10 +117,10 @@ public sealed partial class DataProductService
             if (_ownerGrants is not null && created.OwnerGroupSid is { } initialOwner)
             {
                 await _ownerGrants.SyncProductOwnerChangeAsync(
-                    created.Tenant, created, previousOwner: initialOwner, newOwner: null, actorSid, Autheris.Application.Governance.Grants.OwnerGrantSynchronizer.ProductRetiredReason, CancellationToken.None).ConfigureAwait(false);
+created, previousOwner: initialOwner, newOwner: null, actorSid, Autheris.Application.Governance.Grants.OwnerGrantSynchronizer.ProductRetiredReason, CancellationToken.None).ConfigureAwait(false);
             }
 
-            await _products.DeleteCreatedProductAsync(created.Tenant, created.Id, currentVersion, CancellationToken.None).ConfigureAwait(false);
+            await _products.DeleteCreatedProductAsync(created.Id, currentVersion, CancellationToken.None).ConfigureAwait(false);
             if (_catalogStore is not null)
             {
                 await _catalogStore.PersistAsync(created with { Status = DataProductStatus.Retired }, null, procedure, CancellationToken.None).ConfigureAwait(false);
@@ -132,7 +131,7 @@ public sealed partial class DataProductService
             _logger?.LogWarning("Compensating rollback for a created data product did not complete ({ExceptionType}).", ex.GetType().Name);
         }
 
-        await InvalidateAfterCompensationAsync(created.Tenant).ConfigureAwait(false);
+        await InvalidateAfterCompensationAsync().ConfigureAwait(false);
     }
 
     /// <summary>
@@ -152,7 +151,7 @@ public sealed partial class DataProductService
         var completed = false;
         try
         {
-            await _products.RevertReplacedProductAsync(previous.Tenant, previous, currentVersion, removeVersion, CancellationToken.None).ConfigureAwait(false);
+            await _products.RevertReplacedProductAsync(previous, currentVersion, removeVersion, CancellationToken.None).ConfigureAwait(false);
             if (_catalogStore is not null)
             {
                 await _catalogStore.PersistAsync(previous, null, previousProcedure, CancellationToken.None).ConfigureAwait(false);
@@ -163,12 +162,12 @@ public sealed partial class DataProductService
                 if (revokeOwnerGrantOf is { } staleOwner)
                 {
                     await _ownerGrants.SyncProductOwnerChangeAsync(
-                        previous.Tenant, previous, previousOwner: staleOwner, newOwner: previous.OwnerGroupSid, actorSid, ct: CancellationToken.None).ConfigureAwait(false);
+previous, previousOwner: staleOwner, newOwner: previous.OwnerGroupSid, actorSid, ct: CancellationToken.None).ConfigureAwait(false);
                 }
                 else if (restoreOwnerGrant && previous.OwnerGroupSid is { } owner)
                 {
                     await _ownerGrants.SyncProductOwnerChangeAsync(
-                        previous.Tenant, previous, previousOwner: null, newOwner: owner, actorSid, ct: CancellationToken.None).ConfigureAwait(false);
+previous, previousOwner: null, newOwner: owner, actorSid, ct: CancellationToken.None).ConfigureAwait(false);
                 }
             }
 
@@ -179,7 +178,7 @@ public sealed partial class DataProductService
             _logger?.LogWarning("Compensating rollback for a replaced data product did not complete ({ExceptionType}).", ex.GetType().Name);
         }
 
-        await InvalidateAfterCompensationAsync(previous.Tenant).ConfigureAwait(false);
+        await InvalidateAfterCompensationAsync().ConfigureAwait(false);
         return completed;
     }
 
@@ -235,7 +234,7 @@ public sealed partial class DataProductService
         var progress = new OwnerGrantReconcileProgress();
         try
         {
-            await _ownerGrants.ReconcileProductOwnerGrantsAsync(caller.Tenant, product, caller.Sid, progress, ct).ConfigureAwait(false);
+            await _ownerGrants.ReconcileProductOwnerGrantsAsync(product, caller.Sid, progress, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -246,7 +245,7 @@ public sealed partial class DataProductService
         {
             if (progress.Revoked > 0)
             {
-                await _writeInvalidator.InvalidateWideAsync(caller.Tenant, ct: ct).ConfigureAwait(false);
+                await _writeInvalidator.InvalidateWideAsync(ct: ct).ConfigureAwait(false);
             }
         }
     }
@@ -301,7 +300,6 @@ public sealed partial class DataProductService
             await _audit.RecordBestEffortAsync(new AuditLogEntry
             {
                 EventType = AuditEventTypes.ProductOwnerGrantReconciliationFailed,
-                TenantId = previous.Tenant,
                 ActorSid = actorSid,
                 TargetTable = $"products.{previous.Schema}.{previous.Name}",
                 Decision = "ERROR",
@@ -329,11 +327,11 @@ public sealed partial class DataProductService
         }
     }
 
-    private async Task InvalidateAfterCompensationAsync(TenantId tenant)
+    private async Task InvalidateAfterCompensationAsync()
     {
         try
         {
-            await _writeInvalidator.InvalidateWideAsync(tenant, ct: CancellationToken.None).ConfigureAwait(false);
+            await _writeInvalidator.InvalidateWideAsync(ct: CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -389,13 +387,13 @@ public sealed partial class DataProductService
         : limits.MaxRows >= 0 && limits.MaxBytes >= 0 && limits.MaxRuntimeSeconds >= 0 ? limits : throw Invalid();
 
     private async Task<DataProduct> LoadAsync(ProductCaller caller, string schema, string name, CancellationToken ct) =>
-        await _products.GetProductAsync(caller.Tenant, Normalize(schema), Normalize(name), ct).ConfigureAwait(false)
+        await _products.GetProductAsync(Normalize(schema), Normalize(name), ct).ConfigureAwait(false)
         ?? throw new ProductException(ProductFailure.NotFound, ProductErrorCodes.NotFound);
 
-    private async Task<CatalogVisibilityMode> ResolveDefaultVisibilityAsync(TenantId tenant, CancellationToken ct) =>
+    private async Task<CatalogVisibilityMode> ResolveDefaultVisibilityAsync(CancellationToken ct) =>
         _policyProvider is null
             ? CatalogVisibilityMode.OnRequest
-            : (await _policyProvider.GetEffectiveAsync(tenant, ct).ConfigureAwait(false)).DefaultContainerVisibility;
+            : (await _policyProvider.GetEffectiveAsync(ct).ConfigureAwait(false)).DefaultContainerVisibility;
 
     private async Task<bool> HasDefinitionAuthorityAsync(ProductCaller caller, DataProduct product, CancellationToken ct)
     {
@@ -411,7 +409,7 @@ public sealed partial class DataProductService
             : throw new ProductException(outcome.Status == ProductWriteStatus.NotFound ? ProductFailure.NotFound : ProductFailure.Conflict, ProductErrorCodes.Conflict);
     }
 
-    private async Task<ProductAnalysis> AnalyzeAsync(TenantId tenant, DataProductKind kind, string? definition, CancellationToken ct)
+    private async Task<ProductAnalysis> AnalyzeAsync(DataProductKind kind, string? definition, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(definition) || definition.Length > MaxDefinitionLength || kind == DataProductKind.SemanticModel)
         {
@@ -455,7 +453,7 @@ public sealed partial class DataProductService
         var catalog = new Dictionary<TableIdentifier, IReadOnlyList<CatalogColumnInfo>>();
         foreach (var table in baseObjects)
         {
-            catalog[table] = await _catalog.GetColumnsAsync(tenant, table, ct).ConfigureAwait(false) ?? throw Invalid();
+            catalog[table] = await _catalog.GetColumnsAsync(table, ct).ConfigureAwait(false) ?? throw Invalid();
         }
 
         var columns = ProductLineageExtractor.Extract(statement, catalog) ?? throw Invalid();
@@ -479,7 +477,7 @@ public sealed partial class DataProductService
                 {
                     await _outbox.AppendAsync(
                         new ConsentEventWrite(
-                            product.Tenant.Value, Guid.NewGuid(), eventType, product.Id.ToString("D"),
+Guid.NewGuid(), eventType, product.Id.ToString("D"),
                             ProductEventPayloads.Serialize(product, baseObject.ToString(), now), now),
                         transaction: null, ct: ct).ConfigureAwait(false);
                 }
@@ -497,7 +495,6 @@ public sealed partial class DataProductService
         _audit.RecordRequiredAsync(new AuditLogEntry
         {
             EventType = eventType,
-            TenantId = product.Tenant,
             ActorSid = caller.Sid,
             TargetTable = $"products.{product.Schema}.{product.Name}",
             Decision = "ALLOW",
@@ -519,7 +516,6 @@ public sealed partial class DataProductService
         await _audit.RecordAsync(new AuditLogEntry
         {
             EventType = AuditEventTypes.ProductAccessDenied,
-            TenantId = caller.Tenant,
             ActorSid = caller.Sid,
             TargetTable = $"products.{schema}.{name}",
             Decision = "DENY",

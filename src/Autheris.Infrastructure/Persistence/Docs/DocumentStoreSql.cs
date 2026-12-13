@@ -49,7 +49,7 @@ internal static class DocumentStoreSql
 
     internal sealed record DocMeta(IReadOnlyList<string>? Tags, string? ErrorCode, string? AuthorSid);
 
-    public static void BindKey(DbCommand cmd, string? tenantId, string appId, DocCategory category, string docId)
+    public static void BindKey(DbCommand cmd, string appId, DocCategory category, string docId)
     {
         if (tenantId is not null) cmd.AddBound("@tenant_id", tenantId);
         cmd.AddBound("@app_id", appId);
@@ -59,7 +59,7 @@ internal static class DocumentStoreSql
 
     public static void BindPayload(DbCommand cmd, DocRecord doc, DateTimeOffset updatedAt)
     {
-        BindKey(cmd, doc.TenantId, doc.AppId, doc.Category, doc.DocId);
+        BindKey(cmd, doc.AppId, doc.Category, doc.DocId);
         cmd.AddBound("@title", doc.Title);
         cmd.AddBound("@content", doc.Content);
         cmd.AddBound("@content_sha256", doc.ContentSha256);
@@ -71,12 +71,12 @@ internal static class DocumentStoreSql
         cmd.AddBound("@updated_at", updatedAt.ToUniversalTime(), DbType.DateTimeOffset);
     }
 
-    public static DocRecord ReadDoc(DbDataReader r, string? fixedTenantId, int o)
+    public static DocRecord ReadDoc(DbDataReader r, int o)
     {
         var metaJson = r.IsDBNull(o + 7) ? null : r.GetString(o + 7);
         var meta = metaJson is null ? null : JsonSerializer.Deserialize<DocMeta>(metaJson);
         return new DocRecord(
-            fixedTenantId, r.GetString(o), PersistedVocabularies.DocCategory.FromStored(r.GetString(o + 1)), r.GetString(o + 2),
+r.GetString(o), PersistedVocabularies.DocCategory.FromStored(r.GetString(o + 1)), r.GetString(o + 2),
             r.GetString(o + 3), r.GetString(o + 4), r.GetString(o + 5), r.GetInt32(o + 6),
             meta?.Tags ?? [], meta?.ErrorCode, meta?.AuthorSid,
             r.GetInt64(o + 8), r.GetFieldValue<DateTimeOffset>(o + 9), r.IsDBNull(o + 10) ? null : r.GetFieldValue<DateTimeOffset>(o + 10),

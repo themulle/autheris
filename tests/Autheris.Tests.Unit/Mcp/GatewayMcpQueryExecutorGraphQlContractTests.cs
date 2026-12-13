@@ -86,7 +86,7 @@ public sealed class GatewayMcpQueryExecutorGraphQlContractTests
         ?? throw new InvalidOperationException("query_graphql");
 
     private static McpSessionContext Session() =>
-        new("s1", "agent", "tenant-a", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER", Roles: ["Analyst"]);
+        new("s1", "agent", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER", Roles: ["Analyst"]);
 
     private static async Task<JsonObject> RunAsync(Rig rig, string query, string? variablesJson = null)
     {

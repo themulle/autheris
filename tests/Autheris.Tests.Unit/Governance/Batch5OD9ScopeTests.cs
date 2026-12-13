@@ -24,7 +24,7 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class Batch5OD9ScopeTests
 {
-    private static ClaimsPrincipal Principal(string? tenant, string role, bool defaultStamped = false)
+    private static ClaimsPrincipal Principal(string role, bool defaultStamped = false)
     {
         var claims = new List<Claim> { new(ClaimTypes.NameIdentifier, "admin"), new(ClaimTypes.Role, role) };
         if (tenant is not null)
@@ -43,7 +43,7 @@ public sealed class Batch5OD9ScopeTests
     [Fact]
     public void GovernanceAdmin_without_tenant_claim_is_not_global()
     {
-        var principal = Principal(null, "GovernanceAdmin");
+        var principal = Principal("GovernanceAdmin");
 
         EndpointSecurity.IsGlobalGovernanceAdmin(principal).ShouldBeFalse();
         EndpointSecurity.IsTenantBoundGovernanceAdmin(principal).ShouldBeTrue();
@@ -52,7 +52,7 @@ public sealed class Batch5OD9ScopeTests
     [Fact]
     public void GovernanceAdmin_with_tenant_is_tenant_bound()
     {
-        var principal = Principal("tenant-a", "GovernanceAdmin");
+        var principal = Principal("GovernanceAdmin");
 
         EndpointSecurity.IsGlobalGovernanceAdmin(principal).ShouldBeFalse();
         EndpointSecurity.IsTenantBoundGovernanceAdmin(principal).ShouldBeTrue();
@@ -61,7 +61,7 @@ public sealed class Batch5OD9ScopeTests
     [Fact]
     public void Canonical_ClusterAdmin_is_global()
     {
-        var principal = Principal("tenant-a", "ClusterAdmin");
+        var principal = Principal("ClusterAdmin");
 
         EndpointSecurity.IsGlobalGovernanceAdmin(principal).ShouldBeTrue();
         EndpointSecurity.IsTenantBoundGovernanceAdmin(principal).ShouldBeFalse();
@@ -82,7 +82,7 @@ public sealed class Batch5OD9ScopeTests
         var resolver = new TenantResolver(() => new TenancyOptions { DefaultTenantId = "dflt" }, registry, NullLogger<TenantResolver>.Instance);
         var transformation = TestIdentityPipeline.Transformation(registry, tenantResolver: resolver);
 
-        var principal = await transformation.TransformAsync(Principal(null, "GovernanceAdmin"));
+        var principal = await transformation.TransformAsync(Principal("GovernanceAdmin"));
 
         principal.GetTenantId().Value.ShouldBe("dflt");
         EndpointSecurity.IsGlobalGovernanceAdmin(principal).ShouldBeFalse();
@@ -109,7 +109,7 @@ public sealed class Batch5OD9ScopeTests
     {
         foreach (var tenant in new string?[] { "tenant-a", null })
         {
-            var context = new DefaultHttpContext { User = Principal(tenant, "GovernanceAdmin") };
+            var context = new DefaultHttpContext { User = Principal("GovernanceAdmin") };
             var denied = site switch
             {
                 "IsOpenApiAdmin" => !ODataEndpoints.IsOpenApiAdmin(context.User),

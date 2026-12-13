@@ -137,7 +137,7 @@ public sealed class DynamicMaskingAndConnectorGuardTests
             new Claim("tenant_id", "tenant-alpha")
         }, "Bearer")));
 
-        var compiled = await service.CompileAsync("SELECT id, ssn FROM hr.employees", user, new TenantId("tenant-alpha"));
+        var compiled = await service.CompileAsync("SELECT id, ssn FROM hr.employees", user);
 
         // When PreventInDbHmacKeyExposure is enabled, a fail-closed redaction is emitted and NO HMAC key is bound
         compiled.Sql.ShouldNotContain("HASHBYTES");
@@ -157,7 +157,7 @@ public sealed class DynamicMaskingAndConnectorGuardTests
             HmacKeyId = "customer-key"
         };
 
-        var scoped = GatewayExecutionService.CreateTenantScopedHmacRule(rule, "tenant-t1", "default");
+        var scoped = GatewayExecutionService.CreateTenantScopedHmacRule(rule, "default");
 
         scoped.ShouldNotBeNull();
         scoped.RuleType.ShouldBe("HMAC_SHA256");
@@ -213,10 +213,8 @@ public sealed class DynamicMaskingAndConnectorGuardTests
         var secContext = new SecurityPrincipalContext
         {
             UserSid = new Sid("S-1-U1"),
-            TenantId = new TenantId("tenant-t1"),
             GroupSids = new HashSet<Sid>(),
             TenantRoles = new HashSet<string>(),
-            ClusterRoles = new HashSet<string>(),
             AuthenticationScheme = "Bearer"
         };
         context.Items["SecurityPrincipalContext"] = secContext;

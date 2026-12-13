@@ -381,7 +381,7 @@ public sealed class AccessAuditMiddlewareTests
         var middleware = CreateMiddleware(c => { c.Response.StatusCode = 401; return Task.CompletedTask; }, aggregator);
         await middleware.InvokeAsync(context, global::Autheris.Tests.Unit.TestDoubles.AuditWriterTestServices.Over(_auditRepo), auditContext);
 
-        await aggregator.Received(1).RecordFailureAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>());
+        await aggregator.Received(1).RecordFailureAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>());
     }
 
     [Fact]
@@ -471,10 +471,8 @@ public sealed class AccessAuditMiddlewareTests
             c => c.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext
             {
                 UserSid = new Sid("S-1-5-21-USER1"),
-                TenantId = new TenantId("tenant-ctx"),
                 GroupSids = new HashSet<Sid>(),
                 TenantRoles = new HashSet<string>(),
-                ClusterRoles = new HashSet<string>(),
                 AuthenticationScheme = "TestAuth"
             },
             new Claim("sid", "S-1-5-21-USER1"),
@@ -561,7 +559,7 @@ public sealed class AccessAuditMiddlewareTests
         var middleware = CreateMiddleware(c => { c.Response.StatusCode = 401; return Task.CompletedTask; }, aggregator);
         await middleware.InvokeAsync(context, global::Autheris.Tests.Unit.TestDoubles.AuditWriterTestServices.Over(_auditRepo), auditContext);
 
-        await aggregator.Received(1).RecordFailureAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>());
+        await aggregator.Received(1).RecordFailureAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>());
         await _auditRepo.DidNotReceive().RecordAuditEventAsync(Arg.Any<AuditLogEntry>(), Arg.Any<CancellationToken>());
     }
 
@@ -593,12 +591,8 @@ public sealed class AccessAuditMiddlewareTests
         context.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext
         {
             UserSid = new Sid("S-1-5-21-ROOT"),
-            ResolvedTenant = new TenantId(overridden ? "tenant-b" : "tenant-a"),
-            HomeTenant = new TenantId("tenant-a"),
-            TenantSelectedByHeader = overridden,
             GroupSids = new HashSet<Sid>(),
             TenantRoles = new HashSet<string>(),
-            ClusterRoles = new HashSet<string> { "ClusterAdmin" },
             AuthenticationScheme = "Bearer"
         };
         return (context, auditContext);

@@ -28,14 +28,12 @@ using Xunit;
 
 public sealed class DiscoveryServiceProcedureOptimizationTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
-    private static readonly TenantId TenantB = new("tenant-b");
 
     private sealed class CountingProcedureExecutionService(Func<RegisteredProcedure, bool> isVisible) : IProcedureExecutionService
     {
         public ConcurrentBag<string> EvaluatedProcedures { get; } = [];
 
-        public Task<bool> IsVisibleAsync(RegisteredProcedure procedure, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default)
+        public Task<bool> IsVisibleAsync(RegisteredProcedure procedure, ClaimsPrincipal user, CancellationToken ct = default)
         {
             EvaluatedProcedures.Add(procedure.Definition.Name);
             return Task.FromResult(isVisible(procedure));
@@ -45,7 +43,6 @@ public sealed class DiscoveryServiceProcedureOptimizationTests
             string name,
             IReadOnlyDictionary<string, object?>? rawInputs,
             ClaimsPrincipal user,
-            TenantId tenantId,
             CancellationToken ct = default) =>
             throw new NotSupportedException();
     }
@@ -130,7 +127,7 @@ public sealed class DiscoveryServiceProcedureOptimizationTests
             throw new NotSupportedException();
     }
 
-    private static ProcedureDefinition MakeDefinition(string name, string domain, string? tenantId, string resultTable = "dbo.orders") =>
+    private static ProcedureDefinition MakeDefinition(string name, string domain, string resultTable = "dbo.orders") =>
         new(
             Name: name,
             Summary: $"Summary for {name}",
@@ -145,16 +142,15 @@ public sealed class DiscoveryServiceProcedureOptimizationTests
             RequiredRoles: [],
             TimeoutSeconds: 30)
         {
-            TenantId = tenantId
         };
 
     private static ProcedureValidationResult ValidFor(params string[] tables) =>
         new(true, [], ["id"], tables, new Dictionary<string, string>());
 
-    private static void RegisterActive(InMemoryProcedureRegistry registry, TenantId tenant, ProcedureDefinition definition, params string[] referencedTables)
+    private static void RegisterActive(InMemoryProcedureRegistry registry, ProcedureDefinition definition, params string[] referencedTables)
     {
-        registry.Register(tenant, definition);
-        registry.TryGet(tenant, definition.Name, out var registered).ShouldBeTrue();
+        registry.Register(definition);
+        registry.TryGet(definition.Name, out var registered).ShouldBeTrue();
         registry.TryMarkActive(registered!.Definition, ValidFor(referencedTables)).ShouldBeTrue();
     }
 
@@ -162,8 +158,8 @@ public sealed class DiscoveryServiceProcedureOptimizationTests
     public async Task GetAsync_SingleProcedureAmongMany_EvaluatesOnlyThatProcedure()
     {
         var repo = new CountingMetadataRepository();
-        var orders = DiscoveryTestBuilder.MakeTable("sales", "orders", ownerTenantId: TenantA.Value);
-        var employees = DiscoveryTestBuilder.MakeTable("hr", "employees", ownerTenantId: TenantA.Value);
+        var orders = DiscoveryTestBuilder.MakeTable("sales", "orders");
+        var employees = DiscoveryTestBuilder.MakeTable("hr", "employees");
         repo.Tables.AddRange([orders, employees]);
 
         var registry = new InMemoryProcedureRegistry();
@@ -172,12 +168,12 @@ public sealed class DiscoveryServiceProcedureOptimizationTests
         {
             var domain = i % 2 == 0 ? "sales" : "hr";
             var table = domain == "sales" ? "dbo.orders" : "dbo.employees";
-            RegisterActive(registry, TenantA, MakeDefinition($"proc_{i:D2}", domain, TenantA.Value, table), table);
+            RegisterActive(registry, MakeDefinition($"proc_{i:D2}", domain, table), table);
         }
 
         for (var i = 0; i < 10; i++)
         {
-            RegisterActive(registry, TenantB, MakeDefinition($"foreign_{i:D2}", "sales", TenantB.Value, "dbo.orders"), "dbo.orders");
+            RegisterActive(registry, MakeDefinition($"foreign_{i:D2}", "sales", "dbo.orders"), "dbo.orders");
         }
 
         var countingExecution = new CountingProcedureExecutionService(_ => true);
@@ -197,7 +193,7 @@ public sealed class DiscoveryServiceProcedureOptimizationTests
             procedureCatalog: procedureCatalog,
             logger: NullLogger<DiscoveryService>.Instance);
 
-        var caller = DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User("S-USER", TenantA.Value), TenantA);
+        var caller = DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User("S-USER"));
         var result = await service.GetAsync(new TableIdentifier("sales", "procedure", "proc_14"), caller);
 
         result.ShouldNotBeNull();
@@ -209,18 +205,18 @@ public sealed class DiscoveryServiceProcedureOptimizationTests
     public async Task GetAsync_And_ListAsync_UseVisibleTablesSnapshot_WithoutPerTableRepositoryRoundTrips()
     {
         var repo = new CountingMetadataRepository();
-        var salesOrders = DiscoveryTestBuilder.MakeTable("sales", "orders", ownerTenantId: TenantA.Value);
-        var hrEmployees = DiscoveryTestBuilder.MakeTable("hr", "employees", ownerTenantId: TenantA.Value);
-        var hiddenOrders = DiscoveryTestBuilder.MakeTable("sales", "hidden_orders", ownerTenantId: TenantA.Value, hidden: true);
-        var foreignOrders = DiscoveryTestBuilder.MakeTable("sales", "foreign_orders", ownerTenantId: TenantB.Value);
+        var salesOrders = DiscoveryTestBuilder.MakeTable("sales", "orders");
+        var hrEmployees = DiscoveryTestBuilder.MakeTable("hr", "employees");
+        var hiddenOrders = DiscoveryTestBuilder.MakeTable("sales", "hidden_orders", hidden: true);
+        var foreignOrders = DiscoveryTestBuilder.MakeTable("sales", "foreign_orders");
         repo.Tables.AddRange([salesOrders, hrEmployees, hiddenOrders, foreignOrders]);
 
         var registry = new InMemoryProcedureRegistry();
-        RegisterActive(registry, TenantA, MakeDefinition("sales_one", "sales", TenantA.Value, "dbo.orders"), "dbo.orders");
-        RegisterActive(registry, TenantA, MakeDefinition("sales_two", "sales", TenantA.Value, "dbo.orders"), "dbo.orders");
-        RegisterActive(registry, TenantA, MakeDefinition("sales_uses_hidden", "sales", TenantA.Value, "dbo.hidden_orders"), "dbo.hidden_orders");
-        RegisterActive(registry, TenantA, MakeDefinition("hr_one", "hr", TenantA.Value, "dbo.employees"), "dbo.employees");
-        RegisterActive(registry, TenantB, MakeDefinition("tenant_b_proc", "sales", TenantB.Value, "dbo.orders"), "dbo.orders");
+        RegisterActive(registry, MakeDefinition("sales_one", "sales", "dbo.orders"), "dbo.orders");
+        RegisterActive(registry, MakeDefinition("sales_two", "sales", "dbo.orders"), "dbo.orders");
+        RegisterActive(registry, MakeDefinition("sales_uses_hidden", "sales", "dbo.hidden_orders"), "dbo.hidden_orders");
+        RegisterActive(registry, MakeDefinition("hr_one", "hr", "dbo.employees"), "dbo.employees");
+        RegisterActive(registry, MakeDefinition("tenant_b_proc", "sales", "dbo.orders"), "dbo.orders");
 
         var pdp = new ThreadSafeAllowAllPdp();
         var gatewayOptions = Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() });
@@ -247,7 +243,7 @@ public sealed class DiscoveryServiceProcedureOptimizationTests
             procedureCatalog: procedureCatalog,
             logger: NullLogger<DiscoveryService>.Instance);
 
-        var caller = DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User("S-USER", TenantA.Value), TenantA);
+        var caller = DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User("S-USER"));
 
         // Single-procedure GetAsync must evaluate only that single procedure and perform 0 per-table GetTableMetadataAsync calls.
         var single = await service.GetAsync(new TableIdentifier("sales", "procedure", "sales_one"), caller);

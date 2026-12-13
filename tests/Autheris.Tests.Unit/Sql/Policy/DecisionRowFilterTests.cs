@@ -305,7 +305,7 @@ public sealed class DecisionRowFilterTests
             [itemsMeta.Identifier] = TableAccessDecision.Allowed(itemsMeta.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true)
         };
 
-        var plan = SubtreeCompiler.Compile(subtree, decisions, new CrossSourceOptions { Enabled = true }, Engine, PlannerTestIdentity.User, new TenantId("t1"));
+        var plan = SubtreeCompiler.Compile(subtree, decisions, new CrossSourceOptions { Enabled = true }, Engine, PlannerTestIdentity.User);
         plan.Parameters.ShouldNotBeNull();
         plan.Parameters.Values.ShouldContain("EU");
 
@@ -314,7 +314,7 @@ public sealed class DecisionRowFilterTests
             [ordersMeta.Identifier] = typedDecision with { CombinedRowFilterSql = "region = 'US'" }
         };
         Should.Throw<GatewaySecurityException>(() =>
-            SubtreeCompiler.Compile(subtree, driftedDecisions, new CrossSourceOptions { Enabled = true }, Engine, PlannerTestIdentity.User, new TenantId("t1")))
+            SubtreeCompiler.Compile(subtree, driftedDecisions, new CrossSourceOptions { Enabled = true }, Engine, PlannerTestIdentity.User))
             .ErrorCode.ShouldBe(GovernedSqlErrorCodes.PolicyDenied);
 
         var unknownDecisions = new Dictionary<TableIdentifier, TableAccessDecision>(decisions)
@@ -322,7 +322,7 @@ public sealed class DecisionRowFilterTests
             [ordersMeta.Identifier] = AllowedOrders() with { RowPolicy = new UnknownRowPolicy(), CombinedRowFilterSql = null }
         };
         Should.Throw<GatewaySecurityException>(() =>
-            SubtreeCompiler.Compile(subtree, unknownDecisions, new CrossSourceOptions { Enabled = true }, Engine, PlannerTestIdentity.User, new TenantId("t1")))
+            SubtreeCompiler.Compile(subtree, unknownDecisions, new CrossSourceOptions { Enabled = true }, Engine, PlannerTestIdentity.User))
             .ErrorCode.ShouldBe(GovernedSqlErrorCodes.PolicyDenied);
 
         var otherTable = new ResolvedSourceTable(

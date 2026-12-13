@@ -60,7 +60,7 @@ public sealed class TableMetadataSensitivityLookup : ITableSensitivityLookup
                     !string.IsNullOrWhiteSpace(metadata.OwnerTenantId) &&
                     TenantId.TryParse(metadata.OwnerTenantId, out var ownerTenant))
                 {
-                    var protection = await protectionProvider.GetAsync(ownerTenant, table, ct).ConfigureAwait(false);
+                    var protection = await protectionProvider.GetAsync(table, ct).ConfigureAwait(false);
                     if (protection is not null && SecretFourEyesRule.MaxEffectiveClass(protection) == ProtectionClass.Secret)
                     {
                         return true;

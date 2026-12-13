@@ -48,7 +48,6 @@ INSERT INTO masked_t VALUES (1,'EU',10),(2,'EU',20),(3,'EU',30),(4,'EU',40),(5,'
             {
                 TableId = masked.Table.Id,
                 TableIdentifier = MaskedId,
-                TenantId = new TenantId(Tenant),
                 Effect = ConsentEffect.Allow,
                 GranteeType = GranteeType.Group,
                 GranteeSid = new Sid(ReadersGroupSid),

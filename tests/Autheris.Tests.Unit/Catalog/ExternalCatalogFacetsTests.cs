@@ -22,19 +22,19 @@ public sealed class ExternalCatalogFacetsTests
     private const string UserSid = "S-1-5-21-FACETS-USER";
 
     private static ClaimsPrincipal Person() =>
-        ExternalCatalogTestHarness.BuildDelegatedUserPrincipal("tenant-a", UserSid, scopes: ExternalApiPermissions.CatalogRead);
+        ExternalCatalogTestHarness.BuildDelegatedUserPrincipal(UserSid, scopes: ExternalApiPermissions.CatalogRead);
 
     [Fact]
     public async Task Facets_PersonAndAppOnly_ReturnSortedDomainAndSchemaCounts()
     {
         await using var harness = ExternalCatalogTestHarness.Create();
-        harness.RegisterExternalSystem("tenant-a", "sync-app", enabled: true);
+        harness.RegisterExternalSystem("sync-app", enabled: true);
 
-        harness.AddTable("zeta", "z1", schema: "s2", ownerTenantId: "tenant-a");
-        harness.AddTable("alpha", "a1", schema: "b_schema", ownerTenantId: "tenant-a");
-        harness.AddTable("alpha", "a2", schema: "a_schema", ownerTenantId: "tenant-a", kind: DiscoveryObjectKind.View);
-        harness.AddTable("alpha", "a3", schema: "a_schema", ownerTenantId: "tenant-a", hidden: true);
-        harness.AddTable("foreign", "f1", schema: "dbo", ownerTenantId: "tenant-b");
+        harness.AddTable("zeta", "z1", schema: "s2");
+        harness.AddTable("alpha", "a1", schema: "b_schema");
+        harness.AddTable("alpha", "a2", schema: "a_schema", kind: DiscoveryObjectKind.View);
+        harness.AddTable("alpha", "a3", schema: "a_schema", hidden: true);
+        harness.AddTable("foreign", "f1", schema: "dbo");
 
         var personResp = await harness.GetFacetsAsync(Person());
         personResp.StatusCode.ShouldBe(StatusCodes.Status200OK);
@@ -47,13 +47,13 @@ public sealed class ExternalCatalogFacetsTests
         domains[0].GetProperty("schemas").EnumerateArray().Select(static s => s.GetProperty("schema").GetString())
             .ShouldBe(["a_schema", "b_schema"]);
 
-        var app = ExternalCatalogTestHarness.BuildAppPrincipal("tenant-a", "sync-app", ExternalApiPermissions.CatalogRead);
+        var app = ExternalCatalogTestHarness.BuildAppPrincipal("sync-app", ExternalApiPermissions.CatalogRead);
         var appResp = await harness.GetFacetsAsync(app);
         appResp.StatusCode.ShouldBe(StatusCodes.Status200OK);
         appResp.ReadJson().GetProperty("totalCount").GetInt32().ShouldBe(3);
 
         // CatalogReadAdmin sees hidden objects in its own tenant (a3), never foreign tenant (f1).
-        var adminApp = ExternalCatalogTestHarness.BuildAppPrincipal("tenant-a", "sync-app", ExternalApiPermissions.CatalogReadAdmin);
+        var adminApp = ExternalCatalogTestHarness.BuildAppPrincipal("sync-app", ExternalApiPermissions.CatalogReadAdmin);
         var adminResp = await harness.GetFacetsAsync(adminApp);
         adminResp.StatusCode.ShouldBe(StatusCodes.Status200OK);
         adminResp.ReadJson().GetProperty("totalCount").GetInt32().ShouldBe(4);
@@ -74,7 +74,6 @@ public sealed class ExternalCatalogFacetsTests
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid(UserSid),
-            TenantId = new TenantId("tenant-a"),
             ValidFrom = ExternalCatalogTestHarness.FixedNow.AddDays(-1),
             ValidTo = ExternalCatalogTestHarness.FixedNow.AddDays(30)
         });
@@ -96,8 +95,8 @@ public sealed class ExternalCatalogFacetsTests
         badStatus.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
         badStatus.Body.ShouldNotContain("invalid<payload>");
 
-        harness.RegisterExternalSystem("tenant-a", "sync-app", enabled: true);
-        var app = ExternalCatalogTestHarness.BuildAppPrincipal("tenant-a", "sync-app", ExternalApiPermissions.CatalogRead);
+        harness.RegisterExternalSystem("sync-app", enabled: true);
+        var app = ExternalCatalogTestHarness.BuildAppPrincipal("sync-app", ExternalApiPermissions.CatalogRead);
         (await harness.GetFacetsAsync(app, accessStatus: "granted")).StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
 
         // 3rd person call is still within RPM=3.

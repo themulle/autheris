@@ -79,9 +79,6 @@ public sealed class GovernanceTestStore : IAsyncDisposable
     public string ConnectionString { get; }
     public string AnchorDirectory => _anchorDirectory;
 
-    public TenantId TenantA { get; } = new("tenant-a");
-    public TenantId TenantB { get; } = new("tenant-b");
-
     public IServiceProvider Services =>
         _serviceProvider ?? throw new InvalidOperationException($"GovernanceTestStore ({Engine}) is not available.");
 

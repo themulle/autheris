@@ -29,7 +29,6 @@ public sealed record ProfileAssignmentRequestContext(
     int? ExtendingItemNo = null);
 
 public sealed record ProfileAssignmentItemRow(
-    TenantId TenantId,
     Guid RequestId,
     int ItemNo,
     string ObjectRef,
@@ -74,7 +73,6 @@ public interface IProfileAssignmentStore
 
     Task<IReadOnlyList<Consent>> GetConsentsByProfileAssignmentAsync(
         DbTransaction? transaction,
-        TenantId tenantId,
         Guid profileAssignmentId,
         CancellationToken ct = default);
 
@@ -86,7 +84,6 @@ public interface IProfileAssignmentStore
     /// <summary>Returns true only when the conditional update matched an active consent.</summary>
     Task<bool> MarkConsentRevokedInTransactionAsync(
         DbTransaction transaction,
-        TenantId tenantId,
         Guid consentId,
         Sid actorSid,
         string reason,
@@ -99,7 +96,6 @@ public interface IProfileAssignmentStore
     /// </summary>
     Task AppendGrantRevokedEventsInTransactionAsync(
         DbTransaction transaction,
-        TenantId tenantId,
         IReadOnlyList<RevokedProfileGrant> revokedGrants,
         DateTimeOffset occurredAt,
         CancellationToken ct = default);
@@ -145,7 +141,6 @@ public interface IProfileAssignmentMaintenanceService
         CancellationToken ct = default);
 
     Task<int> RevokeAssignmentAsync(
-        TenantId tenantId,
         Guid profileAssignmentId,
         Sid actorSid,
         string reason,
@@ -180,7 +175,6 @@ public interface IProfileGrantMaterializer
         CancellationToken ct = default);
 
     Task<int> RevokeAssignmentAsync(
-        TenantId tenantId,
         Guid profileAssignmentId,
         Sid actorSid,
         string reason,

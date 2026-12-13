@@ -27,7 +27,7 @@ public sealed class RealmExternalApproverResolver(
     private static readonly TimeSpan GroupResolutionLifetime = TimeSpan.FromMinutes(5);
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
 
-    public async Task<SecurityPrincipalContext?> ResolveAsync(TenantId tenant, AssertedApprover asserted, CancellationToken ct = default)
+    public async Task<SecurityPrincipalContext?> ResolveAsync(AssertedApprover asserted, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(asserted);
         if (userStore is null || groupStore is null)
@@ -40,13 +40,13 @@ public sealed class RealmExternalApproverResolver(
             return null;
         }
 
-        var user = await FindUserAsync(tenant, realmId, lookupSubject, ct).ConfigureAwait(false);
+        var user = await FindUserAsync(realmId, lookupSubject, ct).ConfigureAwait(false);
         if (user is null || !user.Active || string.IsNullOrWhiteSpace(user.UserKey))
         {
             return null;
         }
 
-        var groups = await groupStore.GetEffectiveGroupSidsForUserAsync(tenant, realmId, user.UserKey, ct: ct).ConfigureAwait(false);
+        var groups = await groupStore.GetEffectiveGroupSidsForUserAsync(realmId, user.UserKey, ct: ct).ConfigureAwait(false);
         if (groups is null || groups.MaxDepthExceeded || groups.HasNonCanonicalSid ||
             !TryProjectGroups(groups, realm, realmId, out var projectedGroups))
         {
@@ -76,7 +76,7 @@ public sealed class RealmExternalApproverResolver(
         foreach (var group in projectedGroups) claims.Add(IdentityClaimIssuers.CreateGroupSidClaim(group));
 
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "ExternalWorkflow", ClaimTypes.NameIdentifier, ClaimTypes.Role));
-        return SecurityPrincipalContext.FromPrincipal(principal, overrideTenant: tenant, timeProvider: _time);
+        return SecurityPrincipalContext.FromPrincipal(principal, timeProvider: _time);
     }
 
     private bool TryResolveTargetRealm(string? rawSubject, out IdentityRealm? realm, out string realmId, out string lookupSubject)
@@ -147,18 +147,18 @@ public sealed class RealmExternalApproverResolver(
     }
 
     /// <summary>Looks the subject up under every key kind; the result is a user only when all matches are the same user, so an ambiguous subject stays unmapped.</summary>
-    private async Task<ScimUser?> FindUserAsync(TenantId tenant, string realmId, string candidate, CancellationToken ct)
+    private async Task<ScimUser?> FindUserAsync(string realmId, string candidate, CancellationToken ct)
     {
         ScimUser? found = null;
         if (!string.IsNullOrWhiteSpace(candidate))
         {
             ScimUser?[] matches =
             [
-                await userStore!.GetUserByObjectSidAsync(tenant, realmId, candidate, ct).ConfigureAwait(false),
-                await userStore!.GetUserAsync(tenant, realmId, candidate, ct).ConfigureAwait(false),
-                await userStore!.GetUserByExternalIdAsync(tenant, realmId, candidate, ct).ConfigureAwait(false),
-                await userStore!.GetUserByUserNameAsync(tenant, realmId, candidate, ct).ConfigureAwait(false),
-                await userStore!.GetUserByUpnAsync(tenant, realmId, candidate, ct).ConfigureAwait(false)
+                await userStore!.GetUserByObjectSidAsync(realmId, candidate, ct).ConfigureAwait(false),
+                await userStore!.GetUserAsync(realmId, candidate, ct).ConfigureAwait(false),
+                await userStore!.GetUserByExternalIdAsync(realmId, candidate, ct).ConfigureAwait(false),
+                await userStore!.GetUserByUserNameAsync(realmId, candidate, ct).ConfigureAwait(false),
+                await userStore!.GetUserByUpnAsync(realmId, candidate, ct).ConfigureAwait(false)
             ];
             foreach (var match in matches)
             {

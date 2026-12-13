@@ -90,7 +90,6 @@ public sealed class CdcSubscriptionGovernor
     {
         ArgumentNullException.ThrowIfNull(principal);
         transportGate ??= Autheris.Application.DataSources.DenyAllTransportGate.Instance;
-        var tenant = principal.GetTenantId();
         var sid = principal.GetUserSid() ?? throw Denied(GraphQlGateErrorCodes.NotAuthenticated, GraphQlGateErrorCodes.FixedMessage(GraphQlGateErrorCodes.NotAuthenticated));
 
         string? denial = null;
@@ -137,7 +136,7 @@ public sealed class CdcSubscriptionGovernor
         if (denial != null)
         {
             _logger.LogWarning("CDC subscription to {Topic} denied for {Sid}: {Reason}.", topic, sid.Value, denial);
-            await WriteAuditAsync(audit, tenant, sid, topic, "STREAM_SUBSCRIBE", "DENY", new { topic, reason = denial }, ct).ConfigureAwait(false);
+            await WriteAuditAsync(audit, sid, topic, "STREAM_SUBSCRIBE", "DENY", new { topic, reason = denial }, ct).ConfigureAwait(false);
             throw Denied("FORBIDDEN", DeniedMessage);
         }
 
@@ -148,7 +147,7 @@ public sealed class CdcSubscriptionGovernor
         if (open > maxPerSubject)
         {
             Release(localKey);
-            await WriteAuditAsync(audit, tenant, sid, topic, "STREAM_SUBSCRIBE", "DENY", new { topic, reason = "subscription limit" }, ct).ConfigureAwait(false);
+            await WriteAuditAsync(audit, sid, topic, "STREAM_SUBSCRIBE", "DENY", new { topic, reason = "subscription limit" }, ct).ConfigureAwait(false);
             throw Denied("TOO_MANY_REQUESTS", $"Too many open subscriptions (limit {maxPerSubject}).");
         }
 
@@ -173,7 +172,7 @@ public sealed class CdcSubscriptionGovernor
             {
                 Release(localKey);
                 _logger.LogError(ex, "Cluster state unavailable while acquiring subject slot for {Topic} for tenant {Tenant}; failing closed.", topic, tenant.Value);
-                await WriteAuditAsync(audit, tenant, sid, topic, "STREAM_SUBSCRIBE", "DENY", new { topic, reason = "cluster state unavailable" }, ct).ConfigureAwait(false);
+                await WriteAuditAsync(audit, sid, topic, "STREAM_SUBSCRIBE", "DENY", new { topic, reason = "cluster state unavailable" }, ct).ConfigureAwait(false);
                 throw Denied("SERVICE_UNAVAILABLE", "Cluster state store is unavailable; subscription rejected (fail-closed).");
             }
 
@@ -181,14 +180,14 @@ public sealed class CdcSubscriptionGovernor
             {
                 Release(localKey);
                 _logger.LogError("Cluster state returned null while acquiring subject slot for {Topic} for tenant {Tenant}; failing closed.", topic, tenant.Value);
-                await WriteAuditAsync(audit, tenant, sid, topic, "STREAM_SUBSCRIBE", "DENY", new { topic, reason = "cluster state unavailable" }, ct).ConfigureAwait(false);
+                await WriteAuditAsync(audit, sid, topic, "STREAM_SUBSCRIBE", "DENY", new { topic, reason = "cluster state unavailable" }, ct).ConfigureAwait(false);
                 throw Denied("SERVICE_UNAVAILABLE", "Cluster state store is unavailable; subscription rejected (fail-closed).");
             }
 
             if (!acquiredSubject.Value)
             {
                 Release(localKey);
-                await WriteAuditAsync(audit, tenant, sid, topic, "STREAM_SUBSCRIBE", "DENY", new { topic, reason = "cluster subject subscription limit" }, ct).ConfigureAwait(false);
+                await WriteAuditAsync(audit, sid, topic, "STREAM_SUBSCRIBE", "DENY", new { topic, reason = "cluster subject subscription limit" }, ct).ConfigureAwait(false);
                 throw Denied("TOO_MANY_REQUESTS", $"Too many open subscriptions across cluster for subject (limit {maxPerSubject}).");
             }
 
@@ -204,7 +203,7 @@ public sealed class CdcSubscriptionGovernor
                 await _clusterState.ReleaseSlotAsync(subjectSlotKey, leaseMember, CancellationToken.None).ConfigureAwait(false);
                 Release(localKey);
                 _logger.LogError(ex, "Cluster state unavailable while acquiring tenant slot for {Topic} for tenant {Tenant}; failing closed.", topic, tenant.Value);
-                await WriteAuditAsync(audit, tenant, sid, topic, "STREAM_SUBSCRIBE", "DENY", new { topic, reason = "cluster state unavailable" }, ct).ConfigureAwait(false);
+                await WriteAuditAsync(audit, sid, topic, "STREAM_SUBSCRIBE", "DENY", new { topic, reason = "cluster state unavailable" }, ct).ConfigureAwait(false);
                 throw Denied("SERVICE_UNAVAILABLE", "Cluster state store is unavailable; subscription rejected (fail-closed).");
             }
 
@@ -213,7 +212,7 @@ public sealed class CdcSubscriptionGovernor
                 await _clusterState.ReleaseSlotAsync(subjectSlotKey, leaseMember, CancellationToken.None).ConfigureAwait(false);
                 Release(localKey);
                 _logger.LogError("Cluster state returned null while acquiring tenant slot for {Topic} for tenant {Tenant}; failing closed.", topic, tenant.Value);
-                await WriteAuditAsync(audit, tenant, sid, topic, "STREAM_SUBSCRIBE", "DENY", new { topic, reason = "cluster state unavailable" }, ct).ConfigureAwait(false);
+                await WriteAuditAsync(audit, sid, topic, "STREAM_SUBSCRIBE", "DENY", new { topic, reason = "cluster state unavailable" }, ct).ConfigureAwait(false);
                 throw Denied("SERVICE_UNAVAILABLE", "Cluster state store is unavailable; subscription rejected (fail-closed).");
             }
 
@@ -222,14 +221,14 @@ public sealed class CdcSubscriptionGovernor
                 // Second slot exceeded limit: release first slot!
                 await _clusterState.ReleaseSlotAsync(subjectSlotKey, leaseMember, CancellationToken.None).ConfigureAwait(false);
                 Release(localKey);
-                await WriteAuditAsync(audit, tenant, sid, topic, "STREAM_SUBSCRIBE", "DENY", new { topic, reason = "cluster tenant subscription limit" }, ct).ConfigureAwait(false);
+                await WriteAuditAsync(audit, sid, topic, "STREAM_SUBSCRIBE", "DENY", new { topic, reason = "cluster tenant subscription limit" }, ct).ConfigureAwait(false);
                 throw Denied("TOO_MANY_REQUESTS", $"Too many open subscriptions across cluster for tenant (limit {maxPerTenant}).");
             }
         }
 
         try
         {
-            await WriteAuditAsync(audit, tenant, sid, topic, "STREAM_SUBSCRIBE", "ALLOW", new { topic }, ct).ConfigureAwait(false);
+            await WriteAuditAsync(audit, sid, topic, "STREAM_SUBSCRIBE", "ALLOW", new { topic }, ct).ConfigureAwait(false);
         }
         catch
         {
@@ -242,10 +241,10 @@ public sealed class CdcSubscriptionGovernor
             throw;
         }
 
-        return new Lease(this, localKey, useClusterState, subjectSlotKey, tenantSlotKey, leaseMember, tenant, sid, topic, audit, streamCts);
+        return new Lease(this, localKey, useClusterState, subjectSlotKey, tenantSlotKey, leaseMember, sid, topic, audit, streamCts);
     }
 
-    internal int OpenSubscriptions(TenantId tenant, Sid sid) =>
+    internal int OpenSubscriptions(Sid sid) =>
         _openPerSubject.TryGetValue($"{tenant.Value}|{sid.Value}", out var n) ? n : 0;
 
     private void Release(string key)
@@ -266,11 +265,10 @@ public sealed class CdcSubscriptionGovernor
         }
     }
 
-    private static Task WriteAuditAsync(IAuditLogRepository audit, TenantId tenant, Sid sid, string topic, string eventType, string decision, object details, CancellationToken ct)
+    private static Task WriteAuditAsync(IAuditLogRepository audit, Sid sid, string topic, string eventType, string decision, object details, CancellationToken ct)
     {
         return audit.RecordAuditEventAsync(new AuditLogEntry
         {
-            TenantId = tenant,
             EventType = eventType,
             ActorSid = sid,
             TargetTable = topic,
@@ -292,7 +290,6 @@ public sealed class CdcSubscriptionGovernor
         private readonly string? _subjectSlotKey;
         private readonly string? _tenantSlotKey;
         private readonly string? _leaseMember;
-        private readonly TenantId _tenant;
         private readonly Sid _sid;
         private readonly string _topic;
         private readonly IAuditLogRepository _audit;
@@ -312,7 +309,6 @@ public sealed class CdcSubscriptionGovernor
             string? subjectSlotKey,
             string? tenantSlotKey,
             string? leaseMember,
-            TenantId tenant,
             Sid sid,
             string topic,
             IAuditLogRepository audit,
@@ -324,7 +320,6 @@ public sealed class CdcSubscriptionGovernor
             _subjectSlotKey = subjectSlotKey;
             _tenantSlotKey = tenantSlotKey;
             _leaseMember = leaseMember;
-            _tenant = tenant;
             _sid = sid;
             _topic = topic;
             _audit = audit ?? throw new ArgumentNullException(nameof(audit));
@@ -473,7 +468,7 @@ public sealed class CdcSubscriptionGovernor
 
             try
             {
-                await WriteAuditAsync(_audit, _tenant, _sid, _topic, "STREAM_DELIVERY", "ALLOW",
+                await WriteAuditAsync(_audit, _sid, _topic, "STREAM_DELIVERY", "ALLOW",
                     new { topic = _topic, delivered = Interlocked.Read(ref _delivered), started = _started, ended = DateTimeOffset.UtcNow },
                     CancellationToken.None).ConfigureAwait(false);
             }

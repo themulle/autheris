@@ -83,9 +83,9 @@ public sealed partial class DatabricksSourceCostCollector(
         {
             var (tenant, dataSource) = entry.Key;
             var db = ResolveDatabricksOptions(dataSource);
-            EnsureTenantPrincipalConfigured(db, tenant);
+            EnsureTenantPrincipalConfigured(db);
 
-            var delegation = new DelegationContext(TenantId: tenant);
+            var delegation = new DelegationContext();
             var token = await _credentialProvider.AcquireTokenAsync(db, delegation, ct).ConfigureAwait(false);
 
             var uniqueIds = new List<string>(entry.Value.Count);
@@ -137,7 +137,7 @@ public sealed partial class DatabricksSourceCostCollector(
         return db;
     }
 
-    private static void EnsureTenantPrincipalConfigured(DatabricksDataSourceOptions db, TenantId tenant)
+    private static void EnsureTenantPrincipalConfigured(DatabricksDataSourceOptions db)
     {
         if (string.IsNullOrWhiteSpace(tenant.Value))
         {
@@ -193,7 +193,7 @@ public sealed partial class DatabricksSourceCostCollector(
                 _credentialProvider.EvictToken(db, delegation);
                 if (retryAllowed)
                 {
-                    _credentialProvider.InvalidateSecret(db, delegation.TenantId?.Value);
+                    _credentialProvider.InvalidateSecret(db);
                     var refreshedToken = await _credentialProvider.AcquireTokenAsync(db, delegation, ct).ConfigureAwait(false);
                     return await SendGetAsync(db, refreshedToken, path, delegation, retryAllowed: false, ct).ConfigureAwait(false);
                 }

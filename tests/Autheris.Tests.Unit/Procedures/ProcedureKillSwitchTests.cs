@@ -108,7 +108,7 @@ public sealed class ProcedureKillSwitchTests
             Substitute.For<Autheris.Application.Lineage.ILineageGraphStore>(),
             Substitute.For<Autheris.Application.Common.Interfaces.ITableMetadataRepository>());
         var tool = McpDatasetTools.Definitions().Single(t => t.Name == McpDatasetTools.CallProcedure);
-        var session = new McpSessionContext("s", "u", "tenant-1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+        var session = new McpSessionContext("s", "u", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
 
         var result = await handler.ExecuteToolAsync(tool, "{}", session, CancellationToken.None);
 
@@ -123,7 +123,7 @@ public sealed class ProcedureKillSwitchTests
         // Without procedure services (switch off) the dataset list holds no procedure entry and the REST catalog has no procedure detail.
         var tables = Autheris.Tests.Unit.Catalog.Wp0.Tables();
         var consents = Autheris.Tests.Unit.Catalog.Wp0.Consents();
-        var user = Autheris.Tests.Unit.Catalog.Wp0.User("S-1", "tenant-a");
+        var user = Autheris.Tests.Unit.Catalog.Wp0.User("S-1");
         var mcp = new McpDatasetCatalog(tables, consents, Substitute.For<Autheris.Application.Common.Interfaces.IGatewayExecutionService>(),
             Substitute.For<Autheris.Application.Common.Interfaces.IAuditLogRepository>(), options: Microsoft.Extensions.Options.Options.Create(new GatewayOptions()));
         var rest = new Autheris.Application.Catalog.Services.CatalogDiscoveryService(tables, AuditWriterTestServices.Over(Substitute.For<Autheris.Application.Common.Interfaces.IAuditLogRepository>()),
@@ -131,7 +131,7 @@ public sealed class ProcedureKillSwitchTests
 
         var list = await mcp.ListDatasetsAsync(user, null, null, CancellationToken.None);
         var detail = await rest.GetDatasetDetailAsync(new Autheris.Domain.Common.TableIdentifier("procedures", "procedure", "get_orders"),
-            new RequestContext(new TenantId("tenant-a"), new Sid("S-1"), Roles: []), CancellationToken.None);
+            new RequestContext(new Sid("S-1"), Roles: []), CancellationToken.None);
 
         list.Datasets.ShouldNotContain(d => d.Id.StartsWith("procedure", StringComparison.OrdinalIgnoreCase));
         list.Endpoints.ShouldNotBeNull();

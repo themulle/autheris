@@ -271,7 +271,7 @@ public sealed class McpDataTargetResolverAsyncTests
             decisionPoint: PdpTestDoubles.AllowAll(),
             tableMetadataRepository: PdpTestDoubles.AnyTable(),
             sqlEngine: engine);
-        var session = new McpSessionContext("sess-async", "agent-async", "tenant-a", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch);
+        var session = new McpSessionContext("sess-async", "agent-async", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch);
 
         var sqlResult = await guardrail.ExecuteToolWithGuardrailAsync(
             new McpToolCallRequest(McpDatasetTools.QuerySql, """{"sql":"SELECT id FROM sales.public.orders"}""", session.SessionId),
@@ -304,7 +304,7 @@ public sealed class McpDataTargetResolverAsyncTests
             decisionPoint: PdpTestDoubles.AllowAll(),
             tableMetadataRepository: PdpTestDoubles.AnyTable(),
             sqlEngine: engine);
-        var session = new McpSessionContext("sess-cancel", "agent-async", "tenant-a", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch);
+        var session = new McpSessionContext("sess-cancel", "agent-async", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch);
         using var cts = new CancellationTokenSource();
         cts.Cancel();
 

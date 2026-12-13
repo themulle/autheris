@@ -28,7 +28,6 @@ using Xunit;
 public sealed class WebSqlTableReadWaitTests
 {
     private const string OrdersSql = "SELECT id, amount, tenant_id FROM orders";
-    private static readonly TenantId Tenant = new("tenant_a");
     private static readonly TableIdentifier OrdersTable = new("default", "public", "orders");
 
     private static GovernedSqlExecutor CreateExecutor(TableReadConcurrencyGate gate, int waitMs)
@@ -85,7 +84,6 @@ public sealed class WebSqlTableReadWaitTests
         return executor.ExecuteRewrittenAsync(
             new GovernedSqlQueryRequest(OrdersSql, DataSourceName: "default", Transport: SqlTransports.WebSql),
             GovernedSqlExecutorX1Tests.Writer(),
-            Tenant,
             rewrite,
             new DmlAuditContext(),
             values,

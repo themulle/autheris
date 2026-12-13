@@ -23,7 +23,7 @@ public sealed class BasicAuthDxTests
 {
     private static ClaimsPrincipal SessionPrincipal(string jti = "abc123")
     {
-        var user = new BasicAuthUserConfig { Username = "alice", Password = "dev", TenantId = "tenant-a", Roles = ["Analyst"] };
+        var user = new BasicAuthUserConfig { Username = "alice", Password = "dev", Roles = ["Analyst"] };
         return BasicAuthSession.CreateSessionPrincipal(user, jti, DateTimeOffset.UtcNow.AddMinutes(-5));
     }
 

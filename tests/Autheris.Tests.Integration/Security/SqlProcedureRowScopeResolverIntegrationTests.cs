@@ -104,7 +104,7 @@ public sealed class SqlProcedureRowScopeResolverIntegrationTests : IAsyncLifetim
     private static TableAccessDecision Decision(TableMetadata table, string? filter) =>
         TableAccessDecision.Allowed(table.Identifier, new Dictionary<string, ColumnAccessLevel>(), rowFilterSql: filter, hasUnconstrainedColumnAllow: true);
 
-    private static readonly ProcedureSecurityContext Caller = new("tenant-a", "S-1-5-21-1", null);
+    private static readonly ProcedureSecurityContext Caller = new("S-1-5-21-1", null);
 
     [RequiresContainerRuntimeFact]
     public async Task PrimaryKey_RowFilterAndTenant_AreAppliedInTheDatabase()
@@ -142,7 +142,6 @@ public sealed class SqlProcedureRowScopeResolverIntegrationTests : IAsyncLifetim
         var vf = new VirtualFilter
         {
             Name = "client_de",
-            TenantId = new TenantId("default"),
             Source = "erp",
             KeyColumns = ["c.client_id"],
             Structured = new StructuredFilterDefinition

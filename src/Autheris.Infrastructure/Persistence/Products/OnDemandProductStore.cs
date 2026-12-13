@@ -31,7 +31,7 @@ public sealed class OnDemandProductStore(GovernanceRepository repository) : IOnD
         var items = new List<DataProduct>();
         while (await r.ReadAsync(ct).ConfigureAwait(false))
         {
-            items.Add(DataProductStoreSql.ReadProduct(r, new TenantId(r.GetString(0)), 1));
+            items.Add(DataProductStoreSql.ReadProduct(r, 1));
         }
 
         return items;

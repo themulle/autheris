@@ -139,7 +139,7 @@ public sealed class GovernedWebSqlIntegrationTests : IClassFixture<GovernedWebSq
         });
     }
 
-    private static ClaimsPrincipal User(string sid, string tenant) =>
+    private static ClaimsPrincipal User(string sid) =>
         new(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.NameIdentifier, sid), new Claim(ClaimTypes.PrimarySid, sid), new Claim("tenant_id", tenant),
@@ -147,11 +147,11 @@ public sealed class GovernedWebSqlIntegrationTests : IClassFixture<GovernedWebSq
             Autheris.Domain.Identity.GroupResolutionClaims.CreateStatus(Autheris.Domain.Identity.GroupResolutionStatus.Complete)
         ], "TestAuth"));
 
-    private async Task<GovernedSqlResult> RunAsync(string sql, ClaimsPrincipal user, string tenant)
+    private async Task<GovernedSqlResult> RunAsync(string sql, ClaimsPrincipal user)
     {
         using var scope = _factory.Services.CreateScope();
         scope.ServiceProvider.GetRequiredService<Autheris.Application.DataSources.IIngressTransportContext>().Set(Autheris.Domain.Options.DataSources.DataSourceTransportFlags.WebSql);  // #447: a direct service call is a WebSql ingress
-        return await scope.ServiceProvider.GetRequiredService<IGovernedSqlExecutionService>().ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest(sql), user, new TenantId(tenant));
+        return await scope.ServiceProvider.GetRequiredService<IGovernedSqlExecutionService>().ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest(sql), user);
     }
 
     [Fact]
@@ -329,7 +329,7 @@ public sealed class GovernedWebSqlIntegrationTests : IClassFixture<GovernedWebSq
     {
         await RegisterTableAsync("orders", "id", "total", "email", "ssn", "tenant_id");
 
-        var result = await RunAsync("SELECT * FROM orders LIMIT 5000", User("usr_alice", "tenant_123"), "tenant_123");
+        var result = await RunAsync("SELECT * FROM orders LIMIT 5000", User("usr_alice"));
 
         // 700 rows of tenant_123 (600 with total > 100) and one foreign row; the limit is clamped to MaxAllowedRows (500)
         result.RowCount.ShouldBe(500);
@@ -337,7 +337,7 @@ public sealed class GovernedWebSqlIntegrationTests : IClassFixture<GovernedWebSq
         result.Rows.ShouldAllBe(r => Equals(r["tenant_id"], "tenant_123"));
     }
 
-    private async Task<(HttpStatusCode Status, string Body)> PostSqlWithParametersAsync(string sql, string tenant, Dictionary<string, object?> parameters)
+    private async Task<(HttpStatusCode Status, string Body)> PostSqlWithParametersAsync(string sql, Dictionary<string, object?> parameters)
     {
         var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-WEBSQL");
@@ -353,16 +353,14 @@ public sealed class GovernedWebSqlIntegrationTests : IClassFixture<GovernedWebSq
         await RegisterTableAsync("orders", "id", "total", "email", "ssn", "tenant_id");
 
         // The tenant guard is an internal bind with ordinal 0. A caller parameter named p0 is its own slot and never replaces it.
-        var (status, body) = await PostSqlWithParametersAsync("SELECT id, tenant_id FROM orders WHERE id = @p0", "tenant_123",
-            new Dictionary<string, object?> { ["p0"] = "9999" });
+        var (status, body) = await PostSqlWithParametersAsync("SELECT id, tenant_id FROM orders WHERE id = @p0",             new Dictionary<string, object?> { ["p0"] = "9999" });
 
         status.ShouldBe(HttpStatusCode.OK, body);
         using var doc = JsonDocument.Parse(body);
         doc.RootElement.GetProperty("rowCount").GetInt32().ShouldBe(0);   // id 9999 belongs to tenant_other
         body.ShouldNotContain("tenant_other");
 
-        var (ownStatus, ownBody) = await PostSqlWithParametersAsync("SELECT id, tenant_id FROM orders WHERE id = @P0", "tenant_123",
-            new Dictionary<string, object?> { ["@p0"] = "5" });
+        var (ownStatus, ownBody) = await PostSqlWithParametersAsync("SELECT id, tenant_id FROM orders WHERE id = @P0",             new Dictionary<string, object?> { ["@p0"] = "5" });
 
         ownStatus.ShouldBe(HttpStatusCode.OK, ownBody);
         using var ownDoc = JsonDocument.Parse(ownBody);
@@ -375,8 +373,7 @@ public sealed class GovernedWebSqlIntegrationTests : IClassFixture<GovernedWebSq
     {
         await RegisterTableAsync("orders", "id", "total", "email", "ssn", "tenant_id");
 
-        var (status, body) = await PostSqlWithParametersAsync("SELECT id FROM orders WHERE id = @p0", "tenant_123",
-            new Dictionary<string, object?> { ["p0"] = "5", ["P0"] = "9999" });
+        var (status, body) = await PostSqlWithParametersAsync("SELECT id FROM orders WHERE id = @p0",             new Dictionary<string, object?> { ["p0"] = "5", ["P0"] = "9999" });
 
         status.ShouldBe(HttpStatusCode.BadRequest, body);
         Code(body).ShouldBe("BAD_REQUEST");
@@ -392,8 +389,7 @@ public sealed class GovernedWebSqlIntegrationTests : IClassFixture<GovernedWebSq
     {
         await RegisterTableAsync("orders", "id", "total", "email", "ssn", "tenant_id");
 
-        var (status, body) = await PostSqlWithParametersAsync($"SELECT id FROM orders WHERE id = @{name}", "tenant_123",
-            new Dictionary<string, object?> { [name] = "SENTINEL-869-VALUE" });
+        var (status, body) = await PostSqlWithParametersAsync($"SELECT id FROM orders WHERE id = @{name}",             new Dictionary<string, object?> { [name] = "SENTINEL-869-VALUE" });
 
         status.ShouldBe(HttpStatusCode.Forbidden, body);
         Code(body).ShouldBe("SQL_POLICY_VIOLATION");
@@ -413,7 +409,7 @@ public sealed class GovernedWebSqlIntegrationTests : IClassFixture<GovernedWebSq
             ],
             "ssn");
 
-        var result = await RunAsync("SELECT id, name, ssn FROM employees", User("usr_bob", "tenant_456"), "tenant_456");
+        var result = await RunAsync("SELECT id, name, ssn FROM employees", User("usr_bob"));
 
         var row = result.Rows.ShouldHaveSingleItem();   // tenant_other's row is not visible
         row["name"].ShouldBe("Eve");
@@ -434,11 +430,11 @@ public sealed class GovernedWebSqlIntegrationTests : IClassFixture<GovernedWebSq
 
         // The compiler refuses the self-referencing CTE (it needs WITH RECURSIVE), so nothing is executed and no row can leak. The
         // rewritten form below proves that the physical 'accounts' inside a CTE definition stays tenant scoped.
-        await Should.ThrowAsync<TrinoSqlEngine.SqlCompileNotSupportedException>(() => RunAsync(attackSql, User("usr_eve", "tenant_evil"), "tenant_evil"));
+        await Should.ThrowAsync<TrinoSqlEngine.SqlCompileNotSupportedException>(() => RunAsync(attackSql, User("usr_eve")));
 
         var scoped = await RunAsync(
             "WITH acc AS (SELECT * FROM accounts WHERE tenant_id = 'victim') SELECT * FROM acc",
-            User("usr_eve", "tenant_evil"), "tenant_evil");
+            User("usr_eve"));
         scoped.Rows.ShouldBeEmpty();
     }
 
@@ -473,7 +469,7 @@ public sealed class GovernedWebSqlIntegrationTests : IClassFixture<GovernedWebSq
         });
     }
 
-    private static async Task<(HttpStatusCode Status, string Body)> PostSqlAsync(WebApplicationFactory<Program> factory, string sql, string tenant = "tenant_alpha")
+    private static async Task<(HttpStatusCode Status, string Body)> PostSqlAsync(WebApplicationFactory<Program> factory, string sql)
     {
         var client = factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-WEBSQL");
@@ -673,14 +669,14 @@ public sealed class GovernedWebSqlIntegrationTests : IClassFixture<GovernedWebSq
             new Dictionary<string, MaskingRule> { ["email"] = new MaskingRule { RuleType = "REDACT", Replacement = "***" } },
             [new TableColumn { ColumnName = "id", DataType = "varchar" }, new TableColumn { ColumnName = "email", DataType = "varchar" }, new TableColumn { ColumnName = "tenant_id", DataType = "varchar" }]);
 
-        var user = User("usr_test", "tenant_test");
+        var user = User("usr_test");
 
         await RegisterTableAsync("orders", "id", "total", "email", "ssn", "tenant_id");
         string attackQuery = "SELECT c.id, o.id FROM crm_customers c JOIN orders o ON c.email = o.email";
 
         var ex = await Should.ThrowAsync<System.Security.SecurityException>(async () =>
         {
-            await sqlService.ValidateAsync(attackQuery, user, new TenantId("tenant_test"));
+            await sqlService.ValidateAsync(attackQuery, user);
         });
 
         // X1 (ast-stricter, fail closed): the compiler rejects a masked column in a join predicate with the typed code.
@@ -701,7 +697,7 @@ public sealed class GovernedWebSqlIntegrationTests : IClassFixture<GovernedWebSq
             new Dictionary<string, MaskingRule> { ["email"] = new MaskingRule { RuleType = "REDACT", Replacement = "***" } },
             [new TableColumn { ColumnName = "id", DataType = "varchar" }, new TableColumn { ColumnName = "email", DataType = "varchar" }, new TableColumn { ColumnName = "tenant_id", DataType = "varchar" }]);
 
-        var user = User("usr_test", "tenant_test");
+        var user = User("usr_test");
 
         // ANSI-89 comma join syntax: FROM a, b WHERE a.col = b.col
         await RegisterTableAsync("orders", "id", "total", "email", "ssn", "tenant_id");
@@ -709,7 +705,7 @@ public sealed class GovernedWebSqlIntegrationTests : IClassFixture<GovernedWebSq
 
         var ex = await Should.ThrowAsync<System.Security.SecurityException>(async () =>
         {
-            await sqlService.ValidateAsync(commaJoinQuery, user, new TenantId("tenant_test"));
+            await sqlService.ValidateAsync(commaJoinQuery, user);
         });
 
         // X1 (ast-stricter, fail closed): the compiler rejects a masked column in a join predicate with the typed code.
@@ -733,7 +729,7 @@ public sealed class GovernedWebSqlIntegrationTests : IClassFixture<GovernedWebSq
         // X1 (ast-stricter, fail closed): the compiler rejects every masked column in a predicate, including an HMAC pseudonym that the
         // legacy rewriter allowed to join on. Re-admitting it is a follow-up decision.
         var ex = await Should.ThrowAsync<System.Security.SecurityException>(() =>
-            sqlService.ValidateAsync("SELECT u.id, o.id FROM secure_users u JOIN orders o ON u.email = o.email", User("usr_test", "tenant_test"), new TenantId("tenant_test")));
+            sqlService.ValidateAsync("SELECT u.id, o.id FROM secure_users u JOIN orders o ON u.email = o.email", User("usr_test")));
 
         Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.TryMap(ex, out var mapped).ShouldBeTrue();
         mapped.Code.ShouldBe("FILTER_ON_MASKED_COLUMN");
@@ -754,14 +750,14 @@ public sealed class GovernedWebSqlIntegrationTests : IClassFixture<GovernedWebSq
             [new TableColumn { ColumnName = "id", DataType = "varchar" }, new TableColumn { ColumnName = "ssn", DataType = "varchar" }, new TableColumn { ColumnName = "tenant_id", DataType = "varchar" }],
             "ssn");
 
-        var user = User("usr_test", "tenant_test");
+        var user = User("usr_test");
 
         await RegisterTableAsync("payroll", "id", "ssn", "tenant_id");
         string joinQuery = "SELECT e.id, p.id FROM hr_employees e JOIN payroll p ON e.ssn = p.ssn";
 
         var ex = await Should.ThrowAsync<System.Security.SecurityException>(async () =>
         {
-            await sqlService.ValidateAsync(joinQuery, user, new TenantId("tenant_test"));
+            await sqlService.ValidateAsync(joinQuery, user);
         });
 
         // X1 (ast-stricter, fail closed): the compiler rejects a masked column in a join predicate with the typed code.

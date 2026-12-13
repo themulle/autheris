@@ -11,9 +11,6 @@ public static class TestTenants
 {
     /// <summary>Tenant id text of <see cref="Default"/>.</summary>
     public const string DefaultId = "default-tenant";
-
-    /// <summary>The configured default tenant of single-tenant test deployments.</summary>
-    public static readonly TenantId Default = new(DefaultId);
 }
 
 /// <summary>Test-only deployment shape: <see cref="Single"/> configures a default tenant, <see cref="Multi"/> configures none.</summary>
@@ -26,8 +23,6 @@ public enum TenancyShape
 
 public static class TenancyShapeExtensions
 {
-    /// <summary>The default tenant (catalog owner) of the shape; <c>null</c> for <see cref="TenancyShape.Multi"/>.</summary>
-    public static TenantId? Owner(this TenancyShape shape) => shape == TenancyShape.Single ? TestTenants.Default : (TenantId?)null;
 
     /// <summary>The tenancy options of the shape: <see cref="TenancyShape.Single"/> sets <c>DefaultTenantId</c>.</summary>
     public static TenancyOptions Options(this TenancyShape shape) =>

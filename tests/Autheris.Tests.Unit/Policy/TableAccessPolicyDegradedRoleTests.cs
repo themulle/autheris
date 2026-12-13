@@ -41,12 +41,12 @@ public sealed class TableAccessPolicyDegradedRoleTests
             Substitute.For<Autheris.Application.VirtualFilters.IMandatoryRowFilterResolver>());
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
             [new Claim(ClaimTypes.NameIdentifier, "S-1-5-21-ALICE"), new Claim(RoleResolutionClaims.ClaimType, RoleResolutionClaims.Degraded)], "TestAuth"));
-        var query = TableAccessQuery.ForPrincipal(principal, new Sid("S-1-5-21-ALICE"), new TenantId("tenant-a"), Meta());
+        var query = TableAccessQuery.ForPrincipal(principal, new Sid("S-1-5-21-ALICE"), Meta());
 
         var decision = await policy.DecideAsync(query, CancellationToken.None);
 
         decision.IsAllowed.ShouldBeFalse();
         decision.DeniedReasons.ShouldContain(r => r.Contains("Group resolution unavailable"));
-        await consents.ReceivedWithAnyArgs(0).GetActiveConsentsForSubjectsAsync(default!, default, default, default, default);
+        await consents.ReceivedWithAnyArgs(0).GetActiveConsentsForSubjectsAsync(default!, default, default, default);
     }
 }

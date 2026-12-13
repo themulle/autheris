@@ -31,7 +31,6 @@ using Xunit;
 public sealed class ODataMetricEntitySetTests
 {
     private const string Root = "https://gateway.example/odata/v4";
-    private const string Tenant = "analytics";
     private static readonly TableIdentifier Orders = new(Tenant, "public", "orders");
 
     private static TableMetadata OrdersTable(TableIdentifier? id = null) => new()
@@ -67,7 +66,7 @@ public sealed class ODataMetricEntitySetTests
         ],
         "v1");
 
-    private static ClaimsPrincipal Caller(string tenant = Tenant, string sid = "S-1-5-21-4242") => new(new ClaimsIdentity(
+    private static ClaimsPrincipal Caller(string sid = "S-1-5-21-4242") => new(new ClaimsIdentity(
         [new Claim(ClaimTypes.PrimarySid, sid), new Claim("tenant_id", tenant)], "TestAuth"));
 
     private sealed class FakeMetricQueryService : ISemanticMetricQueryService
@@ -109,7 +108,6 @@ public sealed class ODataMetricEntitySetTests
         DbtSemanticManifest? manifest = null,
         string manifestTenant = Tenant,
         ChannelRowLimitOptions? limits = null,
-        string tenant = Tenant,
         Func<ClaimsPrincipal, TableMetadata, TableAccessDecision>? decideFor = null,
         params TableMetadata[] extraTables)
     {
@@ -120,7 +118,7 @@ public sealed class ODataMetricEntitySetTests
         }
 
         var catalog = new InMemorySemanticCatalog(Options.Create(new GatewayOptions()));
-        await catalog.RegisterManifestAsync(manifest ?? Manifest(), new TenantId(tenant == Tenant ? manifestTenant : tenant));
+        await catalog.RegisterManifestAsync(manifest ?? Manifest());
         var enforcer = new DelegatingODataQueryPolicyEnforcer((principal, meta, _, _) => ValueTask.FromResult(
             decideFor?.Invoke(principal, meta) ?? decide?.Invoke(meta) ?? TableAccessDecision.Allowed(meta.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true)));
         var execution = new StubGatewayExecutionService
@@ -142,7 +140,7 @@ public sealed class ODataMetricEntitySetTests
         {
             SemanticCatalog = catalog,
             MetricQueryService = metrics,
-            SemanticTenancy = new SemanticTenancy(null),
+            SemanticTenancy = new SemanticTenancy(),
             RowLimits = limits ?? new ChannelRowLimitOptions()
         };
         return new Fixture(handler, metrics, execution);
@@ -225,21 +223,18 @@ public sealed class ODataMetricEntitySetTests
     [Trait("Category", "Security")]
     public async Task Metadata_TableWithSameName_WinsOverMetric()
     {
-        // Tenant "metric" owns a table whose entity name is "metric__x_revenue", the set name of its metric "x_revenue": the table keeps
-        // the name and the metric set is left out (listing and resolution agree).
-        const string tenant = "metric";
         var shadow = OrdersTable(new TableIdentifier(tenant, "_x", "revenue"));
         ODataEntityNames.BaseName(shadow.Identifier).ShouldBe("metric__x_revenue");
-        var f = await CreateAsync(manifest: Manifest("x_revenue", $"{tenant}.public.orders"), tenant: tenant, extraTables: shadow);
+        var f = await CreateAsync(manifest: Manifest("x_revenue", $"{tenant}.public.orders"), extraTables: shadow);
 
-        var csdl = await f.Handler.GetMetadataCsdlAsync(Caller(tenant));
+        var csdl = await f.Handler.GetMetadataCsdlAsync(Caller());
 
         csdl.ShouldContain("<EntitySet Name=\"metric__x_revenue\" EntityType=\"Autheris.OData.metric__x_revenue\" />");
         csdl.ShouldContain("<EntitySet Name=\"metric__orders_count\"");
         System.Text.RegularExpressions.Regex.Count(csdl, "EntitySet Name=\"metric__x_revenue\"").ShouldBe(1);
         csdl.ShouldNotContain("<Property Name=\"x_revenue\"");
-        (await f.Handler.ResolveMetricEntitySetAsync(Caller(tenant), "metric__x_revenue")).ShouldBeNull();
-        (await f.Handler.ResolveEntitySetAsync(Caller(tenant), "metric__x_revenue")).ShouldBe(shadow.Identifier);
+        (await f.Handler.ResolveMetricEntitySetAsync(Caller(), "metric__x_revenue")).ShouldBeNull();
+        (await f.Handler.ResolveEntitySetAsync(Caller(), "metric__x_revenue")).ShouldBe(shadow.Identifier);
     }
 
     [Fact]

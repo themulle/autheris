@@ -212,21 +212,21 @@ internal sealed class PostgresTreeHarness
             : decision;
     }
 
-    public static ResolvedTableAccess Resolved(TableMetadata metadata, TableAccessDecision decision, string tenant) =>
-        new(metadata, decision, new TenantId(tenant), new Sid("user"), new ClaimsPrincipal());
+    public static ResolvedTableAccess Resolved(TableMetadata metadata, TableAccessDecision decision) =>
+        new(metadata, decision, new Sid("user"), new ClaimsPrincipal());
 
     public async Task<TreeTableAccess> TreeAccessAsync(
-        TableIdentifier table, IRowPolicy? policy, string tenant, bool maskEmail = false, IReadOnlyDictionary<string, ColumnAccessLevel>? extraAccess = null)
+        TableIdentifier table, IRowPolicy? policy, bool maskEmail = false, IReadOnlyDictionary<string, ColumnAccessLevel>? extraAccess = null)
     {
         var meta = Meta(table, maskEmail);
         var decision = Decision(table, policy, maskEmail, extraAccess);
         TreeSecuredSource? source = null;
         if (TreeSqlCompiler.RowPolicyRequiresEnginePipeline(decision))
         {
-            source = await Builder.BuildAsync(Resolved(meta, decision, tenant), DataSource, DatabaseDialect.PostgreSql, CancellationToken.None);
+            source = await Builder.BuildAsync(Resolved(meta, decision), DataSource, DatabaseDialect.PostgreSql, CancellationToken.None);
         }
 
-        return new TreeTableAccess(meta, decision, "tenant_id", tenant, source);
+        return new TreeTableAccess(meta, decision, "tenant_id", source);
     }
 
     public async Task<string> RunTreeAsync(TreeQueryNode root, IReadOnlyDictionary<TableIdentifier, TreeTableAccess> access)
@@ -244,25 +244,24 @@ internal sealed class PostgresTreeHarness
         return (string)(await cmd.ExecuteScalarAsync())!;
     }
 
-    public async Task<List<long>> TreeOrderIdsAsync(IRowPolicy policy, string tenant)
+    public async Task<List<long>> TreeOrderIdsAsync(IRowPolicy policy)
     {
-        var access = new Dictionary<TableIdentifier, TreeTableAccess> { [OrdersId] = await TreeAccessAsync(OrdersId, policy, tenant) };
+        var access = new Dictionary<TableIdentifier, TreeTableAccess> { [OrdersId] = await TreeAccessAsync(OrdersId, policy) };
         var root = new TreeQueryNode(OrdersId, ["id", "email"]) { OrderBy = [new TreeOrder("id")], Limit = 100 };
         using var doc = JsonDocument.Parse(await RunTreeAsync(root, access));
         return [.. doc.RootElement.EnumerateArray().Select(e => e.GetProperty("id").GetInt64())];
     }
 
-    public Task<List<long>> CompileOrderIdsAsync(IRowPolicy policy, string tenant) => CompileIdsAsync(OrdersId, policy, tenant);
+    public Task<List<long>> CompileOrderIdsAsync(IRowPolicy policy) => CompileIdsAsync(OrdersId, policy);
 
-    public Task<List<long>> CompileItemIdsAsync(IRowPolicy policy, string tenant) => CompileIdsAsync(ItemsId, policy, tenant);
+    public Task<List<long>> CompileItemIdsAsync(IRowPolicy policy) => CompileIdsAsync(ItemsId, policy);
 
-    private async Task<List<long>> CompileIdsAsync(TableIdentifier table, IRowPolicy policy, string tenant)
+    private async Task<List<long>> CompileIdsAsync(TableIdentifier table, IRowPolicy policy)
     {
         var meta = Meta(table);
         var identity = new TableIdentity("public", table.TableName);
         var input = new GovernedPolicyInput(
             DataSource,
-            new TenantId(tenant),
             new Dictionary<TableIdentity, TableAccessDecision> { [identity] = Decision(table, policy) },
             new HashSet<TableIdentity>(),
             GovernedSubqueryStrategy.Correlated)

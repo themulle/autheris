@@ -313,9 +313,9 @@ public sealed class DatabricksAuthModeSecurityTests
         using var http = new System.Net.Http.HttpClient(handler);
         var provider = new DatabricksOboTokenProvider(http, null, vault, Env("Production"), cache);
 
-        var contextA = new DelegationContext(TenantId: new TenantId("tenant-a"));
-        var contextB = new DelegationContext(TenantId: new TenantId("tenant-b"));
-        var contextC = new DelegationContext(TenantId: new TenantId("tenant-c"));
+        var contextA = new DelegationContext();
+        var contextB = new DelegationContext();
+        var contextC = new DelegationContext();
 
         var tokenA = await provider.AcquireTokenAsync(db, contextA, CancellationToken.None);
         var tokenB = await provider.AcquireTokenAsync(db, contextB, CancellationToken.None);
@@ -344,9 +344,9 @@ public sealed class DatabricksAuthModeSecurityTests
         tokenC.ShouldBe("global-token-val");
 
         // Cache keys differ per tenant
-        cache.TryGet(db.Host, "tenant-a", DatabricksAuthMode.Pat, "kv://pat-a", string.Empty, DateTimeOffset.UtcNow, out _).ShouldBeTrue();
-        cache.TryGet(db.Host, "tenant-b", DatabricksAuthMode.Pat, "kv://pat-b", string.Empty, DateTimeOffset.UtcNow, out _).ShouldBeTrue();
-        cache.TryGet(db.Host, "tenant-c", DatabricksAuthMode.Pat, "kv://global-pat", string.Empty, DateTimeOffset.UtcNow, out _).ShouldBeTrue();
+        cache.TryGet(db.Host, DatabricksAuthMode.Pat, "kv://pat-a", string.Empty, DateTimeOffset.UtcNow, out _).ShouldBeTrue();
+        cache.TryGet(db.Host, DatabricksAuthMode.Pat, "kv://pat-b", string.Empty, DateTimeOffset.UtcNow, out _).ShouldBeTrue();
+        cache.TryGet(db.Host, DatabricksAuthMode.Pat, "kv://global-pat", string.Empty, DateTimeOffset.UtcNow, out _).ShouldBeTrue();
     }
 
     [Theory]
@@ -456,7 +456,7 @@ public sealed class DatabricksAuthModeSecurityTests
 
         var fields = new Dictionary<string, object?>();
         Autheris.Application.Sql.Services.GovernedSqlExecutor.AddDatabricksAuditFields(
-            fields, db, new Autheris.Domain.Common.TenantId("tenant-1"), vault, Env("Production"));
+            fields, db, vault, Env("Production"));
 
         fields.ShouldContainKey("auth.mode");
         fields["auth.mode"].ShouldBe("Pat");
@@ -487,7 +487,7 @@ public sealed class DatabricksAuthModeSecurityTests
 
         var fields = new Dictionary<string, object?>();
         Autheris.Application.Sql.Services.GovernedSqlExecutor.AddDatabricksAuditFields(
-            fields, db, new Autheris.Domain.Common.TenantId("tenant-1"));
+            fields, db);
 
         fields.ShouldContainKey("auth.mode");
         fields["auth.mode"].ShouldBe("OAuthM2M");

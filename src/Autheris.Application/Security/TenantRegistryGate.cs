@@ -37,7 +37,7 @@ public sealed class TenantRegistryGate(ITenantRegistry inner, TenantRegistryGate
         public int Used;
     }
 
-    public async ValueTask<TenantRegistration> RegisterOrGetAsync(TenantId tenant, string? issuer, CancellationToken ct)
+    public async ValueTask<TenantRegistration> RegisterOrGetAsync(string? issuer, CancellationToken ct)
     {
         var now = _clock.GetUtcNow();
         if (_cache.TryGetValue(tenant.Value, out var hit))
@@ -51,16 +51,16 @@ public sealed class TenantRegistryGate(ITenantRegistry inner, TenantRegistryGate
         }
 
         // Phase 5 L6: existence before budget. A lookup failure is an unavailable registry and fails closed (it throws).
-        var existing = await inner.TryGetAsync(tenant, ct).ConfigureAwait(false);
+        var existing = await inner.TryGetAsync(ct).ConfigureAwait(false);
         if (existing == TenantRegistration.Existing)
         {
-            Remember(tenant, now);
+            Remember(now);
             return TenantRegistration.Existing;
         }
 
         if (existing == TenantRegistration.Collision)
         {
-            EvictGroup(TenantRegistryKey.Normalize(tenant.Value));
+            EvictGroup(TenantRegistryKey.Normalize());
             return TenantRegistration.Collision;
         }
 
@@ -73,7 +73,7 @@ public sealed class TenantRegistryGate(ITenantRegistry inner, TenantRegistryGate
         TenantRegistration result;
         try
         {
-            result = await inner.RegisterOrGetAsync(tenant, issuer, ct).ConfigureAwait(false);
+            result = await inner.RegisterOrGetAsync(issuer, ct).ConfigureAwait(false);
         }
         catch
         {
@@ -92,21 +92,21 @@ public sealed class TenantRegistryGate(ITenantRegistry inner, TenantRegistryGate
 
         if (result is TenantRegistration.Registered or TenantRegistration.Existing)
         {
-            Remember(tenant, now);
+            Remember(now);
         }
         else if (result == TenantRegistration.Collision)
         {
-            EvictGroup(TenantRegistryKey.Normalize(tenant.Value));
+            EvictGroup(TenantRegistryKey.Normalize());
         }
 
         return result;
     }
 
-    private void Remember(TenantId tenant, DateTimeOffset now)
+    private void Remember(DateTimeOffset now)
     {
         if (_cache.Count < options.MaxCacheEntries)
         {
-            _cache[tenant.Value] = new CacheEntry(TenantRegistryKey.Normalize(tenant.Value), now + _ttl);
+            _cache[tenant.Value] = new CacheEntry(TenantRegistryKey.Normalize(), now + _ttl);
         }
     }
 
@@ -122,7 +122,7 @@ public sealed class TenantRegistryGate(ITenantRegistry inner, TenantRegistryGate
     }
 
     /// <summary>M-A2: a read-only lookup (never registers, never costs budget). Only a positive answer is remembered.</summary>
-    public async ValueTask<TenantRegistration?> TryGetAsync(TenantId tenant, CancellationToken ct)
+    public async ValueTask<TenantRegistration?> TryGetAsync(CancellationToken ct)
     {
         var now = _clock.GetUtcNow();
         if (_cache.TryGetValue(tenant.Value, out var hit) && hit.ExpiresAt > now)
@@ -130,23 +130,23 @@ public sealed class TenantRegistryGate(ITenantRegistry inner, TenantRegistryGate
             return TenantRegistration.Existing;
         }
 
-        var result = await inner.TryGetAsync(tenant, ct).ConfigureAwait(false);
+        var result = await inner.TryGetAsync(ct).ConfigureAwait(false);
         if (result == TenantRegistration.Existing)
         {
-            Remember(tenant, now);
+            Remember(now);
         }
         else if (result == TenantRegistration.Collision)
         {
-            EvictGroup(TenantRegistryKey.Normalize(tenant.Value));
+            EvictGroup(TenantRegistryKey.Normalize());
         }
 
         return result;
     }
 
-    public async ValueTask<TenantCollisionResolution> ResolveCollisionAsync(TenantId keep, string? expectedCurrent, CancellationToken ct)
+    public async ValueTask<TenantCollisionResolution> ResolveCollisionAsync(string? expectedCurrent, CancellationToken ct)
     {
-        var resolved = await inner.ResolveCollisionAsync(keep, expectedCurrent, ct).ConfigureAwait(false);
-        EvictGroup(TenantRegistryKey.Normalize(keep.Value));
+        var resolved = await inner.ResolveCollisionAsync(expectedCurrent, ct).ConfigureAwait(false);
+        EvictGroup(TenantRegistryKey.Normalize());
         return resolved;
     }
 

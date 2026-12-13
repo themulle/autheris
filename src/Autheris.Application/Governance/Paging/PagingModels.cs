@@ -63,7 +63,6 @@ public static class PageCursor
 /// <param name="EventTypes">When set, only rows of these event types (exact match). An empty set matches nothing.</param>
 /// <param name="TargetTables">When set, only rows of exactly these objects (ignoring case). An empty set matches nothing.</param>
 public sealed record AuditLogPageQuery(
-    TenantId? Tenant,
     string? TargetTable = null,
     Sid? Actor = null,
     DateTimeOffset? Since = null,
@@ -88,7 +87,6 @@ public sealed record AuditLogPage(IReadOnlyList<AuditLogEntry> Items, long? Next
 /// <param name="DomainId">When set, only grants on tables assigned to this governance domain (joined in the query, never truncated).</param>
 /// <param name="Grantees">When non-empty, matches consents whose normalized grantee SID is in this set (capped at <see cref="MaxGranteeFilterCount"/>; takes precedence over <see cref="Grantee"/>).</param>
 public sealed record ConsentPageQuery(
-    TenantId Tenant,
     TableIdentifier? Table = null,
     GranteeType? GranteeType = null,
     string? Grantee = null,

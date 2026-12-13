@@ -20,7 +20,6 @@ public readonly record struct CatalogVisibilityCacheKey(
     long StructureVersion,
     long ContentVersion,
     long PolicyEpoch,
-    string? TenantId = null,
     string? Groups = null,
     string? Roles = null,
     string? Scopes = null,
@@ -36,8 +35,7 @@ public readonly record struct CatalogVisibilityCacheKey(
     {
         ArgumentNullException.ThrowIfNull(principal);
         var sid = principal.GetUserSid()?.Value ?? principal.Identity?.Name ?? "anonymous";
-        string? tenant = null;
-        try { tenant = principal.GetTenantId().Value; } catch { }
+        try { } catch { }
         var groups = string.Join(',', principal.GetGroupSids().Select(g => g.Value).OrderBy(x => x, StringComparer.Ordinal));
         var roles = string.Join(',', principal.GetUserRoles().OrderBy(x => x, StringComparer.Ordinal));
         var scopes = string.Join(',', Autheris.Domain.Security.TokenAccessScope.GetScopeSet(principal.Claims).OrderBy(x => x, StringComparer.Ordinal));
@@ -47,7 +45,6 @@ public readonly record struct CatalogVisibilityCacheKey(
             structureVersion,
             contentVersion,
             policyEpoch,
-            tenant,
             groups,
             roles,
             scopes,
@@ -107,7 +104,7 @@ public sealed class CatalogVisibilityLruCache : ICatalogVisibilityCache, IGovern
             }
             else
             {
-                InvalidateTenant(change.TenantId);
+                InvalidateTenant();
             }
         });
     }
@@ -144,7 +141,7 @@ public sealed class CatalogVisibilityLruCache : ICatalogVisibilityCache, IGovern
         _cache[key] = entry;
     }
 
-    public void InvalidateTenant(string tenantId)
+    public void InvalidateTenant()
     {
         if (string.IsNullOrWhiteSpace(tenantId))
         {

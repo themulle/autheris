@@ -25,7 +25,7 @@ public partial class GovernanceRepository
         private const string SelectRecordRangeSql = "SELECT tenant_id, seq, id, record_type, consent_id, request_id, grant_source, profile_assignment_id, grantee_type, grantee_ref, object_id, scope_json, valid_from, valid_until, requested_by, decision_json, decided_at, recorded_at, prev_hash, record_hash, signature, key_id FROM GRANT_RECORDS WHERE tenant_id = @tenant_id AND seq >= @from_seq AND (@to_seq IS NULL OR seq <= @to_seq) ORDER BY seq ASC;";
         private readonly IGovernanceSqlDialect _dialect = dialect ?? throw new ArgumentNullException(nameof(dialect));
 
-        public async Task<(long LastSeq, string LastHash)> LockAndReadHeadAsync(DbTransaction transaction, string tenantId, CancellationToken ct = default)
+        public async Task<(long LastSeq, string LastHash)> LockAndReadHeadAsync(DbTransaction transaction, CancellationToken ct = default)
         {
             ArgumentNullException.ThrowIfNull(transaction);
             using var cmd = CreateTxCommand(transaction, _dialect is PostgreSqlGovernanceDialect ? PgLockHeadSql : SqlServerLockHeadSql);
@@ -43,7 +43,7 @@ public partial class GovernanceRepository
             await headCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }
 
-        public async Task UpdateConsentGrantRecordSeqAsync(DbTransaction transaction, string tenantId, Guid consentId, long seq, CancellationToken ct = default)
+        public async Task UpdateConsentGrantRecordSeqAsync(DbTransaction transaction, Guid consentId, long seq, CancellationToken ct = default)
         {
             ArgumentNullException.ThrowIfNull(transaction);
             using var cmd = CreateTxCommand(transaction, UpdateConsentSeqSql);
@@ -55,7 +55,6 @@ public partial class GovernanceRepository
         {
             ArgumentNullException.ThrowIfNull(transaction);
             ArgumentNullException.ThrowIfNull(consent);
-            var tenantIdStr = StoredTenant.RequireWritable(consent.TenantId);
             using var cmd = CreateTxCommand(transaction, InsertConsentSql);
             cmd.AddBound("@id", consent.Id.ToString());
             cmd.AddBound("@tid", consent.IsPatternGrant ? (object)DBNull.Value : consent.TableId.ToString());
@@ -88,17 +87,17 @@ public partial class GovernanceRepository
             }
         }
 
-        public Task<IReadOnlyList<GrantRecord>> ReadTenantChainAsync(string tenantId, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<GrantRecord>> ReadTenantChainAsync(CancellationToken ct = default) =>
             ReadRecordListAsync(SelectTenantChainSql, cmd => cmd.AddBound("@tenant_id", tenantId), ct);
 
-        public Task<IReadOnlyList<GrantRecord>> ReadConsentChainAsync(string tenantId, Guid consentId, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<GrantRecord>> ReadConsentChainAsync(Guid consentId, CancellationToken ct = default) =>
             ReadRecordListAsync(SelectConsentChainSql, cmd =>
             {
                 cmd.AddBound("@tenant_id", tenantId);
                 cmd.AddBound("@consent_id", consentId.ToString("D"));
             }, ct);
 
-        public async Task<GrantRecord?> ReadBySeqAsync(string tenantId, long seq, CancellationToken ct = default)
+        public async Task<GrantRecord?> ReadBySeqAsync(long seq, CancellationToken ct = default)
         {
             await using var conn = _dialect.CreateConnection();
             await conn.OpenAsync(ct).ConfigureAwait(false);
@@ -110,7 +109,7 @@ public partial class GovernanceRepository
             return await reader.ReadAsync(ct).ConfigureAwait(false) ? ReadRecord(reader) : null;
         }
 
-        public Task<IReadOnlyList<GrantRecord>> ReadRangeAsync(string tenantId, long fromSeq, long? toSeq, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<GrantRecord>> ReadRangeAsync(long fromSeq, long? toSeq, CancellationToken ct = default) =>
             ReadRecordListAsync(SelectRecordRangeSql, cmd =>
             {
                 cmd.AddBound("@tenant_id", tenantId);
@@ -143,7 +142,7 @@ public partial class GovernanceRepository
         }
 
         private static GrantRecord ReadRecord(DbDataReader reader) =>
-            new(reader.GetString(0), reader.GetInt64(1), Guid.Parse(reader.GetString(2)), GrantRecordCanonicalizer.ParseSqlString(reader.GetString(3)),
+            new(reader.GetInt64(1), Guid.Parse(reader.GetString(2)), GrantRecordCanonicalizer.ParseSqlString(reader.GetString(3)),
                 ConsentWorkflowSql.ReadOptionalGuid(reader, 4), ConsentWorkflowSql.ReadOptionalGuid(reader, 5), ConsentWorkflowSql.ReadGrantSource(reader, 6),
                 ConsentWorkflowSql.ReadOptionalGuid(reader, 7), reader.GetString(8), reader.GetString(9), reader.GetString(10), reader.GetString(11),
                 ConsentWorkflowSql.ReadOptionalTimestamp(reader, 12), ConsentWorkflowSql.ReadOptionalTimestamp(reader, 13), reader.GetString(14),

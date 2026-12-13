@@ -36,7 +36,7 @@ public static partial class CatalogApiEndpoints
         if (sampler is not null && httpContext.Features.Get<AuditContext>() is { } audit)
         {
             Autheris.Api.Middleware.AccessAuditMiddleware.ResolveSecurityContext(httpContext, audit);
-            var suppressed = sampler.TryAcquire(audit.TenantId.Value, audit.ActorSid.Value);
+            var suppressed = sampler.TryAcquire(audit.ActorSid.Value);
             if (suppressed < 0)
             {
                 audit.MarkHandled();
@@ -80,7 +80,7 @@ internal sealed class SchemaStatusAuditSampler(TimeProvider? timeProvider = null
     private long _lastPrune = long.MinValue;
 
     /// <summary>-1: not audited. Otherwise the number of polls suppressed for this caller since its previous audited one.</summary>
-    internal int TryAcquire(string? tenant, string? sid)
+    internal int TryAcquire(string? sid)
     {
         if (string.IsNullOrEmpty(sid) || sid == "S-1-0-0")
         {

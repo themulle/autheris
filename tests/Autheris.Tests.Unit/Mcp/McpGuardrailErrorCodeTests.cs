@@ -149,9 +149,9 @@ public sealed class McpGuardrailErrorCodeTests
     {
         public Task<GraphQlTableMapping?> GetTableAsync(TableIdentifier table, CancellationToken ct = default) => Task.FromResult<GraphQlTableMapping?>(null);
         public Task<string?> GetRootFieldAsync(TableIdentifier table, CancellationToken ct = default) => Task.FromResult<string?>(null);
-        public Task<TableIdentifier?> ResolveRootFieldAsync(string field, Autheris.Domain.Common.TenantId tenant, CancellationToken ct = default) =>
+        public Task<TableIdentifier?> ResolveRootFieldAsync(string field, CancellationToken ct = default) =>
             Task.FromResult<TableIdentifier?>(field == "hidden_field" ? McpErrorTestRig.Table("hidden") : null);
-        public Task<IReadOnlyList<TableIdentifier>?> ResolveDocumentTablesAsync(string document, Autheris.Domain.Common.TenantId tenant, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<TableIdentifier>?> ResolveDocumentTablesAsync(string document, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<TableIdentifier>?>(null);
     }
 
@@ -256,12 +256,12 @@ public sealed class McpGuardrailErrorCodeTests
     {
         private static InvalidOperationException Boom() => new("connection string password=hunter2 failed");
 
-        public Task<AdminPlanAccessResult> PlanAccessAsync(AdminPlanAccessRequest request, string adminSid, string? tenantId = null, ClaimsPrincipal? caller = null, CancellationToken ct = default) => throw Boom();
+        public Task<AdminPlanAccessResult> PlanAccessAsync(AdminPlanAccessRequest request, string adminSid, ClaimsPrincipal? caller = null, CancellationToken ct = default) => throw Boom();
         public Task<AdminConfirmPlanResult> ConfirmPlanAsync(string planId, string totpCode, string adminSid, CancellationToken ct = default) => throw Boom();
-        public Task<AdminApplyAccessResult> ApplyAccessAsync(AdminApplyAccessRequest request, string adminSid, TenantId tenantId, ClaimsPrincipal? caller = null, CancellationToken ct = default) => throw Boom();
-        public Task<AdminPlanAccessResult> PlanAdminOperationAsync(string operation, string target, string argumentsDigest, string adminSid, string? tenantId = null, CancellationToken ct = default) => throw Boom();
-        public Task ConsumeAdminOperationAsync(AdminApplyAccessRequest request, string operation, string argumentsDigest, string adminSid, string? tenantId = null, CancellationToken ct = default) => throw Boom();
-        public Task<AdminRegisterDatasourceResult> RegisterDatasourceAsync(AdminRegisterDatasourceRequest request, string adminSid, string? tenantId = null, bool isClusterAdmin = false, CancellationToken ct = default) => throw Boom();
+        public Task<AdminApplyAccessResult> ApplyAccessAsync(AdminApplyAccessRequest request, string adminSid, ClaimsPrincipal? caller = null, CancellationToken ct = default) => throw Boom();
+        public Task<AdminPlanAccessResult> PlanAdminOperationAsync(string operation, string target, string argumentsDigest, string adminSid, CancellationToken ct = default) => throw Boom();
+        public Task ConsumeAdminOperationAsync(AdminApplyAccessRequest request, string operation, string argumentsDigest, string adminSid, CancellationToken ct = default) => throw Boom();
+        public Task<AdminRegisterDatasourceResult> RegisterDatasourceAsync(AdminRegisterDatasourceRequest request, string adminSid, bool isClusterAdmin = false, CancellationToken ct = default) => throw Boom();
         public Task<AdminResolvePrincipalResult> ResolvePrincipalAsync(AdminResolvePrincipalRequest request, string adminSid, CancellationToken ct = default) => throw Boom();
         public Task<AdminPlanAccessResult?> GetPlanAsync(string planId, CancellationToken ct = default) => throw Boom();
     }

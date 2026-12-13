@@ -22,12 +22,12 @@ internal static class DocumentStoreOperations
             foreach (var raw in records)
             {
                 var updatedAt = (raw.UpdatedAt == default ? now : raw.UpdatedAt).ToUniversalTime();
-                var doc = raw with { TenantId = NormalizeScope(raw.TenantId), UpdatedAt = updatedAt, DeletedAt = null };
+                var doc = raw with { UpdatedAt = updatedAt, DeletedAt = null };
                 if (doc.TenantId is not null && await OfficialActiveExistsAsync(repo, conn, tx, doc, ct).ConfigureAwait(false))
                     return (false, new DocWriteOutcome(DocWriteStatus.ReservedKey));
                 var version = await TryInsertOrReviveAsync(repo, conn, tx, doc, updatedAt, ct).ConfigureAwait(false);
                 if (!version.HasValue) return (false, new DocWriteOutcome(DocWriteStatus.AlreadyExists));
-                if (doc.TenantId is not null && !await TryReserveQuotaAsync(repo, conn, tx, doc.TenantId, 1, doc.ByteCount, quota, updatedAt, ct).ConfigureAwait(false))
+                if (doc.TenantId is not null && !await TryReserveQuotaAsync(repo, conn, tx, 1, doc.ByteCount, quota, updatedAt, ct).ConfigureAwait(false))
                     return (false, new DocWriteOutcome(DocWriteStatus.QuotaExceeded));
                 last = doc with { Version = version.Value };
             }
@@ -46,8 +46,8 @@ internal static class DocumentStoreOperations
             foreach (var raw in records)
             {
                 var updatedAt = (raw.UpdatedAt == default ? now : raw.UpdatedAt).ToUniversalTime();
-                var doc = raw with { TenantId = null, UpdatedAt = updatedAt, DeletedAt = null };
-                var cur = await LockRowAsync(repo, conn, tx, new DocKey(null, doc.AppId, doc.Category, doc.DocId), ct).ConfigureAwait(false);
+                var doc = raw with { UpdatedAt = updatedAt, DeletedAt = null };
+                var cur = await LockRowAsync(repo, conn, tx, new DocKey(doc.AppId, doc.Category, doc.DocId), ct).ConfigureAwait(false);
                 if (cur is not null && !cur.Value.Deleted)
                 {
                     await using var cmd = repo.CreateDocCommand(conn, tx, DocumentStoreSql.UpdateOfficialSql);
@@ -67,15 +67,14 @@ internal static class DocumentStoreOperations
 
     public static Task<DocWriteOutcome> ReplaceAsync(GovernanceRepository repo, DocRecord record, long? expectedVersion, DocQuota quota, CancellationToken ct)
     {
-        var tenantId = NormalizeScope(record.TenantId);
         var updatedAt = (record.UpdatedAt == default ? TimeProvider.System.GetUtcNow() : record.UpdatedAt).ToUniversalTime();
-        var doc = record with { TenantId = tenantId, UpdatedAt = updatedAt, DeletedAt = null };
+        var doc = record with { UpdatedAt = updatedAt, DeletedAt = null };
         return RunInTxAsync(repo, async (conn, tx) =>
         {
-            var cur = await LockRowAsync(repo, conn, tx, new DocKey(tenantId, doc.AppId, doc.Category, doc.DocId), ct).ConfigureAwait(false);
+            var cur = await LockRowAsync(repo, conn, tx, new DocKey(doc.AppId, doc.Category, doc.DocId), ct).ConfigureAwait(false);
             if (cur is null || cur.Value.Deleted) return (false, new DocWriteOutcome(DocWriteStatus.NotFound));
             if (expectedVersion.HasValue && cur.Value.Version != expectedVersion.Value) return (false, new DocWriteOutcome(DocWriteStatus.VersionMismatch));
-            if (tenantId is not null && !await TryReserveQuotaAsync(repo, conn, tx, tenantId, 0, (long)doc.ByteCount - cur.Value.ByteCount, quota, updatedAt, ct).ConfigureAwait(false))
+            if (tenantId is not null && !await TryReserveQuotaAsync(repo, conn, tx, 0, (long)doc.ByteCount - cur.Value.ByteCount, quota, updatedAt, ct).ConfigureAwait(false))
                 return (false, new DocWriteOutcome(DocWriteStatus.QuotaExceeded));
             await using var cmd = repo.CreateDocCommand(conn, tx, tenantId is null ? DocumentStoreSql.UpdateOfficialSql : DocumentStoreSql.UpdateTenantSql);
             DocumentStoreSql.BindPayload(cmd, doc, updatedAt);
@@ -86,35 +85,33 @@ internal static class DocumentStoreOperations
 
     public static Task<DocWriteOutcome> DeleteAsync(GovernanceRepository repo, DocKey key, long? expectedVersion, DateTimeOffset deletedAt, CancellationToken ct)
     {
-        var tenantId = NormalizeScope(key.TenantId);
         var at = (deletedAt == default ? TimeProvider.System.GetUtcNow() : deletedAt).ToUniversalTime();
         return RunInTxAsync(repo, async (conn, tx) =>
         {
-            var cur = await LockRowAsync(repo, conn, tx, key with { TenantId = tenantId }, ct).ConfigureAwait(false);
+            var cur = await LockRowAsync(repo, conn, tx, key with { }, ct).ConfigureAwait(false);
             if (cur is null || cur.Value.Deleted) return (false, new DocWriteOutcome(DocWriteStatus.NotFound));
             if (expectedVersion.HasValue && cur.Value.Version != expectedVersion.Value) return (false, new DocWriteOutcome(DocWriteStatus.VersionMismatch));
             await using var cmd = repo.CreateDocCommand(conn, tx, tenantId is null ? DocumentStoreSql.SoftDeleteOfficialSql : DocumentStoreSql.SoftDeleteTenantSql);
-            DocumentStoreSql.BindKey(cmd, tenantId, key.AppId, key.Category, key.DocId);
+            DocumentStoreSql.BindKey(cmd, key.AppId, key.Category, key.DocId);
             cmd.AddBound("@updated_at", at, DbType.DateTimeOffset);
             await repo.ExecuteNonQueryAsync(cmd, "Governance.Docs.Delete", ct).ConfigureAwait(false);
             if (tenantId is not null)
                 await ExecBoundAsync(repo, conn, tx, DocumentStoreSql.DecrementQuotaSql, "Governance.Docs.DecrementQuota", "@tenant_id", tenantId, null, ct,
                     ("@old_bytes", (long)cur.Value.ByteCount, DbType.Int64), ("@updated_at", at, DbType.DateTimeOffset)).ConfigureAwait(false);
-            await DocLinkOperations.DeleteForDeletedDocumentAsync(repo, conn, tx, key with { TenantId = tenantId }, ct).ConfigureAwait(false);
+            await DocLinkOperations.DeleteForDeletedDocumentAsync(repo, conn, tx, key with { }, ct).ConfigureAwait(false);
             return (true, new DocWriteOutcome(DocWriteStatus.Deleted));
         }, ct);
     }
 
     public static Task<bool?> SetDiscoveryHiddenAsync(GovernanceRepository repo, DocKey key, bool hidden, DateTimeOffset at, CancellationToken ct)
     {
-        var tenantId = NormalizeScope(key.TenantId);
         var utcAt = (at == default ? TimeProvider.System.GetUtcNow() : at).ToUniversalTime();
         return RunInTxAsync(repo, async (conn, tx) =>
         {
-            var cur = await LockRowAsync(repo, conn, tx, key with { TenantId = tenantId }, ct).ConfigureAwait(false);
+            var cur = await LockRowAsync(repo, conn, tx, key with { }, ct).ConfigureAwait(false);
             if (cur is null || cur.Value.Deleted) return (false, (bool?)null);
             await using var read = repo.CreateDocCommand(conn, tx, tenantId is null ? DocumentStoreSql.GetOfficialSql : DocumentStoreSql.GetTenantSql);
-            DocumentStoreSql.BindKey(read, tenantId, key.AppId, key.Category, key.DocId);
+            DocumentStoreSql.BindKey(read, key.AppId, key.Category, key.DocId);
             bool previous;
             await using (var r = await repo.ExecuteReaderAsync(read, "Governance.Docs.GetHidden", ct).ConfigureAwait(false))
             {
@@ -123,7 +120,7 @@ internal static class DocumentStoreOperations
             }
 
             await using var cmd = repo.CreateDocCommand(conn, tx, tenantId is null ? DocumentStoreSql.SetHiddenOfficialSql : DocumentStoreSql.SetHiddenTenantSql);
-            DocumentStoreSql.BindKey(cmd, tenantId, key.AppId, key.Category, key.DocId);
+            DocumentStoreSql.BindKey(cmd, key.AppId, key.Category, key.DocId);
             cmd.AddBound("@hidden", hidden, DbType.Boolean);
             cmd.AddBound("@updated_at", utcAt, DbType.DateTimeOffset);
             await repo.ExecuteNonQueryAsync(cmd, "Governance.Docs.SetHidden", ct).ConfigureAwait(false);
@@ -131,13 +128,12 @@ internal static class DocumentStoreOperations
         }, ct);
     }
 
-    public static Task<int> PurgeTenantAsync(GovernanceRepository repo, string tenantId, CancellationToken ct)
+    public static Task<int> PurgeTenantAsync(GovernanceRepository repo, CancellationToken ct)
     {
-        var validTenant = TenantScope.RequireTenantString(tenantId, GovernanceTable.DocTenantDocuments.ToSqlName());
         return RunInTxAsync(repo, async (conn, tx) =>
         {
             var deleted = await ExecBoundAsync(repo, conn, tx, DocumentStoreSql.PurgeTenantDocsSql, "Governance.Docs.PurgeTenantDocs", "@tenant_id", validTenant, null, ct).ConfigureAwait(false);
-            await DocLinkOperations.DeleteForTenantAsync(repo, conn, tx, validTenant, ct).ConfigureAwait(false);
+            await DocLinkOperations.DeleteForTenantAsync(repo, conn, tx, ct).ConfigureAwait(false);
             await ExecBoundAsync(repo, conn, tx, DocumentStoreSql.PurgeTenantUsageSql, "Governance.Docs.PurgeTenantUsage", "@tenant_id", validTenant, null, ct).ConfigureAwait(false);
             return (true, deleted);
         }, ct);
@@ -145,12 +141,11 @@ internal static class DocumentStoreOperations
 
     public static async Task<DocRecord?> GetAsync(GovernanceRepository repo, DocKey key, CancellationToken ct)
     {
-        var tenantId = NormalizeScope(key.TenantId);
         await using var conn = await repo.OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var cmd = repo.CreateDocCommand(conn, null, tenantId is null ? DocumentStoreSql.GetOfficialSql : DocumentStoreSql.GetTenantSql);
-        DocumentStoreSql.BindKey(cmd, tenantId, key.AppId, key.Category, key.DocId);
+        DocumentStoreSql.BindKey(cmd, key.AppId, key.Category, key.DocId);
         await using var r = await repo.ExecuteReaderAsync(cmd, "Governance.Docs.Get", ct).ConfigureAwait(false);
-        return await r.ReadAsync(ct).ConfigureAwait(false) ? DocumentStoreSql.ReadDoc(r, tenantId, 0) : null;
+        return await r.ReadAsync(ct).ConfigureAwait(false) ? DocumentStoreSql.ReadDoc(r, 0) : null;
     }
 
     public static async Task<IReadOnlyList<DocRecord>> ReadChangedSinceAsync(GovernanceRepository repo, DateTimeOffset? since, CancellationToken ct)
@@ -163,7 +158,7 @@ internal static class DocumentStoreOperations
         if (since.HasValue) cmd.AddBound("@since", since.Value.ToUniversalTime(), DbType.DateTimeOffset);
         await using var r = await repo.ExecuteReaderAsync(cmd, "Governance.Docs.ReadChanged", ct).ConfigureAwait(false);
         var items = new List<DocRecord>();
-        while (await r.ReadAsync(ct).ConfigureAwait(false)) items.Add(DocumentStoreSql.ReadDoc(r, r.IsDBNull(0) ? null : r.GetString(0), 1));
+        while (await r.ReadAsync(ct).ConfigureAwait(false)) items.Add(DocumentStoreSql.ReadDoc(r, 1));
         return items;
     }
 
@@ -178,14 +173,13 @@ internal static class DocumentStoreOperations
         }, ct);
     }
 
-    public static async Task<DocTenantUsage> GetTenantUsageAsync(GovernanceRepository repo, string tenantId, CancellationToken ct)
+    public static async Task<DocTenantUsage> GetTenantUsageAsync(GovernanceRepository repo, CancellationToken ct)
     {
-        var validTenant = TenantScope.RequireTenantString(tenantId, GovernanceTable.DocTenantUsage.ToSqlName());
         await using var conn = await repo.OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var cmd = repo.CreateDocCommand(conn, null, DocumentStoreSql.GetUsageSql);
         cmd.AddBound("@tenant_id", validTenant);
         await using var r = await repo.ExecuteReaderAsync(cmd, "Governance.Docs.GetUsage", ct).ConfigureAwait(false);
-        return await r.ReadAsync(ct).ConfigureAwait(false) ? new DocTenantUsage(validTenant, r.GetInt32(0), r.GetInt64(1), r.GetFieldValue<DateTimeOffset>(2)) : new DocTenantUsage(validTenant, 0, 0, DateTimeOffset.UnixEpoch);
+        return await r.ReadAsync(ct).ConfigureAwait(false) ? new DocTenantUsage(r.GetInt32(0), r.GetInt64(1), r.GetFieldValue<DateTimeOffset>(2)) : new DocTenantUsage(0, 0, DateTimeOffset.UnixEpoch);
     }
 
     internal static async Task<T> RunInTxAsync<T>(GovernanceRepository repo, Func<DbConnection, DbTransaction, Task<(bool Commit, T Result)>> work, CancellationToken ct)
@@ -202,12 +196,12 @@ internal static class DocumentStoreOperations
         catch { await repo.RollbackTransactionAsync(tx, ct).ConfigureAwait(false); throw; }
     }
 
-    private static string? NormalizeScope(string? tenantId) => tenantId is null ? null : TenantScope.RequireTenantString(tenantId, GovernanceTable.DocTenantDocuments.ToSqlName());
+    private static string? NormalizeScope() => tenantId is null ? null : TenantScope.RequireTenantString(GovernanceTable.DocTenantDocuments.ToSqlName());
 
     private static async Task<bool> OfficialActiveExistsAsync(GovernanceRepository repo, DbConnection conn, DbTransaction tx, DocRecord doc, CancellationToken ct)
     {
         await using var cmd = repo.CreateDocCommand(conn, tx, DocumentStoreSql.CheckOfficialActiveSql);
-        DocumentStoreSql.BindKey(cmd, null, doc.AppId, doc.Category, doc.DocId);
+        DocumentStoreSql.BindKey(cmd, doc.AppId, doc.Category, doc.DocId);
         return await repo.ExecuteScalarAsync(cmd, "Governance.Docs.CheckOfficial", ct).ConfigureAwait(false) is not null;
     }
 
@@ -221,7 +215,7 @@ internal static class DocumentStoreOperations
         return await r.ReadAsync(ct).ConfigureAwait(false) ? r.GetInt64(0) : null;
     }
 
-    private static async Task<bool> TryReserveQuotaAsync(GovernanceRepository repo, DbConnection conn, DbTransaction tx, string tenantId, int deltaDocs, long deltaBytes, DocQuota quota, DateTimeOffset updatedAt, CancellationToken ct)
+    private static async Task<bool> TryReserveQuotaAsync(GovernanceRepository repo, DbConnection conn, DbTransaction tx, int deltaDocs, long deltaBytes, DocQuota quota, DateTimeOffset updatedAt, CancellationToken ct)
     {
         var ensureSql = repo.Dialect is PostgreSqlGovernanceDialect ? DocumentStoreSql.EnsureUsagePgSql : DocumentStoreSql.EnsureUsageSsSql;
         await ExecBoundAsync(repo, conn, tx, ensureSql, "Governance.Docs.EnsureUsage", "@tenant_id", tenantId, null, ct, ("@updated_at", updatedAt, DbType.DateTimeOffset)).ConfigureAwait(false);
@@ -243,7 +237,7 @@ internal static class DocumentStoreOperations
         await using var cmd = repo.CreateDocCommand(conn, tx, key.TenantId is null
             ? (isPg ? DocumentStoreSql.LockOfficialPgSql : DocumentStoreSql.LockOfficialSsSql)
             : (isPg ? DocumentStoreSql.LockTenantPgSql : DocumentStoreSql.LockTenantSsSql));
-        DocumentStoreSql.BindKey(cmd, key.TenantId, key.AppId, key.Category, key.DocId);
+        DocumentStoreSql.BindKey(cmd, key.AppId, key.Category, key.DocId);
         await using var r = await repo.ExecuteReaderAsync(cmd, "Governance.Docs.Lock", ct).ConfigureAwait(false);
         return await r.ReadAsync(ct).ConfigureAwait(false) ? (r.GetInt32(0), r.GetInt64(1), !r.IsDBNull(2)) : null;
     }

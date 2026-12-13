@@ -65,7 +65,6 @@ public sealed class CatalogObjectsCursorSecurityIntegrationTests : IClassFixture
                 {
                     TableId = meta!.Table.Id,
                     TableIdentifier = id,
-                    TenantId = new TenantId(TenantA),
                     Effect = ConsentEffect.Allow,
                     GranteeType = GranteeType.User,
                     GranteeSid = new Sid("S-ALICE"),
@@ -75,7 +74,7 @@ public sealed class CatalogObjectsCursorSecurityIntegrationTests : IClassFixture
                 });
             }
 
-            using var admin = Client("S-CURSOR-ADMIN", TenantA, roles: "GovernanceAdmin", scopes: null);
+            using var admin = Client("S-CURSOR-ADMIN", roles: "GovernanceAdmin", scopes: null);
             foreach (var hiddenName in new[] { "hidden_secret_a", "hidden_secret_b" })
             {
                 var hiddenId = new TableIdentifier("dom_cursor", "main", hiddenName);
@@ -101,7 +100,6 @@ public sealed class CatalogObjectsCursorSecurityIntegrationTests : IClassFixture
                     {
                         TableId = hiddenMetaBeforeHide!.Table.Id,
                         TableIdentifier = hiddenId,
-                        TenantId = new TenantId(TenantA),
                         Effect = ConsentEffect.Allow,
                         GranteeType = GranteeType.User,
                         GranteeSid = new Sid("S-ALICE"),
@@ -154,7 +152,6 @@ public sealed class CatalogObjectsCursorSecurityIntegrationTests : IClassFixture
             {
                 TableId = metaB!.Table.Id,
                 TableIdentifier = tenantBId,
-                TenantId = new TenantId(TenantB),
                 Effect = ConsentEffect.Allow,
                 GranteeType = GranteeType.User,
                 GranteeSid = new Sid("S-ALICE"),
@@ -171,7 +168,7 @@ public sealed class CatalogObjectsCursorSecurityIntegrationTests : IClassFixture
         }
     }
 
-    private HttpClient Client(string sid, string tenant, string roles = "Reader", string? scopes = "Autheris.Catalog.Read")
+    private HttpClient Client(string sid, string roles = "Reader", string? scopes = "Autheris.Catalog.Read")
     {
         var client = _fixture.Factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", sid);
@@ -189,14 +186,14 @@ public sealed class CatalogObjectsCursorSecurityIntegrationTests : IClassFixture
     public async Task Cursor_ReplayAcrossCallers_Is400()
     {
         await SeedAsync();
-        var alice = Client("S-ALICE", TenantA);
+        var alice = Client("S-ALICE");
         var page1 = await alice.GetAsync("/api/v1/catalog/objects?limit=4");
         page1.StatusCode.ShouldBe(HttpStatusCode.OK);
         using var doc1 = JsonDocument.Parse(await page1.Content.ReadAsStringAsync());
         var cursor = doc1.RootElement.GetProperty("nextCursor").GetString();
         cursor.ShouldNotBeNullOrWhiteSpace();
 
-        var bob = Client("S-BOB", TenantA);
+        var bob = Client("S-BOB");
         var replay = await bob.GetAsync($"/api/v1/catalog/objects?limit=4&cursor={Uri.EscapeDataString(cursor!)}");
         replay.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         var body = await replay.Content.ReadAsStringAsync();
@@ -208,14 +205,14 @@ public sealed class CatalogObjectsCursorSecurityIntegrationTests : IClassFixture
     public async Task Cursor_ReplayAcrossTenants_Is400()
     {
         await SeedAsync();
-        var aliceTenantA = Client("S-ALICE", TenantA);
+        var aliceTenantA = Client("S-ALICE");
         var page1 = await aliceTenantA.GetAsync("/api/v1/catalog/objects?limit=4");
         page1.StatusCode.ShouldBe(HttpStatusCode.OK);
         using var doc1 = JsonDocument.Parse(await page1.Content.ReadAsStringAsync());
         var cursor = doc1.RootElement.GetProperty("nextCursor").GetString();
         cursor.ShouldNotBeNullOrWhiteSpace();
 
-        var aliceTenantB = Client("S-ALICE", TenantB);
+        var aliceTenantB = Client("S-ALICE");
         var replay = await aliceTenantB.GetAsync($"/api/v1/catalog/objects?limit=4&cursor={Uri.EscapeDataString(cursor!)}");
         replay.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         var body = await replay.Content.ReadAsStringAsync();
@@ -227,7 +224,7 @@ public sealed class CatalogObjectsCursorSecurityIntegrationTests : IClassFixture
     public async Task Cursor_PagesOverLargeCatalog_NoHiddenObjectLeak()
     {
         await SeedAsync();
-        var alice = Client("S-ALICE", TenantA);
+        var alice = Client("S-ALICE");
 
         foreach (var accessQuery in new[] { string.Empty, "&accessStatus=granted" })
         {
@@ -293,7 +290,7 @@ public sealed class CatalogObjectsCursorSecurityIntegrationTests : IClassFixture
             }
         }
 
-        using var admin = Client("S-CURSOR-ADMIN", TenantA, roles: "GovernanceAdmin");
+        using var admin = Client("S-CURSOR-ADMIN", roles: "GovernanceAdmin");
         var response = await admin.GetAsync("/api/v1/catalog/objects?domain=dom_cursor&limit=20");
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());

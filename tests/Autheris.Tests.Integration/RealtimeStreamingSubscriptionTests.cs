@@ -131,7 +131,6 @@ public class RealtimeStreamingSubscriptionTests : IClassFixture<RealtimeStreamin
             EventId: "test-stream-1",
             Table: table,
             Operation: CdcOperation.Insert,
-            TenantId: "tenant-sales",
             Before: null,
             After: new Dictionary<string, object?> { ["id"] = 1, ["name"] = "Alice" },
             Timestamp: DateTimeOffset.UtcNow

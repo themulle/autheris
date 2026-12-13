@@ -13,7 +13,6 @@ using Xunit;
 
 public sealed class MetricViewMeasureConsentTests
 {
-    private static readonly TenantId Tenant = new("tenant-a");
     private static readonly Sid UserSid = new("S-1-5-21-USER");
     private static readonly TableIdentifier MvId = new("dbx", "analytics", "sales_mv");
 
@@ -50,7 +49,6 @@ public sealed class MetricViewMeasureConsentTests
             ObjectPattern = isPatternGrant ? "dbx.analytics.*" : null,
             DataSource = isPatternGrant ? "dbx" : null,
             ColumnSetMode = columnSetMode,
-            TenantId = Tenant,
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = UserSid,

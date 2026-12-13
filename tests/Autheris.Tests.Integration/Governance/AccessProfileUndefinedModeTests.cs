@@ -23,7 +23,6 @@ public sealed class AccessProfileUndefinedModeTests : IDisposable
         {
             ProfileId = "prof-undefined",
             Name = "Undefined mode",
-            TenantId = new TenantId("tenant-a"),
             MaskingMode = (MaskingPolicyMode)99,
             TargetTables = ["sales.*"],
             CreatedAt = DateTimeOffset.UtcNow,
@@ -53,7 +52,7 @@ public sealed class AccessProfileUndefinedModeTests : IDisposable
     {
         AccessProfile Profile(string id, MaskingPolicyMode mode) => new()
         {
-            ProfileId = id, Name = id, TenantId = new TenantId("tenant-a"), MaskingMode = mode, TargetTables = ["*.*"], CreatedAt = DateTimeOffset.UtcNow
+            ProfileId = id, Name = id, MaskingMode = mode, TargetTables = ["*.*"], CreatedAt = DateTimeOffset.UtcNow
         };
 
         var ordered = AccessProfileAssignmentRules.Order([Profile("unmasked", MaskingPolicyMode.Unmasked), Profile("undefined", (MaskingPolicyMode)99), Profile("strict", MaskingPolicyMode.Strict)]);

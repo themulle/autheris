@@ -68,7 +68,6 @@ public sealed class LogRedactionProcessor : BaseProcessor<LogRecord>
 
             if (_includeTenant)
             {
-                var tenantId = TelemetryTenantContext.CurrentTenantId;
                 if (!string.IsNullOrWhiteSpace(tenantId))
                 {
                     modified.Add(new KeyValuePair<string, object?>(TelemetryAttributes.AutherisTenantId, tenantId));

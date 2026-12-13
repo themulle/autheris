@@ -40,7 +40,7 @@ public sealed class GovernedTreeQueryServiceDatasetFactsTests
     private static ResolvedTableAccess Access(TableMetadata m, Func<TableAccessDecision, TableAccessDecision>? tweak = null)
     {
         var decision = TableAccessDecision.Allowed(m.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true);
-        return new ResolvedTableAccess(m, tweak?.Invoke(decision) ?? decision, new TenantId("t1"), new Sid("S-1-5-21-DAVID"), DefaultTenantCaller.Principal());
+        return new ResolvedTableAccess(m, tweak?.Invoke(decision) ?? decision, new Sid("S-1-5-21-DAVID"), DefaultTenantCaller.Principal());
     }
 
     private static GovernedTreeQueryService Create(Dictionary<TableIdentifier, ResolvedTableAccess> access)

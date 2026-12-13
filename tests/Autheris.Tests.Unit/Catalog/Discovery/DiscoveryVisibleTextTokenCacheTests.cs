@@ -16,7 +16,6 @@ using Xunit;
 /// </summary>
 public sealed class DiscoveryVisibleTextTokenCacheTests
 {
-    private const string Tenant = "tenant-a";
 
     [Fact]
     [Trait("Category", "Security")]
@@ -132,8 +131,8 @@ public sealed class DiscoveryVisibleTextTokenCacheTests
             HiddenCatalogTextColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "email" }
         };
 
-        full = DiscoveryAccessMapper.MapSearchView(table, fullDecision, language: null, Tenant, hideMaskedTextForRestrictedScopes: false);
-        restricted = DiscoveryAccessMapper.MapSearchView(table, restrictedDecision, language: null, Tenant, hideMaskedTextForRestrictedScopes: false);
+        full = DiscoveryAccessMapper.MapSearchView(table, fullDecision, language: null, hideMaskedTextForRestrictedScopes: false);
+        restricted = DiscoveryAccessMapper.MapSearchView(table, restrictedDecision, language: null, hideMaskedTextForRestrictedScopes: false);
         return table;
     }
 }

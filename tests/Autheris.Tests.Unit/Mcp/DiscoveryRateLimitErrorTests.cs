@@ -16,7 +16,7 @@ public sealed class DiscoveryRateLimitErrorTests
     [Fact]
     public void McpRateLimitError_UsesTheRestCodeAndCarriesRetryAfterSeconds()
     {
-        var json = GatewayMcpQueryExecutor.CreateDiscoveryErrorResult("t", "list_datasets", RateLimited(17));
+        var json = GatewayMcpQueryExecutor.CreateDiscoveryErrorResult("list_datasets", RateLimited(17));
 
         using var doc = JsonDocument.Parse(json);
         var error = doc.RootElement.GetProperty("error");
@@ -27,7 +27,7 @@ public sealed class DiscoveryRateLimitErrorTests
     [Fact]
     public void McpErrorWithoutAWaitTime_OmitsRetryAfterSeconds()
     {
-        var json = GatewayMcpQueryExecutor.CreateErrorResult("t", "list_datasets", McpErrorCodes.NotFound, "x");
+        var json = GatewayMcpQueryExecutor.CreateErrorResult("list_datasets", McpErrorCodes.NotFound, "x");
 
         using var doc = JsonDocument.Parse(json);
         doc.RootElement.GetProperty("error").TryGetProperty("retryAfterSeconds", out _).ShouldBeFalse();

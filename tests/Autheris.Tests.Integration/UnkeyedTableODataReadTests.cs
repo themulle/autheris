@@ -68,7 +68,6 @@ public abstract class UnkeyedTableODataReadBase : IDisposable
             meta.PrimaryKeyColumns.ShouldBeEmpty();
             await repo.CreateConsentAsync(new Consent
             {
-                TenantId = Autheris.Tests.Common.TestTenants.Default,
                 TableId = meta.Table.Id,
                 TableIdentifier = identifier,
                 Effect = ConsentEffect.Allow,

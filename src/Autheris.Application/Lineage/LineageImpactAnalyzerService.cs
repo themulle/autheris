@@ -53,7 +53,6 @@ public sealed class LineageImpactAnalyzerService : ILineageImpactAnalyzerService
     }
 
     public async Task<ConsentRevocationImpactReport> CalculateConsentRevocationImpactAsync(
-        TenantId tenant,
         Guid consentId,
         CallerSecurityContext callerContext,
         CancellationToken ct = default)
@@ -105,7 +104,7 @@ public sealed class LineageImpactAnalyzerService : ILineageImpactAnalyzerService
         while (queue.Count > 0)
         {
             var (currentId, path) = queue.Dequeue();
-            var node = _graphStore.GetNode(currentId, lineageTenant);
+            var node = _graphStore.GetNode(currentId);
             if (node == null || node.DownstreamNodeIds == null) continue;
 
             foreach (var downstreamId in node.DownstreamNodeIds)
@@ -118,7 +117,7 @@ public sealed class LineageImpactAnalyzerService : ILineageImpactAnalyzerService
                         containsCycles = true;
                         _logger.LogWarning("Lineage cycle detected at node: {NodeId} -> {DownstreamId}", currentId, downstreamId);
 
-                        var cyclicNode = _graphStore.GetNode(downstreamId, lineageTenant);
+                        var cyclicNode = _graphStore.GetNode(downstreamId);
                         if (cyclicNode != null)
                         {
                             affectedMap[downstreamId] = new AffectedEntity(
@@ -133,7 +132,7 @@ public sealed class LineageImpactAnalyzerService : ILineageImpactAnalyzerService
                     continue;
                 }
 
-                var downstreamNode = _graphStore.GetNode(downstreamId, lineageTenant);
+                var downstreamNode = _graphStore.GetNode(downstreamId);
                 if (downstreamNode != null)
                 {
                     affectedMap[downstreamId] = new AffectedEntity(
@@ -255,7 +254,6 @@ public sealed class LineageImpactAnalyzerService : ILineageImpactAnalyzerService
                 targetTable: rootTableId,
                 since: since,
                 limit: 5000,
-                tenantId: callerContext?.TenantId,
                 ct: ct).ConfigureAwait(false);
 
             var allowedEntries = auditEntries
@@ -361,12 +359,11 @@ public sealed class LineageImpactAnalyzerService : ILineageImpactAnalyzerService
         {
             var window = Math.Clamp(timeWindowDays, 1, 400);
             var since = DateTimeOffset.UtcNow.AddDays(-window);
-            var tenantId = callerContext.TenantId;
 
             var summaries = await _usageRepo.QueryConsumerAppDailyAsync(
-                table, tenantId, since, DateTimeOffset.UtcNow, ct).ConfigureAwait(false);
+                table, since, DateTimeOffset.UtcNow, ct).ConfigureAwait(false);
             var actorCounts = await _usageRepo.QueryDistinctActorCountsAsync(
-                table, tenantId, since, DateTimeOffset.UtcNow, ct).ConfigureAwait(false);
+                table, since, DateTimeOffset.UtcNow, ct).ConfigureAwait(false);
 
             if (canViewRuntimeConsumers)
             {

@@ -145,7 +145,6 @@ public sealed class LakehouseDataSourceExecutorTests
             TableName: "orders",
             SelectedColumns: ["orderId", "customerEmail", "iban", "healthData", "orderDate"],
             FilterPredicates: new Dictionary<string, string> { ["orderDate"] = ">= 2026-06-01" },
-            TenantId: "tenant-alpha",
             Limit: 5
         );
 

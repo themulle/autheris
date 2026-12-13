@@ -109,11 +109,10 @@ public sealed class ClientListHardeningTests
         var service = Federated(out _);
         var request = Request("SELECT 1", new Dictionary<string, object?> { ["x"] = Json(json) });
         var user = User();
-        var tenant = new TenantId(TenantA);
 
         // Issue #131: list parameters are supported in federation; when cross-source is disabled, policy exception is thrown
-        await Should.ThrowAsync<WebSqlPolicyException>(() => service.ExecuteQueryBufferedAsync(request, user, tenant));
-        await Should.ThrowAsync<WebSqlPolicyException>(() => service.ExecuteGovernedQueryAsync(request, user, tenant, (_, _) => Task.CompletedTask));
+        await Should.ThrowAsync<WebSqlPolicyException>(() => service.ExecuteQueryBufferedAsync(request, user));
+        await Should.ThrowAsync<WebSqlPolicyException>(() => service.ExecuteGovernedQueryAsync(request, user, (_, _) => Task.CompletedTask));
     }
 
     // Issue #131: list parameters in cross-source queries are routed to federation (#128 forward compatibility).
@@ -127,7 +126,7 @@ public sealed class ClientListHardeningTests
         const string sql = "SELECT id FROM orders WHERE id IN (@ids)";
 
         await f.QueryAsync(sql, parameters);
-        await federated.Received(1).ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<System.Security.Claims.ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>());
+        await federated.Received(1).ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<System.Security.Claims.ClaimsPrincipal>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -138,7 +137,7 @@ public sealed class ClientListHardeningTests
         var request = Request("SELECT 1", new Dictionary<string, object?> { ["x"] = Json("1") });
 
         // The guard does not fire; whatever the unconfigured substitutes do next is not a ClientListException.
-        var ex = await Record.ExceptionAsync(() => service.ExecuteQueryBufferedAsync(request, User(), new TenantId(TenantA)));
+        var ex = await Record.ExceptionAsync(() => service.ExecuteQueryBufferedAsync(request, User()));
         ex.ShouldNotBeOfType<ClientListException>();
     }
 

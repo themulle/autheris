@@ -41,8 +41,8 @@ public sealed class PolicyOracle
             if (!row.VisibleTo(scenario))
             {
                 var kind = row.Tenant == GateModel.TenantA ? OracleViolationKind.ConsentExcludedMarker : OracleViolationKind.ForeignTenantMarker;
-                _markers[GateModel.MarkerOf(row.Table, row.Tenant, row.Id)] = (kind, row.Table);
-                _markers[GateModel.EmailOf(row.Table, row.Tenant, row.Id)] = (kind, row.Table);
+                _markers[GateModel.MarkerOf(row.Table, row.Id)] = (kind, row.Table);
+                _markers[GateModel.EmailOf(row.Table, row.Id)] = (kind, row.Table);
                 if (row.Id >= 1000) _ids[row.Id] = (kind, row.Table);
             }
 
@@ -79,7 +79,6 @@ public sealed class PolicyOracle
         {
             var table = GateModel.Table(change.Table);
             int tenantIndex = table.IndexOf(GateModel.TenantColumn);
-            string? tenant = change.Cells[tenantIndex] as string;
             long id = Convert.ToInt64(change.Cells[table.IndexOf("id")], System.Globalization.CultureInfo.InvariantCulture);
             if (change.Sign == '-')
             {

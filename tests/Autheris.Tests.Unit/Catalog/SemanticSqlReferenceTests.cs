@@ -12,8 +12,6 @@ using Xunit;
 /// </summary>
 public sealed class SemanticSqlReferenceTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
-    private static readonly TenantId TenantB = new("tenant-b");
 
     [Theory]
     [Trait("Category", "Security")]
@@ -23,19 +21,19 @@ public sealed class SemanticSqlReferenceTests
     {
         var qualifier = defaultDataSource ?? "default";
 
-        var resolved = CatalogObjectNames.ExpandSemanticSqlReference(new TableIdentifier(qualifier, "semantic", "sales"), defaultDataSource, TenantA);
+        var resolved = CatalogObjectNames.ExpandSemanticSqlReference(new TableIdentifier(qualifier, "semantic", "sales"), defaultDataSource);
 
-        resolved.ShouldBe(SemanticVirtualTables.IdentifierFor(TenantA, "sales"));
-        resolved.ShouldNotBe(SemanticVirtualTables.IdentifierFor(TenantB, "sales"));
+        resolved.ShouldBe(SemanticVirtualTables.IdentifierFor("sales"));
+        resolved.ShouldNotBe(SemanticVirtualTables.IdentifierFor("sales"));
     }
 
     [Fact]
     [Trait("Category", "Security")]
     public void ForeignFullForm_StaysUnknown()
     {
-        var foreign = SemanticVirtualTables.IdentifierFor(TenantB, "sales");
+        var foreign = SemanticVirtualTables.IdentifierFor("sales");
 
-        CatalogObjectNames.ExpandSemanticSqlReference(foreign, "pg", TenantA).ShouldBe(foreign);
+        CatalogObjectNames.ExpandSemanticSqlReference(foreign, "pg").ShouldBe(foreign);
     }
 
     [Theory]
@@ -48,7 +46,7 @@ public sealed class SemanticSqlReferenceTests
     {
         var id = new TableIdentifier(domain, schema, table);
 
-        CatalogObjectNames.ExpandSemanticSqlReference(id, "pg", TenantA).ShouldBe(id);
+        CatalogObjectNames.ExpandSemanticSqlReference(id, "pg").ShouldBe(id);
     }
 
     [Fact]
@@ -57,6 +55,6 @@ public sealed class SemanticSqlReferenceTests
     {
         var id = new TableIdentifier("pg", "semantic", "sales");
 
-        CatalogObjectNames.ExpandSemanticSqlReference(id, "pg", default).ShouldBe(id);
+        CatalogObjectNames.ExpandSemanticSqlReference(id, "pg").ShouldBe(id);
     }
 }

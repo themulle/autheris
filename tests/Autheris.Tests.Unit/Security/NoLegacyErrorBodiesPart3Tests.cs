@@ -95,12 +95,12 @@ public sealed class NoLegacyErrorBodiesPart3Tests
     public async Task SubjectLockout_Locked_Subject_Is_401_Problem_And_Store_Failure_Is_503()
     {
         var store = Substitute.For<IIdentityStoreRepository>();
-        store.IsSubjectLockedAsync(Arg.Any<TenantId>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(true);
+        store.IsSubjectLockedAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(true);
         var locked = Authenticated();
         await new SubjectLockoutMiddleware(_ => Task.CompletedTask, NullLogger<SubjectLockoutMiddleware>.Instance).InvokeAsync(locked, store);
         ShouldBeGovernedProblem(await Read(locked), StatusCodes.Status401Unauthorized, "UNAUTHORIZED");
 
-        store.IsSubjectLockedAsync(Arg.Any<TenantId>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+        store.IsSubjectLockedAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns<Task<bool>>(_ => throw new InvalidOperationException(Canary));
         var failing = Authenticated();
         await new SubjectLockoutMiddleware(_ => Task.CompletedTask, NullLogger<SubjectLockoutMiddleware>.Instance).InvokeAsync(failing, store);
@@ -142,8 +142,8 @@ public sealed class NoLegacyErrorBodiesPart3Tests
     }
 
     [Theory]
-    [InlineData("not valid!", StatusCodes.Status400BadRequest, "INVALID_TENANT_ID")]
-    public async Task TenantRegistryAdmin_Invalid_Id_Is_A_Governed_Problem_Without_Echo(string tenantId, int status, string code)
+    [InlineData(StatusCodes.Status400BadRequest, "INVALID_TENANT_ID")]
+    public async Task TenantRegistryAdmin_Invalid_Id_Is_A_Governed_Problem_Without_Echo(int status, string code)
     {
         var registry = Substitute.For<ITenantRegistry>();
         var ctx = Authenticated();
@@ -151,7 +151,7 @@ public sealed class NoLegacyErrorBodiesPart3Tests
             [new Claim("sub", "S-1-5-21-ADMIN1"), new Claim("tenant_id", "home"), new Claim(ClaimTypes.Role, "ClusterAdmin")], "Bearer"));
 
         var result = await TenantRegistryAdminEndpoints.ResolveCollisionAsync(
-            tenantId + Canary, null, ctx, registry, global::Autheris.Tests.Unit.TestDoubles.AuditWriterTestServices.Over(Substitute.For<IAuditLogRepository>()), default);
+null, ctx, registry, global::Autheris.Tests.Unit.TestDoubles.AuditWriterTestServices.Over(Substitute.For<IAuditLogRepository>()), default);
 
         ShouldBeGovernedProblem(await Execute(result), status, code);
     }

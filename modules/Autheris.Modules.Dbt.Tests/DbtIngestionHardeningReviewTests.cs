@@ -33,7 +33,6 @@ using Xunit;
 
 public sealed class DbtIngestionHardeningReviewTests
 {
-    private static readonly TenantId TenantA = new("warehouse");
 
     [Fact]
     [Trait("Category", "Security")]
@@ -44,7 +43,6 @@ public sealed class DbtIngestionHardeningReviewTests
         var seeded = new TableMetadata
         {
             Identifier = tableId,
-            OwnerTenantId = "warehouse",
             Table = new Table
             {
                 Id = Guid.NewGuid(),
@@ -104,9 +102,7 @@ public sealed class DbtIngestionHardeningReviewTests
 
         using var stream = new MemoryStream(manifestPayload);
         var caller = new DbtGovernanceImportCaller(
-            new VirtualFilterActor(new Sid("S-1-5-21-TEST"), IsSync: false),
-            TenantA,
-            IsClusterAdmin: true);
+            new VirtualFilterActor(new Sid("S-1-5-21-TEST"), IsSync: false));
 
         await Should.ThrowAsync<InvalidOperationException>(() =>
             service.IngestManifestStreamAsync(stream, caller, dryRun: false));
@@ -130,7 +126,6 @@ public sealed class DbtIngestionHardeningReviewTests
         var seeded = new TableMetadata
         {
             Identifier = tableId,
-            OwnerTenantId = "warehouse",
             Table = new Table
             {
                 Id = Guid.NewGuid(),
@@ -179,9 +174,7 @@ public sealed class DbtIngestionHardeningReviewTests
 
         using var stream = new MemoryStream(manifestPayload);
         var caller = new DbtGovernanceImportCaller(
-            new VirtualFilterActor(new Sid("S-1-5-21-TEST"), IsSync: false),
-            TenantA,
-            IsClusterAdmin: false);
+            new VirtualFilterActor(new Sid("S-1-5-21-TEST"), IsSync: false));
 
         await Should.ThrowAsync<InvalidOperationException>(() =>
             service.IngestManifestStreamAsync(stream, caller, dryRun: false));
@@ -200,7 +193,6 @@ public sealed class DbtIngestionHardeningReviewTests
             pagedTables.Add(new TableMetadata
             {
                 Identifier = new TableIdentifier("analytics", "public", $"base_tbl_{i}"),
-                OwnerTenantId = "tenant-a",
                 Table = new Table { Id = Guid.NewGuid(), SchemaName = "public", TableName = $"base_tbl_{i}", IsActive = true },
                 Columns = [new TableColumn { ColumnName = "id", DataType = "bigint" }]
             });
@@ -210,7 +202,6 @@ public sealed class DbtIngestionHardeningReviewTests
         pagedTables.Add(new TableMetadata
         {
             Identifier = new TableIdentifier("analytics", "public", "mv_page2"),
-            OwnerTenantId = "tenant-a",
             Table = new Table
             {
                 Id = Guid.NewGuid(),
@@ -226,7 +217,6 @@ public sealed class DbtIngestionHardeningReviewTests
         var baseOrders = new TableMetadata
         {
             Identifier = new TableIdentifier("analytics", "public", "orders"),
-            OwnerTenantId = "tenant-a",
             Table = new Table { Id = Guid.NewGuid(), SchemaName = "public", TableName = "orders", IsActive = true },
             Columns = [new TableColumn { ColumnName = "id", DataType = "bigint" }]
         };
@@ -234,7 +224,6 @@ public sealed class DbtIngestionHardeningReviewTests
 
         var pagedRepo = new PagedTableRepo(pagedTables, pageSize: 2);
         var opts = Microsoft.Extensions.Options.Options.Create(new GatewayOptions { Tenancy = TenancyShape.Single.Options() });
-        var owner = Autheris.Application.Catalog.Semantic.SemanticTenancy.FromOptions(opts).CatalogOwner ?? new TenantId("tenant-a");
         var catalog = new InMemorySemanticCatalog(opts);
         var ingestion = new DbtSemanticManifestIngestionService(
             catalog, NullLogger<DbtSemanticManifestIngestionService>.Instance, pagedRepo, gatewayOptions: opts);
@@ -262,8 +251,7 @@ public sealed class DbtIngestionHardeningReviewTests
 
         var result = await ingestion.ParseAndIngestAsync(
             manifestJson,
-            owner,
-            new ProductCaller(new Sid("S-1-5-21-1-2-3-999"), owner, IsDataProductAdmin: true));
+            new ProductCaller(new Sid("S-1-5-21-1-2-3-999"), IsDataProductAdmin: true));
 
         pagedRepo.QueryCalls.ShouldBeGreaterThan(1);
         result.MetricViewDiagnostics.ShouldNotBeNull();
@@ -289,7 +277,6 @@ public sealed class DbtIngestionHardeningReviewTests
             seededTables.Add(new TableMetadata
             {
                 Identifier = id,
-                OwnerTenantId = "warehouse",
                 Table = new Table
                 {
                     Id = Guid.NewGuid(),
@@ -346,9 +333,7 @@ public sealed class DbtIngestionHardeningReviewTests
         }));
 
         var caller = new DbtGovernanceImportCaller(
-            new VirtualFilterActor(new Sid("S-1-5-21-TEST"), IsSync: false),
-            TenantA,
-            IsClusterAdmin: true);
+            new VirtualFilterActor(new Sid("S-1-5-21-TEST"), IsSync: false));
 
         var syncResult = await service.IngestManifestStreamAsync(stream, caller, dryRun: true);
 
@@ -361,7 +346,7 @@ public sealed class DbtIngestionHardeningReviewTests
     [Trait("Category", "Security")]
     public async Task HandleImportSemanticManifest_MapsInvalidTo400_InfraFailureTo503_AndRethrowsCancellation()
     {
-        var tenancy = new SemanticTenancy(TenancyShape.Multi.Owner());
+        var tenancy = new SemanticTenancy();
         var reqCtx = new ModuleRequestContext();
         var user = new ClaimsPrincipal(new ClaimsIdentity(
         [
@@ -443,9 +428,7 @@ public sealed class DbtIngestionHardeningReviewTests
 
         using var syncStream = new MemoryStream(Encoding.UTF8.GetBytes(manifestJson));
         var caller = new DbtGovernanceImportCaller(
-            new VirtualFilterActor(new Sid("S-1-5-21-TEST"), IsSync: false),
-            TenantA,
-            IsClusterAdmin: true);
+            new VirtualFilterActor(new Sid("S-1-5-21-TEST"), IsSync: false));
         var res = await service.IngestManifestStreamAsync(syncStream, caller, dryRun: true);
         res.Success.ShouldBeFalse();
         res.ErrorMessage.ShouldBe(DbtSyncReasonCodes.SubtreeSizeExceeded);
@@ -514,9 +497,9 @@ public sealed class DbtIngestionHardeningReviewTests
     private sealed class StubSemanticIngestionService : IDbtSemanticManifestIngestionService
     {
         public Exception? NextException { get; init; }
-        public Task<DbtSemanticManifest> ParseAndIngestAsync(string manifestJson, TenantId tenantId, string? importedBy = null, CancellationToken cancellationToken = default) =>
+        public Task<DbtSemanticManifest> ParseAndIngestAsync(string manifestJson, string? importedBy = null, CancellationToken cancellationToken = default) =>
             throw NextException ?? new InvalidOperationException("unexpected");
-        public Task<DbtSemanticManifest> ParseAndIngestAsync(string manifestJson, TenantId tenantId, ProductCaller caller, CancellationToken cancellationToken = default) =>
+        public Task<DbtSemanticManifest> ParseAndIngestAsync(string manifestJson, ProductCaller caller, CancellationToken cancellationToken = default) =>
             throw NextException ?? new InvalidOperationException("unexpected");
     }
 
@@ -630,20 +613,20 @@ public sealed class DbtIngestionHardeningReviewTests
         public int ListModelsCalls { get; private set; }
         public int ListMetricsCalls { get; private set; }
 
-        public Task RegisterManifestAsync(DbtSemanticManifest manifest, TenantId tenantId, string? importedBy = null, CancellationToken cancellationToken = default) => Task.CompletedTask;
-        public Task<IReadOnlyList<DbtMetric>> ListMetricsAsync(string? modelOrDataset, TenantId tenantId, CancellationToken cancellationToken = default)
+        public Task RegisterManifestAsync(DbtSemanticManifest manifest, string? importedBy = null, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task<IReadOnlyList<DbtMetric>> ListMetricsAsync(string? modelOrDataset, CancellationToken cancellationToken = default)
         {
             ListMetricsCalls++;
             return Task.FromResult(metrics);
         }
-        public Task<DbtMetric?> GetMetricAsync(string metricName, TenantId tenantId, CancellationToken cancellationToken = default) => Task.FromResult<DbtMetric?>(null);
-        public Task<IReadOnlyList<DbtSemanticModel>> ListSemanticModelsAsync(TenantId tenantId, CancellationToken cancellationToken = default)
+        public Task<DbtMetric?> GetMetricAsync(string metricName, CancellationToken cancellationToken = default) => Task.FromResult<DbtMetric?>(null);
+        public Task<IReadOnlyList<DbtSemanticModel>> ListSemanticModelsAsync(CancellationToken cancellationToken = default)
         {
             ListModelsCalls++;
             return Task.FromResult(models);
         }
-        public Task<DbtSemanticModel?> GetSemanticModelAsync(string modelName, TenantId tenantId, CancellationToken cancellationToken = default) => Task.FromResult<DbtSemanticModel?>(null);
-        public Task<string> GetManifestVersionAsync(TenantId tenantId, CancellationToken cancellationToken = default) => Task.FromResult("1.0");
+        public Task<DbtSemanticModel?> GetSemanticModelAsync(string modelName, CancellationToken cancellationToken = default) => Task.FromResult<DbtSemanticModel?>(null);
+        public Task<string> GetManifestVersionAsync(CancellationToken cancellationToken = default) => Task.FromResult("1.0");
     }
 
     private sealed class InMemoryProposalRepo : IDbtProposalRepository

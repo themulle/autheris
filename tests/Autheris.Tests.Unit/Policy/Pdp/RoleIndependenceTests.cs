@@ -40,7 +40,7 @@ public sealed class RoleIndependenceTests
             Uncovered = "deny",
             Grantee = new Autheris.Api.Endpoints.VirtualFilterEndpoints.GranteeBody { Type = literal.Trim(), Sid = "S-1-5-21-X" }
         };
-        var ex = Should.Throw<ArgumentException>(() => body.ToModel("p", new TenantId("t")));
+        var ex = Should.Throw<ArgumentException>(() => body.ToModel("p"));
         ex.Message.ShouldBe(GranteeTypeParsing.RoleRefusedMessage);
 
         // The bulk grant and the profile assignment entry points are covered by AccessProfileTests (Security_RoleGranteeInput_Refused_Bulk)
@@ -61,7 +61,6 @@ public sealed class RoleIndependenceTests
 
         var deny = new Consent
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             TableIdentifier = table,
             Effect = ConsentEffect.Deny,
             GranteeType = Retired,
@@ -71,7 +70,6 @@ public sealed class RoleIndependenceTests
         };
         var allow = new Consent
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             TableIdentifier = table,
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
@@ -160,7 +158,7 @@ public sealed class RoleIndependenceTests
     [Trait("Category", "Security")]
     public void RoleAssignee_IsRejectedForProfileAssignments()
     {
-        var profile = new AccessProfile { TenantId = new TenantId("t"), ProfileId = "p", Name = "p", MaskingMode = MaskingPolicyMode.Strict };
+        var profile = new AccessProfile { ProfileId = "p", Name = "p", MaskingMode = MaskingPolicyMode.Strict };
         var assignment = new AccessProfileAssignment { Subject = "analysts", SubjectType = AccessProfileSubjectType.Role };
 
         Should.Throw<AccessProfileAssignmentRejectedException>(() => AccessProfileAssignmentRules.ValidateForAssignment(profile, assignment, DateTimeOffset.UtcNow, IndividualGrantLimits.Unbounded))

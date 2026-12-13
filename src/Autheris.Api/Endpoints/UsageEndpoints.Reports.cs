@@ -241,7 +241,6 @@ public static partial class UsageEndpoints
             {
                 string userKey = reportService.ComputeUserKey(secContext.UserSid);
                 var filter = new UsageReportFilter(
-                    Tenant: secContext.TenantId,
                     FromUtc: fromUtc,
                     ToUtc: toUtc,
                     GroupBy: groupBy,
@@ -272,7 +271,7 @@ public static partial class UsageEndpoints
         string? format,
         CancellationToken ct)
     {
-        if (!TryResolveTargetTenant(httpContext, clusterAdminRequiresTenant: true, out var targetTenant, out var tenantErr))
+        if (!TryResolveTargetTenant(httpContext, clusterAdminRequiresTenant: true, out var tenantErr))
         {
             return tenantErr!;
         }
@@ -298,7 +297,6 @@ public static partial class UsageEndpoints
                         ? reportService.ComputeUserKey(new Sid(queryFilters.UserSid))
                         : queryFilters.UserSid;
                 var filter = new UsageReportFilter(
-                    Tenant: targetTenant,
                     FromUtc: fromUtc,
                     ToUtc: toUtc,
                     GroupBy: groupBy,
@@ -343,7 +341,7 @@ public static partial class UsageEndpoints
             return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The dataset identifier is invalid.", httpContext);
         }
 
-        if (!TryResolveTargetTenant(httpContext, clusterAdminRequiresTenant: true, out var targetTenant, out var tenantErr))
+        if (!TryResolveTargetTenant(httpContext, clusterAdminRequiresTenant: true, out var tenantErr))
         {
             return tenantErr!;
         }
@@ -380,7 +378,6 @@ public static partial class UsageEndpoints
             (fromUtc, toUtc, page, queryFilters) =>
             {
                 var filter = new UsageReportFilter(
-                    Tenant: targetTenant,
                     FromUtc: fromUtc,
                     ToUtc: toUtc,
                     GroupBy: groupBy,
@@ -419,7 +416,7 @@ public static partial class UsageEndpoints
             return authErr!;
         }
 
-        if (!TryResolveTargetTenant(httpContext, clusterAdminRequiresTenant: true, out var targetTenant, out var tenantErr))
+        if (!TryResolveTargetTenant(httpContext, clusterAdminRequiresTenant: true, out var tenantErr))
         {
             return tenantErr!;
         }
@@ -427,7 +424,7 @@ public static partial class UsageEndpoints
         string trimmedGrantId = grantId.Trim();
         if (!IsUsageAdmin(httpContext))
         {
-            bool authorized = await IsAuthorizedForGrantReportAsync(httpContext, secContext, targetTenant, trimmedGrantId, ct).ConfigureAwait(false);
+            bool authorized = await IsAuthorizedForGrantReportAsync(httpContext, secContext, trimmedGrantId, ct).ConfigureAwait(false);
             if (!authorized)
             {
                 return ApiProblems.Forbidden(ApiErrorCodes.AccessDenied, "Caller is not authorized to view usage for the specified grant.", httpContext);
@@ -444,7 +441,6 @@ public static partial class UsageEndpoints
             (fromUtc, toUtc, page, queryFilters) =>
             {
                 var filter = new UsageReportFilter(
-                    Tenant: targetTenant,
                     FromUtc: fromUtc,
                     ToUtc: toUtc,
                     GroupBy: UsageGroupBy.Grant,
@@ -466,7 +462,7 @@ public static partial class UsageEndpoints
         IUsageReportService reportService,
         CancellationToken ct)
     {
-        if (!TryResolveTargetTenant(httpContext, clusterAdminRequiresTenant: true, out var targetTenant, out var tenantErr))
+        if (!TryResolveTargetTenant(httpContext, clusterAdminRequiresTenant: true, out var tenantErr))
         {
             return tenantErr!;
         }
@@ -479,11 +475,10 @@ public static partial class UsageEndpoints
 
         try
         {
-            int rowsAffected = await reportService.EraseUserAsync(targetTenant, userSid, caller, httpContext.TraceIdentifier, ct).ConfigureAwait(false);
+            int rowsAffected = await reportService.EraseUserAsync(userSid, caller, httpContext.TraceIdentifier, ct).ConfigureAwait(false);
             httpContext.Response.Headers.CacheControl = "no-store";
             return Results.Ok(new
             {
-                tenantId = targetTenant.Value,
                 userSid,
                 erased = true,
                 rowsAffected
@@ -505,7 +500,6 @@ public static partial class UsageEndpoints
     private static async Task<bool> IsAuthorizedForGrantReportAsync(
         HttpContext httpContext,
         SecurityPrincipalContext secContext,
-        TenantId targetTenant,
         string grantId,
         CancellationToken ct)
     {
@@ -642,17 +636,13 @@ public static partial class UsageEndpoints
     private static bool TryResolveTargetTenant(
         HttpContext httpContext,
         bool clusterAdminRequiresTenant,
-        out TenantId targetTenant,
         out IResult? error)
     {
-        targetTenant = default;
         if (clusterAdminRequiresTenant && EndpointSecurity.RequireTenantSelectionForClusterAdmin(httpContext) is { } selectionError)
         {
             error = selectionError;
             return false;
         }
-
-        targetTenant = EndpointSecurity.GetRequestTenant(httpContext);
         error = null;
         return true;
     }

@@ -31,7 +31,6 @@ public sealed partial class AdvisoryRegressionTests
         public Task ExecuteGovernedQueryAsync(
             GovernedSqlQueryRequest request,
             ClaimsPrincipal user,
-            TenantId tenantId,
             Func<DbDataReader, CancellationToken, Task> rowWriter,
             CancellationToken ct = default)
         {
@@ -42,7 +41,6 @@ public sealed partial class AdvisoryRegressionTests
         public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(
             GovernedSqlQueryRequest request,
             ClaimsPrincipal user,
-            TenantId tenantId,
             CancellationToken ct = default)
         {
             CallCount++;
@@ -52,7 +50,6 @@ public sealed partial class AdvisoryRegressionTests
         public Task ValidateAsync(
             string rawSql,
             ClaimsPrincipal user,
-            TenantId tenantId,
             CancellationToken ct = default)
         {
             CallCount++;

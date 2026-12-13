@@ -34,7 +34,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class WebSqlDmlRefusalAuditTests
 {
-    private const string Tenant = "tenant_a";
     private const string SecretValue = "zz-secret-value-1710";
     private const string InsertSql = "INSERT INTO controlling.iud_write_test (id, value, updated_at) VALUES (1, '" + SecretValue + "', NULL)";
 
@@ -142,7 +141,7 @@ public sealed class WebSqlDmlRefusalAuditTests
         var target = new TableAccessTarget(null, "controlling", "iud_write_test", null, "controlling.iud_write_test");
         var service = new StubGovernedSqlExecutionService
         {
-            OnStream = (_, _, _, _, _) => throw SqlDataSourceResolver.TableDenied(target, DmlDenyCodes.WriteDenied, "no_write_grant")
+            OnStream = (_, _, _, _) => throw SqlDataSourceResolver.TableDenied(target, DmlDenyCodes.WriteDenied, "no_write_grant")
         };
 
         var (status, body, raw, audit) = await PostAsync(User(new Claim("scp", "Sql.Write")), service);
@@ -161,7 +160,7 @@ public sealed class WebSqlDmlRefusalAuditTests
     {
         var service = new StubGovernedSqlExecutionService
         {
-            OnStream = (_, _, _, _, _) =>
+            OnStream = (_, _, _, _) =>
             {
                 var error = new WebSqlPolicyException("WebSQL DML on a table without a tenant column is not permitted.", "SQL_POLICY_VIOLATION");
                 DmlRejectionAudit.MarkAudited(error);
@@ -279,7 +278,7 @@ public sealed class WebSqlDmlRefusalAuditTests
         public Exception? Failure { get; init; }
 
         public Task<StatementExecutionStatus> SubmitOrWaitAsync(
-            GovernedSqlQueryRequest request, ClaimsPrincipal user, Sid owner, TenantId tenantId, TimeSpan waitTimeout,
+            GovernedSqlQueryRequest request, ClaimsPrincipal user, Sid owner, TimeSpan waitTimeout,
             Autheris.Domain.Options.DataSources.DataSourceTransportFlags ingress = Autheris.Domain.Options.DataSources.DataSourceTransportFlags.None,
             System.Threading.CancellationToken ct = default)
         {
@@ -290,11 +289,11 @@ public sealed class WebSqlDmlRefusalAuditTests
         }
 
         public Task<StatementExecutionStatus> GetStatusOrWaitAsync(
-            string statementId, ClaimsPrincipal user, Sid owner, TenantId tenantId, TimeSpan waitTimeout,
+            string statementId, ClaimsPrincipal user, Sid owner, TimeSpan waitTimeout,
             Autheris.Domain.Options.DataSources.DataSourceTransportFlags ingress = Autheris.Domain.Options.DataSources.DataSourceTransportFlags.None,
             System.Threading.CancellationToken ct = default) => throw new NotSupportedException();
 
-        public Task<bool> CancelStatementAsync(string statementId, ClaimsPrincipal user, Sid owner, TenantId tenantId, System.Threading.CancellationToken ct = default)
+        public Task<bool> CancelStatementAsync(string statementId, ClaimsPrincipal user, Sid owner, System.Threading.CancellationToken ct = default)
             => throw new NotSupportedException();
     }
 

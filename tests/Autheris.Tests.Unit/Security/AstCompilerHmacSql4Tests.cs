@@ -28,7 +28,6 @@ using Xunit.Abstractions;
 [Trait("Category", "Security")]
 public sealed class AstCompilerHmacSql4Tests(ITestOutputHelper output)
 {
-    private const string Tenant = "tenant_a";
 
     private static ClaimsPrincipal User() =>
         Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(
@@ -54,7 +53,7 @@ public sealed class AstCompilerHmacSql4Tests(ITestOutputHelper output)
             .Returns(ci => Task.FromResult<TableMetadata?>(table.Identifier.Equals(ci.Arg<TableIdentifier>()) ? table : null));
 
         var consents = Substitute.For<IConsentRepository>();
-        consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>(Array.Empty<Consent>()));
         var resolution = Substitute.For<IConsentResolutionService>();
         resolution.ResolveAccess(Arg.Any<Sid>(), Arg.Any<IReadOnlySet<Sid>>(), Arg.Any<IReadOnlySet<string>>(), Arg.Any<TableIdentifier>(), Arg.Any<IReadOnlyList<Consent>>(), Arg.Any<DatabaseDialect>())
@@ -86,13 +85,13 @@ public sealed class AstCompilerHmacSql4Tests(ITestOutputHelper output)
     {
         var service = CreateService(sourceType);
 
-        var compiled = await service.CompileAsync("SELECT id, email FROM employees", User(), new TenantId(Tenant));
+        var compiled = await service.CompileAsync("SELECT id, email FROM employees", User());
         output.WriteLine(compiled.Sql);
 
         // X1: the key and the tenant are bound parameters of the compiled statement, never text.
         compiled.Sql.ShouldNotContain("super-secret");
         compiled.Sql.ShouldNotContain("tenant_a");
-        compiled.ShouldBindTenant("tenant_a");
+        compiled.ShouldBindTenant();
         var maskBinds = compiled.Parameters.Where(p => p.Origin == TrinoSqlEngine.Ast.Emit.ParameterOrigin.Mask).ToList();
         maskBinds.ShouldNotBeEmpty();
         // The HMAC key is the HKDF-derived per-tenant key, not the master secret.

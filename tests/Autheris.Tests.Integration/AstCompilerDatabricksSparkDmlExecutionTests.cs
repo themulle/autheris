@@ -186,8 +186,8 @@ public sealed class AstCompilerDatabricksSparkDmlExecutionTests : AstCompilerDml
         await DdlAsync($"INSERT INTO {_schema}.ordersci VALUES (1, 'acme', 'o'), (2, 'ACME', 'o'), (3, 'other', 'o')");
         var probe = await QueryAsync($"SELECT count(*) FROM {_schema}.ordersci WHERE tenantid = 'acme'");
         Convert.ToInt32(probe[0][0]).ShouldBe(2);   // the plain equality would have matched the case variant
-        (await ExecAsync($"UPDATE {_schema}.ordersci SET status = 'x' WHERE id > 0", "acme")).ShouldBe(1);
-        (await ExecAsync($"DELETE FROM {_schema}.ordersci WHERE id > 0", "ACME")).ShouldBe(1);
+        (await ExecAsync($"UPDATE {_schema}.ordersci SET status = 'x' WHERE id > 0")).ShouldBe(1);
+        (await ExecAsync($"DELETE FROM {_schema}.ordersci WHERE id > 0")).ShouldBe(1);
         var rows = await QueryAsync($"SELECT id, status FROM {_schema}.ordersci ORDER BY id");
         rows.Select(r => $"{r[0]}:{r[1]}").ShouldBe(new[] { "1:x", "3:o" });
     }
@@ -198,7 +198,7 @@ public sealed class AstCompilerDatabricksSparkDmlExecutionTests : AstCompilerDml
         if (!Available()) return;
         // two acme entitlements point at order 1: Delta used to refuse the ambiguous MERGE at run time; the compiler now refuses it first
         await DdlAsync($"INSERT INTO {_schema}.entitlements VALUES (9, 'acme', 1)");
-        await MergeRejectedAsync($"MERGE INTO {O} t USING {E} s ON t.id = s.orderid WHEN MATCHED THEN UPDATE SET status = 'dup'", "acme");
+        await MergeRejectedAsync($"MERGE INTO {O} t USING {E} s ON t.id = s.orderid WHEN MATCHED THEN UPDATE SET status = 'dup'");
     }
 
     [Fact]
@@ -216,8 +216,8 @@ public sealed class AstCompilerDatabricksSparkDmlExecutionTests : AstCompilerDml
         }, _schema);
         var plainSql = $"UPDATE {_schema}.plain SET status = 'x' WHERE id > 0";
         // the permit is derived from the catalog that holds the target, so it is built after the catalog is replaced
-        var plainPolicy = Request("acme", plainSql).Policy with { Catalog = catalog };
-        var request = Request("acme", plainSql) with { Policy = plainPolicy with { Write = TestWritePermits.For(plainSql, plainPolicy) } };
+        var plainPolicy = Request(plainSql).Policy with { Catalog = catalog };
+        var request = Request(plainSql) with { Policy = plainPolicy with { Write = TestWritePermits.For(plainSql, plainPolicy) } };
         var compiled = Engine.Compile(plainSql.AsMemory(), request, CancellationToken.None);
         await Should.ThrowAsync<InvalidOperationException>(() => ExecuteAsync(compiled));
         var rows = await QueryAsync($"SELECT status FROM {_schema}.plain");

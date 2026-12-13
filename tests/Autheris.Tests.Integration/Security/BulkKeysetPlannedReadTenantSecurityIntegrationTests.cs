@@ -43,9 +43,9 @@ public sealed class BulkKeysetPlannedReadTenantSecurityIntegrationTests
         var decision = TableAccessDecision.Allowed(metadata.Identifier, new Dictionary<string, ColumnAccessLevel>(), rowFilterSql: null, hasUnconstrainedColumnAllow: true);
         var encoder = new KeysetCursorEncoder("bulk-keyset-tenant-security-key-0123456789");
         var first = new BulkTableStreamRequest();
-        var context = KeysetCursorContextFactory.ForBulkStream(ClientListPgFixture.TenantA, metadata, metadata.PrimaryKeyColumns, "caller", first);
+        var context = KeysetCursorContextFactory.ForBulkStream(metadata, metadata.PrimaryKeyColumns, "caller", first);
         var cursor = encoder.EncodeCursor(new Dictionary<string, object?> { ["id"] = afterId }, context);
-        return new GovernedTableReadPlanner(encoder).PlanKeysetStream(first with { Cursor = cursor }, metadata, decision, ClientListPgFixture.TenantA, "caller");
+        return new GovernedTableReadPlanner(encoder).PlanKeysetStream(first with { Cursor = cursor }, metadata, decision, "caller");
     }
 
     [RequiresContainerRuntimeTheory]
@@ -64,7 +64,7 @@ public sealed class BulkKeysetPlannedReadTenantSecurityIntegrationTests
         planned.Sql.ShouldNotContain("tenant_a", Case.Insensitive);
         planned.Parameters.ShouldContainKey("@cursor_0");
 
-        var result = await f.QueryAsync(planned.Sql, planned.Parameters, ClientListPgFixture.TenantA, SqlTransports.Rest, planned: true);
+        var result = await f.QueryAsync(planned.Sql, planned.Parameters, SqlTransports.Rest, planned: true);
 
         result.Rows.Select(r => Convert.ToInt64(r["id"], CultureInfo.InvariantCulture)).ToArray().ShouldBe(expectedIds);
         result.Rows.ShouldAllBe(r => (string?)r["tenant_id"] == ClientListPgFixture.TenantA);
@@ -78,7 +78,7 @@ public sealed class BulkKeysetPlannedReadTenantSecurityIntegrationTests
         if (f is null) return;
         var planned = PlanWithCursor(0);
 
-        var result = await f.QueryAsync(planned.Sql, planned.Parameters, ClientListPgFixture.TenantB, SqlTransports.Rest, planned: true);
+        var result = await f.QueryAsync(planned.Sql, planned.Parameters, SqlTransports.Rest, planned: true);
 
         result.Rows.Select(r => Convert.ToInt64(r["id"], CultureInfo.InvariantCulture)).ToArray().ShouldBe([6L, 7L]);
     }

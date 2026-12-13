@@ -96,7 +96,6 @@ public sealed class CdcChangeEventBuilder
 
             // each image is attributed to its OWN tenant
             CdcTenantScope scope;
-            string? tenant;
             string? prior = null;
             if (row.Operation == CdcOperation.Delete)
             {
@@ -135,8 +134,8 @@ public sealed class CdcChangeEventBuilder
                 bytes = Serialize(new CdcChangePayload(new Dictionary<string, object?>(), null, null, false, PayloadOversize: true));
             }
 
-            var blob = await _crypto.ProtectEventAsync(streamId, offset, CdcStreamEventKind.Change, scope, tenant, prior, bytes, ct).ConfigureAwait(false);
-            events.Add(new CdcStreamEventRecord(streamId, offset, row.Version, CdcStreamEventKind.Change, row.Operation, scope, tenant, prior, blob, now));
+            var blob = await _crypto.ProtectEventAsync(streamId, offset, CdcStreamEventKind.Change, scope, prior, bytes, ct).ConfigureAwait(false);
+            events.Add(new CdcStreamEventRecord(streamId, offset, row.Version, CdcStreamEventKind.Change, row.Operation, scope, prior, blob, now));
 
             // the row image after this change (a later row of the same key in this batch sees it as its before-image)
             var isDelete = row.Operation == CdcOperation.Delete;
@@ -155,7 +154,7 @@ public sealed class CdcChangeEventBuilder
                 blob = await _crypto.ProtectImageAsync(streamId, fingerprint, SerializeImage(entry.Image), ct).ConfigureAwait(false);
             }
 
-            writes.Add(new CdcRowImageWrite(fingerprint, entry.Scope, entry.Tenant, blob, entry.Offset));
+            writes.Add(new CdcRowImageWrite(fingerprint, entry.Scope, blob, entry.Offset));
         }
 
         return new CdcBuiltBatch(events, writes, offset);
@@ -169,8 +168,8 @@ public sealed class CdcChangeEventBuilder
         ArgumentNullException.ThrowIfNull(payload);
         var bytes = _codec.SerializeControl(payload);
         var streamId = activation.Stream.Id;
-        var blob = await _crypto.ProtectEventAsync(streamId, offset, kind, CdcTenantScope.Shared, null, null, bytes, ct).ConfigureAwait(false);
-        return new CdcStreamEventRecord(streamId, offset, changeVersion, kind, null, CdcTenantScope.Shared, null, null, blob, _time.GetUtcNow());
+        var blob = await _crypto.ProtectEventAsync(streamId, offset, kind, CdcTenantScope.Shared, null, bytes, ct).ConfigureAwait(false);
+        return new CdcStreamEventRecord(streamId, offset, changeVersion, kind, null, CdcTenantScope.Shared, null, blob, _time.GetUtcNow());
     }
 
     private byte[] Serialize(CdcChangePayload payload)

@@ -20,8 +20,6 @@ using Autheris.Domain.Model;
 /// </summary>
 public sealed record DbtGovernanceImportCaller(
     VirtualFilterActor Actor,
-    TenantId Tenant,
-    bool IsClusterAdmin = false,
     bool IsGovernanceAdmin = false,
     bool IsDataOwner = false,
     bool RebindOrphaned = false,

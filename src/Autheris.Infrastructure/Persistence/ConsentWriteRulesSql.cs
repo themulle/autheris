@@ -72,8 +72,6 @@ internal static class ConsentWriteRulesSql
         {
             return;
         }
-
-        var tenantIdStr = StoredTenant.RequireWritable(consent.TenantId);
         foreach (var rule in consent.WriteRules)
         {
             var ruleId = rule.Id == Guid.Empty ? Guid.NewGuid() : rule.Id;
@@ -129,7 +127,6 @@ internal static class ConsentWriteRulesSql
         return new AuditLogEntry
         {
             Id = Guid.NewGuid(),
-            TenantId = consent.TenantId,
             OccurredAt = (timeProvider ?? TimeProvider.System).GetUtcNow(),
             EventType = AuditEventTypes.WriteGrantChanged,
             ActorSid = approverSid,

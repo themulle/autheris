@@ -14,7 +14,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class AccessProfileMaskingModeIntegrityTests
 {
-    private static readonly TenantId TenantLiebherr = new("liebherr");
 
     [Fact]
     public async Task PostgreSqlStore_UndefinedMaskingMode_IsRefusedOnWrite_AndMissingLevelRowReadsAsStrict()
@@ -25,7 +24,6 @@ public sealed class AccessProfileMaskingModeIntegrityTests
         {
             ProfileId = "prof-mode",
             Name = "Mode Profile",
-            TenantId = TenantLiebherr,
             MaskingMode = mode,
             TargetTables = ["tem.*"],
             ValidTo = DateTimeOffset.UtcNow.AddDays(10),
@@ -36,7 +34,7 @@ public sealed class AccessProfileMaskingModeIntegrityTests
 
         // The mode is a PII level row with a CHECK 0..2; a profile left without that row (another writer) reads as the most restrictive mode.
         await repo.UpsertProfileAsync(Profile(MaskingPolicyMode.Default));
-        (await repo.GetProfileAsync(TenantLiebherr, "prof-mode"))!.MaskingMode.ShouldBe(MaskingPolicyMode.Default);
+        (await repo.GetProfileAsync("prof-mode"))!.MaskingMode.ShouldBe(MaskingPolicyMode.Default);
         await using (var raw = new NpgsqlConnection(connectionString))
         {
             await raw.OpenAsync();
@@ -45,7 +43,7 @@ public sealed class AccessProfileMaskingModeIntegrityTests
             (await cmd.ExecuteNonQueryAsync()).ShouldBe(1);
         }
 
-        var fetched = await repo.GetProfileAsync(TenantLiebherr, "prof-mode");
+        var fetched = await repo.GetProfileAsync("prof-mode");
         fetched.ShouldNotBeNull();
         fetched.MaskingMode.ShouldBe(MaskingPolicyMode.Strict);
     }

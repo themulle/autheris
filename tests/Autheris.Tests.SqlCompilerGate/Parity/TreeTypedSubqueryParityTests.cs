@@ -58,7 +58,7 @@ public sealed class TreeTypedSubqueryParityTests(ParityFixture<PostgreSqlGateDat
 
         var metadata = ParityData.OrdersMetadata(env.Context);
         var webSql = await new GateTreeSources(env.Context).WebSqlOrderIdsAsync(
-            env.Database, metadata, ParityData.TreeDecision(env.Context, filter), GateModel.TenantA);
+            env.Database, metadata, ParityData.TreeDecision(env.Context, filter));
         return (tree, webSql);
     }
 

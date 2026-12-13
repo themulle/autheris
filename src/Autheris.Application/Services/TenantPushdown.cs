@@ -14,7 +14,7 @@ using Autheris.Domain.Security;
 internal static class TenantPushdown
 {
     /// <summary>The context tenant; fail closed (<see cref="SecurityException"/>) when it is missing.</summary>
-    public static string Require(TenantId? tenant, string what)
+    public static string Require(string what)
     {
         if (tenant is not { } resolved || string.IsNullOrWhiteSpace(resolved.Value))
         {
@@ -28,7 +28,7 @@ internal static class TenantPushdown
     /// True when the token carries a raw tenant claim that differs (ordinal) from the resolved tenant and the caller is not a ClusterAdmin
     /// (a ClusterAdmin legitimately selects another tenant). The resolved tenant stays authoritative; the caller audits the mismatch.
     /// </summary>
-    public static bool HasConflictingRawClaim(ClaimsPrincipal principal, string resolvedTenant)
+    public static bool HasConflictingRawClaim(ClaimsPrincipal principal)
     {
         ArgumentNullException.ThrowIfNull(principal);
         if (ClusterAdminPolicy.IsCanonicalClusterAdmin(principal))

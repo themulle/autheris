@@ -22,7 +22,7 @@ public sealed class IdentityRealmRegistryTests
         var realm = new IdentityRealm(
             "workforce-entra",
             IdentityRealmKind.EntraWorkforce,
-            new TenantBindingSpecification(TenantBindingKind.Fixed, "tenant-corp"),
+            new TenantBindingSpecification(TenantBindingKind.Fixed),
             RealmGroupSource.Resolver,
             RealmProvisioningMode.Scim,
             issuers: ["https://login.microsoftonline.com/tenant-123/v2.0/"]);
@@ -54,7 +54,7 @@ public sealed class IdentityRealmRegistryTests
             FixedTenantId = Autheris.Tests.Common.TestTenants.Default.Value
         };
 
-        var act = () => IdentityRealmOptionsValidator.Validate(options, Autheris.Tests.Common.TestTenants.Default);
+        var act = () => IdentityRealmOptionsValidator.Validate(options);
 
         act.ShouldThrow<ValidationException>();
     }
@@ -66,7 +66,7 @@ public sealed class IdentityRealmRegistryTests
         var realm = new IdentityRealm(
             "sid-lookup-realm",
             IdentityRealmKind.GenericOidc,
-            new TenantBindingSpecification(TenantBindingKind.Fixed, "t1"),
+            new TenantBindingSpecification(TenantBindingKind.Fixed),
             RealmGroupSource.None,
             RealmProvisioningMode.None);
 
@@ -84,7 +84,7 @@ public sealed class IdentityRealmRegistryTests
         var realm = new IdentityRealm(
             "direct-issuer-realm",
             IdentityRealmKind.GenericOidc,
-            new TenantBindingSpecification(TenantBindingKind.Fixed, "t1"),
+            new TenantBindingSpecification(TenantBindingKind.Fixed),
             RealmGroupSource.None,
             RealmProvisioningMode.None,
             issuers: ["https://fastpath.issuer.org"]);
@@ -137,7 +137,7 @@ public sealed class IdentityRealmRegistryTests
         var realm = new IdentityRealm(
             "corp-realm",
             IdentityRealmKind.GenericOidc,
-            new TenantBindingSpecification(TenantBindingKind.Fixed, "t1"),
+            new TenantBindingSpecification(TenantBindingKind.Fixed),
             RealmGroupSource.None,
             RealmProvisioningMode.None,
             issuers: ["https://sts.corp.com/auth"]);
@@ -185,7 +185,7 @@ public sealed class IdentityRealmRegistryTests
     public void IdentityRealmRegistry_TryGetRealm_WorksAsExpected()
     {
         var registry = new IdentityRealmRegistry();
-        var realm = new IdentityRealm("test-realm", IdentityRealmKind.GenericOidc, new TenantBindingSpecification(TenantBindingKind.Fixed, "t1"), RealmGroupSource.None, RealmProvisioningMode.None, issuers: ["https://example.com"]);
+        var realm = new IdentityRealm("test-realm", IdentityRealmKind.GenericOidc, new TenantBindingSpecification(TenantBindingKind.Fixed), RealmGroupSource.None, RealmProvisioningMode.None, issuers: ["https://example.com"]);
         registry.RegisterRealm(realm);
 
         registry.TryGetRealm("test-realm", out var found).ShouldBeTrue();
@@ -202,16 +202,16 @@ public sealed class IdentityRealmRegistryTests
         var registry = new IdentityRealmRegistry();
         registry.GetDefaultRealm().ShouldBeNull();
 
-        var customRealm = new IdentityRealm("custom", IdentityRealmKind.GenericOidc, new TenantBindingSpecification(TenantBindingKind.Fixed, "t1"), RealmGroupSource.None, RealmProvisioningMode.None, issuers: ["https://example.com"]);
+        var customRealm = new IdentityRealm("custom", IdentityRealmKind.GenericOidc, new TenantBindingSpecification(TenantBindingKind.Fixed), RealmGroupSource.None, RealmProvisioningMode.None, issuers: ["https://example.com"]);
         registry.RegisterRealm(customRealm);
         // Arbitrary realms do not become the default unless configured
         registry.GetDefaultRealm().ShouldBeNull();
 
-        var entraRealm = new IdentityRealm("workforce-entra", IdentityRealmKind.EntraWorkforce, new TenantBindingSpecification(TenantBindingKind.Fixed, "t1"), RealmGroupSource.None, RealmProvisioningMode.None, issuers: ["https://login.microsoftonline.com"]);
+        var entraRealm = new IdentityRealm("workforce-entra", IdentityRealmKind.EntraWorkforce, new TenantBindingSpecification(TenantBindingKind.Fixed), RealmGroupSource.None, RealmProvisioningMode.None, issuers: ["https://login.microsoftonline.com"]);
         registry.RegisterRealm(entraRealm);
         registry.GetDefaultRealm()?.Id.ShouldBe("workforce-entra");
 
-        var defaultRealm = new IdentityRealm("default", IdentityRealmKind.GenericOidc, new TenantBindingSpecification(TenantBindingKind.Fixed, "t1"), RealmGroupSource.None, RealmProvisioningMode.None, issuers: ["https://default.com"]);
+        var defaultRealm = new IdentityRealm("default", IdentityRealmKind.GenericOidc, new TenantBindingSpecification(TenantBindingKind.Fixed), RealmGroupSource.None, RealmProvisioningMode.None, issuers: ["https://default.com"]);
         registry.RegisterRealm(defaultRealm);
         registry.GetDefaultRealm()?.Id.ShouldBe("default");
 
@@ -255,7 +255,7 @@ public sealed class IdentityRealmRegistryTests
     public void IdentityRealmRegistry_RegisterRealm_IgnoresWhitespaceIssuers()
     {
         var registry = new IdentityRealmRegistry();
-        var realm = new IdentityRealm("ws-realm", IdentityRealmKind.GenericOidc, new TenantBindingSpecification(TenantBindingKind.Fixed, "t1"), RealmGroupSource.None, RealmProvisioningMode.None, issuers: ["", "   ", "https://valid.com"]);
+        var realm = new IdentityRealm("ws-realm", IdentityRealmKind.GenericOidc, new TenantBindingSpecification(TenantBindingKind.Fixed), RealmGroupSource.None, RealmProvisioningMode.None, issuers: ["", "   ", "https://valid.com"]);
         registry.RegisterRealm(realm);
 
         registry.ResolveByIssuer("https://valid.com").ShouldNotBeNull();
@@ -286,8 +286,8 @@ public sealed class IdentityRealmRegistryTests
     public void ResolveByIssuer_OverlappingPrefixes_DeterministicallySelectsLongestPrefix()
     {
         var registryForward = new IdentityRealmRegistry();
-        var rootRealm = new IdentityRealm("realm-root", IdentityRealmKind.GenericOidc, TenantBindingSpecification.Fixed(new TenantId("t-root")), issuers: ["https://sts.corp.com/auth"]);
-        var subRealm = new IdentityRealm("realm-sub", IdentityRealmKind.GenericOidc, TenantBindingSpecification.Fixed(new TenantId("t-sub")), issuers: ["https://sts.corp.com/auth/tenant-b"]);
+        var rootRealm = new IdentityRealm("realm-root", IdentityRealmKind.GenericOidc, TenantBindingSpecification.Fixed(), issuers: ["https://sts.corp.com/auth"]);
+        var subRealm = new IdentityRealm("realm-sub", IdentityRealmKind.GenericOidc, TenantBindingSpecification.Fixed(), issuers: ["https://sts.corp.com/auth/tenant-b"]);
 
         registryForward.RegisterRealm(rootRealm);
         registryForward.RegisterRealm(subRealm);
@@ -304,8 +304,8 @@ public sealed class IdentityRealmRegistryTests
     public void ResolveByIssuer_EqualLengthPrefixes_DeterministicallyTieBreaksByRealmId()
     {
         var registryA = new IdentityRealmRegistry();
-        var realmA = new IdentityRealm("alpha-realm", IdentityRealmKind.GenericOidc, TenantBindingSpecification.Fixed(new TenantId("t-a")), issuers: ["https://sts.corp.com/shared"]);
-        var realmZ = new IdentityRealm("zeta-realm", IdentityRealmKind.GenericOidc, TenantBindingSpecification.Fixed(new TenantId("t-z")), issuers: ["https://sts.corp.com/shared"]);
+        var realmA = new IdentityRealm("alpha-realm", IdentityRealmKind.GenericOidc, TenantBindingSpecification.Fixed(), issuers: ["https://sts.corp.com/shared"]);
+        var realmZ = new IdentityRealm("zeta-realm", IdentityRealmKind.GenericOidc, TenantBindingSpecification.Fixed(), issuers: ["https://sts.corp.com/shared"]);
         registryA.RegisterRealm(realmZ);
         registryA.RegisterRealm(realmA);
 

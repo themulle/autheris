@@ -28,10 +28,10 @@ public sealed partial class ProtectionSnapshotProviderTests
         var (reference, refDisposables) = CreateProvider(metaRepo, domainRepo, new LocalChangeNotifier(), new FakeTimeProvider(T0));
         using var __ = refDisposables;
 
-        var batch = await sut.ResolveManyAsync(TenantA, [meta]);
+        var batch = await sut.ResolveManyAsync([meta]);
         metaRepo.ReadCount.ShouldBe(0);
 
-        var perTable = await reference.GetAsync(TenantA, meta.Identifier);
+        var perTable = await reference.GetAsync(meta.Identifier);
         var resolved = batch[meta.Identifier];
         resolved.TableClass.ShouldBe(perTable.TableClass);
         resolved.DeclaredTableClass.ShouldBe(perTable.DeclaredTableClass);
@@ -54,8 +54,8 @@ public sealed partial class ProtectionSnapshotProviderTests
         var (sut, metaRepo, _, meta, disposables) = await CreateBatchSutAsync();
         using var _ = disposables;
 
-        await sut.ResolveManyAsync(TenantA, [meta]);
-        await sut.GetAsync(TenantA, meta.Identifier);
+        await sut.ResolveManyAsync([meta]);
+        await sut.GetAsync(meta.Identifier);
 
         metaRepo.ReadCount.ShouldBe(1);
     }
@@ -65,10 +65,10 @@ public sealed partial class ProtectionSnapshotProviderTests
     {
         var (sut, _, domainRepo, meta, disposables) = await CreateBatchSutAsync();
         using var _ = disposables;
-        var cached = await sut.GetAsync(TenantA, meta.Identifier);
+        var cached = await sut.GetAsync(meta.Identifier);
         var reads = domainRepo.ProtectionReadCount;
 
-        var batch = await sut.ResolveManyAsync(TenantA, [meta]);
+        var batch = await sut.ResolveManyAsync([meta]);
 
         batch[meta.Identifier].ShouldBeSameAs(cached);
         domainRepo.ProtectionReadCount.ShouldBe(reads);
@@ -87,7 +87,7 @@ public sealed partial class ProtectionSnapshotProviderTests
             Columns = active.Columns
         };
 
-        var batch = await sut.ResolveManyAsync(TenantA, [meta, inactive]);
+        var batch = await sut.ResolveManyAsync([meta, inactive]);
 
         batch.ContainsKey(meta.Identifier).ShouldBeTrue();
         batch.ContainsKey(inactive.Identifier).ShouldBeFalse();
@@ -100,8 +100,8 @@ public sealed partial class ProtectionSnapshotProviderTests
         using var _ = disposables;
         domainRepo.DomainFailure = new InvalidOperationException("store down");
 
-        await Should.ThrowAsync<InvalidOperationException>(async () => await sut.ResolveManyAsync(TenantA, [meta]));
-        await Should.ThrowAsync<InvalidOperationException>(async () => await sut.GetAsync(TenantA, meta.Identifier));
+        await Should.ThrowAsync<InvalidOperationException>(async () => await sut.ResolveManyAsync([meta]));
+        await Should.ThrowAsync<InvalidOperationException>(async () => await sut.GetAsync(meta.Identifier));
     }
 
     [Fact]
@@ -110,14 +110,14 @@ public sealed partial class ProtectionSnapshotProviderTests
         var (sut, _, _, meta, disposables) = await CreateBatchSutAsync();
         using var scope = disposables;
         var readAt = DateTimeOffset.UtcNow;
-        var prefetch = await ProtectionBatchPrefetch.LoadAsync(sut, TenantA, [meta], readAt, CancellationToken.None);
+        var prefetch = await ProtectionBatchPrefetch.LoadAsync(sut, [meta], readAt, CancellationToken.None);
 
-        prefetch.TryGet(TenantA, meta.Identifier, readAt, out var hit).ShouldBeTrue();
+        prefetch.TryGet(meta.Identifier, readAt, out var hit).ShouldBeTrue();
         hit.TableClass.ShouldBe(ProtectionClass.Secret);
-        prefetch.TryGet(TenantB, meta.Identifier, readAt, out _).ShouldBeFalse();
-        prefetch.TryGet(TenantA, new TableIdentifier("hr", "public", "other"), readAt, out _).ShouldBeFalse();
-        prefetch.TryGet(TenantA, meta.Identifier, readAt + ConsentBatchPrefetch.MaxAge + TimeSpan.FromSeconds(1), out _).ShouldBeFalse();
-        prefetch.TryGet(TenantA, meta.Identifier, readAt - TimeSpan.FromSeconds(1), out _).ShouldBeFalse();
+        prefetch.TryGet(meta.Identifier, readAt, out _).ShouldBeFalse();
+        prefetch.TryGet(new TableIdentifier("hr", "public", "other"), readAt, out _).ShouldBeFalse();
+        prefetch.TryGet(meta.Identifier, readAt + ConsentBatchPrefetch.MaxAge + TimeSpan.FromSeconds(1), out _).ShouldBeFalse();
+        prefetch.TryGet(meta.Identifier, readAt - TimeSpan.FromSeconds(1), out _).ShouldBeFalse();
     }
 
     private static async Task<(ProtectionSnapshotProvider Sut, FakeTableMetadataRepository MetaRepo, FakeGovernanceDomainRepository DomainRepo,
@@ -129,9 +129,9 @@ public sealed partial class ProtectionSnapshotProviderTests
         var meta = MakeTable(tableId, new TableIdentifier("hr", "public", "employees"), ["id", "salary"]);
         var metaRepo = new FakeTableMetadataRepository(meta);
         var domainRepo = new FakeGovernanceDomainRepository(notifier, time);
-        domainRepo.SetContainer(TenantA, tableId, new ContainerDefaults(
+        domainRepo.SetContainer(tableId, new ContainerDefaults(
             new ContainerRef(ContainerKind.Domain, Guid.NewGuid()), Actor, ProtectionClass.Internal, CatalogVisibilityMode.Open, IsValid: true));
-        await domainRepo.SetProtectionAsync(TenantA, tableId, "salary", new ObjectProtection(ProtectionClass.Secret, "PII_SALARY"), Actor);
+        await domainRepo.SetProtectionAsync(tableId, "salary", new ObjectProtection(ProtectionClass.Secret, "PII_SALARY"), Actor);
 
         var (sut, disposables) = CreateProvider(metaRepo, domainRepo, notifier, time);
         return (sut, metaRepo, domainRepo, meta, disposables);

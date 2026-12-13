@@ -121,7 +121,7 @@ public sealed class ProductSyncProcedureTests : IDisposable
         plan.Applied.ShouldBeFalse();
         plan.Items.ShouldHaveSingleItem().Action.ShouldBe(ProductSyncAction.Create);
         _registry.TryGet("orders_proc", out _).ShouldBeFalse();
-        (await _procRepo.GetAsync(ProductHarness.Tenant, "orders_proc")).ShouldBeNull();
+        (await _procRepo.GetAsync("orders_proc")).ShouldBeNull();
 
         var applied = await _sync.ApplyAsync(Request("abcdef1", file));
         applied.Applied.ShouldBeTrue();
@@ -131,7 +131,7 @@ public sealed class ProductSyncProcedureTests : IDisposable
         registered!.State.ShouldBe(ProcedureState.Active);
         registered.Definition.ProcedureName.ShouldBe("api.usp_get_orders");
 
-        var stored = await _procRepo.GetAsync(ProductHarness.Tenant, "orders_proc");
+        var stored = await _procRepo.GetAsync("orders_proc");
         stored.ShouldNotBeNull();
         stored!.State.ShouldBe(SyncedProcedureStates.Active);
         stored.CommitSha.ShouldBe("abcdef1");
@@ -157,7 +157,7 @@ public sealed class ProductSyncProcedureTests : IDisposable
         applied.Items.ShouldHaveSingleItem().Action.ShouldBe(ProductSyncAction.Change);
         _registry.TryGet("orders_proc", out var registered).ShouldBeTrue();
         registered!.Definition.DdlHash.ShouldStartWith("sha256:9999");
-        (await _procRepo.GetAsync(ProductHarness.Tenant, "orders_proc"))!.CommitSha.ShouldBe("abcdef2");
+        (await _procRepo.GetAsync("orders_proc"))!.CommitSha.ShouldBe("abcdef2");
     }
 
     [Fact]
@@ -175,8 +175,8 @@ public sealed class ProductSyncProcedureTests : IDisposable
         applied.Items.ShouldHaveSingleItem().Action.ShouldBe(ProductSyncAction.Retire);
 
         _registry.TryGet("orders_proc", out _).ShouldBeFalse();
-        (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_proc"))!.Status.ShouldBe(DataProductStatus.Retired);
-        var stored = await _procRepo.GetAsync(ProductHarness.Tenant, "orders_proc");
+        (await _h.Store.GetProductAsync("sales", "orders_proc"))!.Status.ShouldBe(DataProductStatus.Retired);
+        var stored = await _procRepo.GetAsync("orders_proc");
         stored!.State.ShouldBe(SyncedProcedureStates.Retired);
         stored.CommitSha.ShouldBe("abcdef2");
     }
@@ -225,7 +225,7 @@ public sealed class ProductSyncProcedureTests : IDisposable
         applyEx.Message.ShouldBe(ProductSyncRejectedException.StableCode);
         _registry.TryGet("orders_proc", out _).ShouldBeFalse();
         (await _procRepo.ListActiveAsync()).ShouldBeEmpty();
-        (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_proc")).ShouldBeNull();
+        (await _h.Store.GetProductAsync("sales", "orders_proc")).ShouldBeNull();
         _h.Audit.Entries.ShouldContain(e =>
             e.EventType == AuditEventTypes.ProductSyncRejected &&
             e.Decision == "DENY" &&
@@ -429,8 +429,8 @@ public sealed class ProductSyncProcedureTests : IDisposable
         ex.Code.ShouldBe(ProductErrorCodes.CatalogPersistFailed);
 
         // No half-created product, no procedure row, no registry entry.
-        (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_proc")).ShouldBeNull();
-        (await _procRepo.GetAsync(ProductHarness.Tenant, "orders_proc")).ShouldBeNull();
+        (await _h.Store.GetProductAsync("sales", "orders_proc")).ShouldBeNull();
+        (await _procRepo.GetAsync("orders_proc")).ShouldBeNull();
         _registry.TryGet("orders_proc", out _).ShouldBeFalse();
 
         // Dropping the file in a later plan must not retire anything (name is not burned).
@@ -444,7 +444,7 @@ public sealed class ProductSyncProcedureTests : IDisposable
 
         var applied = await _sync.ApplyAsync(Request("abcdef2", file));
         applied.Items.ShouldHaveSingleItem().Action.ShouldBe(ProductSyncAction.Create);
-        var catalogObject = _h.CatalogObjects.Objects[ProductSource.ObjectOf(ProductHarness.Tenant, "sales", "orders_proc")];
+        var catalogObject = _h.CatalogObjects.Objects[ProductSource.ObjectOf("sales", "orders_proc")];
         catalogObject.Table.ObjectKind.ShouldBe(DiscoveryObjectKind.Procedure);
         catalogObject.Columns.Select(static c => c.ColumnName).ShouldBe(["order_id", "total"]);
     }
@@ -457,10 +457,10 @@ public sealed class ProductSyncProcedureTests : IDisposable
 
         await Should.ThrowAsync<InvalidOperationException>(() => _sync.ApplyAsync(Request("abcdef1", file)));
 
-        (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_proc")).ShouldBeNull();
-        (await _procRepo.GetAsync(ProductHarness.Tenant, "orders_proc")).ShouldBeNull();
+        (await _h.Store.GetProductAsync("sales", "orders_proc")).ShouldBeNull();
+        (await _procRepo.GetAsync("orders_proc")).ShouldBeNull();
         _registry.TryGet("orders_proc", out _).ShouldBeFalse();
-        _h.CatalogObjects.Objects[ProductSource.ObjectOf(ProductHarness.Tenant, "sales", "orders_proc")].Table.IsActive.ShouldBeFalse();
+        _h.CatalogObjects.Objects[ProductSource.ObjectOf("sales", "orders_proc")].Table.IsActive.ShouldBeFalse();
 
         // Subsequent plan/apply after recovery succeeds cleanly.
         _procRepo.FailOnUpsert = false;
@@ -469,7 +469,7 @@ public sealed class ProductSyncProcedureTests : IDisposable
 
         var applied = await _sync.ApplyAsync(Request("abcdef2", file));
         applied.Items.ShouldHaveSingleItem().Action.ShouldBe(ProductSyncAction.Create);
-        _h.CatalogObjects.Objects[ProductSource.ObjectOf(ProductHarness.Tenant, "sales", "orders_proc")].Table.IsActive.ShouldBeTrue();
+        _h.CatalogObjects.Objects[ProductSource.ObjectOf("sales", "orders_proc")].Table.IsActive.ShouldBeTrue();
     }
 
     [Fact]
@@ -484,8 +484,8 @@ public sealed class ProductSyncProcedureTests : IDisposable
         await Should.ThrowAsync<InvalidOperationException>(() => _sync.ApplyAsync(Request("abcdef1", viewFile, procFile)));
 
         // Neither the first view product nor the second procedure product remains.
-        (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view")).ShouldBeNull();
-        (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_proc")).ShouldBeNull();
+        (await _h.Store.GetProductAsync("sales", "orders_view")).ShouldBeNull();
+        (await _h.Store.GetProductAsync("sales", "orders_proc")).ShouldBeNull();
         _registry.TryGet("orders_proc", out _).ShouldBeFalse();
         (await _sync.PlanAsync(Request("abcdef2") with { AllowEmpty = true })).Items.ShouldBeEmpty();
     }
@@ -495,19 +495,19 @@ public sealed class ProductSyncProcedureTests : IDisposable
     {
         var file = new ProductSyncFile("sales/orders_proc.proc.yaml", ValidProcYaml);
         await _sync.ApplyAsync(Request("abcdef1", file));
-        var before = (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_proc"))!;
-        var versionsBefore = await _h.Store.GetProductVersionsAsync(ProductHarness.Tenant, before.Id);
+        var before = (await _h.Store.GetProductAsync("sales", "orders_proc"))!;
+        var versionsBefore = await _h.Store.GetProductVersionsAsync(before.Id);
 
         var updatedYaml = ValidProcYaml.Replace("sha256:0123", "sha256:9999", StringComparison.Ordinal);
         _h.CatalogObjects.Fail = true;
         var ex = await Should.ThrowAsync<ProductException>(() => _sync.ApplyAsync(Request("abcdef2", new ProductSyncFile("sales/orders_proc.proc.yaml", updatedYaml))));
         ex.Code.ShouldBe(ProductErrorCodes.CatalogPersistFailed);
 
-        var after = (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_proc"))!;
+        var after = (await _h.Store.GetProductAsync("sales", "orders_proc"))!;
         after.Version.ShouldBe(before.Version);
         after.DefinitionHash.ShouldBe(before.DefinitionHash);
-        (await _h.Store.GetProductVersionsAsync(ProductHarness.Tenant, before.Id)).Count.ShouldBe(versionsBefore.Count);
-        (await _procRepo.GetAsync(ProductHarness.Tenant, "orders_proc"))!.CommitSha.ShouldBe("abcdef1");
+        (await _h.Store.GetProductVersionsAsync(before.Id)).Count.ShouldBe(versionsBefore.Count);
+        (await _procRepo.GetAsync("orders_proc"))!.CommitSha.ShouldBe("abcdef1");
         _registry.TryGet("orders_proc", out var registered).ShouldBeTrue();
         registered!.Definition.DdlHash.ShouldStartWith("sha256:0123");
     }
@@ -516,10 +516,8 @@ public sealed class ProductSyncProcedureTests : IDisposable
     [Trait("Category", "Security")]
     public async Task SEC_TwoTenants_SameNamedProcedure_IsolatedInRegistryAndReconcile()
     {
-        var tenantA = ProductHarness.Tenant;
-        var tenantB = new TenantId("tenant-b");
-        var callerA = new ProductCaller(ProductHarness.SyncIdentity, tenantA, false, true, false);
-        var callerB = new ProductCaller(ProductHarness.SyncIdentity, tenantB, false, true, false);
+        var callerA = new ProductCaller(ProductHarness.SyncIdentity, false, true, false);
+        var callerB = new ProductCaller(ProductHarness.SyncIdentity, false, true, false);
 
         var yamlA = ValidProcYaml + "summary: tenant-a-proc\n";
         var yamlB = ValidProcYaml.Replace("sha256:0123", "sha256:bbbb", StringComparison.Ordinal) + "summary: tenant-b-proc\n";
@@ -527,11 +525,11 @@ public sealed class ProductSyncProcedureTests : IDisposable
         await _sync.ApplyAsync(new ProductSyncRequest(callerA, "abcdef1", [new ProductSyncFile("sales/orders_proc.proc.yaml", yamlA)]));
         await _sync.ApplyAsync(new ProductSyncRequest(callerB, "abcdef2", [new ProductSyncFile("sales/orders_proc.proc.yaml", yamlB)]));
 
-        _registry.TryGet(tenantA, "orders_proc", out var regA).ShouldBeTrue();
+        _registry.TryGet("orders_proc", out var regA).ShouldBeTrue();
         regA!.Definition.Summary.ShouldBe("tenant-a-proc");
         regA.Definition.DdlHash.ShouldStartWith("sha256:0123");
 
-        _registry.TryGet(tenantB, "orders_proc", out var regB).ShouldBeTrue();
+        _registry.TryGet("orders_proc", out var regB).ShouldBeTrue();
         regB!.Definition.Summary.ShouldBe("tenant-b-proc");
         regB.Definition.DdlHash.ShouldStartWith("sha256:bbbb");
 
@@ -550,11 +548,11 @@ public sealed class ProductSyncProcedureTests : IDisposable
 
         await registration.ValidateDueAsync(CancellationToken.None);
 
-        replicaRegistry.TryGet(tenantA, "orders_proc", out var repA).ShouldBeTrue();
+        replicaRegistry.TryGet("orders_proc", out var repA).ShouldBeTrue();
         repA!.State.ShouldBe(ProcedureState.Active);
         repA.Definition.Summary.ShouldBe("tenant-a-proc");
 
-        replicaRegistry.TryGet(tenantB, "orders_proc", out var repB).ShouldBeTrue();
+        replicaRegistry.TryGet("orders_proc", out var repB).ShouldBeTrue();
         repB!.State.ShouldBe(ProcedureState.Active);
         repB.Definition.Summary.ShouldBe("tenant-b-proc");
 
@@ -563,13 +561,13 @@ public sealed class ProductSyncProcedureTests : IDisposable
         var retireBPlan = await _sync.PlanAsync(retireBReq);
         await _sync.ApplyAsync(retireBReq with { PlanHash = retireBPlan.PlanHash });
 
-        _registry.TryGet(tenantB, "orders_proc", out _).ShouldBeFalse();
-        _registry.TryGet(tenantA, "orders_proc", out var stillA).ShouldBeTrue();
+        _registry.TryGet("orders_proc", out _).ShouldBeFalse();
+        _registry.TryGet("orders_proc", out var stillA).ShouldBeTrue();
         stillA!.Definition.Summary.ShouldBe("tenant-a-proc");
 
         await registration.ValidateDueAsync(CancellationToken.None);
-        replicaRegistry.TryGet(tenantB, "orders_proc", out _).ShouldBeFalse();
-        replicaRegistry.TryGet(tenantA, "orders_proc", out var repStillA).ShouldBeTrue();
+        replicaRegistry.TryGet("orders_proc", out _).ShouldBeFalse();
+        replicaRegistry.TryGet("orders_proc", out var repStillA).ShouldBeTrue();
         repStillA!.State.ShouldBe(ProcedureState.Active);
         repStillA.Definition.Summary.ShouldBe("tenant-a-proc");
     }
@@ -580,7 +578,7 @@ public sealed class ProductSyncProcedureTests : IDisposable
 
         public bool FailOnUpsert { get; set; }
 
-        public Task<SyncedProcedureDefinition?> GetAsync(TenantId tenantId, string name, CancellationToken ct = default) =>
+        public Task<SyncedProcedureDefinition?> GetAsync(string name, CancellationToken ct = default) =>
             Task.FromResult(_rows.GetValueOrDefault((tenantId.Value, name.Trim().ToLowerInvariant())));
 
         public Task<IReadOnlyList<SyncedProcedureDefinition>> ListActiveAsync(CancellationToken ct = default) =>
@@ -603,7 +601,6 @@ public sealed class ProductSyncProcedureTests : IDisposable
         }
 
         public Task DeactivateByProductAsync(
-            TenantId tenantId,
             string productSchema,
             string productName,
             string commitSha,
@@ -624,7 +621,7 @@ public sealed class ProductSyncProcedureTests : IDisposable
             return Task.CompletedTask;
         }
 
-        public Task DeleteAsync(TenantId tenantId, string name, CancellationToken ct = default)
+        public Task DeleteAsync(string name, CancellationToken ct = default)
         {
             _rows.Remove((tenantId.Value, name.Trim().ToLowerInvariant()));
             return Task.CompletedTask;
@@ -653,10 +650,10 @@ public sealed class ProductSyncProcedureTests : IDisposable
         public Task<IReadOnlyList<TableMetadata>> GetTablesByDataSourceAsync(string dataSource, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<TableMetadata>>(_tables.Values.Where(t => t.Identifier.Domain == dataSource).ToList());
 
-        public Task<IReadOnlyList<TableMetadata>> GetTablesByTenantAsync(TenantId tenantId, CancellationToken cancellationToken = default) =>
+        public Task<IReadOnlyList<TableMetadata>> GetTablesByTenantAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<TableMetadata>>(_tables.Values.ToList());
 
-        public Task<TableMetadata?> GetTableMetadataForTenantAsync(TenantId tenantId, TableIdentifier identifier, CancellationToken cancellationToken = default) =>
+        public Task<TableMetadata?> GetTableMetadataForTenantAsync(TableIdentifier identifier, CancellationToken cancellationToken = default) =>
             GetTableMetadataAsync(identifier, cancellationToken);
 
         public Task<IReadOnlyList<TableMetadata>> GetTablesByIdsAsync(IReadOnlyCollection<TableIdentifier> identifiers, CancellationToken cancellationToken = default) =>
@@ -695,7 +692,7 @@ public sealed class ProductSyncProcedureTests : IDisposable
 
     private sealed class StubProductCatalogColumns : IProductCatalogColumns
     {
-        public Task<IReadOnlyList<CatalogColumnInfo>?> GetColumnsAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<CatalogColumnInfo>?> GetColumnsAsync(TableIdentifier table, CancellationToken ct = default) =>
             Task.FromResult(ProductHarness.Columns(table));
     }
 

@@ -28,12 +28,11 @@ public sealed class OpenApiIngestionUseCase(IOpenApiIngestionService ingestionSe
         Roles.HasGovernanceAdminRole(user) ||
         Roles.HasAnyRole(user, new[] { GatewayRole.GovernanceAdmin, GatewayRole.SchemaPublisher });
 
-    public bool IsAuthorized(ClaimsPrincipal user, TenantId callerTenant, bool isClusterAdmin, string? domain) =>
-        TryResolveDomain(user, callerTenant, isClusterAdmin, domain, out _);
+    public bool IsAuthorized(ClaimsPrincipal user, bool isClusterAdmin, string? domain) =>
+        TryResolveDomain(user, isClusterAdmin, domain, out _);
 
     public async Task<OpenApiIngestionOutcome> IngestAsync(
         ClaimsPrincipal user,
-        TenantId callerTenant,
         bool isClusterAdmin,
         string? domain,
         string? baseUrl,
@@ -44,7 +43,7 @@ public sealed class OpenApiIngestionUseCase(IOpenApiIngestionService ingestionSe
         ArgumentNullException.ThrowIfNull(user);
         ArgumentNullException.ThrowIfNull(json);
 
-        if (!TryResolveDomain(user, callerTenant, isClusterAdmin, domain, out var resolvedDomain))
+        if (!TryResolveDomain(user, isClusterAdmin, domain, out var resolvedDomain))
         {
             return new OpenApiIngestionOutcome(OpenApiIngestionOutcomeKind.Forbidden);
         }
@@ -58,7 +57,6 @@ public sealed class OpenApiIngestionUseCase(IOpenApiIngestionService ingestionSe
         // The catalog is already committed: the success audit must not be skipped because the client went away.
         await auditWriter.RecordRequiredAsync(new AuditLogEntry
         {
-            TenantId = callerTenant,
             EventType = "OPENAPI_CATALOG_INGESTED",
             ActorSid = user.GetUserSid() ?? new Sid("S-1-5-21-UNKNOWN"),
             TargetTable = resolvedDomain,
@@ -78,7 +76,7 @@ public sealed class OpenApiIngestionUseCase(IOpenApiIngestionService ingestionSe
         return new OpenApiIngestionOutcome(OpenApiIngestionOutcomeKind.Ingested, result);
     }
 
-    private static bool TryResolveDomain(ClaimsPrincipal user, TenantId callerTenant, bool isClusterAdmin, string? domain, out string resolved)
+    private static bool TryResolveDomain(ClaimsPrincipal user, bool isClusterAdmin, string? domain, out string resolved)
     {
         resolved = string.Empty;
         if (!HasRole(user))

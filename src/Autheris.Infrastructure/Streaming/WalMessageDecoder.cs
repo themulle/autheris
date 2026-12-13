@@ -61,16 +61,11 @@ public sealed class WalMessageDecoder
         }
 
         var tableId = new TableIdentifier("postgresql", relation.Namespace, relation.RelationName);
-
-        // Extract tenant id if present in After or Before columns
-        string? tenantId = null;
         if (change.After != null)
         {
-            tenantId = ExtractTenantId(change.After);
         }
         if (tenantId == null && change.Before != null)
         {
-            tenantId = ExtractTenantId(change.Before);
         }
 
         var metadata = new Dictionary<string, string>
@@ -84,7 +79,6 @@ public sealed class WalMessageDecoder
             EventId: $"pg_{change.RelationId}_{change.Lsn}",
             Table: tableId,
             Operation: change.Operation,
-            TenantId: tenantId,
             Before: change.Before,
             After: change.After,
             Timestamp: change.Timestamp,

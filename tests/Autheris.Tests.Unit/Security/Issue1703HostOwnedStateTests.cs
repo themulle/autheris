@@ -37,7 +37,6 @@ public sealed class Issue1703HostOwnedStateTests
 
     private static Consent LegacyUserGrant(DateTimeOffset now) => new()
     {
-        TenantId = Autheris.Tests.Common.TestTenants.Default,
         TableIdentifier = Orders,
         GranteeType = GranteeType.User,
         GranteeSid = new Sid("S-1-5-21-ALICE"),
@@ -138,7 +137,7 @@ public sealed class Issue1703HostOwnedStateTests
     {
         var otherHost = new UsageAggregator();
         _ = new UsageRecorder(otherHost); // formerly installed itself as the process-wide default aggregator
-        var identity = new UsageIdentity(new TenantId("t1703"), new Sid("S-1-5-21-1703"), new HashSet<Sid>());
+        var identity = new UsageIdentity(new Sid("S-1-5-21-1703"), new HashSet<Sid>());
 
         using (var scope = UsageRequestScope.Begin(identity, DataSourceTransportFlags.Rest, caller: null, aggregator: null))
         {

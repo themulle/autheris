@@ -51,7 +51,7 @@ public interface IAccessExplanationService
 /// <summary>Builds the context of another subject for an explain call; null = not resolvable (the call is rejected, fail closed).</summary>
 public interface IExplainSubjectResolver
 {
-    ValueTask<SecurityPrincipalContext?> ResolveAsync(string? sid, string? upn, TenantId tenant, CancellationToken ct);
+    ValueTask<SecurityPrincipalContext?> ResolveAsync(string? sid, string? upn, CancellationToken ct);
 }
 
 /// <summary>
@@ -60,7 +60,7 @@ public interface IExplainSubjectResolver
 /// </summary>
 public sealed class DegradedExplainSubjectResolver : IExplainSubjectResolver
 {
-    public ValueTask<SecurityPrincipalContext?> ResolveAsync(string? sid, string? upn, TenantId tenant, CancellationToken ct)
+    public ValueTask<SecurityPrincipalContext?> ResolveAsync(string? sid, string? upn, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(sid))
         {
@@ -70,10 +70,8 @@ public sealed class DegradedExplainSubjectResolver : IExplainSubjectResolver
         return ValueTask.FromResult<SecurityPrincipalContext?>(new SecurityPrincipalContext
         {
             UserSid = new Sid(sid),
-            TenantId = tenant,
             GroupSids = new HashSet<Sid>(),
             TenantRoles = new HashSet<string>(),
-            ClusterRoles = new HashSet<string>(),
             AuthenticationScheme = "explain"
         });
     }
@@ -129,7 +127,6 @@ public sealed class AccessExplanationService(
 
         try
         {
-            var tenant = caller.TenantId;
             var isSelf = IsSelf(caller, sidText, upnText);
             if (!isSelf && !await IsPrivilegedAsync(caller, rawMetadata!.Identifier, ct).ConfigureAwait(false))
             {
@@ -137,7 +134,7 @@ public sealed class AccessExplanationService(
             }
 
             var targetMetadata = isSelf ? visibleMetadata! : rawMetadata!;
-            var subject = isSelf ? caller : await subjectResolver.ResolveAsync(sidText, upnText, tenant, ct).ConfigureAwait(false);
+            var subject = isSelf ? caller : await subjectResolver.ResolveAsync(sidText, upnText, ct).ConfigureAwait(false);
             if (subject is null)
             {
                 return (ExplainOutcome.BadRequest, null, sidText);
@@ -231,7 +228,7 @@ public sealed class AccessExplanationService(
             return (ExplainOutcome.NotFound, null, null);
         }
 
-        var (found, visible, raw) = await VisibleObjectResolver.ResolveAsync(tables, visibility, caller, tenant, id, ct).ConfigureAwait(false);
+        var (found, visible, raw) = await VisibleObjectResolver.ResolveAsync(tables, visibility, caller, id, ct).ConfigureAwait(false);
         return found ? (ExplainOutcome.Ok, visible, raw) : (ExplainOutcome.NotFound, null, null);
     }
 
@@ -249,7 +246,7 @@ public sealed class AccessExplanationService(
     private async Task<bool> IsPrivilegedAsync(SecurityPrincipalContext caller, TableIdentifier table, CancellationToken ct)
         => caller.HasRole(GatewayRole.GovernanceAdmin)
            || caller.HasRole(GatewayRole.SecurityAuditor)
-           || await owners.IsAuthorizedApproverForTableInTenantAsync(table, caller.UserSid, caller.TenantId, ct).ConfigureAwait(false);
+           || await owners.IsAuthorizedApproverForTableInTenantAsync(table, caller.UserSid, ct).ConfigureAwait(false);
 
     private Task AuditAsync(string eventType, SecurityPrincipalContext caller, string? objectName, string? subjectSid, ExplainOutcome outcome, bool? allowed, CancellationToken ct)
     {
@@ -257,7 +254,6 @@ public sealed class AccessExplanationService(
         var details = JsonSerializer.Serialize(new { subject = subjectSid, outcome = outcome.ToString(), allowed });
         return audit.RecordAsync(new AuditLogEntry
         {
-            TenantId = caller.ResolvedTenant ?? default,
             OccurredAt = _time.GetUtcNow(),
             EventType = eventType,
             ActorSid = caller.UserSid,

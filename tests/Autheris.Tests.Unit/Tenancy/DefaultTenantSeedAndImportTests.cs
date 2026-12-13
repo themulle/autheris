@@ -28,10 +28,10 @@ public sealed class DefaultTenantSeedAndImportTests
     {
         var options = new OpenMetadataOptions();
 
-        OpenMetadataTableIdentity.TryResolveTenant("svc", "db", options, out var withDefault, out _, new TenantId("tenant-d")).ShouldBeTrue();
+        OpenMetadataTableIdentity.TryResolveTenant("svc", "db", options, out _).ShouldBeTrue();
         withDefault.Value.ShouldBe("tenant-d");
 
-        OpenMetadataTableIdentity.TryResolveTenant("svc", "db", options, out _, out var reason).ShouldBeFalse();
+        OpenMetadataTableIdentity.TryResolveTenant("svc", "db", options, out var reason).ShouldBeFalse();
         reason.ShouldContain("no tenant mapping");
 
         new OpenMetadataOptions().DefaultTenantId.ShouldBeNull();

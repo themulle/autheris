@@ -29,7 +29,7 @@ public sealed class InMemoryAccessProfileRepository : IAccessProfileRepository
         _grantLimits = individualGrantLimits ?? IndividualGrantLimits.Unbounded;
     }
 
-    public Task<IReadOnlyList<AccessProfile>> GetProfilesForSubjectAsync(TenantId tenantId, string subject, CancellationToken ct = default)
+    public Task<IReadOnlyList<AccessProfile>> GetProfilesForSubjectAsync(string subject, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(subject);
 
@@ -45,7 +45,7 @@ public sealed class InMemoryAccessProfileRepository : IAccessProfileRepository
         return Task.FromResult<IReadOnlyList<AccessProfile>>(list);
     }
 
-    public Task<IReadOnlyList<AccessProfile>> GetAllProfilesAsync(TenantId tenantId, CancellationToken ct = default)
+    public Task<IReadOnlyList<AccessProfile>> GetAllProfilesAsync(CancellationToken ct = default)
     {
         var list = _profiles.Values
             .Where(p => p.TenantId == tenantId)
@@ -55,7 +55,7 @@ public sealed class InMemoryAccessProfileRepository : IAccessProfileRepository
         return Task.FromResult<IReadOnlyList<AccessProfile>>(list);
     }
 
-    public Task<AccessProfile?> GetProfileAsync(TenantId tenantId, string profileId, CancellationToken ct = default)
+    public Task<AccessProfile?> GetProfileAsync(string profileId, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(profileId);
 
@@ -97,7 +97,7 @@ public sealed class InMemoryAccessProfileRepository : IAccessProfileRepository
         return Task.CompletedTask;
     }
 
-    public Task<bool> DeleteProfileAsync(TenantId tenantId, string profileId, CancellationToken ct = default)
+    public Task<bool> DeleteProfileAsync(string profileId, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(profileId);
 
@@ -109,7 +109,7 @@ public sealed class InMemoryAccessProfileRepository : IAccessProfileRepository
     // API; the Production registers the persisted repositories.
 
     public Task<IReadOnlyList<AccessProfile>> GetProfilesForSubjectsAsync(
-        TenantId tenantId, IReadOnlyCollection<string> users, IReadOnlyCollection<string> groups, IReadOnlyCollection<string> roles, CancellationToken ct = default)
+IReadOnlyCollection<string> users, IReadOnlyCollection<string> groups, IReadOnlyCollection<string> roles, CancellationToken ct = default)
     {
         var now = _time.GetUtcNow();
         var wanted = new HashSet<(AccessProfileSubjectType, string)>();
@@ -124,9 +124,9 @@ public sealed class InMemoryAccessProfileRepository : IAccessProfileRepository
         return Task.FromResult(AccessProfileAssignmentRules.Order(matches));
     }
 
-    public Task<AccessProfileAssignment> AssignProfileAsync(TenantId tenantId, string profileId, AccessProfileAssignment assignment, CancellationToken ct = default)
+    public Task<AccessProfileAssignment> AssignProfileAsync(string profileId, AccessProfileAssignment assignment, CancellationToken ct = default)
     {
-        var profile = RequireProfile(tenantId, profileId);
+        var profile = RequireProfile(profileId);
         var now = _time.GetUtcNow();
         lock (_decisionGate)
         {
@@ -152,13 +152,13 @@ public sealed class InMemoryAccessProfileRepository : IAccessProfileRepository
         }
     }
 
-    public Task<AccessProfileAssignment> DecideAssignmentAsync(TenantId tenantId, string profileId, Guid assignmentId, bool approve, string actor, string? reason, AuditLogEntry decisionAudit, CancellationToken ct = default)
+    public Task<AccessProfileAssignment> DecideAssignmentAsync(string profileId, Guid assignmentId, bool approve, string actor, string? reason, AuditLogEntry decisionAudit, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(actor);
         ArgumentNullException.ThrowIfNull(decisionAudit);
         lock (_decisionGate)
         {
-            var profile = RequireProfile(tenantId, profileId);
+            var profile = RequireProfile(profileId);
             var existing = profile.Assignments.FirstOrDefault(a => a.Id == assignmentId) ?? throw new KeyNotFoundException("The assignment does not exist.");
             if (!AccessProfileAssignmentRules.NeedsApproval(profile) || existing.Status != AccessProfileAssignmentStatus.Pending)
             {
@@ -193,7 +193,7 @@ public sealed class InMemoryAccessProfileRepository : IAccessProfileRepository
         }
     }
 
-    public Task<PendingAccessProfileAssignmentPage> ListPendingAssignmentsAsync(TenantId tenantId, int max, PendingAssignmentKey? after = null, CancellationToken ct = default)
+    public Task<PendingAccessProfileAssignmentPage> ListPendingAssignmentsAsync(int max, PendingAssignmentKey? after = null, CancellationToken ct = default)
     {
         var cap = Math.Clamp(max, 1, 500);
         List<PendingAccessProfileAssignment> all;
@@ -213,9 +213,9 @@ public sealed class InMemoryAccessProfileRepository : IAccessProfileRepository
         return Task.FromResult(new PendingAccessProfileAssignmentPage(hasMore ? all.Take(cap).ToList() : all, hasMore));
     }
 
-    public Task<AccessProfileAssignment> RenewAssignmentAsync(TenantId tenantId, string profileId, AccessProfileSubjectType subjectType, string subject, DateTimeOffset newExpiresAt, string approvedBy, CancellationToken ct = default)
+    public Task<AccessProfileAssignment> RenewAssignmentAsync(string profileId, AccessProfileSubjectType subjectType, string subject, DateTimeOffset newExpiresAt, string approvedBy, CancellationToken ct = default)
     {
-        var profile = RequireProfile(tenantId, profileId);
+        var profile = RequireProfile(profileId);
         var existing = RequireAssignment(profile, subjectType, subject);
         if (existing.Status == AccessProfileAssignmentStatus.Rejected)
         {
@@ -239,14 +239,14 @@ public sealed class InMemoryAccessProfileRepository : IAccessProfileRepository
 
     public Task<IReadOnlyList<RevokedRowFilterConsent>> GetRevokedRowFilterConsentsAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<RevokedRowFilterConsent>>([]);
 
-    public Task<bool> RemoveAssignmentAsync(TenantId tenantId, string profileId, AccessProfileSubjectType subjectType, string subject, CancellationToken ct = default)
+    public Task<bool> RemoveAssignmentAsync(string profileId, AccessProfileSubjectType subjectType, string subject, CancellationToken ct = default)
     {
-        var profile = RequireProfile(tenantId, profileId);
+        var profile = RequireProfile(profileId);
         var removed = profile.Assignments.RemoveAll(a => a.SubjectType == subjectType && string.Equals(a.Subject, subject.Trim(), StringComparison.OrdinalIgnoreCase)) > 0;
         return Task.FromResult(removed);
     }
 
-    private AccessProfile RequireProfile(TenantId tenantId, string profileId) =>
+    private AccessProfile RequireProfile(string profileId) =>
         _profiles.TryGetValue((tenantId, profileId), out var p) ? p : throw new KeyNotFoundException($"Access profile '{profileId}' does not exist.");
 
     private static AccessProfileAssignment RequireAssignment(AccessProfile profile, AccessProfileSubjectType type, string subject) =>

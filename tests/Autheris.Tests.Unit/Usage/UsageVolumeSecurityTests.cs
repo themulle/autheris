@@ -80,7 +80,7 @@ public sealed class UsageVolumeSecurityTests
         harness.Repo.DataSourceRows.Add(new UsageReportRow(
             Today, null, null, null, "pg-main", null, null, null, null, null,
             3, 3, 10, 3, 0, 100, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0));
-        harness.Repo.Tariffs.Add(new UsageTariffVersion("tenant-a", "pg-main", 1, Today.AddDays(-10), null, 2m, 0m, 0m, 0m, 0m, 0m, null, "credits", 0, "seed", Now, "seed"));
+        harness.Repo.Tariffs.Add(new UsageTariffVersion("pg-main", 1, Today.AddDays(-10), null, 2m, 0m, 0m, 0m, 0m, 0m, null, "credits", 0, "seed", Now, "seed"));
 
         var ctx = harness.CreateHttpContext();
         var (status, body) = await ExecuteAsync(
@@ -102,8 +102,8 @@ public sealed class UsageVolumeSecurityTests
         var harness = new VolumeHarness();
         harness.Repo.UsersRows.Add(RowForUser("u1", "pg-main", 1, sourceCostMicros: 1_500_000));
         harness.Repo.UsersRows.Add(RowForUser("u1", "dbx-main", 1, sourceCostMicros: 2_500_000));
-        harness.Repo.Tariffs.Add(new UsageTariffVersion("tenant-a", "pg-main", 1, Today.AddDays(-10), null, 1m, 0m, 0m, 0m, 0m, 0m, "USD", "credits", 0, "seed", Now, "seed"));
-        harness.Repo.Tariffs.Add(new UsageTariffVersion("tenant-a", "dbx-main", 1, Today.AddDays(-10), null, 2m, 0m, 0m, 0m, 0m, 0m, "DBU", "eur", 0, "seed", Now, "seed"));
+        harness.Repo.Tariffs.Add(new UsageTariffVersion("pg-main", 1, Today.AddDays(-10), null, 1m, 0m, 0m, 0m, 0m, 0m, "USD", "credits", 0, "seed", Now, "seed"));
+        harness.Repo.Tariffs.Add(new UsageTariffVersion("dbx-main", 1, Today.AddDays(-10), null, 2m, 0m, 0m, 0m, 0m, 0m, "DBU", "eur", 0, "seed", Now, "seed"));
 
         var ctx = harness.CreateHttpContext();
         var (status, body) = await ExecuteAsync(
@@ -214,14 +214,14 @@ public sealed class UsageVolumeSecurityTests
 
         public Task AccumulateAsync(UsageGenerationSnapshot snapshot, CancellationToken ct = default) => Task.CompletedTask;
         public Task<int> PurgeAsync(DateOnly cutoffExclusive, int batchSize = 10_000, CancellationToken ct = default) => Task.FromResult(0);
-        public Task<int> EraseUserAsync(TenantId tenant, string userKey, CancellationToken ct = default) => Task.FromResult(0);
+        public Task<int> EraseUserAsync(string userKey, CancellationToken ct = default) => Task.FromResult(0);
         public Task<UsageTariffVersion> AddTariffVersionAsync(UsageTariffVersion tariff, int? expectedLatestVersion, CancellationToken ct = default) => Task.FromResult(tariff);
-        public Task<UsageGrantRefRecord?> GetGrantRefAsync(TenantId tenant, string grantId, CancellationToken ct = default) => Task.FromResult<UsageGrantRefRecord?>(null);
-        public Task<IReadOnlyList<ConsumerAppDailySummary>> QueryConsumerAppDailyAsync(TableIdentifier t, TenantId tid, DateTimeOffset f, DateTimeOffset to, CancellationToken ct = default) =>
+        public Task<UsageGrantRefRecord?> GetGrantRefAsync(string grantId, CancellationToken ct = default) => Task.FromResult<UsageGrantRefRecord?>(null);
+        public Task<IReadOnlyList<ConsumerAppDailySummary>> QueryConsumerAppDailyAsync(TableIdentifier t, DateTimeOffset f, DateTimeOffset to, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<ConsumerAppDailySummary>>([]);
-        public Task<IReadOnlyDictionary<string, int>> QueryDistinctActorCountsAsync(TableIdentifier t, TenantId tid, DateTimeOffset f, DateTimeOffset to, CancellationToken ct = default) =>
+        public Task<IReadOnlyDictionary<string, int>> QueryDistinctActorCountsAsync(TableIdentifier t, DateTimeOffset f, DateTimeOffset to, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyDictionary<string, int>>(new Dictionary<string, int>());
-        public Task<IReadOnlyList<UsageTariffVersion>> GetTariffsAsync(TenantId tenant, DateOnly fromUtc, DateOnly toUtc, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<UsageTariffVersion>> GetTariffsAsync(DateOnly fromUtc, DateOnly toUtc, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<UsageTariffVersion>>(Tariffs);
 
         public Task<UsageReportPage> QueryAsync(UsageReportQuery query, CancellationToken ct = default)
@@ -258,9 +258,7 @@ public sealed class UsageVolumeSecurityTests
             return Task.FromResult(new UsageReportPage(pageRows, nextCursor));
         }
 
-        public Task<UsageQuotaTenantSnapshot> GetQuotaSnapshotAsync(TenantId tenant, DateOnly fromUtc, DateOnly toUtc, CancellationToken ct = default) =>
+        public Task<UsageQuotaTenantSnapshot> GetQuotaSnapshotAsync(DateOnly fromUtc, DateOnly toUtc, CancellationToken ct = default) =>
             Task.FromResult(UsageQuotaTenantSnapshot.Empty);
-        public Task<IReadOnlyList<TenantId>> GetActiveUsageTenantsAsync(DateOnly fromUtc, DateOnly toUtc, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<TenantId>>([]);
     }
 }

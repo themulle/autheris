@@ -83,7 +83,6 @@ public sealed partial class RowScopeCompiler
     }
 
     public ValueTask<RowScopeCompileOutcome> CompileHardPoliciesOnlyAsync(
-        TenantId tenant,
         Sid userSid,
         IReadOnlySet<Sid> groupSids,
         TableMetadata metadata,
@@ -94,7 +93,6 @@ public sealed partial class RowScopeCompiler
         CancellationToken ct = default)
     {
         var request = new RowScopeCompileRequest(
-            tenant,
             userSid,
             groupSids,
             metadata,
@@ -143,7 +141,7 @@ public sealed partial class RowScopeCompiler
         {
             try
             {
-                tenantContext = await LoadTenantContextAsync(snapshot, request.Tenant, ct).ConfigureAwait(false);
+                tenantContext = await LoadTenantContextAsync(snapshot, ct).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -319,7 +317,6 @@ public sealed partial class RowScopeCompiler
                     entry.Entry.ColumnMap,
                     entry.Entry.Parameters,
                     request.Metadata,
-                    request.Tenant,
                     dialect,
                     tenantContext,
                     $"__gql_rs_{nextSeq().ToString(CultureInfo.InvariantCulture)}_",
@@ -349,7 +346,6 @@ public sealed partial class RowScopeCompiler
                         entry.Entry.ColumnMap,
                         entry.Entry.Parameters,
                         request.Metadata,
-                        request.Tenant,
                         dialect,
                         tenantContext,
                         $"__gql_rs_{nextSeq().ToString(CultureInfo.InvariantCulture)}_",
@@ -640,7 +636,6 @@ public sealed partial class RowScopeCompiler
         IReadOnlyDictionary<string, string>? columnMap,
         IReadOnlyDictionary<string, JsonElement>? parameterValues,
         TableMetadata target,
-        TenantId tenant,
         TargetSqlDialect dialect,
         VirtualFilterTenantContext? tenantContext,
         string parameterPrefix,
@@ -648,7 +643,7 @@ public sealed partial class RowScopeCompiler
     {
         if (filter.EvaluationMode == RowPolicyEvaluationMode.KeySet)
         {
-            return await CompileKeySetFilterAsync(filter, columnMap, target, tenant, dialect, parameterPrefix, ct).ConfigureAwait(false);
+            return await CompileKeySetFilterAsync(filter, columnMap, target, dialect, parameterPrefix, ct).ConfigureAwait(false);
         }
 
         var binding = new FilterBinding
@@ -721,7 +716,6 @@ public sealed partial class RowScopeCompiler
 
     private async ValueTask<VirtualFilterTenantContext?> LoadTenantContextAsync(
         VirtualFilterSnapshot snapshot,
-        TenantId tenant,
         CancellationToken ct)
     {
         if (_catalog == null)
@@ -782,7 +776,7 @@ public sealed partial class RowScopeCompiler
             }
         }
 
-        return new VirtualFilterTenantContext(tenant.Value, identifier =>
+        return new VirtualFilterTenantContext(identifier =>
         {
             if (!columns.TryGetValue(identifier.ToString(), out var entry))
             {

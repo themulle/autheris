@@ -62,9 +62,7 @@ public static class ClassificationAdminErrorCodes
 /// <param name="IsClusterAdmin">Canonical cluster administrator (the only principal that may write <c>*</c> scope).</param>
 /// <param name="IsGovernanceAdmin">Governance administrator of <paramref name="Tenant"/>.</param>
 public sealed record ClassificationAdminCaller(
-    TenantId Tenant,
     string ActorSid,
-    bool IsClusterAdmin,
     bool IsGovernanceAdmin,
     bool IsContainerOwnerAuthorized = false);
 
@@ -192,7 +190,7 @@ public sealed class ClassificationAdminService(
 
         // A tenant may adjust the texts and the active flag of a built-in code, never its rank or parent.
         if (resolved.Scope != ClassificationScopes.Global &&
-            ClassificationAccessResolver.BuiltInCatalog(resolved.Scope!).Definitions.TryGetValue(code, out var builtIn) &&
+            ClassificationAccessResolver.BuiltInCatalog().Definitions.TryGetValue(code, out var builtIn) &&
             (builtIn.RestrictionRank != input.RestrictionRank ||
              !string.Equals(builtIn.ParentCode, input.ParentCode, StringComparison.Ordinal)))
         {
@@ -340,7 +338,7 @@ public sealed class ClassificationAdminService(
             return failure;
         }
 
-        if (code is not null && !await IsKnownActiveCodeAsync(auth.EffectiveTenant!, code, ct).ConfigureAwait(false))
+        if (code is not null && !await IsKnownActiveCodeAsync(code, ct).ConfigureAwait(false))
         {
             return ClassificationAdminResults.Fail<ColumnMaskOverride>(
                 ClassificationAdminStatus.Invalid, ClassificationAdminErrorCodes.UnknownClassification, "The classification is unknown or inactive.");
@@ -423,10 +421,10 @@ public sealed class ClassificationAdminService(
 
         return protectionRepository is not null &&
                await protectionRepository.IsMaskCategoryReferencedAsync(
-                   ClassificationScopes.IsGlobal(scope) ? (TenantId?)null : new TenantId(scope), code, ct).ConfigureAwait(false);
+code, ct).ConfigureAwait(false);
     }
 
-    private async ValueTask<bool> IsKnownActiveCodeAsync(string tenant, string code, CancellationToken ct)
+    private async ValueTask<bool> IsKnownActiveCodeAsync(string code, CancellationToken ct)
     {
         if (!ClassificationHierarchyValidator.IsValidClassificationCode(code))
         {
@@ -435,8 +433,8 @@ public sealed class ClassificationAdminService(
 
         var defs = await _repository.GetClassificationsAsync(tenant, includeInactive: true, ct).ConfigureAwait(false);
         var catalog = defs.Count == 0
-            ? ClassificationAccessResolver.BuiltInCatalog(tenant)
-            : ClassificationAccessResolver.BuildCatalog(tenant, defs, []);
+            ? ClassificationAccessResolver.BuiltInCatalog()
+            : ClassificationAccessResolver.BuildCatalog(defs, []);
         return catalog.Definitions.TryGetValue(code, out var def) && def.IsActive;
     }
 
@@ -508,8 +506,6 @@ public sealed class ClassificationAdminService(
                 return (null, null, Forbidden<T>(ClassificationAdminErrorCodes.AuthorityRequired, "Data owner, delegate or governance administrator authority is required."));
             }
         }
-
-        var tenant = caller.Tenant.Value;
         if (scope == ClassificationAdminScope.Tenant && !ClassificationScopes.IsValidTenantScope(tenant))
         {
             return (null, null, Invalid<T>("The tenant is not valid."));

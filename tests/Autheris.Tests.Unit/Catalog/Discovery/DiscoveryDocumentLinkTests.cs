@@ -28,13 +28,13 @@ public sealed class DiscoveryDocumentLinkTests
     private static Harness Create(bool hiddenDoc = false, string docTenant = "tenant-a")
     {
         var tables = new FakeDiscoveryTableRepository();
-        tables.Tables.Add(DiscoveryTestBuilder.MakeTable("sales", "orders", "tenant-a", columns: [("id", false, false), ("secret", true, true)]));
-        tables.Tables.Add(DiscoveryTestBuilder.MakeTable("sales", "invoices", "tenant-a"));
-        tables.Tables.Add(DiscoveryTestBuilder.MakeTable("sales", "hidden_tbl", "tenant-a", hidden: true));
-        tables.Tables.Add(DiscoveryTestBuilder.MakeTable("other", "foreign", "tenant-b"));
+        tables.Tables.Add(DiscoveryTestBuilder.MakeTable("sales", "orders", columns: [("id", false, false), ("secret", true, true)]));
+        tables.Tables.Add(DiscoveryTestBuilder.MakeTable("sales", "invoices"));
+        tables.Tables.Add(DiscoveryTestBuilder.MakeTable("sales", "hidden_tbl", hidden: true));
+        tables.Tables.Add(DiscoveryTestBuilder.MakeTable("other", "foreign"));
         var links = new InMemoryDocLinkRepository();
         var docs = new InMemoryDocumentRepository { Links = links };
-        docs.CreateAsync(new DocRecord(docTenant, App, DocCategory.Runbook, DocId, "Orders guide", "# Orders", "sha", 8, [], null, "S-W", 1, DateTimeOffset.UtcNow, null, hiddenDoc),
+        docs.CreateAsync(new DocRecord(App, DocCategory.Runbook, DocId, "Orders guide", "# Orders", "sha", 8, [], null, "S-W", 1, DateTimeOffset.UtcNow, null, hiddenDoc),
             new DocQuota(100, 1_000_000)).GetAwaiter().GetResult();
         var owners = new FakeDiscoveryOwnershipRepository();
         var audit = new FakeAuditWriter();
@@ -42,13 +42,13 @@ public sealed class DiscoveryDocumentLinkTests
         return new Harness(service, links, docs, tables, owners, audit);
     }
 
-    private static ClaimsPrincipal Admin(string tenant = "tenant-a") => DiscoveryTestBuilder.User("S-ADMIN", tenant, ["GovernanceAdmin"]);
+    private static ClaimsPrincipal Admin() => DiscoveryTestBuilder.User("S-ADMIN", ["GovernanceAdmin"]);
 
-    private static DocCaller AdminCaller(string tenant = "tenant-a") => new(false, true, tenant, "S-ADMIN", true, false);
+    private static DocCaller AdminCaller() => new(false, true, "S-ADMIN", true, false);
 
-    private static ClaimsPrincipal Plain(string sid = "S-USER") => DiscoveryTestBuilder.User(sid, "tenant-a", ["AiAgent"]);
+    private static ClaimsPrincipal Plain(string sid = "S-USER") => DiscoveryTestBuilder.User(sid, ["AiAgent"]);
 
-    private static DocCaller PlainCaller(string sid = "S-USER") => new(false, false, "tenant-a", sid, true, false);
+    private static DocCaller PlainCaller(string sid = "S-USER") => new(false, false, sid, true, false);
 
     private static DocLinkTarget Table(string domain, string name) => new(DocLinkTargetKind.Table, domain, "dbo", name);
 
@@ -168,14 +168,14 @@ public sealed class DiscoveryDocumentLinkTests
     {
         var h = Create();
         (await h.Service.SetDocumentHiddenAsync(Admin(), AdminCaller(), App, DocCategory.Runbook, DocId, true)).Outcome.ShouldBe(DocLinkOutcome.Ok);
-        (await h.Docs.GetAsync(new DocKey("tenant-a", App, DocCategory.Runbook, DocId)))!.DiscoveryHidden.ShouldBeTrue();
+        (await h.Docs.GetAsync(new DocKey(App, DocCategory.Runbook, DocId)))!.DiscoveryHidden.ShouldBeTrue();
         var entry = h.Audit.Entries.Single();
         entry.EventType.ShouldBe(AuditEventTypes.DocVisibilityChanged);
         entry.DetailsJson.ShouldNotContain("# Orders");
 
         h.Audit.FailWithUnavailable = true;
         (await h.Service.SetDocumentHiddenAsync(Admin(), AdminCaller(), App, DocCategory.Runbook, DocId, false)).Outcome.ShouldBe(DocLinkOutcome.Unavailable);
-        (await h.Docs.GetAsync(new DocKey("tenant-a", App, DocCategory.Runbook, DocId)))!.DiscoveryHidden.ShouldBeTrue();
+        (await h.Docs.GetAsync(new DocKey(App, DocCategory.Runbook, DocId)))!.DiscoveryHidden.ShouldBeTrue();
     }
 
     [Fact]
@@ -192,7 +192,7 @@ public sealed class DiscoveryDocumentLinkTests
         var h = Create();
         await h.Service.ReplaceDocumentLinksAsync(Admin(), AdminCaller(), App, DocCategory.Runbook, DocId, [Table("sales", "orders")]);
         h.Links.Snapshot().Count.ShouldBe(1);
-        await h.Docs.DeleteAsync(new DocKey("tenant-a", App, DocCategory.Runbook, DocId), null, DateTimeOffset.UtcNow);
+        await h.Docs.DeleteAsync(new DocKey(App, DocCategory.Runbook, DocId), null, DateTimeOffset.UtcNow);
         h.Links.Snapshot().ShouldBeEmpty();
     }
 

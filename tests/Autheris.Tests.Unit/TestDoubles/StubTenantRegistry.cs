@@ -10,7 +10,6 @@ namespace Autheris.Tests.Unit.TestDoubles;
 internal sealed class StubTenantRegistry : ITenantRegistry
 {
     public List<(TenantId Tenant, string? Issuer)> RegisterCalls { get; } = [];
-    public List<TenantId> TryGetCalls { get; } = [];
     public List<(TenantId Keep, string? ExpectedCurrent)> ResolveCalls { get; } = [];
     public List<IReadOnlyList<string>> PreseedCalls { get; } = [];
 
@@ -18,7 +17,7 @@ internal sealed class StubTenantRegistry : ITenantRegistry
     public Func<TenantId, CancellationToken, ValueTask<TenantRegistration?>>? OnTryGet { get; set; }
     public Func<TenantId, string?, CancellationToken, ValueTask<TenantCollisionResolution>>? OnResolveCollision { get; set; }
 
-    public ValueTask<TenantRegistration> RegisterOrGetAsync(TenantId tenant, string? issuer, CancellationToken ct)
+    public ValueTask<TenantRegistration> RegisterOrGetAsync(string? issuer, CancellationToken ct)
     {
         RegisterCalls.Add((tenant, issuer));
         return OnRegisterOrGet is not null
@@ -26,7 +25,7 @@ internal sealed class StubTenantRegistry : ITenantRegistry
             : ValueTask.FromResult(TenantRegistration.Registered);
     }
 
-    public ValueTask<TenantRegistration?> TryGetAsync(TenantId tenant, CancellationToken ct)
+    public ValueTask<TenantRegistration?> TryGetAsync(CancellationToken ct)
     {
         TryGetCalls.Add(tenant);
         return OnTryGet is not null
@@ -34,7 +33,7 @@ internal sealed class StubTenantRegistry : ITenantRegistry
             : ValueTask.FromResult<TenantRegistration?>(null);
     }
 
-    public ValueTask<TenantCollisionResolution> ResolveCollisionAsync(TenantId keep, string? expectedCurrent, CancellationToken ct)
+    public ValueTask<TenantCollisionResolution> ResolveCollisionAsync(string? expectedCurrent, CancellationToken ct)
     {
         ResolveCalls.Add((keep, expectedCurrent));
         return OnResolveCollision is not null

@@ -73,7 +73,6 @@ public static class BoundedWriteSqlBuilder
         IReadOnlyList<KeyValuePair<string, object?>> pkValues,
         IReadOnlyList<KeyValuePair<string, object?>> patchValues,
         string? tenantColumn,
-        TenantId tenantId,
         PolicyPredicate? rowPolicy)
     {
         ArgumentNullException.ThrowIfNull(metadata);
@@ -118,7 +117,6 @@ public static class BoundedWriteSqlBuilder
         TableMetadata metadata,
         IReadOnlyList<KeyValuePair<string, object?>> pkValues,
         string? tenantColumn,
-        TenantId tenantId,
         PolicyPredicate? rowPolicy)
     {
         ArgumentNullException.ThrowIfNull(metadata);
@@ -165,7 +163,6 @@ public static class BoundedWriteSqlBuilder
         IReadOnlyList<string> primaryKeyColumns,
         IReadOnlySet<string> updateProtectedColumns,
         string? tenantColumn,
-        TenantId tenantId,
         PolicyPredicate? rowPolicy)
     {
         ArgumentNullException.ThrowIfNull(metadata);
@@ -176,9 +173,9 @@ public static class BoundedWriteSqlBuilder
 
         return dialect switch
         {
-            TargetSqlDialect.Databricks => BuildMergeUpsert(dialect, metadata, orderedColumns, primaryKeyColumns, updateProtectedColumns, tenantColumn, tenantId, rowPolicy, sqlServerHoldLock: false),
-            TargetSqlDialect.SqlServer => BuildMergeUpsert(dialect, metadata, orderedColumns, primaryKeyColumns, updateProtectedColumns, tenantColumn, tenantId, rowPolicy, sqlServerHoldLock: true),
-            TargetSqlDialect.PostgreSql => BuildPostgreSqlUpsert(metadata, orderedColumns, primaryKeyColumns, updateProtectedColumns, tenantColumn, tenantId, rowPolicy),
+            TargetSqlDialect.Databricks => BuildMergeUpsert(dialect, metadata, orderedColumns, primaryKeyColumns, updateProtectedColumns, tenantColumn, rowPolicy, sqlServerHoldLock: false),
+            TargetSqlDialect.SqlServer => BuildMergeUpsert(dialect, metadata, orderedColumns, primaryKeyColumns, updateProtectedColumns, tenantColumn, rowPolicy, sqlServerHoldLock: true),
+            TargetSqlDialect.PostgreSql => BuildPostgreSqlUpsert(metadata, orderedColumns, primaryKeyColumns, updateProtectedColumns, tenantColumn, rowPolicy),
             _ => throw new SqlCompileNotSupportedException(SqlCompileNotSupportedReason.StatementClass, $"governed upsert is not supported on dialect {dialect}")
         };
     }
@@ -190,7 +187,6 @@ public static class BoundedWriteSqlBuilder
         IReadOnlyList<string> primaryKeyColumns,
         IReadOnlySet<string> updateProtectedColumns,
         string? tenantColumn,
-        TenantId tenantId,
         PolicyPredicate? rowPolicy,
         bool sqlServerHoldLock)
     {
@@ -268,7 +264,6 @@ public static class BoundedWriteSqlBuilder
         IReadOnlyList<string> primaryKeyColumns,
         IReadOnlySet<string> updateProtectedColumns,
         string? tenantColumn,
-        TenantId tenantId,
         PolicyPredicate? rowPolicy)
     {
         const TargetSqlDialect dialect = TargetSqlDialect.PostgreSql;

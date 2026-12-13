@@ -169,7 +169,7 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
 
     private SqlServerVersion _sqlServerVersion = SqlServerVersion.Sql2017;
 
-    private CompileRequest Request(string tenant) => new()
+    private CompileRequest Request() => new()
     {
         TargetDialect = TargetSqlDialect.SqlServer,
         SqlServerVersion = _sqlServerVersion,
@@ -184,9 +184,9 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
         }
     };
 
-    private async Task<List<object?[]>> RunAsync(string sql, string tenant, IReadOnlyDictionary<string, object?>? client = null, string? connectionString = null, bool translateDates = false, int? commandTimeoutSeconds = null, ClientNullShapes? nulls = null)
+    private async Task<List<object?[]>> RunAsync(string sql, IReadOnlyDictionary<string, object?>? client = null, string? connectionString = null, bool translateDates = false, int? commandTimeoutSeconds = null, ClientNullShapes? nulls = null)
     {
-        var compiled = _engine.Compile(sql.AsMemory(), Request(tenant) with { TranslateTrinoDateFunctions = translateDates, ClientNulls = nulls ?? ClientNullShapes.Empty }, CancellationToken.None);
+        var compiled = _engine.Compile(sql.AsMemory(), Request() with { TranslateTrinoDateFunctions = translateDates, ClientNulls = nulls ?? ClientNullShapes.Empty }, CancellationToken.None);
         await using var conn = new SqlConnection(connectionString ?? _db.ConnectionString);
         await conn.OpenAsync();
         await using var cmd = conn.CreateCommand();
@@ -218,7 +218,7 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
         new TableCatalogEntry(AnsiOrders, ImmutableArray.Create(new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", tenantType)), "TenantId", 1)
     }, "dbo");
 
-    private CompiledSql CompileAnsi(string tenant, string tenantType) => _engine.Compile("SELECT id FROM ansiorders".AsMemory(), new CompileRequest
+    private CompiledSql CompileAnsi(string tenantType) => _engine.Compile("SELECT id FROM ansiorders".AsMemory(), new CompileRequest
     {
         TargetDialect = TargetSqlDialect.SqlServer,
         TokenGuards = SqlTokenSecurityOptions.Strict,
@@ -267,12 +267,12 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
         if (!_db.IsAvailable) return;
 
         // Isolation still exact: acme and ACME are different tenants on a case-insensitive varchar column.
-        Ids(await RunWith(CompileAnsi("acme", "varchar(64)"))).ShouldBe(new List<int> { 1 });
-        Ids(await RunWith(CompileAnsi("ACME", "varchar(64)"))).ShouldBe(new List<int> { 2 });
+        Ids(await RunWith(CompileAnsi("varchar(64)"))).ShouldBe(new List<int> { 1 });
+        Ids(await RunWith(CompileAnsi("varchar(64)"))).ShouldBe(new List<int> { 2 });
 
         // Control: an nvarchar bind (what the binder produced before CR-ADG-09) converts the column, which turns the seek into a scan.
-        (await ShowPlanAsync(CompileAnsi("acme", "nvarchar(64)"))).ShouldContain("CONVERT_IMPLICIT");
-        (await ShowPlanAsync(CompileAnsi("acme", "varchar(64)"))).ShouldNotContain("CONVERT_IMPLICIT");
+        (await ShowPlanAsync(CompileAnsi("nvarchar(64)"))).ShouldContain("CONVERT_IMPLICIT");
+        (await ShowPlanAsync(CompileAnsi("varchar(64)"))).ShouldNotContain("CONVERT_IMPLICIT");
     }
 
     private async Task<List<object?[]>> RunWith(CompiledSql compiled)
@@ -303,14 +303,14 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
     {
         if (!_db.IsAvailable) return;
         // The gateway sees a CTE; the database must see the same CTE, not the physical Orders (rows 1, 2 and 5).
-        Ids(await RunAsync(sql, "other", connectionString: _fixture.CaseSensitiveConnectionString)).ShouldBe(new List<int> { 1 });
+        Ids(await RunAsync(sql, connectionString: _fixture.CaseSensitiveConnectionString)).ShouldBe(new List<int> { 1 });
     }
 
     [Fact]
     public async Task CteBodyReadingThePhysicalTable_IsSecured_OnACaseSensitiveDatabase()
     {
         if (!_db.IsAvailable) return;
-        Ids(await RunAsync("WITH orders AS (SELECT Id FROM dbo.Orders) SELECT Id FROM orders", "other", connectionString: _fixture.CaseSensitiveConnectionString))
+        Ids(await RunAsync("WITH orders AS (SELECT Id FROM dbo.Orders) SELECT Id FROM orders", connectionString: _fixture.CaseSensitiveConnectionString))
             .ShouldBe(new List<int> { 5 });
     }
 
@@ -323,8 +323,8 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
         _policies.Predicates[Orders] = PolicyPredicate.DenyAll;
         _policies.Predicates.Remove(Orders); // no consent filter: tenant isolation only
 
-        Ids(await RunAsync("SELECT id FROM orders", "acme")).ShouldBe(new List<int> { 1, 2, 6 });
-        Ids(await RunAsync("SELECT id FROM orders", "other")).ShouldBe(new List<int> { 5 });
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 2, 6 });
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 5 });
     }
 
     [Fact]
@@ -332,9 +332,9 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
     {
         if (!_db.IsAvailable) return;
         // The column collation is case-insensitive: a plain "TenantId = 'acme'" would also return the ACME rows 3 and 4.
-        Ids(await RunAsync("SELECT id FROM orders", "acme")).ShouldNotContain(3);
-        Ids(await RunAsync("SELECT id FROM orders", "ACME")).ShouldBe(new List<int> { 3, 4 });
-        Ids(await RunAsync("SELECT id FROM orders", "acme")).ShouldBe(new List<int> { 1, 2, 6 });
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldNotContain(3);
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 3, 4 });
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 2, 6 });
     }
 
     [Fact]
@@ -342,7 +342,7 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
     {
         if (!_db.IsAvailable) return;
         _policies.Predicates[Orders] = RegionPolicy("EU");
-        Ids(await RunAsync("SELECT id FROM orders", "acme")).ShouldBe(new List<int> { 1, 6 });
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 6 });
     }
 
     [Fact]
@@ -350,7 +350,7 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
     {
         if (!_db.IsAvailable) return;
         _policies.Predicates[Orders] = PolicyPredicate.DenyAll;
-        (await RunAsync("SELECT id FROM orders WHERE 1 = 1 OR status = 'open'", "acme")).ShouldBeEmpty();
+        (await RunAsync("SELECT id FROM orders WHERE 1 = 1 OR status = 'open'")).ShouldBeEmpty();
     }
 
     [Fact]
@@ -367,7 +367,7 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
                 null, null), null, null));
         _policies.Predicates[Orders] = PolicyPredicate.Create(correlated, new Dictionary<string, PolicyValue>());
 
-        Ids(await RunAsync("SELECT id FROM orders", "acme")).ShouldBe(new List<int> { 1, 6 });
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 6 });
     }
 
     [Fact]
@@ -377,8 +377,7 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
         var rows = await RunAsync(
             "WITH o AS (SELECT id, status FROM orders) " +
             "SELECT o.id FROM o JOIN orders p ON p.id = o.id WHERE o.id IN (SELECT id FROM orders) " +
-            "UNION ALL SELECT id FROM orders WHERE id = (SELECT max(id) FROM orders)",
-            "acme");
+            "UNION ALL SELECT id FROM orders WHERE id = (SELECT max(id) FROM orders)");
         rows.Select(r => Convert.ToInt32(r[0])).ShouldAllBe(id => id == 1 || id == 2 || id == 6);
     }
 
@@ -388,7 +387,7 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
         if (!_db.IsAvailable) return;
         // A self-reference needs WITH RECURSIVE (CR-ADG-32), so the body names the physical table schema-qualified; it still
         // resolves to dbo.Orders (secured) and the user-level CTE name is separate.
-        var rows = await RunAsync("WITH orders AS (SELECT id FROM dbo.orders) SELECT id FROM orders", "other");
+        var rows = await RunAsync("WITH orders AS (SELECT id FROM dbo.orders) SELECT id FROM orders");
         Ids(rows).ShouldBe(new List<int> { 5 });
     }
 
@@ -396,8 +395,8 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
     public async Task ExplicitSchemaAndCatalogQualifiedNames_Resolve_ToTheSameSecuredTable()
     {
         if (!_db.IsAvailable) return;
-        Ids(await RunAsync("SELECT id FROM dbo.Orders", "other")).ShouldBe(new List<int> { 5 });
-        Ids(await RunAsync("SELECT id FROM \"DBO\".\"ORDERS\"", "other")).ShouldBe(new List<int> { 5 });
+        Ids(await RunAsync("SELECT id FROM dbo.Orders")).ShouldBe(new List<int> { 5 });
+        Ids(await RunAsync("SELECT id FROM \"DBO\".\"ORDERS\"")).ShouldBe(new List<int> { 5 });
     }
 
     [Fact]
@@ -405,7 +404,7 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
     {
         if (!_db.IsAvailable) return;
         // CR-ADG-27: COUNT(*) FILTER is emulated with CASE WHEN ... THEN 1 END.
-        var rows = await RunAsync("SELECT count(*) FILTER (WHERE id > 0) AS hit, count(*) FILTER (WHERE id > 1000) AS miss FROM orders", "other");
+        var rows = await RunAsync("SELECT count(*) FILTER (WHERE id > 0) AS hit, count(*) FILTER (WHERE id > 1000) AS miss FROM orders");
         Convert.ToInt32(rows[0][0]).ShouldBe(1);
         Convert.ToInt32(rows[0][1]).ShouldBe(0);
     }
@@ -416,15 +415,13 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
         if (!_db.IsAvailable) return;
         // CR-ADG-29: the CTE name resolves to itself; the anchor reads the secured table.
         var rows = await RunAsync(
-            "WITH RECURSIVE chain (id, n) AS (SELECT id, 1 FROM orders UNION ALL SELECT id, CASE WHEN n = 1 THEN 2 ELSE 3 END FROM chain WHERE n < 3) SELECT id, n FROM chain",
-            "acme");
+            "WITH RECURSIVE chain (id, n) AS (SELECT id, 1 FROM orders UNION ALL SELECT id, CASE WHEN n = 1 THEN 2 ELSE 3 END FROM chain WHERE n < 3) SELECT id, n FROM chain");
         rows.ShouldNotBeEmpty();
         rows.Select(r => Convert.ToInt32(r[0])).ShouldAllBe(id => id == 1 || id == 2 || id == 6);
         rows.Max(r => Convert.ToInt32(r[1])).ShouldBe(3);
         (rows.Count % 3).ShouldBe(0);
         await Should.ThrowAsync<System.Security.SecurityException>(() => RunAsync(
-            "WITH RECURSIVE orders (id, n) AS (SELECT id, 1 FROM orders UNION ALL SELECT id, CASE WHEN n = 1 THEN 2 ELSE 3 END FROM orders WHERE n < 3) SELECT id FROM orders",
-            "acme"));
+            "WITH RECURSIVE orders (id, n) AS (SELECT id, 1 FROM orders UNION ALL SELECT id, CASE WHEN n = 1 THEN 2 ELSE 3 END FROM orders WHERE n < 3) SELECT id FROM orders"));
     }
 
     // ---- issue #277: recursive CTE hierarchy walk and bounds ----
@@ -433,7 +430,7 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
     public async Task RecursiveCte_HierarchyWalk_ReturnsSameRowsAsUnsecuredQuery()
     {
         if (!_db.IsAvailable) return;
-        var secured = Ids(await RunAsync("WITH RECURSIVE w(id) AS (SELECT id FROM org WHERE parentid IS NULL UNION ALL SELECT o.id FROM org o JOIN w ON o.parentid = w.id) SELECT id FROM w", "acme"));
+        var secured = Ids(await RunAsync("WITH RECURSIVE w(id) AS (SELECT id FROM org WHERE parentid IS NULL UNION ALL SELECT o.id FROM org o JOIN w ON o.parentid = w.id) SELECT id FROM w"));
 
         await using var conn = new SqlConnection(_db.ConnectionString);
         await conn.OpenAsync();
@@ -451,14 +448,14 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
 
         secured.ShouldBe(unsecured);
         secured.ShouldBe(new List<int> { 1, 2, 3, 4 });
-        Ids(await RunAsync("WITH RECURSIVE w(id) AS (SELECT id FROM org WHERE parentid IS NULL UNION ALL SELECT o.id FROM org o JOIN w ON o.parentid = w.id) SELECT id FROM w", "other")).ShouldBe(new List<int> { 5, 6 });
+        Ids(await RunAsync("WITH RECURSIVE w(id) AS (SELECT id FROM org WHERE parentid IS NULL UNION ALL SELECT o.id FROM org o JOIN w ON o.parentid = w.id) SELECT id FROM w")).ShouldBe(new List<int> { 5, 6 });
     }
 
     [Fact]
     public async Task RecursiveCte_CounterToThree_ReturnsThreeRows()
     {
         if (!_db.IsAvailable) return;
-        Ids(await RunAsync("WITH RECURSIVE t(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM t WHERE n < 3) SELECT n FROM t", "acme")).ShouldBe(new List<int> { 1, 2, 3 });
+        Ids(await RunAsync("WITH RECURSIVE t(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM t WHERE n < 3) SELECT n FROM t")).ShouldBe(new List<int> { 1, 2, 3 });
     }
 
     [Fact]
@@ -466,7 +463,7 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
     {
         if (!_db.IsAvailable) return;
         // The aggregate cannot stop the recursion early: MAXRECURSION ends it with error 530, which maps to the fixed limit error.
-        var ex = await Should.ThrowAsync<SqlException>(() => RunAsync("WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) SELECT count(*) FROM c", "acme", commandTimeoutSeconds: 30));
+        var ex = await Should.ThrowAsync<SqlException>(() => RunAsync("WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) SELECT count(*) FROM c", commandTimeoutSeconds: 30));
 
         ex.Number.ShouldBe(530);
         DmlErrorSanitizer.Map(TargetSqlDialect.SqlServer, ex).Code.ShouldBe(GovernedSqlErrorCodes.LimitExceeded);
@@ -477,8 +474,7 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
     {
         if (!_db.IsAvailable) return;
         var ex = await Should.ThrowAsync<SqlException>(() => RunAsync(
-            "WITH RECURSIVE w(id) AS (SELECT id FROM cyc WHERE id = 1 UNION ALL SELECT c.id FROM cyc c JOIN w ON c.parentid = w.id) SELECT id FROM w",
-            "acme", commandTimeoutSeconds: 30));
+            "WITH RECURSIVE w(id) AS (SELECT id FROM cyc WHERE id = 1 UNION ALL SELECT c.id FROM cyc c JOIN w ON c.parentid = w.id) SELECT id FROM w", commandTimeoutSeconds: 30));
 
         ex.Number.ShouldBe(530);
         DmlErrorSanitizer.Map(TargetSqlDialect.SqlServer, ex).Code.ShouldBe(GovernedSqlErrorCodes.LimitExceeded);
@@ -503,15 +499,14 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
     public async Task UserQueryShapes_CompileAndExecute(string sql)
     {
         if (!_db.IsAvailable) return;
-        (await RunAsync(sql, "acme")).ShouldNotBeNull();
+        (await RunAsync(sql)).ShouldNotBeNull();
     }
 
     [Fact]
     public async Task OptionalFilter_WithNull_ReturnsAllTenantRows()
     {
         if (!_db.IsAvailable) return;
-        var rows = await RunAsync("SELECT id FROM orders WHERE (__param_r IS NULL OR region = __param_r)", "acme",
-            new Dictionary<string, object?> { ["r"] = null }, nulls: ClientNullShapes.Create(["r"]));
+        var rows = await RunAsync("SELECT id FROM orders WHERE (__param_r IS NULL OR region = __param_r)",             new Dictionary<string, object?> { ["r"] = null }, nulls: ClientNullShapes.Create(["r"]));
         Ids(rows).ShouldBe(new List<int> { 1, 2, 6 });
     }
 
@@ -519,8 +514,7 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
     public async Task OptionalFilter_WithValue_Filters()
     {
         if (!_db.IsAvailable) return;
-        var rows = await RunAsync("SELECT id FROM orders WHERE (__param_r IS NULL OR region = __param_r)", "acme",
-            new Dictionary<string, object?> { ["r"] = "EU" });
+        var rows = await RunAsync("SELECT id FROM orders WHERE (__param_r IS NULL OR region = __param_r)",             new Dictionary<string, object?> { ["r"] = "EU" });
         Ids(rows).ShouldBe(new List<int> { 1, 6 });
     }
 
@@ -532,8 +526,7 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
     public async Task SelectableSort_OrdersByChosenKey(string? sort, int[] expected)
     {
         if (!_db.IsAvailable) return;
-        var rows = await RunAsync("SELECT id FROM orders ORDER BY CASE __param_sort WHEN 'region' THEN region END, CASE __param_sort WHEN 'status' THEN status END, id", "acme",
-            new Dictionary<string, object?> { ["sort"] = sort }, nulls: sort is null ? ClientNullShapes.Create(["sort"]) : null);
+        var rows = await RunAsync("SELECT id FROM orders ORDER BY CASE __param_sort WHEN 'region' THEN region END, CASE __param_sort WHEN 'status' THEN status END, id",             new Dictionary<string, object?> { ["sort"] = sort }, nulls: sort is null ? ClientNullShapes.Create(["sort"]) : null);
         OrderedIds(rows).ShouldBe(expected.ToList());
     }
 
@@ -543,15 +536,15 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
         if (!_db.IsAvailable) return;
         // the sort runs over the rows the tenant predicate lets through; the other tenant's row 5 never appears
         const string sql = "SELECT id FROM orders ORDER BY CASE __param_sort WHEN 'region' THEN region END, CASE __param_sort WHEN 'status' THEN status END, id";
-        OrderedIds(await RunAsync(sql, "acme", new Dictionary<string, object?> { ["sort"] = "status" })).ShouldBe(new List<int> { 6, 1, 2 });
-        OrderedIds(await RunAsync(sql, "other", new Dictionary<string, object?> { ["sort"] = "status" })).ShouldBe(new List<int> { 5 });
+        OrderedIds(await RunAsync(sql, new Dictionary<string, object?> { ["sort"] = "status" })).ShouldBe(new List<int> { 6, 1, 2 });
+        OrderedIds(await RunAsync(sql, new Dictionary<string, object?> { ["sort"] = "status" })).ShouldBe(new List<int> { 5 });
     }
 
     [Fact]
     public async Task ClientNamedParameter_IsBoundByName()
     {
         if (!_db.IsAvailable) return;
-        var rows = await RunAsync("SELECT id FROM orders WHERE status = __param_st", "acme", new Dictionary<string, object?> { ["st"] = "closed" });
+        var rows = await RunAsync("SELECT id FROM orders WHERE status = __param_st", new Dictionary<string, object?> { ["st"] = "closed" });
         Ids(rows).ShouldBe(new List<int> { 6 });
     }
 
@@ -559,9 +552,9 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
     public async Task PlanCache_RebindsTheTenant_NeverServesTheOtherTenantsRows()
     {
         if (!_db.IsAvailable) return;
-        Ids(await RunAsync("SELECT id FROM orders", "acme")).ShouldBe(new List<int> { 1, 2, 6 });
-        Ids(await RunAsync("SELECT id FROM orders", "other")).ShouldBe(new List<int> { 5 });
-        Ids(await RunAsync("SELECT id FROM orders", "ACME")).ShouldBe(new List<int> { 3, 4 });
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 2, 6 });
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 5 });
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 3, 4 });
         _engine.CompileCache.Stats.Hits.ShouldBe(2);
     }
 
@@ -575,8 +568,8 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
     public async Task HostileTenantValue_IsJustAValue_NoRows_TableIntact(string hostile)
     {
         if (!_db.IsAvailable) return;
-        (await RunAsync("SELECT id FROM orders", hostile)).ShouldBeEmpty();
-        Ids(await RunAsync("SELECT id FROM orders", "acme")).ShouldBe(new List<int> { 1, 2, 6 });
+        (await RunAsync("SELECT id FROM orders")).ShouldBeEmpty();
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 2, 6 });
     }
 
     [Theory]
@@ -586,7 +579,7 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
     public async Task HostileUserLiteral_IsBound(string hostile)
     {
         if (!_db.IsAvailable) return;
-        var compiled = _engine.Compile("SELECT id FROM orders WHERE status = __param_s".AsMemory(), Request("acme"), CancellationToken.None);
+        var compiled = _engine.Compile("SELECT id FROM orders WHERE status = __param_s".AsMemory(), Request(), CancellationToken.None);
         await using var conn = new SqlConnection(_db.ConnectionString);
         await conn.OpenAsync();
         await using var cmd = conn.CreateCommand();
@@ -607,10 +600,10 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
             new MaskArguments(Constant: MaskParam("__mask_email", SqlParameterType.String)),
             new Dictionary<string, PolicyValue> { ["__mask_email"] = new("[REDACTED]", SqlParameterType.String) }.ToFrozenDictionary());
 
-        var rows = await RunAsync("SELECT id, email FROM orders", "acme");
+        var rows = await RunAsync("SELECT id, email FROM orders");
         rows.Select(r => (string?)r[1]).ShouldAllBe(e => e == "[REDACTED]");
         // the raw value cannot be reached through the wildcard either
-        var star = await RunAsync("SELECT * FROM orders", "acme");
+        var star = await RunAsync("SELECT * FROM orders");
         star.SelectMany(r => r).Select(v => v?.ToString()).ShouldNotContain(v => v != null && v.Contains("@acme.example"));
     }
 
@@ -626,7 +619,7 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
                 ["m_p"] = new(2, SqlParameterType.Int32), ["m_s"] = new(4, SqlParameterType.Int32), ["m_c"] = new("*", SqlParameterType.String)
             }.ToFrozenDictionary());
 
-        var rows = await RunAsync("SELECT id, email FROM orders WHERE id = 1", "acme");
+        var rows = await RunAsync("SELECT id, email FROM orders WHERE id = 1");
         var masked = (string)rows.Single()[1]!;
         masked.ShouldStartWith("al");
         masked.ShouldEndWith("mple");
@@ -648,7 +641,7 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
                 ["k_i"] = new(inner, SqlParameterType.Binary), ["k_o"] = new(outer, SqlParameterType.Binary)
             }.ToFrozenDictionary());
 
-        var rows = await RunAsync("SELECT id, email FROM orders WHERE id = 1", "acme");
+        var rows = await RunAsync("SELECT id, email FROM orders WHERE id = 1");
         string expected = Convert.ToHexString(HMACSHA256.HashData(key, Encoding.Unicode.GetBytes("alice.smith@acme.example")));
         ((string)rows.Single()[1]!).ShouldBe(expected);
     }
@@ -660,7 +653,7 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
         _policies.Masks[(Orders, "amount")] = new MaskSpec(MaskKind.GeoJitter, new MaskArguments(Decimals: 0), FrozenDictionary<string, PolicyValue>.Empty);
         _policies.Masks[(Orders, "email")] = new MaskSpec(MaskKind.Nullify, new MaskArguments(), FrozenDictionary<string, PolicyValue>.Empty);
 
-        var rows = await RunAsync("SELECT id, amount, email FROM orders WHERE id = 1", "acme");
+        var rows = await RunAsync("SELECT id, amount, email FROM orders WHERE id = 1");
         Convert.ToDecimal(rows.Single()[1]).ShouldBe(11m);   // 10.50 rounded to 0 decimals
         rows.Single()[2].ShouldBeNull();
     }
@@ -670,8 +663,8 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
     {
         if (!_db.IsAvailable) return;
         _policies.Masks[(Orders, "email")] = new MaskSpec(MaskKind.Nullify, new MaskArguments(), FrozenDictionary<string, PolicyValue>.Empty);
-        await Should.ThrowAsync<System.Security.SecurityException>(() => RunAsync("SELECT id FROM orders WHERE email = 'x'", "acme"));
-        await Should.ThrowAsync<System.Security.SecurityException>(() => RunAsync("SELECT id FROM orders ORDER BY email", "acme"));
+        await Should.ThrowAsync<System.Security.SecurityException>(() => RunAsync("SELECT id FROM orders WHERE email = 'x'"));
+        await Should.ThrowAsync<System.Security.SecurityException>(() => RunAsync("SELECT id FROM orders ORDER BY email"));
     }
 
     // ---- WP-X0-fix: function mappings executed against the real engine, compared with Trino semantics ----
@@ -694,7 +687,7 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
 
     private async Task<object?> ScalarAsync(string expression, bool translateDates = false)
     {
-        var rows = await RunAsync($"SELECT {WithRowLiterals(expression)} AS r FROM orders WHERE id = 1", "acme", translateDates: translateDates);
+        var rows = await RunAsync($"SELECT {WithRowLiterals(expression)} AS r FROM orders WHERE id = 1", translateDates: translateDates);
         rows.Count.ShouldBe(1);
         return rows[0][0];
     }
@@ -733,7 +726,7 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
     public async Task DateAdd_TranslatedAndExecuted(string predicate)
     {
         if (!_db.IsAvailable) return;
-        var rows = await RunAsync($"SELECT id FROM orders WHERE id = 1 AND {predicate}", "acme", translateDates: true);
+        var rows = await RunAsync($"SELECT id FROM orders WHERE id = 1 AND {predicate}", translateDates: true);
         Ids(rows).ShouldBe(new List<int> { 1 });
     }
 
@@ -741,17 +734,17 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
     public async Task ScalarSubqueryInTheSelectList_IsExecutedWithTheTenantCondition()
     {
         if (!_db.IsAvailable) return;
-        var rows = await RunAsync("SELECT (SELECT count(*) FROM orders) AS n FROM orders WHERE id = 1", "acme");
+        var rows = await RunAsync("SELECT (SELECT count(*) FROM orders) AS n FROM orders WHERE id = 1");
         rows.Count.ShouldBe(1);
         Convert.ToInt32(rows[0][0]).ShouldBe(3);   // the subquery sees the three rows of tenant acme only
     }
 
     // ---- REQ-SQL-128: client lists on a real SQL Server (AC-128-1, AC-128-3, AC-128-8) ---------------------------------------------
 
-    private async Task<List<object?[]>> RunListAsync(string sql, string tenant, Dictionary<string, ClientListValue> lists)
+    private async Task<List<object?[]>> RunListAsync(string sql, Dictionary<string, ClientListValue> lists)
     {
         var shapes = ClientListShapes.Create(lists.ToDictionary(l => l.Key, l => l.Value.Count));
-        var compiled = _engine.Compile(sql.AsMemory(), Request(tenant) with { ClientLists = shapes }, CancellationToken.None);
+        var compiled = _engine.Compile(sql.AsMemory(), Request() with { ClientLists = shapes }, CancellationToken.None);
         await using var conn = new SqlConnection(_db.ConnectionString);
         await conn.OpenAsync();
         await using var cmd = conn.CreateCommand();
@@ -775,10 +768,10 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
     {
         if (!_db.IsAvailable) return;
         var ids = new Dictionary<string, ClientListValue> { ["ids"] = Ints(1, 2, 3, 5) };
-        Ids(await RunListAsync("SELECT id FROM orders WHERE id IN (__param_ids)", "acme", ids)).ShouldBe(new List<int> { 1, 2 });
-        Ids(await RunListAsync("SELECT id FROM orders WHERE id NOT IN (__param_ids)", "acme", new() { ["ids"] = Ints(1) })).ShouldBe(new List<int> { 2, 6 });
-        Ids(await RunListAsync("SELECT id FROM orders WHERE id NOT IN (__param_ids)", "acme", new() { ["ids"] = Ints() })).ShouldBe(new List<int> { 1, 2, 6 });
-        Ids(await RunListAsync("SELECT id FROM orders WHERE id IN (__param_ids)", "acme", new() { ["ids"] = Ints() })).ShouldBeEmpty();
+        Ids(await RunListAsync("SELECT id FROM orders WHERE id IN (__param_ids)", ids)).ShouldBe(new List<int> { 1, 2 });
+        Ids(await RunListAsync("SELECT id FROM orders WHERE id NOT IN (__param_ids)", new() { ["ids"] = Ints(1) })).ShouldBe(new List<int> { 2, 6 });
+        Ids(await RunListAsync("SELECT id FROM orders WHERE id NOT IN (__param_ids)", new() { ["ids"] = Ints() })).ShouldBe(new List<int> { 1, 2, 6 });
+        Ids(await RunListAsync("SELECT id FROM orders WHERE id IN (__param_ids)", new() { ["ids"] = Ints() })).ShouldBeEmpty();
     }
 
     [Fact]
@@ -787,12 +780,12 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
         if (!_db.IsAvailable) return;
         // 1,999 values and the tenant bind stay below the 2,100-parameter limit of one RPC.
         var many = new Dictionary<string, ClientListValue> { ["ids"] = Ints(Enumerable.Range(1, 1999).ToArray()) };
-        Ids(await RunListAsync("SELECT id FROM orders WHERE id IN (__param_ids)", "acme", many)).ShouldBe(new List<int> { 1, 2, 6 });
+        Ids(await RunListAsync("SELECT id FROM orders WHERE id IN (__param_ids)", many)).ShouldBe(new List<int> { 1, 2, 6 });
 
         // AC-128-3: a list that fits the maximum but not the budget together with literal and tenant binds is refused, never truncated.
         string literals = string.Join(", ", Enumerable.Range(1000, 150));
         var ex = await Should.ThrowAsync<SqlLimitExceededException>(() =>
-            RunListAsync($"SELECT id FROM orders WHERE id IN (__param_ids) AND amount IN ({literals})", "acme", many));
+            RunListAsync($"SELECT id FROM orders WHERE id IN (__param_ids) AND amount IN ({literals})", many));
         ex.Kind.ShouldBe(SqlLimitKind.BindParameters);
     }
 }

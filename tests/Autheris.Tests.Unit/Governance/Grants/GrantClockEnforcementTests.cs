@@ -23,7 +23,6 @@ public sealed class GrantClockEnforcementTests
         var expired = new Consent
         {
             Id = Guid.NewGuid(),
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             TableIdentifier = table,
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
@@ -47,7 +46,6 @@ public sealed class GrantClockEnforcementTests
         var live = new Consent
         {
             Id = Guid.NewGuid(),
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             TableIdentifier = table,
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,

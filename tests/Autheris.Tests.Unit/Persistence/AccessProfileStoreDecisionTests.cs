@@ -13,7 +13,6 @@ namespace Autheris.Tests.Unit.Persistence;
 [Trait("Category", "Security")]
 public sealed class AccessProfileStoreDecisionTests
 {
-    private static readonly TenantId Tenant = new("tenant-a");
     private static readonly Guid AssignmentId = Guid.Parse("11111111-1111-1111-1111-111111111111");
     private const string Ts = "2026-01-01T00:00:00+00:00";
 
@@ -131,7 +130,7 @@ public sealed class AccessProfileStoreDecisionTests
     {
         var h = new Harness();
 
-        var approved = await h.Store.DecideAssignmentAsync(Tenant, "prof", AssignmentId, true, "adm2", null, ProfileDecisionAudit.Entry(), default);
+        var approved = await h.Store.DecideAssignmentAsync("prof", AssignmentId, true, "adm2", null, ProfileDecisionAudit.Entry(), default);
 
         approved.Status.ShouldBe(AccessProfileAssignmentStatus.Approved);
         approved.ApprovedBy.ShouldBe("adm2");
@@ -150,7 +149,7 @@ public sealed class AccessProfileStoreDecisionTests
         var h = new Harness();
         h.Invalidator.ThrowOnInvalidate = true;
 
-        var ex = await Should.ThrowAsync<AccessProfileInvalidationFailedException>(() => h.Store.DecideAssignmentAsync(Tenant, "prof", AssignmentId, true, "adm2", null, ProfileDecisionAudit.Entry(), default));
+        var ex = await Should.ThrowAsync<AccessProfileInvalidationFailedException>(() => h.Store.DecideAssignmentAsync("prof", AssignmentId, true, "adm2", null, ProfileDecisionAudit.Entry(), default));
 
         ex.Decided.Status.ShouldBe(AccessProfileAssignmentStatus.Approved);
         ex.Decided.ApprovedBy.ShouldBe("adm2");
@@ -162,7 +161,7 @@ public sealed class AccessProfileStoreDecisionTests
     {
         var h = new Harness();
 
-        var rejected = await h.Store.DecideAssignmentAsync(Tenant, "prof", AssignmentId, false, "adm2", "  no need ", ProfileDecisionAudit.Entry(), default);
+        var rejected = await h.Store.DecideAssignmentAsync("prof", AssignmentId, false, "adm2", "  no need ", ProfileDecisionAudit.Entry(), default);
 
         rejected.Status.ShouldBe(AccessProfileAssignmentStatus.Rejected);
         h.Invalidator.WideCalls.ShouldBeEmpty();
@@ -177,7 +176,7 @@ public sealed class AccessProfileStoreDecisionTests
     {
         var h = new Harness { RowsAffected = 0 };
 
-        var ex = await Should.ThrowAsync<AccessProfileAssignmentRejectedException>(() => h.Store.DecideAssignmentAsync(Tenant, "prof", AssignmentId, true, "adm2", null, ProfileDecisionAudit.Entry(), default));
+        var ex = await Should.ThrowAsync<AccessProfileAssignmentRejectedException>(() => h.Store.DecideAssignmentAsync("prof", AssignmentId, true, "adm2", null, ProfileDecisionAudit.Entry(), default));
 
         ex.Code.ShouldBe(AccessProfileAssignmentRules.NotPending);
         h.Invalidator.WideCalls.ShouldBeEmpty();
@@ -188,7 +187,7 @@ public sealed class AccessProfileStoreDecisionTests
     {
         var h = new Harness { Status = "REJECTED" };
 
-        var ex = await Should.ThrowAsync<AccessProfileAssignmentRejectedException>(() => h.Store.DecideAssignmentAsync(Tenant, "prof", AssignmentId, true, "adm2", null, ProfileDecisionAudit.Entry(), default));
+        var ex = await Should.ThrowAsync<AccessProfileAssignmentRejectedException>(() => h.Store.DecideAssignmentAsync("prof", AssignmentId, true, "adm2", null, ProfileDecisionAudit.Entry(), default));
 
         ex.Code.ShouldBe(AccessProfileAssignmentRules.NotPending);
         h.Updates.ShouldBeEmpty();
@@ -199,7 +198,7 @@ public sealed class AccessProfileStoreDecisionTests
     {
         var h = new Harness();
 
-        await Should.ThrowAsync<KeyNotFoundException>(() => h.Store.DecideAssignmentAsync(Tenant, "prof", Guid.NewGuid(), true, "adm2", null, ProfileDecisionAudit.Entry(), default));
+        await Should.ThrowAsync<KeyNotFoundException>(() => h.Store.DecideAssignmentAsync("prof", Guid.NewGuid(), true, "adm2", null, ProfileDecisionAudit.Entry(), default));
         h.Updates.ShouldBeEmpty();
     }
 
@@ -208,7 +207,7 @@ public sealed class AccessProfileStoreDecisionTests
     {
         var h = new Harness { Level = 1 };
 
-        var ex = await Should.ThrowAsync<AccessProfileAssignmentRejectedException>(() => h.Store.DecideAssignmentAsync(Tenant, "prof", AssignmentId, false, "adm2", null, ProfileDecisionAudit.Entry(), default));
+        var ex = await Should.ThrowAsync<AccessProfileAssignmentRejectedException>(() => h.Store.DecideAssignmentAsync("prof", AssignmentId, false, "adm2", null, ProfileDecisionAudit.Entry(), default));
 
         ex.Code.ShouldBe(AccessProfileAssignmentRules.NotPending);
         h.Updates.ShouldBeEmpty();
@@ -219,7 +218,7 @@ public sealed class AccessProfileStoreDecisionTests
     {
         var h = new Harness { PendingRowCount = 3 };
 
-        var page = await h.Store.ListPendingAssignmentsAsync(Tenant, 2, null, default);
+        var page = await h.Store.ListPendingAssignmentsAsync(2, null, default);
 
         page.Items.Count.ShouldBe(2);
         page.HasMore.ShouldBeTrue();
@@ -227,7 +226,7 @@ public sealed class AccessProfileStoreDecisionTests
         h.PendingReads.Single()["@tenantId"].ShouldBe("tenant-a");
 
         var huge = new Harness { PendingRowCount = 1 };
-        await huge.Store.ListPendingAssignmentsAsync(Tenant, 100_000, null, default);
+        await huge.Store.ListPendingAssignmentsAsync(100_000, null, default);
         huge.PendingReads.Single()["@take"].ShouldBe(501);
     }
 
@@ -236,7 +235,7 @@ public sealed class AccessProfileStoreDecisionTests
     {
         var h = new Harness { Level = 1, PendingRowCount = 2 };
 
-        var page = await h.Store.ListPendingAssignmentsAsync(Tenant, 10, null, default);
+        var page = await h.Store.ListPendingAssignmentsAsync(10, null, default);
 
         page.Items.ShouldBeEmpty();
         page.HasMore.ShouldBeFalse();
@@ -247,7 +246,7 @@ public sealed class AccessProfileStoreDecisionTests
     {
         var h = new Harness { AuditFailure = new InvalidOperationException("secret-sql-text") };
 
-        var ex = await Should.ThrowAsync<AuditUnavailableException>(() => h.Store.DecideAssignmentAsync(Tenant, "prof", AssignmentId, true, "adm2", null, ProfileDecisionAudit.Entry(), default));
+        var ex = await Should.ThrowAsync<AuditUnavailableException>(() => h.Store.DecideAssignmentAsync("prof", AssignmentId, true, "adm2", null, ProfileDecisionAudit.Entry(), default));
 
         ex.Message.ShouldNotContain("secret-sql-text");
         h.Commits.ShouldBeEmpty();
@@ -260,7 +259,7 @@ public sealed class AccessProfileStoreDecisionTests
     {
         var h = new Harness { AuditFailure = new InvalidOperationException("down") };
 
-        await Should.ThrowAsync<AuditUnavailableException>(() => h.Store.DecideAssignmentAsync(Tenant, "prof", AssignmentId, false, "adm2", "no", ProfileDecisionAudit.Entry(approve: false), default));
+        await Should.ThrowAsync<AuditUnavailableException>(() => h.Store.DecideAssignmentAsync("prof", AssignmentId, false, "adm2", "no", ProfileDecisionAudit.Entry(approve: false), default));
 
         h.Commits.ShouldBeEmpty();
         h.Rollbacks.Count.ShouldBe(1);
@@ -272,7 +271,7 @@ public sealed class AccessProfileStoreDecisionTests
     {
         var h = new Harness { AuditFailure = new OperationCanceledException() };
 
-        await Should.ThrowAsync<OperationCanceledException>(() => h.Store.DecideAssignmentAsync(Tenant, "prof", AssignmentId, true, "adm2", null, ProfileDecisionAudit.Entry(), default));
+        await Should.ThrowAsync<OperationCanceledException>(() => h.Store.DecideAssignmentAsync("prof", AssignmentId, true, "adm2", null, ProfileDecisionAudit.Entry(), default));
 
         h.Commits.ShouldBeEmpty();
         h.Rollbacks.Count.ShouldBe(1);
@@ -284,7 +283,7 @@ public sealed class AccessProfileStoreDecisionTests
     {
         var h = new Harness(wireAudit: false);
 
-        await Should.ThrowAsync<InvalidOperationException>(() => h.Store.DecideAssignmentAsync(Tenant, "prof", AssignmentId, true, "adm2", null, ProfileDecisionAudit.Entry(), default));
+        await Should.ThrowAsync<InvalidOperationException>(() => h.Store.DecideAssignmentAsync("prof", AssignmentId, true, "adm2", null, ProfileDecisionAudit.Entry(), default));
 
         h.Connections.ShouldBe(0);
         h.Updates.ShouldBeEmpty();
@@ -296,7 +295,7 @@ public sealed class AccessProfileStoreDecisionTests
     {
         var h = new Harness();
 
-        await Should.ThrowAsync<ArgumentNullException>(() => h.Store.DecideAssignmentAsync(Tenant, "prof", AssignmentId, true, "adm2", null, null!, default));
+        await Should.ThrowAsync<ArgumentNullException>(() => h.Store.DecideAssignmentAsync("prof", AssignmentId, true, "adm2", null, null!, default));
         h.Updates.ShouldBeEmpty();
     }
 
@@ -305,7 +304,7 @@ public sealed class AccessProfileStoreDecisionTests
     {
         var h = new Harness { AuditFailure = new InvalidOperationException("down") };
 
-        await Should.ThrowAsync<AuditUnavailableException>(() => h.Store.DecideAssignmentAsync(Tenant, "prof", AssignmentId, true, "adm2", null, ProfileDecisionAudit.Entry(), default));
+        await Should.ThrowAsync<AuditUnavailableException>(() => h.Store.DecideAssignmentAsync("prof", AssignmentId, true, "adm2", null, ProfileDecisionAudit.Entry(), default));
 
         h.Events.ShouldBe(["update", "rollback"]);
     }
@@ -316,7 +315,7 @@ public sealed class AccessProfileStoreDecisionTests
         var h = new Harness();
         var entry = ProfileDecisionAudit.Entry();
 
-        await h.Store.DecideAssignmentAsync(Tenant, "prof", AssignmentId, true, "adm2", null, entry, default);
+        await h.Store.DecideAssignmentAsync("prof", AssignmentId, true, "adm2", null, entry, default);
 
         h.Events.ShouldBe(["update", "audit", "commit"]);
         h.Rollbacks.ShouldBeEmpty();
@@ -331,7 +330,7 @@ public sealed class AccessProfileStoreDecisionTests
     {
         var h = new Harness { RowsAffected = 0 };
 
-        await Should.ThrowAsync<AccessProfileAssignmentRejectedException>(() => h.Store.DecideAssignmentAsync(Tenant, "prof", AssignmentId, true, "adm2", null, ProfileDecisionAudit.Entry(), default));
+        await Should.ThrowAsync<AccessProfileAssignmentRejectedException>(() => h.Store.DecideAssignmentAsync("prof", AssignmentId, true, "adm2", null, ProfileDecisionAudit.Entry(), default));
 
         h.AuditEntries.ShouldBeEmpty();
         h.Commits.ShouldBeEmpty();
@@ -344,8 +343,8 @@ public sealed class AccessProfileStoreDecisionTests
         var h = new Harness { PendingRowCount = 1 };
         var at = new DateTimeOffset(2026, 3, 4, 5, 6, 7, TimeSpan.Zero);
 
-        await h.Store.ListPendingAssignmentsAsync(Tenant, 10, new PendingAssignmentKey(at, AssignmentId), default);
-        await h.Store.ListPendingAssignmentsAsync(Tenant, 10, null, default);
+        await h.Store.ListPendingAssignmentsAsync(10, new PendingAssignmentKey(at, AssignmentId), default);
+        await h.Store.ListPendingAssignmentsAsync(10, null, default);
 
         var keyed = h.PendingReads[0];
         keyed["@afterId"].ShouldBe(AssignmentId);
@@ -362,7 +361,7 @@ public sealed class AccessProfileStoreDecisionTests
     {
         var h = new Harness { CommitHookFailure = new AuditUnavailableException("anchor not persisted") };
 
-        var ex = await Should.ThrowAsync<AccessProfileInvalidationFailedException>(() => h.Store.DecideAssignmentAsync(Tenant, "prof", AssignmentId, approve, "adm2", approve ? null : "no", ProfileDecisionAudit.Entry(approve: approve), default));
+        var ex = await Should.ThrowAsync<AccessProfileInvalidationFailedException>(() => h.Store.DecideAssignmentAsync("prof", AssignmentId, approve, "adm2", approve ? null : "no", ProfileDecisionAudit.Entry(approve: approve), default));
 
         ex.Decided.Status.ShouldBe(approve ? AccessProfileAssignmentStatus.Approved : AccessProfileAssignmentStatus.Rejected);
         ex.InnerException.ShouldBeOfType<AuditUnavailableException>();

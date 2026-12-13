@@ -15,9 +15,8 @@ internal static class ScheduledAllowReader
     internal static async Task<DateTimeOffset?> ReadAsync(
         Func<CancellationToken, ValueTask<DbConnection>> openConnection, Func<DbConnection, string, DbCommand> createCommand,
         Func<DbCommand, string, CancellationToken, Task<DbDataReader>> executeReader,
-        IEnumerable<Sid> subjects, DateTimeOffset atTime, TenantId tenantId, CancellationToken ct)
+        IEnumerable<Sid> subjects, DateTimeOffset atTime, CancellationToken ct)
     {
-        var tenant = TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.Consents));
         var subjectList = (subjects ?? throw new ArgumentNullException(nameof(subjects))).ToList();
         var subjectSet = subjectList.ToHashSet();
         if (subjectSet.Count == 0) return null;

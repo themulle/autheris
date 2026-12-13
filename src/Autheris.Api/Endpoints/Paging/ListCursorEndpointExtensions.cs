@@ -27,10 +27,8 @@ internal static class ListCursorEndpointExtensions
         ArgumentException.ThrowIfNullOrEmpty(routeId);
 
         binding = null!;
-        string? boundTenant;
         try
         {
-            boundTenant = EndpointSecurity.GetSecurityContext(context).ResolvedTenant?.Value;
         }
         catch (UnauthorizedAccessException)
         {
@@ -51,7 +49,7 @@ internal static class ListCursorEndpointExtensions
             return false;
         }
 
-        binding = new ListCursorBinding(boundTenant, caller, routeId, ComputeFilterHash(context));
+        binding = new ListCursorBinding(caller, routeId, ComputeFilterHash(context));
         problem = null;
         return true;
     }

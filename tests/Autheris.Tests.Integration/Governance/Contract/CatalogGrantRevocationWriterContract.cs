@@ -25,11 +25,10 @@ public abstract class CatalogGrantRevocationWriterContract : GovernanceContractB
 
     private ICatalogVisibilityGrantRepository Grants => Store.CatalogVisibilityGrants;
 
-    private async Task<CatalogVisibilityGrant> SeedGrantAsync(TenantId tenant) =>
+    private async Task<CatalogVisibilityGrant> SeedGrantAsync() =>
         await Grants.CreateAsync(new CatalogVisibilityGrant
         {
             Id = Guid.NewGuid(),
-            TenantId = tenant,
             ContainerKind = ContainerKind.Domain,
             ContainerId = Guid.NewGuid(),
             GranteeType = GranteeType.User,
@@ -43,9 +42,8 @@ public abstract class CatalogGrantRevocationWriterContract : GovernanceContractB
 
     private static string NewTarget() => "catalog-revoke:" + Guid.NewGuid().ToString("N");
 
-    private static AuditLogEntry Entry(TenantId tenant, string target, string? traceId = null) => new()
+    private static AuditLogEntry Entry(string target, string? traceId = null) => new()
     {
-        TenantId = tenant,
         OccurredAt = Now,
         EventType = AuditEventTypes.ConsentRevoked,
         ActorSid = Owner,
@@ -55,11 +53,11 @@ public abstract class CatalogGrantRevocationWriterContract : GovernanceContractB
         DetailsJson = "{\"GrantKind\":\"CATALOG\",\"Capacity\":\"ContainerOwner\"}"
     };
 
-    private async Task<int> AuditCountAsync(TenantId tenant, string target) =>
-        (await Store.AuditLogs.QueryAuditLogsAsync(targetTable: target, tenantId: tenant)).Count(e => e.TargetTable == target);
+    private async Task<int> AuditCountAsync(string target) =>
+        (await Store.AuditLogs.QueryAuditLogsAsync(targetTable: target)).Count(e => e.TargetTable == target);
 
-    private async Task<bool> IsRevokedAsync(TenantId tenant, Guid id) =>
-        (await Grants.GetByIdAsync(tenant, id)).ShouldNotBeNull().IsRevoked;
+    private async Task<bool> IsRevokedAsync(Guid id) =>
+        (await Grants.GetByIdAsync(id)).ShouldNotBeNull().IsRevoked;
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
@@ -67,16 +65,16 @@ public abstract class CatalogGrantRevocationWriterContract : GovernanceContractB
     {
         if (!Store.IsAvailable) return;
 
-        var grant = await SeedGrantAsync(Store.TenantA);
+        var grant = await SeedGrantAsync();
         var target = NewTarget();
 
         // A NUL character (PostgreSQL) in an over-long trace id (SQL Server NVARCHAR(128)) makes the audit insert fail inside
         // the revoke transaction on both engines.
-        var broken = Entry(Store.TenantA, target, traceId: "\0" + new string('x', 300));
-        await Should.ThrowAsync<Exception>(() => Writer.RevokeWithAuditAsync(Store.TenantA, grant.Id, Owner, "No longer needed", Now, broken));
+        var broken = Entry(target, traceId: "\0" + new string('x', 300));
+        await Should.ThrowAsync<Exception>(() => Writer.RevokeWithAuditAsync(grant.Id, Owner, "No longer needed", Now, broken));
 
-        (await IsRevokedAsync(Store.TenantA, grant.Id)).ShouldBeFalse();
-        (await AuditCountAsync(Store.TenantA, target)).ShouldBe(0);
+        (await IsRevokedAsync(grant.Id)).ShouldBeFalse();
+        (await AuditCountAsync(target)).ShouldBe(0);
     }
 
     [RequiresContainerRuntimeFact]
@@ -86,14 +84,14 @@ public abstract class CatalogGrantRevocationWriterContract : GovernanceContractB
         if (!Store.IsAvailable) return;
 
         var missingTarget = NewTarget();
-        (await Writer.RevokeWithAuditAsync(Store.TenantA, Guid.NewGuid(), Owner, "No longer needed", Now, Entry(Store.TenantA, missingTarget))).ShouldBeFalse();
-        (await AuditCountAsync(Store.TenantA, missingTarget)).ShouldBe(0);
+        (await Writer.RevokeWithAuditAsync(Guid.NewGuid(), Owner, "No longer needed", Now, Entry(missingTarget))).ShouldBeFalse();
+        (await AuditCountAsync(missingTarget)).ShouldBe(0);
 
-        var grant = await SeedGrantAsync(Store.TenantA);
-        (await Grants.RevokeAsync(Store.TenantA, grant.Id, Owner, "Revoked elsewhere", Now)).ShouldBeTrue();
+        var grant = await SeedGrantAsync();
+        (await Grants.RevokeAsync(grant.Id, Owner, "Revoked elsewhere", Now)).ShouldBeTrue();
         var repeatTarget = NewTarget();
-        (await Writer.RevokeWithAuditAsync(Store.TenantA, grant.Id, Owner, "No longer needed", Now, Entry(Store.TenantA, repeatTarget))).ShouldBeFalse();
-        (await AuditCountAsync(Store.TenantA, repeatTarget)).ShouldBe(0);
+        (await Writer.RevokeWithAuditAsync(grant.Id, Owner, "No longer needed", Now, Entry(repeatTarget))).ShouldBeFalse();
+        (await AuditCountAsync(repeatTarget)).ShouldBe(0);
     }
 
     [RequiresContainerRuntimeFact]
@@ -102,13 +100,13 @@ public abstract class CatalogGrantRevocationWriterContract : GovernanceContractB
     {
         if (!Store.IsAvailable) return;
 
-        var grant = await SeedGrantAsync(Store.TenantA);
+        var grant = await SeedGrantAsync();
         var target = NewTarget();
 
-        (await Writer.RevokeWithAuditAsync(Store.TenantA, grant.Id, Owner, "No longer needed", Now, Entry(Store.TenantA, target))).ShouldBeTrue();
+        (await Writer.RevokeWithAuditAsync(grant.Id, Owner, "No longer needed", Now, Entry(target))).ShouldBeTrue();
 
-        (await IsRevokedAsync(Store.TenantA, grant.Id)).ShouldBeTrue();
-        (await AuditCountAsync(Store.TenantA, target)).ShouldBe(1);
+        (await IsRevokedAsync(grant.Id)).ShouldBeTrue();
+        (await AuditCountAsync(target)).ShouldBe(1);
     }
 
     [RequiresContainerRuntimeFact]
@@ -117,12 +115,12 @@ public abstract class CatalogGrantRevocationWriterContract : GovernanceContractB
     {
         if (!Store.IsAvailable) return;
 
-        var grant = await SeedGrantAsync(Store.TenantA);
+        var grant = await SeedGrantAsync();
         var target = NewTarget();
 
         // The grant is looked up only in the given tenant: another tenant sees no row to revoke.
-        (await Writer.RevokeWithAuditAsync(Store.TenantB, grant.Id, Owner, "Cross-tenant attempt", Now, Entry(Store.TenantB, target))).ShouldBeFalse();
-        (await AuditCountAsync(Store.TenantB, target)).ShouldBe(0);
+        (await Writer.RevokeWithAuditAsync(grant.Id, Owner, "Cross-tenant attempt", Now, Entry(target))).ShouldBeFalse();
+        (await AuditCountAsync(target)).ShouldBe(0);
     }
 
     [RequiresContainerRuntimeFact]
@@ -131,12 +129,12 @@ public abstract class CatalogGrantRevocationWriterContract : GovernanceContractB
     {
         if (!Store.IsAvailable) return;
 
-        var grant = await SeedGrantAsync(Store.TenantA);
+        var grant = await SeedGrantAsync();
 
-        (await Writer.RevokeWithAuditAsync(Store.TenantB, grant.Id, Owner, "Cross-tenant attempt", Now, Entry(Store.TenantB, NewTarget()))).ShouldBeFalse();
+        (await Writer.RevokeWithAuditAsync(grant.Id, Owner, "Cross-tenant attempt", Now, Entry(NewTarget()))).ShouldBeFalse();
         await Should.ThrowAsync<ArgumentException>(() =>
-            Writer.RevokeWithAuditAsync(Store.TenantA, grant.Id, Owner, "Audit of another tenant", Now, Entry(Store.TenantB, NewTarget())));
-        (await IsRevokedAsync(Store.TenantA, grant.Id)).ShouldBeFalse();
+            Writer.RevokeWithAuditAsync(grant.Id, Owner, "Audit of another tenant", Now, Entry(NewTarget())));
+        (await IsRevokedAsync(grant.Id)).ShouldBeFalse();
     }
 
     [RequiresContainerRuntimeFact]
@@ -146,9 +144,9 @@ public abstract class CatalogGrantRevocationWriterContract : GovernanceContractB
         if (!Store.IsAvailable) return;
 
         await Should.ThrowAsync<ArgumentException>(() =>
-            Writer.RevokeWithAuditAsync(default, Guid.NewGuid(), Owner, "No tenant", Now, Entry(default, NewTarget())));
+            Writer.RevokeWithAuditAsync(Guid.NewGuid(), Owner, "No tenant", Now, Entry(NewTarget())));
         await Should.ThrowAsync<ArgumentException>(() =>
-            Writer.RevokeWithAuditAsync(TenantId.Platform, Guid.NewGuid(), Owner, "Reserved tenant", Now, Entry(TenantId.Platform, NewTarget())));
+            Writer.RevokeWithAuditAsync(Guid.NewGuid(), Owner, "Reserved tenant", Now, Entry(NewTarget())));
     }
 
     [RequiresContainerRuntimeFact]
@@ -156,12 +154,12 @@ public abstract class CatalogGrantRevocationWriterContract : GovernanceContractB
     {
         if (!Store.IsAvailable) return;
 
-        var grant = await SeedGrantAsync(Store.TenantA);
+        var grant = await SeedGrantAsync();
         var target = NewTarget();
 
-        (await Writer.RevokeWithAuditAsync(Store.TenantA, grant.Id, Owner, "No longer needed", Now, Entry(Store.TenantA, target))).ShouldBeTrue();
-        (await Writer.RevokeWithAuditAsync(Store.TenantA, grant.Id, Owner, "No longer needed", Now, Entry(Store.TenantA, target))).ShouldBeFalse();
-        (await AuditCountAsync(Store.TenantA, target)).ShouldBe(1);
+        (await Writer.RevokeWithAuditAsync(grant.Id, Owner, "No longer needed", Now, Entry(target))).ShouldBeTrue();
+        (await Writer.RevokeWithAuditAsync(grant.Id, Owner, "No longer needed", Now, Entry(target))).ShouldBeFalse();
+        (await AuditCountAsync(target)).ShouldBe(1);
     }
 
     [RequiresContainerRuntimeFact]
@@ -170,10 +168,10 @@ public abstract class CatalogGrantRevocationWriterContract : GovernanceContractB
         if (!Store.IsAvailable) return;
 
         // A concurrent second revoke is not a conflict error: the row is already revoked, so the call reports false.
-        var grant = await SeedGrantAsync(Store.TenantA);
+        var grant = await SeedGrantAsync();
         var results = await Task.WhenAll(
-            Writer.RevokeWithAuditAsync(Store.TenantA, grant.Id, Owner, "Racing revoke one", Now, Entry(Store.TenantA, NewTarget())),
-            Writer.RevokeWithAuditAsync(Store.TenantA, grant.Id, Owner, "Racing revoke two", Now, Entry(Store.TenantA, NewTarget())));
+            Writer.RevokeWithAuditAsync(grant.Id, Owner, "Racing revoke one", Now, Entry(NewTarget())),
+            Writer.RevokeWithAuditAsync(grant.Id, Owner, "Racing revoke two", Now, Entry(NewTarget())));
         results.Count(r => r).ShouldBe(1);
     }
 
@@ -184,12 +182,12 @@ public abstract class CatalogGrantRevocationWriterContract : GovernanceContractB
 
         // The writer is single-row; revoking several grants leaves exactly one ordered audit entry per applied revoke.
         var target = NewTarget();
-        foreach (var grant in new[] { await SeedGrantAsync(Store.TenantA), await SeedGrantAsync(Store.TenantA) })
+        foreach (var grant in new[] { await SeedGrantAsync(), await SeedGrantAsync() })
         {
-            (await Writer.RevokeWithAuditAsync(Store.TenantA, grant.Id, Owner, "No longer needed", Now, Entry(Store.TenantA, target))).ShouldBeTrue();
+            (await Writer.RevokeWithAuditAsync(grant.Id, Owner, "No longer needed", Now, Entry(target))).ShouldBeTrue();
         }
 
-        (await AuditCountAsync(Store.TenantA, target)).ShouldBe(2);
+        (await AuditCountAsync(target)).ShouldBe(2);
     }
 
     [RequiresContainerRuntimeFact]
@@ -198,10 +196,10 @@ public abstract class CatalogGrantRevocationWriterContract : GovernanceContractB
         if (!Store.IsAvailable) return;
 
         // Not paged: one grant per call. A blank reason is rejected before anything is written.
-        var grant = await SeedGrantAsync(Store.TenantA);
+        var grant = await SeedGrantAsync();
         await Should.ThrowAsync<ArgumentException>(() =>
-            Writer.RevokeWithAuditAsync(Store.TenantA, grant.Id, Owner, " ", Now, Entry(Store.TenantA, NewTarget())));
-        (await IsRevokedAsync(Store.TenantA, grant.Id)).ShouldBeFalse();
+            Writer.RevokeWithAuditAsync(grant.Id, Owner, " ", Now, Entry(NewTarget())));
+        (await IsRevokedAsync(grant.Id)).ShouldBeFalse();
     }
 
     [RequiresContainerRuntimeFact]
@@ -209,10 +207,10 @@ public abstract class CatalogGrantRevocationWriterContract : GovernanceContractB
     {
         if (!Store.IsAvailable) return;
 
-        var grant = await SeedGrantAsync(Store.TenantA);
-        (await Writer.RevokeWithAuditAsync(Store.TenantA, grant.Id, Owner, "No longer needed", Now, Entry(Store.TenantA, NewTarget()))).ShouldBeTrue();
+        var grant = await SeedGrantAsync();
+        (await Writer.RevokeWithAuditAsync(grant.Id, Owner, "No longer needed", Now, Entry(NewTarget()))).ShouldBeTrue();
 
-        (await Grants.ListActiveForSubjectsAsync(Store.TenantA, [Alice], Now)).ShouldNotContain(g => g.Id == grant.Id);
+        (await Grants.ListActiveForSubjectsAsync([Alice], Now)).ShouldNotContain(g => g.Id == grant.Id);
     }
 }
 

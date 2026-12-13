@@ -37,7 +37,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class WebSqlCrossSourceGuardTests
 {
-    private const string Tenant = "tenant_test";
 
     private static ClaimsPrincipal CreateUser() =>
         Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
@@ -82,7 +81,7 @@ public sealed class WebSqlCrossSourceGuardTests
             .Returns(Task.FromResult<TableMetadata?>(tableMeta));
 
         var consents = Substitute.For<IConsentRepository>();
-        consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>(Array.Empty<Consent>()));
 
         var resolution = Substitute.For<IConsentResolutionService>();
@@ -126,7 +125,7 @@ public sealed class WebSqlCrossSourceGuardTests
 
         // Act & Assert: Must fail-closed with WebSqlPolicyException
         var ex = await Should.ThrowAsync<WebSqlPolicyException>(async () =>
-            await service.ExecuteQueryBufferedAsync(request, CreateUser(), new TenantId(Tenant)));
+            await service.ExecuteQueryBufferedAsync(request, CreateUser()));
 
         ex.Message.ShouldContain("data source type");
 
@@ -176,7 +175,7 @@ public sealed class WebSqlCrossSourceGuardTests
             .Returns(x => { x[1] = sqlConnector; return true; });
 
         var accessResolver = Substitute.For<ICrossDomainAccessResolver>();
-        accessResolver.ResolveAccessAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<TableIdentifier>(), Arg.Any<TableMetadata>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        accessResolver.ResolveAccessAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<TableIdentifier>(), Arg.Any<TableMetadata>(), Arg.Any<CancellationToken>())
             .Returns(TableAccessDecision.Allowed(table, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true));
 
         var options = Options.Create(new GatewayOptions

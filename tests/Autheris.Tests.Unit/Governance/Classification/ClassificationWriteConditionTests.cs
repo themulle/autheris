@@ -22,15 +22,14 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class ClassificationWriteConditionTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly DateTimeOffset Now = new(2026, 12, 9, 9, 0, 0, TimeSpan.Zero);
 
-    private static ClassificationAdminCaller GovernanceAdmin() => new(TenantA, "S-1-GOV", IsClusterAdmin: false, IsGovernanceAdmin: true);
-    private static ClassificationAdminCaller Stranger() => new(TenantA, "S-1-STRANGER", IsClusterAdmin: false, IsGovernanceAdmin: false);
+    private static ClassificationAdminCaller GovernanceAdmin() => new("S-1-GOV", IsGovernanceAdmin: true);
+    private static ClassificationAdminCaller Stranger() => new("S-1-STRANGER", IsGovernanceAdmin: false);
 
     private static (ClassificationAdminService Service, TestInMemoryClassificationStore Store) Build()
     {
-        var store = new TestInMemoryClassificationStore(TenantA.Value);
+        var store = new TestInMemoryClassificationStore();
         return (new ClassificationAdminService(store, new InMemoryTableMetadataRepository(), null, new FakeTimeProvider(Now)), store);
     }
 

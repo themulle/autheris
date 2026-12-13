@@ -9,15 +9,15 @@ using Autheris.Domain.Security;
 /// <summary>Capability source of the handler-level catalog tests: the GovernanceAdmin role carries governance capacity.</summary>
 internal sealed class GovernanceByRoleCapabilities : IGovernanceCapabilities
 {
-    public bool IsGovernance(ClaimsPrincipal? principal, TenantId tenant) => principal?.IsInRole("GovernanceAdmin") == true;
+    public bool IsGovernance(ClaimsPrincipal? principal) => principal?.IsInRole("GovernanceAdmin") == true;
 
-    public bool IsItAdmin(ClaimsPrincipal? principal, TenantId tenant) => false;
+    public bool IsItAdmin(ClaimsPrincipal? principal) => false;
 
     public ValueTask<bool> IsOwnerMemberAsync(SecurityPrincipalContext principal, ContainerRef container, CancellationToken ct) => ValueTask.FromResult(false);
 
-    public ValueTask<bool> CanClassifyAsync(SecurityPrincipalContext principal, ContainerRef container, TenantId objectTenant, CancellationToken ct) => ValueTask.FromResult(false);
+    public ValueTask<bool> CanClassifyAsync(SecurityPrincipalContext principal, ContainerRef container, CancellationToken ct) => ValueTask.FromResult(false);
 
-    public bool CanEditPolicy(ClaimsPrincipal? principal, TenantId objectTenant) => IsGovernance(principal, objectTenant);
+    public bool CanEditPolicy(ClaimsPrincipal? principal) => IsGovernance(principal);
 }
 
 /// <summary>Container ownership of the handler-level catalog tests: nobody owns anything, so only administrators manage a dataset.</summary>

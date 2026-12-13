@@ -34,7 +34,7 @@ public partial class GovernanceRepository : ISemanticManifestStore
             WHEN NOT MATCHED THEN INSERT (tenant_id, manifest_version, content_hash, format_version, models_count, metrics_count, manifest_json, imported_by, imported_at)
                 VALUES (@tenant, @version, @hash, @format, @models, @metrics, @json, @by, @at);";
 
-    public async Task<StoredSemanticManifest?> GetAsync(TenantId tenantId, CancellationToken cancellationToken = default)
+    public async Task<StoredSemanticManifest?> GetAsync(CancellationToken cancellationToken = default)
     {
         var sql = _dialect is PostgreSqlGovernanceDialect ? SelectPg : SelectSs;
         await using var conn = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
@@ -49,7 +49,6 @@ public partial class GovernanceRepository : ISemanticManifestStore
         }
 
         return new StoredSemanticManifest(
-            tenantId,
             reader.GetString(0),
             reader.GetString(1).TrimEnd(), // the SQL Server column is CHAR(64) and pads a shorter value with blanks
             reader.GetInt32(2),
@@ -60,7 +59,7 @@ public partial class GovernanceRepository : ISemanticManifestStore
             UtcTimestamp.Read(reader, 7));
     }
 
-    public async Task SaveAsync(TenantId tenantId, StoredSemanticManifest manifest, CancellationToken cancellationToken = default)
+    public async Task SaveAsync(StoredSemanticManifest manifest, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(manifest);
         if (manifest.TenantId != tenantId)

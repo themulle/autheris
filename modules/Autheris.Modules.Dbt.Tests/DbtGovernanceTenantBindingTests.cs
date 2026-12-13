@@ -65,9 +65,7 @@ public class DbtGovernanceTenantBindingTests
         var service = new DbtMetadataIngestionService(proposalRepo, metadataRepo, graphStore, NullLogger<DbtMetadataIngestionService>.Instance, testTargetMap: testTargetMap);
 
         var caller = new DbtGovernanceImportCaller(
-            new VirtualFilterActor(new Sid("S-1-USER-A"), IsSync: false),
-            new TenantId("tenant_a"),
-            IsClusterAdmin: false);
+            new VirtualFilterActor(new Sid("S-1-USER-A"), IsSync: false));
 
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(MultiTenantManifestJson));
         var result = await service.IngestManifestStreamAsync(stream, caller);
@@ -90,9 +88,7 @@ public class DbtGovernanceTenantBindingTests
         var service = new DbtMetadataIngestionService(proposalRepo, metadataRepo, graphStore, NullLogger<DbtMetadataIngestionService>.Instance, testTargetMap: testTargetMap);
 
         var adminCaller = new DbtGovernanceImportCaller(
-            new VirtualFilterActor(new Sid("S-1-ADMIN"), IsSync: false),
-            new TenantId("tenant_a"),
-            IsClusterAdmin: true);
+            new VirtualFilterActor(new Sid("S-1-ADMIN"), IsSync: false));
 
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(MultiTenantManifestJson));
         var result = await service.IngestManifestStreamAsync(stream, adminCaller);

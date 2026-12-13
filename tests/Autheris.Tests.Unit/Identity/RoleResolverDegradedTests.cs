@@ -22,14 +22,14 @@ public sealed class RoleResolverDegradedTests
     private static readonly IdentityRealm Realm = new(
         "customer-b2b",
         IdentityRealmKind.Customer,
-        new TenantBindingSpecification(TenantBindingKind.Fixed, "tenant-42"),
+        new TenantBindingSpecification(TenantBindingKind.Fixed),
         RealmGroupSource.Resolver,
         RealmProvisioningMode.Scim,
         issuers: ["https://customer.auth.com"],
         resolverChain: ["p1", "p2"]);
 
     private static readonly ResolvedIdentity Identity = new(
-        "user-1", "u@c.com", "User", "u@c.com", new TenantId("tenant-42"), "customer-b2b", new List<Claim>());
+        "user-1", "u@c.com", "User", "u@c.com", "customer-b2b", new List<Claim>());
 
     private readonly IRoleResolverCache _cache = Substitute.For<IRoleResolverCache>();
 
@@ -116,7 +116,7 @@ public sealed class RoleResolverDegradedTests
         var entraRealm = new IdentityRealm(
             "entra-workforce",
             IdentityRealmKind.EntraWorkforce,
-            new TenantBindingSpecification(TenantBindingKind.Fixed, "tenant-42"),
+            new TenantBindingSpecification(TenantBindingKind.Fixed),
             RealmGroupSource.Token,
             RealmProvisioningMode.Scim,
             issuers: ["https://login.microsoftonline.com/11111111-1111-1111-1111-111111111111/v2.0"]);
@@ -125,7 +125,6 @@ public sealed class RoleResolverDegradedTests
             "u@c.com",
             "User",
             "u@c.com",
-            new TenantId("tenant-42"),
             "entra-workforce",
             [
                 new Claim("iss", "https://login.microsoftonline.com/11111111-1111-1111-1111-111111111111/v2.0"),
@@ -192,27 +191,23 @@ public sealed class RoleResolverDegradedTests
         var entraRealmA = new IdentityRealm(
             "entra-a",
             IdentityRealmKind.EntraWorkforce,
-            new TenantBindingSpecification(TenantBindingKind.Fixed, "tenant-a"),
+            new TenantBindingSpecification(TenantBindingKind.Fixed),
             RealmGroupSource.Token,
             RealmProvisioningMode.Scim,
             issuers: ["https://login.microsoftonline.com/11111111-1111-1111-1111-111111111111/v2.0"]);
         var entraRealmB = new IdentityRealm(
             "entra-b",
             IdentityRealmKind.EntraWorkforce,
-            new TenantBindingSpecification(TenantBindingKind.Fixed, "tenant-b"),
+            new TenantBindingSpecification(TenantBindingKind.Fixed),
             RealmGroupSource.Token,
             RealmProvisioningMode.Scim,
             issuers: ["https://login.microsoftonline.com/22222222-2222-2222-2222-222222222222/v2.0"]);
-
-        var tenantA = new TenantId("tenant-a");
-        var tenantB = new TenantId("tenant-b");
 
         var identityA = new ResolvedIdentity(
             "user-a",
             "a@c.com",
             "User A",
             "a@c.com",
-            tenantA,
             "entra-a",
             [
                 new Claim("iss", "https://login.microsoftonline.com/11111111-1111-1111-1111-111111111111/v2.0"),
@@ -223,7 +218,6 @@ public sealed class RoleResolverDegradedTests
             "b@c.com",
             "User B",
             "b@c.com",
-            tenantB,
             "entra-b",
             [
                 new Claim("iss", "https://login.microsoftonline.com/22222222-2222-2222-2222-222222222222/v2.0"),

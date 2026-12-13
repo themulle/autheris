@@ -22,8 +22,6 @@ using Xunit;
 /// <summary>#112 A1-3 / A1-4 / A1-5, SEC-112-13/-14/-16/-17, M-4: import order, tenancy and virtual-table schema.</summary>
 public sealed class SemanticManifestImportTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
-    private static readonly TenantId TenantB = new("tenant-b");
 
     private const string ManifestWithFilter = """
     { "version": "v1",
@@ -52,7 +50,7 @@ public sealed class SemanticManifestImportTests
         repository.GetTableMetadataAsync(orders.Identifier, Arg.Any<CancellationToken>()).Returns(orders);
         repository.StubAllTables([orders]);
         var consents = Substitute.For<IConsentRepository>();
-        consents.GetTablesWithConsentsForTenantAsync(Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        consents.GetTablesWithConsentsForTenantAsync(Arg.Any<CancellationToken>())
             .Returns(tenantsHoldConsent ? [orders.Identifier] : []);
         var upserts = new List<TableMetadata>();
         repository.UpsertTableMetadataAsync(Arg.Do<TableMetadata>(upserts.Add), Arg.Any<CancellationToken>())
@@ -76,11 +74,11 @@ public sealed class SemanticManifestImportTests
     {
         var rig = NewRig(TenancyShape.Single);
 
-        await rig.Service.ParseAndIngestAsync(Manifest("status = 'x'"), Autheris.Tests.Common.TestTenants.Default, "admin");
+        await rig.Service.ParseAndIngestAsync(Manifest("status = 'x'"), "admin");
 
-        (await rig.Catalog.GetMetricAsync("revenue", Autheris.Tests.Common.TestTenants.Default)).ShouldNotBeNull();
+        (await rig.Catalog.GetMetricAsync("revenue")).ShouldNotBeNull();
         var table = rig.Upserts.Single();
-        table.Identifier.ShouldBe(new TableIdentifier("semantic", SemanticVirtualTables.TenantSchema(Autheris.Tests.Common.TestTenants.Default), "orders"));
+        table.Identifier.ShouldBe(new TableIdentifier("semantic", SemanticVirtualTables.TenantSchema(), "orders"));
         SemanticVirtualTables.IsVirtualTable(table).ShouldBeTrue();
     }
 
@@ -90,14 +88,14 @@ public sealed class SemanticManifestImportTests
     {
         var rig = NewRig(TenancyShape.Multi);
 
-        await rig.Service.ParseAndIngestAsync(Manifest("status = 'x'"), TenantA);
+        await rig.Service.ParseAndIngestAsync(Manifest("status = 'x'"));
 
         var table = rig.Upserts.Single();
         table.Identifier.Domain.ShouldBe("semantic");
-        table.Identifier.Schema.ShouldBe(SemanticVirtualTables.TenantSchema(TenantA));
+        table.Identifier.Schema.ShouldBe(SemanticVirtualTables.TenantSchema());
         table.Identifier.Schema.ShouldMatch("^t_[0-9a-f]{16}$");
         table.Table.SchemaName.ShouldBe(table.Identifier.Schema);
-        SemanticVirtualTables.TenantSchema(TenantA).ShouldNotBe(SemanticVirtualTables.TenantSchema(TenantB));
+        SemanticVirtualTables.TenantSchema().ShouldNotBe(SemanticVirtualTables.TenantSchema());
     }
 
     [Fact]
@@ -106,13 +104,13 @@ public sealed class SemanticManifestImportTests
     {
         var rig = NewRig(TenancyShape.Multi);
 
-        await rig.Service.ParseAndIngestAsync(Manifest("status = 'x'"), TenantA);
-        await rig.Service.ParseAndIngestAsync(Manifest("status = 'y'"), TenantB);
+        await rig.Service.ParseAndIngestAsync(Manifest("status = 'x'"));
+        await rig.Service.ParseAndIngestAsync(Manifest("status = 'y'"));
 
         rig.Upserts.Count.ShouldBe(2);
         rig.Upserts[0].Identifier.ShouldNotBe(rig.Upserts[1].Identifier);
-        rig.Upserts[0].Identifier.Schema.ShouldBe(SemanticVirtualTables.TenantSchema(TenantA));
-        rig.Upserts[1].Identifier.Schema.ShouldBe(SemanticVirtualTables.TenantSchema(TenantB));
+        rig.Upserts[0].Identifier.Schema.ShouldBe(SemanticVirtualTables.TenantSchema());
+        rig.Upserts[1].Identifier.Schema.ShouldBe(SemanticVirtualTables.TenantSchema());
     }
 
     [Fact]
@@ -122,7 +120,7 @@ public sealed class SemanticManifestImportTests
         var rig = NewRig(TenancyShape.Multi);
 
         await Should.ThrowAsync<GatewayForbiddenException>(() =>
-            rig.Service.ParseAndIngestAsync(Manifest("status = 'x'"), default));
+            rig.Service.ParseAndIngestAsync(Manifest("status = 'x'")));
 
         rig.Upserts.ShouldBeEmpty();
     }
@@ -132,15 +130,15 @@ public sealed class SemanticManifestImportTests
     public async Task ManifestImport_OneInvalidTemplate_NothingPersisted()
     {
         var rig = NewRig(TenancyShape.Multi);
-        await rig.Service.ParseAndIngestAsync(Manifest("status = 'old'"), TenantA);
+        await rig.Service.ParseAndIngestAsync(Manifest("status = 'old'"));
         rig.Upserts.Clear();
 
         await Should.ThrowAsync<SemanticManifestInvalidException>(() =>
-            rig.Service.ParseAndIngestAsync(Manifest("status = 'x'; DROP TABLE orders"), TenantA));
+            rig.Service.ParseAndIngestAsync(Manifest("status = 'x'; DROP TABLE orders")));
 
         rig.Upserts.ShouldBeEmpty();
-        (await rig.Catalog.GetManifestVersionAsync(TenantA)).ShouldBe("v1");
-        (await rig.Catalog.GetMetricAsync("revenue", TenantA))!.Filter.ShouldBe("status = 'old'");
+        (await rig.Catalog.GetManifestVersionAsync()).ShouldBe("v1");
+        (await rig.Catalog.GetMetricAsync("revenue"))!.Filter.ShouldBe("status = 'old'");
     }
 
     [Fact]
@@ -151,13 +149,13 @@ public sealed class SemanticManifestImportTests
         var rig = NewRig(TenancyShape.Multi, tenantsHoldConsent: false);
 
         var ex = await Should.ThrowAsync<SemanticManifestInvalidException>(() =>
-            rig.Service.ParseAndIngestAsync(Manifest("status = 'x'"), TenantA));
+            rig.Service.ParseAndIngestAsync(Manifest("status = 'x'")));
 
         ex.Message.ShouldNotContain("orders");
         ex.Message.ShouldNotContain("analytics");
         string.Join(' ', ex.ErrorCodes).ShouldNotContain("orders");
         rig.Upserts.ShouldBeEmpty();
-        (await rig.Catalog.GetMetricAsync("revenue", TenantA)).ShouldBeNull();
+        (await rig.Catalog.GetMetricAsync("revenue")).ShouldBeNull();
     }
 
     [Fact]
@@ -165,7 +163,7 @@ public sealed class SemanticManifestImportTests
     public async Task ManifestImport_MultiMode_VirtualTableIsNeverTheBaseTable()
     {
         var rig = NewRig(TenancyShape.Multi);
-        await rig.Service.ParseAndIngestAsync(Manifest("status = 'x'"), TenantA);
+        await rig.Service.ParseAndIngestAsync(Manifest("status = 'x'"));
         var virtualTable = rig.Upserts.Single();
         // Only the tenant's own virtual table is in the repository now; a second import must not resolve it as the base table.
         var onlyVirtual = global::Autheris.Tests.Unit.TestSupport.CatalogVisibilityTestFactory.ServeCatalogReads(Substitute.For<ITableMetadataRepository>());
@@ -186,10 +184,10 @@ public sealed class SemanticManifestImportTests
             .Returns(ci => ++calls == 1 ? throw new InvalidOperationException("boom") : Task.FromResult(ci.Arg<TableMetadata>()));
 
         await Should.ThrowAsync<SemanticManifestPartialException>(() =>
-            rig.Service.ParseAndIngestAsync(Manifest("status = 'x'"), TenantA));
+            rig.Service.ParseAndIngestAsync(Manifest("status = 'x'")));
 
-        (await rig.Catalog.GetMetricAsync("revenue", TenantA)).ShouldNotBeNull();
-        await rig.Service.ParseAndIngestAsync(Manifest("status = 'x'"), TenantA);
+        (await rig.Catalog.GetMetricAsync("revenue")).ShouldNotBeNull();
+        await rig.Service.ParseAndIngestAsync(Manifest("status = 'x'"));
         calls.ShouldBe(2);
     }
 
@@ -199,9 +197,9 @@ public sealed class SemanticManifestImportTests
         var catalog = Substitute.For<ISemanticCatalogService>();
         var rig = NewRig(TenancyShape.Single, catalog: catalog);
 
-        await rig.Service.ParseAndIngestAsync(Manifest("status = 'x'"), Autheris.Tests.Common.TestTenants.Default, "alice");
+        await rig.Service.ParseAndIngestAsync(Manifest("status = 'x'"), "alice");
 
-        await catalog.Received(1).ImportAsync(Arg.Any<DbtSemanticManifest>(), Autheris.Tests.Common.TestTenants.Default, "alice", Arg.Any<CancellationToken>());
+        await catalog.Received(1).ImportAsync(Arg.Any<DbtSemanticManifest>(), "alice", Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -214,7 +212,7 @@ public sealed class SemanticManifestImportTests
         var rig = NewRig(TenancyShape.Single);
         var json = Manifest("status = 'x'").Replace("\"name\": \"orders\"", $"\"name\": \"{name.Replace("\"", "\\\"")}\"");
 
-        await Should.ThrowAsync<SemanticManifestInvalidException>(() => rig.Service.ParseAndIngestAsync(json, Autheris.Tests.Common.TestTenants.Default));
+        await Should.ThrowAsync<SemanticManifestInvalidException>(() => rig.Service.ParseAndIngestAsync(json));
 
         rig.Upserts.ShouldBeEmpty();
     }
@@ -226,12 +224,12 @@ public sealed class SemanticManifestImportTests
         var real = SemanticManifestFixtures.Orders();
         var lookalike = real with
         {
-            Identifier = new TableIdentifier("default", SemanticVirtualTables.TenantSchema(TenantA), "orders")
+            Identifier = new TableIdentifier("default", SemanticVirtualTables.TenantSchema(), "orders")
         };
-        var otherDomain = lookalike with { Identifier = new TableIdentifier("analytics", SemanticVirtualTables.TenantSchema(TenantA), "orders") };
+        var otherDomain = lookalike with { Identifier = new TableIdentifier("analytics", SemanticVirtualTables.TenantSchema(), "orders") };
         var semanticDomainNoMarker = real with
         {
-            Identifier = new TableIdentifier("semantic", SemanticVirtualTables.TenantSchema(TenantA), "orders")
+            Identifier = new TableIdentifier("semantic", SemanticVirtualTables.TenantSchema(), "orders")
         };
 
         SemanticVirtualTables.IsVirtualTable(lookalike).ShouldBeFalse();
@@ -241,7 +239,7 @@ public sealed class SemanticManifestImportTests
 
     // ---------------------------------------------------------------- A1-3 principal rules
 
-    private static ClaimsPrincipal Principal(bool withSid, string? tenant, string? role = null)
+    private static ClaimsPrincipal Principal(bool withSid, string? role = null)
     {
         var claims = new List<Claim> { new(ClaimTypes.Name, "user") };
         if (withSid) claims.Add(new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1"));
@@ -256,25 +254,25 @@ public sealed class SemanticManifestImportTests
     [Trait("Category", "Security")]
     public void SemanticStore_NoSid_EmptyInBothModes(TenancyShape mode)
     {
-        new SemanticTenancy(mode.Owner()).ResolveCallerTenant(Principal(withSid: false, tenant: "tenant-a")).ShouldBeNull();
-        new SemanticTenancy(mode.Owner()).ResolveCallerTenant(null).ShouldBeNull();
+        new SemanticTenancy().ResolveCallerTenant(Principal(withSid: false)).ShouldBeNull();
+        new SemanticTenancy().ResolveCallerTenant(null).ShouldBeNull();
     }
 
     [Fact]
     [Trait("Category", "Security")]
     public void SemanticStore_NoSid_Multi_NoAccess() =>
-        new SemanticTenancy(TenancyShape.Multi.Owner()).ResolveCallerTenant(Principal(false, "tenant-a", "GovernanceAdmin")).ShouldBeNull();
+        new SemanticTenancy().ResolveCallerTenant(Principal(false, "GovernanceAdmin")).ShouldBeNull();
 
     [Fact]
     [Trait("Category", "Security")]
     public void SemanticStore_MultiMode_ClaimlessImport_403()
     {
-        new SemanticTenancy(TenancyShape.Multi.Owner()).ResolveCallerTenant(Principal(true, null)).ShouldBeNull();
-        new SemanticTenancy(TenancyShape.Multi.Owner()).ResolveCallerTenant(Principal(true, null, "GovernanceAdmin")).ShouldBeNull();
-        new SemanticTenancy(TenancyShape.Multi.Owner()).ResolveCallerTenant(Principal(true, "tenant-a")).ShouldBe(TenantA);
+        new SemanticTenancy().ResolveCallerTenant(Principal(true)).ShouldBeNull();
+        new SemanticTenancy().ResolveCallerTenant(Principal(true, "GovernanceAdmin")).ShouldBeNull();
+        new SemanticTenancy().ResolveCallerTenant(Principal(true)).ShouldBe(TenantA);
     }
 
     [Fact]
     public void SemanticStore_DefaultTenant_ClaimlessCallerHasStanding() =>
-        new SemanticTenancy(TenancyShape.Single.Owner()).ResolveCallerTenant(Principal(true, null)).ShouldBe(Autheris.Tests.Common.TestTenants.Default);
+        new SemanticTenancy().ResolveCallerTenant(Principal(true)).ShouldBe(Autheris.Tests.Common.TestTenants.Default);
 }

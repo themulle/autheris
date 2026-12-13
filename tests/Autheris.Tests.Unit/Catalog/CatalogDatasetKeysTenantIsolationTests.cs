@@ -28,8 +28,8 @@ public sealed class CatalogDatasetKeysTenantIsolationTests
 
     private readonly ITableMetadataRepository _tables = Substitute.For<ITableMetadataRepository>();
     private readonly InMemoryAuditWriter _audit = new();
-    private readonly DatasetSettingsFakeStore _own = new(Own) { OwnerTenantId = "tenant-a", Columns = ["id"] };
-    private readonly DatasetSettingsFakeStore _foreign = new(Foreign) { OwnerTenantId = "tenant-b", Columns = ["id"] };
+    private readonly DatasetSettingsFakeStore _own = new(Own) { Columns = ["id"] };
+    private readonly DatasetSettingsFakeStore _foreign = new(Foreign) { Columns = ["id"] };
     private readonly DatasetSettingsFakeStore _shared = new(Shared) { Columns = ["id"] };
     private readonly DatasetSettingsHarness.GovernanceStub _caps = new();
 
@@ -47,9 +47,9 @@ public sealed class CatalogDatasetKeysTenantIsolationTests
             });
     }
 
-    private static ClaimsPrincipal Governance() => Wp0.User("S-tgov", "tenant-a", ["GovernanceAdmin"]);
+    private static ClaimsPrincipal Governance() => Wp0.User("S-tgov", ["GovernanceAdmin"]);
 
-    private static ClaimsPrincipal ClusterAdmin() => Wp0.User("S-root", "tenant-a", ["ClusterAdmin"]);
+    private static ClaimsPrincipal ClusterAdmin() => Wp0.User("S-root", ["ClusterAdmin"]);
 
     private async Task<(int Status, string Body)> PatchAsync(string id, string json, ClaimsPrincipal user, string query = "")
     {

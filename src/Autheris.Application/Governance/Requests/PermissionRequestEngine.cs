@@ -136,7 +136,6 @@ public sealed partial class PermissionRequestEngine : IPermissionRequestEngine
     }
 
     private async Task InvalidateCommittedDecisionAsync(
-        Domain.Common.TenantId tenant,
         Domain.Common.TableIdentifier table,
         bool invalidateAccessProfiles,
         CancellationToken ct)
@@ -148,11 +147,11 @@ public sealed partial class PermissionRequestEngine : IPermissionRequestEngine
                 await _policyEpochRepository.IncrementTableEpochAsync(table, ct).ConfigureAwait(false);
             }
 
-            await _writeInvalidator.InvalidateTablesAsync(tenant, [table], ct: ct).ConfigureAwait(false);
+            await _writeInvalidator.InvalidateTablesAsync([table], ct: ct).ConfigureAwait(false);
             return;
         }
 
-        await _writeInvalidator.InvalidateWideAsync(tenant, invalidateAccessProfiles: invalidateAccessProfiles, ct: ct).ConfigureAwait(false);
+        await _writeInvalidator.InvalidateWideAsync(invalidateAccessProfiles: invalidateAccessProfiles, ct: ct).ConfigureAwait(false);
     }
 
     private static PermissionGrantKind MapGrantKind(ConsentRequestKind kind) => kind switch
@@ -205,7 +204,6 @@ public sealed partial class PermissionRequestEngine : IPermissionRequestEngine
 
         return _eventOutbox.AppendAsync(
             new Autheris.Application.ConsentRequests.Events.ConsentEventWrite(
-                request.TenantId.Value,
                 Guid.NewGuid(),
                 eventType,
                 request.Id.ToString("D"),

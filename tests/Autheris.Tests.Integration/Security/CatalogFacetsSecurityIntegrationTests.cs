@@ -49,7 +49,7 @@ public sealed class CatalogFacetsSecurityIntegrationTests : IClassFixture<Catalo
     public async Task Facets_ReadOnlyToken_Allowed()
     {
         await SeedAsync();
-        var client = Client("S-FACET-A", TenantA, "Autheris.Catalog.Read ReadOnlyTest");
+        var client = Client("S-FACET-A", "Autheris.Catalog.Read ReadOnlyTest");
 
         var blockedWrite = await client.PostAsync("/api/v1/consents/bundle", new StringContent("{}"));
         blockedWrite.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
@@ -63,7 +63,7 @@ public sealed class CatalogFacetsSecurityIntegrationTests : IClassFixture<Catalo
     public async Task Facets_ForeignTenantObjectsNeverCounted()
     {
         await SeedAsync();
-        var client = Client("S-FACET-A", TenantA);
+        var client = Client("S-FACET-A");
 
         var response = await client.GetAsync("/api/v1/catalog/objects/facets");
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -80,7 +80,7 @@ public sealed class CatalogFacetsSecurityIntegrationTests : IClassFixture<Catalo
     public async Task Facets_RouteNotShadowedByObjectId()
     {
         await SeedAsync();
-        var client = Client("S-FACET-A", TenantA);
+        var client = Client("S-FACET-A");
 
         var facetsResponse = await client.GetAsync("/api/v1/catalog/objects/facets");
         facetsResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -101,7 +101,7 @@ public sealed class CatalogFacetsSecurityIntegrationTests : IClassFixture<Catalo
     public async Task Facets_ViewOverDiscoveryHiddenBase_DoesNotBucketOrFilterBaseDomain()
     {
         await SeedOriginViewAsync();
-        var client = Client("S-FACET-O", TenantOrigin);
+        var client = Client("S-FACET-O");
 
         var facets = await client.GetAsync("/api/v1/catalog/objects/facets");
         facets.StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -161,7 +161,6 @@ public sealed class CatalogFacetsSecurityIntegrationTests : IClassFixture<Catalo
         using var scope = _fixture.Factory.Services.CreateScope();
         var repo = scope.ServiceProvider.GetRequiredService<IGovernanceRepository>();
         var products = scope.ServiceProvider.GetRequiredService<IDataProductRepository>();
-        var tenant = new TenantId(TenantOrigin);
         var owner = new Sid("S-FACET-OWNER");
         await repo.UpsertTableMetadataAsync(new TableMetadata
         {
@@ -176,7 +175,6 @@ public sealed class CatalogFacetsSecurityIntegrationTests : IClassFixture<Catalo
                 DiscoveryHidden = true
             },
             Identifier = HiddenBase,
-            OwnerTenantId = TenantOrigin,
             Columns = new List<TableColumn> { new() { ColumnName = "id", DataType = "integer" } }
         });
 
@@ -186,7 +184,6 @@ public sealed class CatalogFacetsSecurityIntegrationTests : IClassFixture<Catalo
         var definition = $"SELECT id FROM {HiddenBase}";
         var product = new DataProduct(
             Id: Guid.NewGuid(),
-            Tenant: tenant,
             Schema: "reports",
             Name: "origin_view",
             Kind: DataProductKind.View,
@@ -211,7 +208,6 @@ public sealed class CatalogFacetsSecurityIntegrationTests : IClassFixture<Catalo
         {
             TableId = baseStored!.Table.Id,
             TableIdentifier = HiddenBase,
-            TenantId = tenant,
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("S-FACET-O"),
@@ -230,7 +226,6 @@ public sealed class CatalogFacetsSecurityIntegrationTests : IClassFixture<Catalo
         {
             TableId = stored!.Table.Id,
             TableIdentifier = meta.Identifier,
-            TenantId = tenant,
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("S-FACET-O"),
@@ -268,7 +263,6 @@ public sealed class CatalogFacetsSecurityIntegrationTests : IClassFixture<Catalo
         {
             TableId = metaA!.Table.Id,
             TableIdentifier = OrdersA,
-            TenantId = new TenantId(TenantA),
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("S-FACET-A"),
@@ -280,7 +274,6 @@ public sealed class CatalogFacetsSecurityIntegrationTests : IClassFixture<Catalo
         {
             TableId = metaB!.Table.Id,
             TableIdentifier = InvoicesB,
-            TenantId = new TenantId(TenantB),
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("S-FACET-B"),
@@ -291,7 +284,7 @@ public sealed class CatalogFacetsSecurityIntegrationTests : IClassFixture<Catalo
         _fixture.Seeded = true;
     }
 
-    private HttpClient Client(string sid, string tenant, string? scopes = "Autheris.Catalog.Read")
+    private HttpClient Client(string sid, string? scopes = "Autheris.Catalog.Read")
     {
         var client = _fixture.Factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", sid);

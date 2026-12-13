@@ -14,10 +14,10 @@ public class AuditChainBenchmark
     [Benchmark]
     public string HmacEntryHash() => AuditChainEngine.ComputeEntryHash(
         Key, 12345, "11111111-2222-3333-4444-555555555555", "ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789",
-        At, "DATA_READ", "S-1-5-21-1-2-3-1001", "dbo.orders", "region", "ALLOW", "00-0123456789abcdef-01", Details, "acme");
+        At, "DATA_READ", "S-1-5-21-1-2-3-1001", "dbo.orders", "region", "ALLOW", "00-0123456789abcdef-01", Details);
 
     [Benchmark]
     public string Sha256EntryHash() => AuditChainEngine.ComputeEntryHash(
         null, 12345, "11111111-2222-3333-4444-555555555555", "ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789",
-        At, "DATA_READ", "S-1-5-21-1-2-3-1001", "dbo.orders", "region", "ALLOW", "00-0123456789abcdef-01", Details, "acme");
+        At, "DATA_READ", "S-1-5-21-1-2-3-1001", "dbo.orders", "region", "ALLOW", "00-0123456789abcdef-01", Details);
 }

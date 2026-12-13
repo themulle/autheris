@@ -31,13 +31,12 @@ public sealed partial class McpToolExecutionHandler
         JsonElement root,
         McpSessionContext sessionContext,
         ClaimsPrincipal userPrincipal,
-        TenantId tenantId,
         CancellationToken ct)
     {
         var sql = root.TryGetProperty("sql", out var sqlProp) && sqlProp.ValueKind == JsonValueKind.String ? sqlProp.GetString() : null;
         if (string.IsNullOrWhiteSpace(sql))
         {
-            return CreateMcpError(sessionContext.TenantId, tool.Name, InvalidParamsCode, "Missing required argument 'sql'.");
+            return CreateMcpError(tool.Name, InvalidParamsCode, "Missing required argument 'sql'.");
         }
 
         string? dataSource = null;
@@ -45,7 +44,7 @@ public sealed partial class McpToolExecutionHandler
         {
             if (dataSourceProp.ValueKind != JsonValueKind.String)
             {
-                return CreateMcpError(sessionContext.TenantId, tool.Name, InvalidParamsCode, "'dataSource' must be a string.");
+                return CreateMcpError(tool.Name, InvalidParamsCode, "'dataSource' must be a string.");
             }
 
             dataSource = dataSourceProp.GetString();
@@ -59,7 +58,6 @@ public sealed partial class McpToolExecutionHandler
                 sql,
                 sessionContext,
                 userPrincipal,
-                tenantId,
                 ct).ConfigureAwait(false);
         }
 
@@ -72,7 +70,7 @@ public sealed partial class McpToolExecutionHandler
         {
             if (pageProp.ValueKind != JsonValueKind.Object)
             {
-                return CreateMcpError(sessionContext.TenantId, tool.Name, InvalidParamsCode, "'page' must be an object.");
+                return CreateMcpError(tool.Name, InvalidParamsCode, "'page' must be an object.");
             }
 
             pageGiven = true;
@@ -82,7 +80,7 @@ public sealed partial class McpToolExecutionHandler
                 || parsedSize < 1
                 || parsedSize > maxAllowedRows)
             {
-                return CreateMcpError(sessionContext.TenantId, tool.Name, InvalidParamsCode, "Page size must be between 1 and the WebSQL maximum page size (WebSql:MaxAllowedRows).");
+                return CreateMcpError(tool.Name, InvalidParamsCode, "Page size must be between 1 and the WebSQL maximum page size (WebSql:MaxAllowedRows).");
             }
 
             requestedSize = parsedSize;
@@ -93,7 +91,7 @@ public sealed partial class McpToolExecutionHandler
         {
             if (nextProp.ValueKind != JsonValueKind.String)
             {
-                return CreateMcpError(sessionContext.TenantId, tool.Name, InvalidParamsCode, "'next' must be a string.");
+                return CreateMcpError(tool.Name, InvalidParamsCode, "'next' must be a string.");
             }
 
             next = nextProp.GetString();
@@ -108,7 +106,7 @@ public sealed partial class McpToolExecutionHandler
         {
             if (factsProp.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
             {
-                return CreateMcpError(sessionContext.TenantId, tool.Name, InvalidParamsCode, "'datasetFacts' must be a boolean.");
+                return CreateMcpError(tool.Name, InvalidParamsCode, "'datasetFacts' must be a boolean.");
             }
 
             datasetFacts = factsProp.ValueKind == JsonValueKind.True;
@@ -116,7 +114,7 @@ public sealed partial class McpToolExecutionHandler
 
         if (!McpSqlParameters.TryRead(root, out var parameters))
         {
-            return CreateMcpError(sessionContext.TenantId, tool.Name, InvalidParamsCode, McpSqlParameters.InvalidMessage);
+            return CreateMcpError(tool.Name, InvalidParamsCode, McpSqlParameters.InvalidMessage);
         }
 
         // The optional structured view narrows and sorts the result of the fixed statement; a refused view never reaches the pipeline.
@@ -127,7 +125,6 @@ public sealed partial class McpToolExecutionHandler
             if (Autheris.Application.Sql.View.WebSqlViewScopePolicy.IsViewDisabled(userPrincipal, _gatewayOptions?.GraphQL?.TableRootsOnlyScopes))
             {
                 return CreateMcpError(
-                    sessionContext.TenantId,
                     tool.Name,
                     Autheris.Application.Sql.View.WebSqlViewException.ViewNotAllowedCode,
                     Autheris.Application.Sql.View.WebSqlViewScopePolicy.RefusalMessage);
@@ -144,7 +141,6 @@ public sealed partial class McpToolExecutionHandler
                         _metadataRepo,
                         _accessDecisionPoint,
                         userPrincipal,
-                        tenantId,
                         Autheris.Application.Policy.Pdp.AccessTransport.Mcp,
                         effectiveViewDataSource,
                         parts,
@@ -154,7 +150,6 @@ public sealed partial class McpToolExecutionHandler
                             _metadataRepo,
                             _accessDecisionPoint,
                             userPrincipal,
-                            tenantId,
                             Autheris.Application.Policy.Pdp.AccessTransport.Mcp,
                             effectiveViewDataSource,
                             parts,
@@ -164,7 +159,7 @@ public sealed partial class McpToolExecutionHandler
             }
             catch (Autheris.Application.Sql.View.WebSqlViewException)
             {
-                return CreateMcpError(sessionContext.TenantId, tool.Name, InvalidParamsCode, "Invalid view specification.");
+                return CreateMcpError(tool.Name, InvalidParamsCode, "Invalid view specification.");
             }
         }
 
@@ -183,7 +178,7 @@ public sealed partial class McpToolExecutionHandler
             long? totalCount = null;
             if (viewPlan?.ApplyCount(new GovernedSqlQueryRequest(sql, Parameters: parameters, DataSourceName: dataSource, RowLimit: boundedRowLimit, Transport: SqlTransports.Mcp)) is { } countRequest)
             {
-                var countResult = await _sqlExecutionService.ExecuteQueryBufferedAsync(countRequest, userPrincipal, tenantId, ct).ConfigureAwait(false);
+                var countResult = await _sqlExecutionService.ExecuteQueryBufferedAsync(countRequest, userPrincipal, ct).ConfigureAwait(false);
                 totalCount = countResult.Rows.Count == 1 && countResult.Rows[0].Count == 1
                     ? Convert.ToInt64(countResult.Rows[0].Values.First(), System.Globalization.CultureInfo.InvariantCulture)
                     : throw new InvalidOperationException("The total count statement returned no single value.");
@@ -205,7 +200,7 @@ public sealed partial class McpToolExecutionHandler
             var fallbackTruncated = false;
             try
             {
-                sqlResult = await _sqlExecutionService.ExecuteQueryBufferedAsync(pagedRequest, userPrincipal, tenantId, ct).ConfigureAwait(false);
+                sqlResult = await _sqlExecutionService.ExecuteQueryBufferedAsync(pagedRequest, userPrincipal, ct).ConfigureAwait(false);
             }
             catch (SqlPagingUnsupportedException) when (!paging)
             {
@@ -215,7 +210,6 @@ public sealed partial class McpToolExecutionHandler
                         OnDatasetFacts = onFacts,
                     }),
                     userPrincipal,
-                    tenantId,
                     ct).ConfigureAwait(false);
                 fallbackTruncated = sqlResult.Truncated && cap < maxAllowedRows;
             }
@@ -252,7 +246,7 @@ public sealed partial class McpToolExecutionHandler
             {
                 var tables = await Autheris.Application.Sql.Tree.SqlDatasetFacts.ResolveAsync(
                     _catalogVisibility,
-                    new Autheris.Application.Catalog.Interfaces.CatalogCaller(userPrincipal, tenantId, Autheris.Application.Catalog.Interfaces.CatalogChannel.Mcp),
+                    new Autheris.Application.Catalog.Interfaces.CatalogCaller(userPrincipal, Autheris.Application.Catalog.Interfaces.CatalogChannel.Mcp),
                     accessFacts,
                     BuildDatasetFactsContext(),
                     ct).ConfigureAwait(false);
@@ -267,7 +261,7 @@ public sealed partial class McpToolExecutionHandler
         }
         catch (ArgumentException ex) when (!SqlCompilerErrorMapper.TryMap(ex, out _))
         {
-            return CreateMcpError(sessionContext.TenantId, tool.Name, InvalidParamsCode, McpSqlParameters.InvalidValueMessage);
+            return CreateMcpError(tool.Name, InvalidParamsCode, McpSqlParameters.InvalidValueMessage);
         }
         catch (UnauthorizedAccessException)
         {
@@ -281,7 +275,6 @@ public sealed partial class McpToolExecutionHandler
         string sql,
         McpSessionContext sessionContext,
         ClaimsPrincipal userPrincipal,
-        TenantId tenantId,
         CancellationToken ct)
     {
         var webSqlOptions = _gatewayOptions?.WebSql ?? new WebSqlOptions();
@@ -296,7 +289,7 @@ public sealed partial class McpToolExecutionHandler
         {
             if (pageProp.ValueKind != JsonValueKind.Object)
             {
-                return CreateMcpError(sessionContext.TenantId, tool.Name, InvalidParamsCode, "'page' must be an object.");
+                return CreateMcpError(tool.Name, InvalidParamsCode, "'page' must be an object.");
             }
 
             hasPageOffset = pageProp.TryGetProperty("offset", out var offsetProp)
@@ -310,7 +303,7 @@ public sealed partial class McpToolExecutionHandler
                     || parsedSize < 1
                     || parsedSize > maxAllowedRows)
                 {
-                    return CreateMcpError(sessionContext.TenantId, tool.Name, InvalidParamsCode, "Page size must be between 1 and the WebSQL maximum page size (WebSql:MaxAllowedRows).");
+                    return CreateMcpError(tool.Name, InvalidParamsCode, "Page size must be between 1 and the WebSQL maximum page size (WebSql:MaxAllowedRows).");
                 }
 
                 requestedSize = parsedSize;
@@ -320,7 +313,6 @@ public sealed partial class McpToolExecutionHandler
         if (hasView || hasNext || hasPageOffset)
         {
             return CreateMcpError(
-                sessionContext.TenantId,
                 tool.Name,
                 InvalidParamsCode,
                 "Procedure CALL statements cannot be combined with 'view', 'page.offset' or 'next'.");
@@ -331,7 +323,7 @@ public sealed partial class McpToolExecutionHandler
         {
             if (factsProp.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
             {
-                return CreateMcpError(sessionContext.TenantId, tool.Name, InvalidParamsCode, "'datasetFacts' must be a boolean.");
+                return CreateMcpError(tool.Name, InvalidParamsCode, "'datasetFacts' must be a boolean.");
             }
 
             datasetFacts = factsProp.ValueKind == JsonValueKind.True;
@@ -339,7 +331,7 @@ public sealed partial class McpToolExecutionHandler
 
         if (!McpSqlParameters.TryRead(root, out var parameters))
         {
-            return CreateMcpError(sessionContext.TenantId, tool.Name, InvalidParamsCode, McpSqlParameters.InvalidMessage);
+            return CreateMcpError(tool.Name, InvalidParamsCode, McpSqlParameters.InvalidMessage);
         }
 
         try
@@ -364,7 +356,7 @@ public sealed partial class McpToolExecutionHandler
         Autheris.Domain.Model.RegisteredProcedure? visible = null;
         if (_procedureCatalog is not null)
         {
-            visible = await _procedureCatalog.FindVisibleAsync(parsed.ProcedureName, userPrincipal, tenantId, ct).ConfigureAwait(false);
+            visible = await _procedureCatalog.FindVisibleAsync(parsed.ProcedureName, userPrincipal, ct).ConfigureAwait(false);
         }
 
         if (!Autheris.Application.Procedures.Services.WebSqlProcedureCallParser.TryBindInputs(
@@ -396,7 +388,7 @@ public sealed partial class McpToolExecutionHandler
             Autheris.Application.Procedures.Interfaces.GovernedProcedureResult result;
             using (Autheris.Application.Procedures.Interfaces.ProcedureCallScope.Enter(Autheris.Application.Procedures.Interfaces.ProcedureCallTransport.Mcp))
             {
-                result = await _procedureExecutionService.ExecuteAsync(parsed.ProcedureName, boundInputs, userPrincipal, tenantId, ct).ConfigureAwait(false);
+                result = await _procedureExecutionService.ExecuteAsync(parsed.ProcedureName, boundInputs, userPrincipal, ct).ConfigureAwait(false);
             }
 
             McpResultMasking.Report(result.HasMaskedValues && result.Rows.Count > 0);
@@ -422,7 +414,7 @@ public sealed partial class McpToolExecutionHandler
             {
                 facts = await Autheris.Application.Sql.Tree.SqlDatasetFacts.ResolveAsync(
                     _catalogVisibility,
-                    new Autheris.Application.Catalog.Interfaces.CatalogCaller(userPrincipal, tenantId, Autheris.Application.Catalog.Interfaces.CatalogChannel.Mcp),
+                    new Autheris.Application.Catalog.Interfaces.CatalogCaller(userPrincipal, Autheris.Application.Catalog.Interfaces.CatalogChannel.Mcp),
                     result.DatasetFacts,
                     BuildDatasetFactsContext(),
                     ct).ConfigureAwait(false);
@@ -484,7 +476,6 @@ public sealed partial class McpToolExecutionHandler
 
     private static bool TryReadQueryDatasetRequest(
         JsonElement root,
-        string tenantId,
         string toolName,
         out DatasetQueryRequest? request,
         out string? errorJson)
@@ -494,14 +485,14 @@ public sealed partial class McpToolExecutionHandler
 
         if (!root.TryGetProperty("dataset", out var dsProp) || dsProp.ValueKind != JsonValueKind.String)
         {
-            errorJson = CreateMcpError(tenantId, toolName, InvalidParamsCode, "Missing or invalid required argument 'dataset'.");
+            errorJson = CreateMcpError(toolName, InvalidParamsCode, "Missing or invalid required argument 'dataset'.");
             return false;
         }
 
         var dataset = dsProp.GetString();
         if (string.IsNullOrWhiteSpace(dataset) || !McpDatasetCatalog.TryParseDatasetId(dataset, out var tableId))
         {
-            errorJson = CreateMcpError(tenantId, toolName, InvalidParamsCode, "Missing or invalid required argument 'dataset'.");
+            errorJson = CreateMcpError(toolName, InvalidParamsCode, "Missing or invalid required argument 'dataset'.");
             return false;
         }
 
@@ -510,7 +501,7 @@ public sealed partial class McpToolExecutionHandler
         {
             if (selProp.ValueKind != JsonValueKind.Array)
             {
-                errorJson = CreateMcpError(tenantId, toolName, InvalidParamsCode, "Invalid argument 'select': expected an array of strings.");
+                errorJson = CreateMcpError(toolName, InvalidParamsCode, "Invalid argument 'select': expected an array of strings.");
                 return false;
             }
 
@@ -519,7 +510,7 @@ public sealed partial class McpToolExecutionHandler
             {
                 if (elem.ValueKind != JsonValueKind.String)
                 {
-                    errorJson = CreateMcpError(tenantId, toolName, InvalidParamsCode, "Invalid argument 'select': expected an array of strings.");
+                    errorJson = CreateMcpError(toolName, InvalidParamsCode, "Invalid argument 'select': expected an array of strings.");
                     return false;
                 }
 
@@ -538,7 +529,7 @@ public sealed partial class McpToolExecutionHandler
         {
             if (fProp.ValueKind != JsonValueKind.String)
             {
-                errorJson = CreateMcpError(tenantId, toolName, InvalidParamsCode, "Invalid argument 'filter': expected a string.");
+                errorJson = CreateMcpError(toolName, InvalidParamsCode, "Invalid argument 'filter': expected a string.");
                 return false;
             }
 
@@ -550,7 +541,7 @@ public sealed partial class McpToolExecutionHandler
         {
             if (oProp.ValueKind != JsonValueKind.String)
             {
-                errorJson = CreateMcpError(tenantId, toolName, InvalidParamsCode, "Invalid argument 'orderBy': expected a string.");
+                errorJson = CreateMcpError(toolName, InvalidParamsCode, "Invalid argument 'orderBy': expected a string.");
                 return false;
             }
 
@@ -562,7 +553,7 @@ public sealed partial class McpToolExecutionHandler
         {
             if (lProp.ValueKind != JsonValueKind.Number || !lProp.TryGetInt32(out limit))
             {
-                errorJson = CreateMcpError(tenantId, toolName, InvalidParamsCode, "Invalid argument 'limit': expected an integer.");
+                errorJson = CreateMcpError(toolName, InvalidParamsCode, "Invalid argument 'limit': expected an integer.");
                 return false;
             }
         }
@@ -577,7 +568,7 @@ public sealed partial class McpToolExecutionHandler
         {
             if (offProp.ValueKind != JsonValueKind.Number || !offProp.TryGetInt32(out offset))
             {
-                errorJson = CreateMcpError(tenantId, toolName, InvalidParamsCode, "Invalid argument 'offset': expected an integer.");
+                errorJson = CreateMcpError(toolName, InvalidParamsCode, "Invalid argument 'offset': expected an integer.");
                 return false;
             }
         }

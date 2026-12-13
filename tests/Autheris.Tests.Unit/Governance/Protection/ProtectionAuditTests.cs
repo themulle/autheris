@@ -22,7 +22,6 @@ namespace Autheris.Tests.Unit.Governance.Protection;
 [Trait("Category", "Security")]
 public sealed class ProtectionAuditTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly Sid GovSid = new("S-1-5-21-1001-2002-3003-10");
     private static readonly Sid OwnerGroupSid = new("S-1-5-21-1001-2002-3003-512");
     private static readonly DateTimeOffset T0 = new(2026, 11, 22, 10, 0, 0, TimeSpan.Zero);
@@ -35,7 +34,7 @@ public sealed class ProtectionAuditTests
             new("tenant_id", TenantA.Value),
             new(ClaimTypes.Role, "GovernanceAdmin")
         ], "Bearer"));
-        return SecurityPrincipalContext.FromPrincipal(principal, overrideTenant: TenantA) with
+        return SecurityPrincipalContext.FromPrincipal(principal) with
         {
             GroupResolutionStatus = GroupResolutionStatus.Complete
         };
@@ -51,14 +50,13 @@ public sealed class ProtectionAuditTests
         var tables = new InMemoryTableMetadataRepository(new TableMetadata
         {
             Identifier = tableIdentifier,
-            OwnerTenantId = TenantA.Value,
             Table = new Table { Id = tableId, SourceName = tableIdentifier.Domain, SchemaName = tableIdentifier.Schema, TableName = tableIdentifier.TableName, IsActive = true },
             Columns = [new TableColumn { ColumnName = "id" }, new TableColumn { ColumnName = "ssn" }]
         });
         var consents = Substitute.For<IConsentRepository>();
         var audit = new InMemoryAuditWriter();
 
-        domains.GetContainerForTableAsync(TenantA, tableId, Arg.Any<CancellationToken>())
+        domains.GetContainerForTableAsync(tableId, Arg.Any<CancellationToken>())
             .Returns(new ContainerDefaults(new ContainerRef(ContainerKind.Domain, domainId), OwnerGroupSid, domainDefault, CatalogVisibilityMode.OnRequest, IsValid: true));
 
         var caps = new GovernanceCapabilities(domainRepository: domains);
@@ -74,10 +72,10 @@ public sealed class ProtectionAuditTests
         var tableRef = new TableIdentifier("crm", "public", "orders");
         var (service, domains, _, audits, _) = Build(domainId, tableId, tableRef, domainDefault: ProtectionClass.Confidential);
 
-        domains.GetProtectionAsync(TenantA, tableId, Arg.Any<CancellationToken>())
+        domains.GetProtectionAsync(tableId, Arg.Any<CancellationToken>())
             .Returns((null, new Dictionary<string, ObjectProtection>()));
 
-        var res = await service.SetTableProtectionAsync(TableCallers.Manual(GovCaller()), TenantA, tableRef.ToString(), ProtectionClass.Public, null);
+        var res = await service.SetTableProtectionAsync(TableCallers.Manual(GovCaller()), tableRef.ToString(), ProtectionClass.Public, null);
 
         res.Status.ShouldBe(DomainServiceStatus.Ok);
         res.Value!.LooserThanContainer.ShouldBeTrue();
@@ -96,14 +94,13 @@ public sealed class ProtectionAuditTests
         var tableRef = new TableIdentifier("crm", "public", "employees");
         var (service, domains, consents, audits, tables) = Build(domainId, tableId, tableRef, domainDefault: ProtectionClass.Internal);
 
-        domains.GetProtectionAsync(TenantA, tableId, Arg.Any<CancellationToken>())
+        domains.GetProtectionAsync(tableId, Arg.Any<CancellationToken>())
             .Returns((new ObjectProtection(ProtectionClass.Internal), new Dictionary<string, ObjectProtection>()));
 
         var grant1 = new Consent
         {
             Id = Guid.NewGuid(),
             TableIdentifier = tableRef,
-            TenantId = TenantA,
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("S-1-5-21-50"),
@@ -114,7 +111,6 @@ public sealed class ProtectionAuditTests
         {
             Id = Guid.NewGuid(),
             TableIdentifier = tableRef,
-            TenantId = TenantA,
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.Group,
             GranteeSid = new Sid("S-1-5-21-60"),
@@ -125,7 +121,6 @@ public sealed class ProtectionAuditTests
         {
             Id = Guid.NewGuid(),
             TableIdentifier = tableRef,
-            TenantId = TenantA,
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("S-1-5-21-70"),
@@ -140,7 +135,7 @@ public sealed class ProtectionAuditTests
         // The column write goes through the column classification service; its audit event carries the table roll-up and the mask change.
         var store = new Autheris.Tests.Unit.Governance.Classification.RecordingColumnStore();
         var columns = new Autheris.Application.Governance.Classification.ColumnClassificationService(
-            service, tables, new Autheris.Tests.Unit.Governance.Classification.TestInMemoryClassificationStore(TenantA.Value), store,
+            service, tables, new Autheris.Tests.Unit.Governance.Classification.TestInMemoryClassificationStore(), store,
             new GovernanceCapabilities(domainRepository: domains), new FakeTimeProvider(T0));
         var written = await columns.ApplyAsync(
             Autheris.Application.Governance.Classification.ColumnClassificationCaller.Manual(GovCaller(), Autheris.Application.Policy.Classification.ClassificationAdminScope.Tenant),

@@ -317,7 +317,6 @@ public sealed class AuditGroupCommitSink : IAsyncDisposable, IDisposable
     private static AuditLogEntry ToRedactedEntry(AuditLogEntry entry) => new()
     {
         Id = entry.Id,
-        TenantId = entry.TenantId,
         OccurredAt = entry.OccurredAt,
         EventType = entry.EventType,
         ActorSid = entry.ActorSid,

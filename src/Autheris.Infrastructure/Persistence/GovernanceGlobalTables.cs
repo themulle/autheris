@@ -94,41 +94,8 @@ public static class GovernanceGlobalTables
 /// </summary>
 public static class TenantScope
 {
-    public static TenantId RequireTenant(TenantId tenantId, string tableName)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(tableName);
 
-        if (GovernanceGlobalTables.IsGlobal(tableName))
-        {
-            return tenantId;
-        }
-
-        if (string.IsNullOrWhiteSpace(tenantId.Value))
-        {
-            throw new ArgumentException($"TenantId is required for tenant-scoped table '{tableName}'.", nameof(tenantId));
-        }
-
-        return tenantId;
-    }
-
-    public static TenantId RequireTenant(TenantId? tenantId, string tableName)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(tableName);
-
-        if (GovernanceGlobalTables.IsGlobal(tableName))
-        {
-            return tenantId ?? default;
-        }
-
-        if (tenantId is null || string.IsNullOrWhiteSpace(tenantId.Value.Value))
-        {
-            throw new ArgumentException($"TenantId is required for tenant-scoped table '{tableName}'.", nameof(tenantId));
-        }
-
-        return tenantId.Value;
-    }
-
-    public static string RequireTenantString(string? tenantId, string tableName)
+    public static string RequireTenantString(string tableName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(tableName);
 

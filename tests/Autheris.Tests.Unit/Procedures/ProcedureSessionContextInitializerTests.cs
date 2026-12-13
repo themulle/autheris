@@ -19,7 +19,6 @@ using Xunit;
 
 public sealed class ProcedureSessionContextInitializerTests
 {
-    private static readonly TenantId Tenant = new("tenant-r-sql-6");
     private static readonly Sid UserSid = new("S-1-5-21-999");
 
     [Fact]
@@ -67,7 +66,7 @@ public sealed class ProcedureSessionContextInitializerTests
             RequiredRoles: [],
             TimeoutSeconds: 30);
 
-        var sec = new ProcedureSecurityContext(Tenant.Value, UserSid.Value, Purpose: "audit");
+        var sec = new ProcedureSecurityContext(UserSid.Value, Purpose: "audit");
 
         try
         {
@@ -82,7 +81,6 @@ public sealed class ProcedureSessionContextInitializerTests
             mockConn,
             tx: null,
             DatabaseDialect.SqlServer,
-            Tenant,
             userSid: UserSid,
             purpose: "audit",
             ct: Arg.Any<CancellationToken>());

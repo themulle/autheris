@@ -121,15 +121,15 @@ public sealed class CallerAttributeAdministrationService
             return;
         }
 
-        var audit = SelfWideningGuard.AuditEntry(actor.ToWriter(), new SingleApprovalChange(definition.Tenant, AuditEventTypes.CallerAttributeDefinitionApplied,
+        var audit = SelfWideningGuard.AuditEntry(actor.ToWriter(), new SingleApprovalChange(AuditEventTypes.CallerAttributeDefinitionApplied,
             $"caller_attribute:{definition.Name}", before?.DefinitionHash, definition.ComputeDefinitionHash()));
 
         EnsureApplied(await _repository.SaveDefinitionAsync(definition, actor.SubjectKey, _time.GetUtcNow(), audit, expectedHashes, ct).ConfigureAwait(false));
         _registry.Invalidate();
-        _invalidator?.InvalidateAttribute(definition.Tenant, definition.Name);
+        _invalidator?.InvalidateAttribute(definition.Name);
     }
 
-    public async Task DeleteDefinitionAsync(TenantId tenant, string name, CallerAttributeActor actor, CancellationToken ct = default)
+    public async Task DeleteDefinitionAsync(string name, CallerAttributeActor actor, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(actor);
         EnsureEnabled();
@@ -137,16 +137,16 @@ public sealed class CallerAttributeAdministrationService
             .FirstOrDefault(a => a.Definition.Tenant == tenant && string.Equals(a.Definition.Name, name, StringComparison.Ordinal))
             ?? throw new CallerAttributeAdminException(CallerAttributeChangeResult.NotFound.ToString(), "The caller attribute does not exist.");
         RequireApproverRole(before.Definition.Provider.Kind, actor);
-        var audit = SelfWideningGuard.AuditEntry(actor.ToWriter(), new SingleApprovalChange(tenant, AuditEventTypes.CallerAttributeDefinitionDeleted,
+        var audit = SelfWideningGuard.AuditEntry(actor.ToWriter(), new SingleApprovalChange(AuditEventTypes.CallerAttributeDefinitionDeleted,
             $"caller_attribute:{name}", before.DefinitionHash, null));
 
-        EnsureApplied(await _repository.DeleteDefinitionAsync(tenant, name, audit, ct).ConfigureAwait(false));
+        EnsureApplied(await _repository.DeleteDefinitionAsync(name, audit, ct).ConfigureAwait(false));
         _registry.Invalidate();
-        _invalidator?.InvalidateAttribute(tenant, name);
+        _invalidator?.InvalidateAttribute(name);
     }
 
     /// <summary>Saves the static values of an application-only caller; they are active at once.</summary>
-    public async Task SaveServiceSetAsync(TenantId tenant, string applicationId, string attributeName, IReadOnlyList<string> values, CallerAttributeActor actor, IReadOnlyList<string>? expectedHashes = null, bool dryRun = false, CancellationToken ct = default)
+    public async Task SaveServiceSetAsync(string applicationId, string attributeName, IReadOnlyList<string> values, CallerAttributeActor actor, IReadOnlyList<string>? expectedHashes = null, bool dryRun = false, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(values);
         ArgumentNullException.ThrowIfNull(actor);
@@ -157,7 +157,7 @@ public sealed class CallerAttributeAdministrationService
         }
 
         var snapshot = await _registry.GetAsync(ct).ConfigureAwait(false);
-        if (!snapshot.TryGetDefinition(tenant, attributeName, out var definition))
+        if (!snapshot.TryGetDefinition(attributeName, out var definition))
         {
             throw new CallerAttributeAdminException("UnknownAttribute", "The attribute is not registered and active.");
         }
@@ -186,13 +186,13 @@ public sealed class CallerAttributeAdministrationService
             return;
         }
 
-        var after = new ServiceAttributeSet(Guid.Empty, tenant, app, attributeName, values, FilterApprovalStatus.Active);
-        var audit = SelfWideningGuard.AuditEntry(actor.ToWriter(), new SingleApprovalChange(tenant, AuditEventTypes.CallerAttributeServiceSetChanged,
+        var after = new ServiceAttributeSet(Guid.Empty, app, attributeName, values, FilterApprovalStatus.Active);
+        var audit = SelfWideningGuard.AuditEntry(actor.ToWriter(), new SingleApprovalChange(AuditEventTypes.CallerAttributeServiceSetChanged,
             $"caller_attribute:{attributeName}", before?.Set.ComputeValuesHash(), after.ComputeValuesHash()));
 
-        EnsureApplied(await _repository.SaveServiceSetAsync(tenant, applicationId, attributeName, values, actor.SubjectKey, _time.GetUtcNow(), audit, expectedHashes, ct).ConfigureAwait(false));
+        EnsureApplied(await _repository.SaveServiceSetAsync(applicationId, attributeName, values, actor.SubjectKey, _time.GetUtcNow(), audit, expectedHashes, ct).ConfigureAwait(false));
         _registry.Invalidate();
-        _invalidator?.InvalidateAttribute(tenant, attributeName);
+        _invalidator?.InvalidateAttribute(attributeName);
     }
 
     private static void EnsurePrecondition(IReadOnlyList<string>? expectedHashes, string? currentHash)

@@ -84,8 +84,8 @@ public sealed class GovernancePolicyFactoryTests
     });
 
     private static GovernedPolicyInput Input(
-        IReadOnlyDictionary<TableIdentity, TableAccessDecision> decisions, IEnumerable<TableIdentity>? withoutRls = null, string tenant = "acme") =>
-        new("ds", new TenantId(tenant), decisions, (withoutRls ?? []).ToHashSet(), GovernedSubqueryStrategy.Correlated);
+        IReadOnlyDictionary<TableIdentity, TableAccessDecision> decisions, IEnumerable<TableIdentity>? withoutRls = null) =>
+        new("ds", decisions, (withoutRls ?? []).ToHashSet(), GovernedSubqueryStrategy.Correlated);
 
     private static CompileRequest Request(GovernancePolicy policy, bool dml = false) =>
         CompileRequestFactory.Create(policy, TargetSqlDialect.PostgreSql, new WebSqlOptions(), dml, 100, new HashSet<string>(StringComparer.OrdinalIgnoreCase));

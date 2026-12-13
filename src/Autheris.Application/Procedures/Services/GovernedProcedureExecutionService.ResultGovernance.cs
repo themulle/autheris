@@ -25,8 +25,7 @@ public sealed partial class GovernedProcedureExecutionService
         ProcedureDefinition definition,
         RawProcedureResult raw,
         Dictionary<string, TableDecision> decisions,
-        IReadOnlyDictionary<string, ResultColumnSource>? sources,
-        TenantId tenantId)
+        IReadOnlyDictionary<string, ResultColumnSource>? sources)
     {
         TableDecision? mapped = null;
         string? resultSchema = null;
@@ -139,7 +138,7 @@ public sealed partial class GovernedProcedureExecutionService
 
                 rule ??= new MaskingRule { RuleType = "REDACT" };
                 rule = Autheris.Application.Services.GatewayExecutionService.ScopeRuleForTenant(
-                    rule, tenantId.Value, _options.Value.DataMasking?.HmacKeyId);
+                    rule, _options.Value.DataMasking?.HmacKeyId);
             }
 
             plan.Add((i, col, level, rule));

@@ -30,7 +30,6 @@ using TrinoSqlEngine.Governance;
 /// </summary>
 public sealed record GovernedPolicyInput(
     string DataSourceName,
-    TenantId Tenant,
     IReadOnlyDictionary<TableIdentity, TableAccessDecision> Decisions,
     IReadOnlySet<TableIdentity> TablesWithoutRls,
     GovernedSubqueryStrategy SubqueryStrategy)
@@ -184,7 +183,7 @@ public sealed class GovernancePolicyFactory(
         }
 
         long governanceEpoch = epochProvider is not null
-            ? await epochProvider.GetEpochAsync(input.Tenant, ct).ConfigureAwait(false)
+            ? await epochProvider.GetEpochAsync(ct).ConfigureAwait(false)
             : 0;
         var principalCacheKey = input.PrincipalCacheKey ?? ComputeDecisionCacheKey(input.Decisions);
 

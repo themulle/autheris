@@ -35,7 +35,7 @@ public abstract class ConsumerAggregationContract : GovernanceContractBase
 
     private static string DayOf(int offsetDays) => AsOf.AddDays(offsetDays).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
-    private async Task<long> CallsAsync(TenantId tenant, string day = Day, string application = "powerbi", string query = "Q") =>
+    private async Task<long> CallsAsync(string day = Day, string application = "powerbi", string query = "Q") =>
         Convert.ToInt64(await Store.ExecuteScalarAsync(
             "SELECT COALESCE(SUM(calls), 0) FROM CONSUMER_APP_QUERYNAME_DAILY WHERE tenant_id = @t AND table_id = @id AND day = @d AND application = @a AND query_name = @q",
             ("@t", tenant.Value), ("@id", Table.ToString()), ("@d", DateOnly.ParseExact(day, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)), ("@a", application), ("@q", query)));
@@ -58,16 +58,16 @@ public abstract class ConsumerAggregationContract : GovernanceContractBase
         return days;
     }
 
-    private Task RecordAsync(TenantId tenant, string day, long calls, string query = "Q") =>
-        Repo.RecordQueryNameAsync(Table, tenant, day, "powerbi", query, calls);
+    private Task RecordAsync(string day, long calls, string query = "Q") =>
+        Repo.RecordQueryNameAsync(Table, day, "powerbi", query, calls);
 
-    private static void RecordUsage(UsageAggregator aggregator, TenantId tenant, Sid sid, CallerContext caller, int calls, UsageOutcome outcome = UsageOutcome.Allow)
+    private static void RecordUsage(UsageAggregator aggregator, Sid sid, CallerContext caller, int calls, UsageOutcome outcome = UsageOutcome.Allow)
     {
         var recorder = new UsageRecorder(aggregator);
-        using var scope = UsageRequestScope.Begin(new UsageIdentity(tenant, sid, new HashSet<Sid>()), DataSourceTransportFlags.Rest, caller, aggregator);
+        using var scope = UsageRequestScope.Begin(new UsageIdentity(sid, new HashSet<Sid>()), DataSourceTransportFlags.Rest, caller, aggregator);
         for (var i = 0; i < calls; i++)
         {
-            recorder.Record(new UsageFact(Table, "sales", outcome, 10, true, 0, Array.Empty<GrantRef>(), default), tenant, sid);
+            recorder.Record(new UsageFact(Table, "sales", outcome, 10, true, 0, Array.Empty<GrantRef>(), default), sid);
         }
 
         scope.Complete(5, 64, 200);
@@ -78,13 +78,13 @@ public abstract class ConsumerAggregationContract : GovernanceContractBase
     public override async Task Reads_never_return_other_tenant_rows()
     {
         if (!Store.IsAvailable) return;
-        await RecordAsync(Store.TenantA, Day, 3);
-        await RecordAsync(Store.TenantB, Day, 5, "OtherQuery");
+        await RecordAsync(Day, 3);
+        await RecordAsync(Day, 5, "OtherQuery");
 
-        (await CallsAsync(Store.TenantA)).ShouldBe(3);
-        (await CallsAsync(Store.TenantA, query: "OtherQuery")).ShouldBe(0);
-        (await CallsAsync(Store.TenantB)).ShouldBe(0);
-        (await CallsAsync(Store.TenantB, query: "OtherQuery")).ShouldBe(5);
+        (await CallsAsync()).ShouldBe(3);
+        (await CallsAsync(query: "OtherQuery")).ShouldBe(0);
+        (await CallsAsync()).ShouldBe(0);
+        (await CallsAsync(query: "OtherQuery")).ShouldBe(5);
     }
 
     [RequiresContainerRuntimeFact]
@@ -92,13 +92,13 @@ public abstract class ConsumerAggregationContract : GovernanceContractBase
     public override async Task Writes_cannot_modify_other_tenant_rows()
     {
         if (!Store.IsAvailable) return;
-        await RecordAsync(Store.TenantA, Day, 3);
-        await RecordAsync(Store.TenantB, Day, 5);
+        await RecordAsync(Day, 3);
+        await RecordAsync(Day, 5);
 
-        await RecordAsync(Store.TenantA, Day, 4);
+        await RecordAsync(Day, 4);
 
-        (await CallsAsync(Store.TenantA)).ShouldBe(7);
-        (await CallsAsync(Store.TenantB)).ShouldBe(5);
+        (await CallsAsync()).ShouldBe(7);
+        (await CallsAsync()).ShouldBe(5);
         (await RowsAsync()).ShouldBe(2);
     }
 
@@ -109,7 +109,7 @@ public abstract class ConsumerAggregationContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
 
         Should.Throw<ArgumentException>(() => { _ = new TenantId("invalid tenant!"); });
-        await Should.ThrowAsync<Exception>(() => RecordAsync(default, Day, 1));
+        await Should.ThrowAsync<Exception>(() => RecordAsync(Day, 1));
 
         (await RowsAsync()).ShouldBe(0);
     }
@@ -119,11 +119,11 @@ public abstract class ConsumerAggregationContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
 
-        await RecordAsync(Store.TenantA, Day, 1);
-        await RecordAsync(Store.TenantA, Day, 2);
-        await RecordAsync(Store.TenantA, Day, 3);
+        await RecordAsync(Day, 1);
+        await RecordAsync(Day, 2);
+        await RecordAsync(Day, 3);
 
-        (await CallsAsync(Store.TenantA)).ShouldBe(6);
+        (await CallsAsync()).ShouldBe(6);
         (await RowsAsync()).ShouldBe(1);
     }
 
@@ -133,25 +133,25 @@ public abstract class ConsumerAggregationContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
 
         // A repeated key accumulates and never raises a unique violation; every part of the key separates rows.
-        await RecordAsync(Store.TenantA, Day, 1);
-        await RecordAsync(Store.TenantA, Day, 1);
-        await RecordAsync(Store.TenantA, DayOf(-1), 1);
-        await RecordAsync(Store.TenantA, Day, 1, "Other");
-        await Repo.RecordQueryNameAsync(Table, Store.TenantA, Day, "excel", "Q", 1);
-        await Repo.RecordQueryNameAsync(new TableIdentifier("sales", "dbo", "invoices"), Store.TenantA, Day, "powerbi", "Q", 1);
+        await RecordAsync(Day, 1);
+        await RecordAsync(Day, 1);
+        await RecordAsync(DayOf(-1), 1);
+        await RecordAsync(Day, 1, "Other");
+        await Repo.RecordQueryNameAsync(Table, Day, "excel", "Q", 1);
+        await Repo.RecordQueryNameAsync(new TableIdentifier("sales", "dbo", "invoices"), Day, "powerbi", "Q", 1);
 
         (await RowsAsync()).ShouldBe(5);
-        (await CallsAsync(Store.TenantA)).ShouldBe(2);
+        (await CallsAsync()).ShouldBe(2);
     }
 
     [RequiresContainerRuntimeFact]
     public override async Task Paging_is_stable_and_ordered()
     {
         if (!Store.IsAvailable) return;
-        await RecordAsync(Store.TenantA, DayOf(-60), 1);
-        await RecordAsync(Store.TenantA, DayOf(-40), 1);
-        await RecordAsync(Store.TenantB, DayOf(-1), 1);
-        await RecordAsync(Store.TenantA, DayOf(0), 1);
+        await RecordAsync(DayOf(-60), 1);
+        await RecordAsync(DayOf(-40), 1);
+        await RecordAsync(DayOf(-1), 1);
+        await RecordAsync(DayOf(0), 1);
 
         // The purge works on the whole table in one pass and is stable: the second pass finds nothing, the survivors keep their day order.
         (await Repo.PurgeExpiredConsumerMetricsAsync(30, AsOf)).ShouldBe(2);
@@ -165,11 +165,11 @@ public abstract class ConsumerAggregationContract : GovernanceContractBase
     public override async Task Page_size_above_cap_is_clamped_or_rejected()
     {
         if (!Store.IsAvailable) return;
-        await RecordAsync(Store.TenantA, DayOf(-401), 1);
-        await RecordAsync(Store.TenantA, DayOf(-400), 1);
-        await RecordAsync(Store.TenantA, DayOf(-2), 1);
-        await RecordAsync(Store.TenantA, DayOf(-1), 1);
-        await RecordAsync(Store.TenantA, DayOf(0), 1);
+        await RecordAsync(DayOf(-401), 1);
+        await RecordAsync(DayOf(-400), 1);
+        await RecordAsync(DayOf(-2), 1);
+        await RecordAsync(DayOf(-1), 1);
+        await RecordAsync(DayOf(0), 1);
 
         // The retention window is clamped to 1..400 days: an absurd retention keeps at most 400 days, a non-positive one keeps at most one day.
         (await Repo.PurgeExpiredConsumerMetricsAsync(100000, AsOf)).ShouldBe(1);
@@ -185,16 +185,16 @@ public abstract class ConsumerAggregationContract : GovernanceContractBase
     public override async Task Soft_deleted_rows_are_invisible_to_reads()
     {
         if (!Store.IsAvailable) return;
-        await RecordAsync(Store.TenantA, DayOf(-100), 4);
-        await RecordAsync(Store.TenantA, DayOf(0), 2);
+        await RecordAsync(DayOf(-100), 4);
+        await RecordAsync(DayOf(0), 2);
 
         (await Repo.PurgeExpiredConsumerMetricsAsync(30, AsOf)).ShouldBe(1);
 
         // A purged day is gone for reads (no tombstone) and a new count for it starts from zero.
-        (await CallsAsync(Store.TenantA, DayOf(-100))).ShouldBe(0);
-        (await CallsAsync(Store.TenantA, DayOf(0))).ShouldBe(2);
-        await RecordAsync(Store.TenantA, DayOf(-100), 1);
-        (await CallsAsync(Store.TenantA, DayOf(-100))).ShouldBe(1);
+        (await CallsAsync(DayOf(-100))).ShouldBe(0);
+        (await CallsAsync(DayOf(0))).ShouldBe(2);
+        await RecordAsync(DayOf(-100), 1);
+        (await CallsAsync(DayOf(-100))).ShouldBe(1);
     }
 
     [RequiresContainerRuntimeFact]
@@ -205,10 +205,10 @@ public abstract class ConsumerAggregationContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
         var day = DateTimeOffset.UtcNow.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
-        await Task.WhenAll(Enumerable.Range(0, 24).Select(_ => RecordAsync(Store.TenantA, day, 1)));
+        await Task.WhenAll(Enumerable.Range(0, 24).Select(_ => RecordAsync(day, 1)));
 
         (await RowsAsync()).ShouldBe(1);
-        (await CallsAsync(Store.TenantA, day)).ShouldBe(24);
+        (await CallsAsync(day)).ShouldBe(24);
     }
 
     [RequiresContainerRuntimeFact]
@@ -223,8 +223,8 @@ public abstract class ConsumerAggregationContract : GovernanceContractBase
             "INSERT INTO MOCK_FORENSIC_LOG (seq, entry_hash, target_table, occurred_at) VALUES (1, 'hash-genesis-1234', 'sales.dbo.orders', '2025-01-01T00:00:00Z')");
         await Store.ExecuteNonQueryAsync(
             "INSERT INTO MOCK_FORENSIC_LOG (seq, entry_hash, target_table, occurred_at) VALUES (2, 'hash-second-5678', 'sales.dbo.orders', '2025-01-02T00:00:00Z')");
-        await RecordAsync(Store.TenantA, "2024-01-01", 10, "Q_old");
-        await RecordAsync(Store.TenantA, DayOf(0), 5, "Q_new");
+        await RecordAsync("2024-01-01", 10, "Q_old");
+        await RecordAsync(DayOf(0), 5, "Q_new");
 
         (await Repo.PurgeExpiredConsumerMetricsAsync(400, AsOf)).ShouldBe(1);
 
@@ -246,7 +246,7 @@ public abstract class ConsumerAggregationContract : GovernanceContractBase
         var sid = new Sid(rawSid);
         var expectedKey = UsageAttribution.ComputeUserKey(sid, pseudonymizeUsers: true, hmacKey);
 
-        RecordUsage(aggregator, Store.TenantA, sid, new CallerContext("powerbi"), 1);
+        RecordUsage(aggregator, sid, new CallerContext("powerbi"), 1);
         await Store.Usage.AccumulateAsync(aggregator.Swap());
 
         var stored = (string?)await Store.ExecuteScalarAsync(
@@ -263,15 +263,15 @@ public abstract class ConsumerAggregationContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
         var aggregator = new UsageAggregator();
         var caller = new CallerContext("powerbi", ClientId: "c");
-        RecordUsage(aggregator, Store.TenantA, new Sid("S-1-5-21-A"), caller, 7);
-        RecordUsage(aggregator, Store.TenantB, new Sid("S-1-5-21-B"), caller, 1);
+        RecordUsage(aggregator, new Sid("S-1-5-21-A"), caller, 7);
+        RecordUsage(aggregator, new Sid("S-1-5-21-B"), caller, 1);
 
         await Store.Usage.AccumulateAsync(aggregator.Swap());
 
         var from = DateTimeOffset.UtcNow.AddDays(-1);
         var to = DateTimeOffset.UtcNow.AddDays(1);
-        var a = await Store.Usage.QueryConsumerAppDailyAsync(Table, Store.TenantA, from, to);
-        var b = await Store.Usage.QueryConsumerAppDailyAsync(Table, Store.TenantB, from, to);
+        var a = await Store.Usage.QueryConsumerAppDailyAsync(Table, from, to);
+        var b = await Store.Usage.QueryConsumerAppDailyAsync(Table, from, to);
 
         a.ShouldHaveSingleItem().Calls.ShouldBe(7);
         b.ShouldHaveSingleItem().Calls.ShouldBe(1);
@@ -287,23 +287,23 @@ public abstract class ConsumerAggregationContract : GovernanceContractBase
         var caller = new CallerContext("powerbi", "1.0", ClientId: "c1");
         var sid = new Sid("S-1-5-21-a");
 
-        using (var scope = UsageRequestScope.Begin(new UsageIdentity(Store.TenantA, sid, new HashSet<Sid>()), DataSourceTransportFlags.Rest, caller, aggregator))
+        using (var scope = UsageRequestScope.Begin(new UsageIdentity(sid, new HashSet<Sid>()), DataSourceTransportFlags.Rest, caller, aggregator))
         {
-            recorder.Record(new UsageFact(Table, "sales", UsageOutcome.Allow, 20, true, 0, Array.Empty<GrantRef>(), default), Store.TenantA, sid);
-            recorder.Record(new UsageFact(Table, "sales", UsageOutcome.Allow, 30, true, 0, Array.Empty<GrantRef>(), default), Store.TenantA, sid);
-            recorder.Record(new UsageFact(Table, "sales", UsageOutcome.DenyAccess, 0, false, 0, Array.Empty<GrantRef>(), default), Store.TenantA, sid);
-            recorder.Record(new UsageFact(Table, "sales", UsageOutcome.Allow, 0, false, 0, Array.Empty<GrantRef>(), default), Store.TenantA, sid);
-            recorder.Record(new UsageFact(Table, "sales", UsageOutcome.Allow, 0, false, 0, Array.Empty<GrantRef>(), default), Store.TenantA, sid);
+            recorder.Record(new UsageFact(Table, "sales", UsageOutcome.Allow, 20, true, 0, Array.Empty<GrantRef>(), default), sid);
+            recorder.Record(new UsageFact(Table, "sales", UsageOutcome.Allow, 30, true, 0, Array.Empty<GrantRef>(), default), sid);
+            recorder.Record(new UsageFact(Table, "sales", UsageOutcome.DenyAccess, 0, false, 0, Array.Empty<GrantRef>(), default), sid);
+            recorder.Record(new UsageFact(Table, "sales", UsageOutcome.Allow, 0, false, 0, Array.Empty<GrantRef>(), default), sid);
+            recorder.Record(new UsageFact(Table, "sales", UsageOutcome.Allow, 0, false, 0, Array.Empty<GrantRef>(), default), sid);
             scope.Complete(10, 100, 200);
         }
 
         await Store.Usage.AccumulateAsync(aggregator.Swap());
-        await Repo.RecordQueryNameAsync(Table, Store.TenantA, day, "powerbi", "GetOrders", 5);
+        await Repo.RecordQueryNameAsync(Table, day, "powerbi", "GetOrders", 5);
 
         var from = DateTimeOffset.UtcNow.AddDays(-1);
         var to = DateTimeOffset.UtcNow.AddDays(1);
-        var rows = await Store.Usage.QueryConsumerAppDailyAsync(Table, Store.TenantA, from, to);
-        var actors = await Store.Usage.QueryDistinctActorCountsAsync(Table, Store.TenantA, from, to);
+        var rows = await Store.Usage.QueryConsumerAppDailyAsync(Table, from, to);
+        var actors = await Store.Usage.QueryDistinctActorCountsAsync(Table, from, to);
 
         var row = rows.ShouldHaveSingleItem();
         row.Calls.ShouldBe(5);
@@ -320,7 +320,7 @@ public abstract class ConsumerAggregationContract : GovernanceContractBase
         await Store.ExecuteNonQueryAsync("DROP TABLE CONSUMER_APP_QUERYNAME_DAILY");
 
         // The runtime path never runs DDL: a missing table is an engine error, and the table is still missing afterwards.
-        await Should.ThrowAsync<DbException>(() => RecordAsync(Store.TenantA, Day, 1));
+        await Should.ThrowAsync<DbException>(() => RecordAsync(Day, 1));
         await Should.ThrowAsync<DbException>(() => Repo.PurgeExpiredConsumerMetricsAsync(30, AsOf));
         await Should.ThrowAsync<DbException>(() => RowsAsync());
     }

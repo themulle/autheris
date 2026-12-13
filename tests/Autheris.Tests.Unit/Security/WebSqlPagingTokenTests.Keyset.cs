@@ -25,7 +25,6 @@ public sealed partial class WebSqlPagingTokenTests
     private static string KeysetToken(
         WebSqlPageTokenCodec codec,
         ClaimsPrincipal? user = null,
-        string tenant = "tenant-1",
         string dataSource = "crm",
         string transport = "WebSql",
         string sql = KeysetSql,
@@ -38,7 +37,6 @@ public sealed partial class WebSqlPagingTokenTests
             sql,
             null,
             user ?? CreateUser(),
-            new TenantId(tenant),
             dataSource,
             transport,
             offset,
@@ -52,15 +50,14 @@ public sealed partial class WebSqlPagingTokenTests
         WebSqlPageTokenCodec codec,
         string token,
         ClaimsPrincipal? user = null,
-        string tenant = "tenant-1",
         string dataSource = "crm",
         string transport = "WebSql",
         string sql = KeysetSql,
         IReadOnlyDictionary<string, object?>? parameters = null) =>
-        codec.DecodeToken(token, sql, parameters, user ?? CreateUser(), new TenantId(tenant), dataSource, transport, MaxOffset);
+        codec.DecodeToken(token, sql, parameters, user ?? CreateUser(), dataSource, transport, MaxOffset);
 
     private static string Forge(WebSqlPageTokenCodec codec, WebSqlPageTokenPayload payload) =>
-        codec.Seal(payload, KeysetSql, null, "user-1", "tenant-1", "crm", "WebSql");
+        codec.Seal(payload, KeysetSql, null, "user-1", "crm", "WebSql");
 
     private static long FutureExp => DateTimeOffset.UtcNow.AddMinutes(10).ToUnixTimeSeconds();
 
@@ -87,7 +84,7 @@ public sealed partial class WebSqlPagingTokenTests
     public void V1Token_BytesUnchanged_NoKeysetFields()
     {
         var (codec, _, _) = CreateCodec();
-        string token = codec.EncodeToken(KeysetSql, null, CreateUser(), new TenantId("tenant-1"), "crm", "WebSql", 100, 100, 2, TimeSpan.FromMinutes(15));
+        string token = codec.EncodeToken(KeysetSql, null, CreateUser(), "crm", "WebSql", 100, 100, 2, TimeSpan.FromMinutes(15));
         string json = Encoding.UTF8.GetString(System.Buffers.Text.Base64Url.DecodeFromChars(token.Split('.')[0]));
         json.ShouldNotContain("\"h\"");
         json.ShouldNotContain("\"k\"");
@@ -152,7 +149,7 @@ public sealed partial class WebSqlPagingTokenTests
     {
         var (codec, _, _) = CreateCodec();
         string token = KeysetToken(codec);
-        Should.Throw<SqlPagingTokenInvalidException>(() => DecodeKeyset(codec, token, tenant: "tenant-2"));
+        Should.Throw<SqlPagingTokenInvalidException>(() => DecodeKeyset(codec, token));
     }
 
     [Fact]
@@ -237,7 +234,7 @@ public sealed partial class WebSqlPagingTokenTests
     public void V1Token_BeyondMaxOffset_StillRejected()
     {
         var (codec, _, _) = CreateCodec();
-        string token = codec.EncodeToken(KeysetSql, null, CreateUser(), new TenantId("tenant-1"), "crm", "WebSql", 20_000, 100, 201, TimeSpan.FromMinutes(15));
+        string token = codec.EncodeToken(KeysetSql, null, CreateUser(), "crm", "WebSql", 20_000, 100, 201, TimeSpan.FromMinutes(15));
         Should.Throw<SqlPagingTokenInvalidException>(() => DecodeKeyset(codec, token));
     }
 
@@ -256,7 +253,7 @@ public sealed partial class WebSqlPagingTokenTests
     public void V1Token_WhereKeysetRequired_Rejected()
     {
         var (codec, _, _) = CreateCodec();
-        string beyond = codec.EncodeToken(KeysetSql, null, CreateUser(), new TenantId("tenant-1"), "crm", "WebSql", 10_100, 100, 102, TimeSpan.FromMinutes(15));
+        string beyond = codec.EncodeToken(KeysetSql, null, CreateUser(), "crm", "WebSql", 10_100, 100, 102, TimeSpan.FromMinutes(15));
         Should.Throw<SqlPagingTokenInvalidException>(() => DecodeKeyset(codec, beyond));
     }
 
@@ -310,8 +307,8 @@ public sealed partial class WebSqlPagingTokenTests
     public void KeysetToken_NullKeyValue_NotIssued()
     {
         var (codec, _, _) = CreateCodec();
-        codec.EncodeKeysetToken(KeysetSql, null, CreateUser(), new TenantId("tenant-1"), "crm", "WebSql", 20_000, 100, 201, ShapeHash, [null], TimeSpan.FromMinutes(1)).ShouldBeNull();
-        codec.EncodeKeysetToken(KeysetSql, null, CreateUser(), new TenantId("tenant-1"), "crm", "WebSql", 20_000, 100, 201, ShapeHash, [1L, null], TimeSpan.FromMinutes(1)).ShouldBeNull();
+        codec.EncodeKeysetToken(KeysetSql, null, CreateUser(), "crm", "WebSql", 20_000, 100, 201, ShapeHash, [null], TimeSpan.FromMinutes(1)).ShouldBeNull();
+        codec.EncodeKeysetToken(KeysetSql, null, CreateUser(), "crm", "WebSql", 20_000, 100, 201, ShapeHash, [1L, null], TimeSpan.FromMinutes(1)).ShouldBeNull();
     }
 
     [Fact]
@@ -319,8 +316,8 @@ public sealed partial class WebSqlPagingTokenTests
     public void KeysetToken_UnsupportedType_NotIssued()
     {
         var (codec, _, _) = CreateCodec();
-        codec.EncodeKeysetToken(KeysetSql, null, CreateUser(), new TenantId("tenant-1"), "crm", "WebSql", 20_000, 100, 201, ShapeHash, [1.5d], TimeSpan.FromMinutes(1)).ShouldBeNull();
-        codec.EncodeKeysetToken(KeysetSql, null, CreateUser(), new TenantId("tenant-1"), "crm", "WebSql", 20_000, 100, 201, ShapeHash, [new byte[] { 1 }], TimeSpan.FromMinutes(1)).ShouldBeNull();
+        codec.EncodeKeysetToken(KeysetSql, null, CreateUser(), "crm", "WebSql", 20_000, 100, 201, ShapeHash, [1.5d], TimeSpan.FromMinutes(1)).ShouldBeNull();
+        codec.EncodeKeysetToken(KeysetSql, null, CreateUser(), "crm", "WebSql", 20_000, 100, 201, ShapeHash, [new byte[] { 1 }], TimeSpan.FromMinutes(1)).ShouldBeNull();
     }
 
     [Fact]
@@ -330,7 +327,7 @@ public sealed partial class WebSqlPagingTokenTests
         var (codec, _, _) = CreateCodec();
         // 8 entries of 200 chars exceed 1024 once Base64-encoded.
         object?[] keys = Enumerable.Range(0, 8).Select(_ => (object?)new string('x', 200)).ToArray();
-        codec.EncodeKeysetToken(KeysetSql, null, CreateUser(), new TenantId("tenant-1"), "crm", "WebSql", 20_000, 100, 201, ShapeHash, keys, TimeSpan.FromMinutes(1)).ShouldBeNull();
+        codec.EncodeKeysetToken(KeysetSql, null, CreateUser(), "crm", "WebSql", 20_000, 100, 201, ShapeHash, keys, TimeSpan.FromMinutes(1)).ShouldBeNull();
     }
 
     [Fact]
@@ -339,7 +336,7 @@ public sealed partial class WebSqlPagingTokenTests
     {
         var (codec, _, _) = CreateCodec();
         object?[] nine = Enumerable.Range(0, 9).Select(i => (object?)(long)i).ToArray();
-        codec.EncodeKeysetToken(KeysetSql, null, CreateUser(), new TenantId("tenant-1"), "crm", "WebSql", 20_000, 100, 201, ShapeHash, nine, TimeSpan.FromMinutes(1)).ShouldBeNull();
+        codec.EncodeKeysetToken(KeysetSql, null, CreateUser(), "crm", "WebSql", 20_000, 100, 201, ShapeHash, nine, TimeSpan.FromMinutes(1)).ShouldBeNull();
         string forged = Forge(codec, new WebSqlPageTokenPayload(2, 20_000, 100, 201, FutureExp, ShapeHash, nine.Select(v => "i8:" + v).ToArray()));
         Should.Throw<SqlPagingTokenInvalidException>(() => DecodeKeyset(codec, forged));
     }
@@ -358,7 +355,7 @@ public sealed partial class WebSqlPagingTokenTests
             Should.Throw<SqlPagingTokenInvalidException>(() => DecodeKeyset(codec, t));
         }
 
-        codec.EncodeKeysetToken(KeysetSql, null, CreateUser(), new TenantId("tenant-1"), "crm", "WebSql", 100_001, 100_001, 2, ShapeHash, [1L], TimeSpan.FromMinutes(1)).ShouldBeNull();
+        codec.EncodeKeysetToken(KeysetSql, null, CreateUser(), "crm", "WebSql", 100_001, 100_001, 2, ShapeHash, [1L], TimeSpan.FromMinutes(1)).ShouldBeNull();
     }
 
     [Fact]
@@ -377,11 +374,10 @@ public sealed partial class WebSqlPagingTokenTests
     {
         var (codec, _, _) = CreateCodec();
         var user = CreateUser();
-        var tenant = new TenantId("tenant-1");
 
         // A v1 resume token at an offset that is no multiple of the page size decodes, the number derived from the offset.
-        string v1 = codec.EncodeToken(KeysetSql, null, user, tenant, "crm", "WebSql", 103, 100, 2, TimeSpan.FromMinutes(15));
-        var decodedV1 = codec.DecodeToken(v1, KeysetSql, null, user, tenant, "crm", "WebSql", MaxOffset);
+        string v1 = codec.EncodeToken(KeysetSql, null, user, "crm", "WebSql", 103, 100, 2, TimeSpan.FromMinutes(15));
+        var decodedV1 = codec.DecodeToken(v1, KeysetSql, null, user, "crm", "WebSql", MaxOffset);
         decodedV1.Offset.ShouldBe(103);
         decodedV1.PageNumber.ShouldBe(2);
 
@@ -391,9 +387,9 @@ public sealed partial class WebSqlPagingTokenTests
         decodedV2.PageNumber.ShouldBe(201);
 
         // ... a number that disagrees with the offset is refused at the encoder and at the decoder, and v2 stays beyond the window only.
-        codec.EncodeKeysetToken(KeysetSql, null, user, tenant, "crm", "WebSql", 20_037, 100, 202, ShapeHash, [1L], TimeSpan.FromMinutes(15)).ShouldBeNull();
+        codec.EncodeKeysetToken(KeysetSql, null, user, "crm", "WebSql", 20_037, 100, 202, ShapeHash, [1L], TimeSpan.FromMinutes(15)).ShouldBeNull();
         Should.Throw<SqlPagingTokenInvalidException>(() => DecodeKeyset(codec, Forge(codec, new WebSqlPageTokenPayload(2, 20_037, 100, 202, FutureExp, ShapeHash, ["l:1"]))));
-        codec.EncodeKeysetToken(KeysetSql, null, user, tenant, "crm", "WebSql", 9_999, 100, 100, ShapeHash, [1L], TimeSpan.FromMinutes(15))
+        codec.EncodeKeysetToken(KeysetSql, null, user, "crm", "WebSql", 9_999, 100, 100, ShapeHash, [1L], TimeSpan.FromMinutes(15))
             .ShouldNotBeNull();
         Should.Throw<SqlPagingTokenInvalidException>(() => DecodeKeyset(codec, KeysetToken(codec, offset: 9_999, size: 100, page: 100)));
     }
@@ -417,15 +413,14 @@ public sealed partial class WebSqlPagingTokenTests
     {
         var (codec, _, _) = CreateCodec();
         var user = CreateUser();
-        var tenant = new TenantId("tenant-1");
-        string valid = codec.EncodeToken(KeysetSql, null, user, tenant, "crm", "WebSql", 0, 100, 1, TimeSpan.FromMinutes(15));
+        string valid = codec.EncodeToken(KeysetSql, null, user, "crm", "WebSql", 0, 100, 1, TimeSpan.FromMinutes(15));
 
         // Padding a valid token to exactly 1024 characters breaks the encoding or MAC, so it fails there; one more character is refused by the gate.
         string at = valid + new string('A', WebSqlPageTokenCodec.MaxTokenLength - valid.Length);
         string over = at + "A";
         at.Length.ShouldBe(WebSqlPageTokenCodec.MaxTokenLength);
-        Should.Throw<SqlPagingTokenInvalidException>(() => codec.DecodeToken(at, KeysetSql, null, user, tenant, "crm", "WebSql", MaxOffset));
-        Should.Throw<SqlPagingTokenInvalidException>(() => codec.DecodeToken(over, KeysetSql, null, user, tenant, "crm", "WebSql", MaxOffset));
-        codec.DecodeToken(valid, KeysetSql, null, user, tenant, "crm", "WebSql", MaxOffset).Offset.ShouldBe(0);
+        Should.Throw<SqlPagingTokenInvalidException>(() => codec.DecodeToken(at, KeysetSql, null, user, "crm", "WebSql", MaxOffset));
+        Should.Throw<SqlPagingTokenInvalidException>(() => codec.DecodeToken(over, KeysetSql, null, user, "crm", "WebSql", MaxOffset));
+        codec.DecodeToken(valid, KeysetSql, null, user, "crm", "WebSql", MaxOffset).Offset.ShouldBe(0);
     }
 }

@@ -48,8 +48,8 @@ public sealed class ProductDefinerTests
             consents: Substitute.For<Autheris.Application.Common.Interfaces.IConsentRepository>(),
             maxStagedRowsPerTable: maxStagedRowsPerTable);
 
-    internal static DataProduct Product(string sql, TenantId? tenant = null, IReadOnlyList<TableIdentifier>? baseObjects = null) => new(
-        Guid.NewGuid(), tenant ?? Tenant, "sales", "orders_view", DataProductKind.View, sql, ProductDefinitions.Hash(sql),
+    internal static DataProduct Product(string sql, IReadOnlyList<TableIdentifier>? baseObjects = null) => new(
+        Guid.NewGuid(), "sales", "orders_view", DataProductKind.View, sql, ProductDefinitions.Hash(sql),
         baseObjects ?? [Customers.Identifier, Orders.Identifier], [],
         new Sid("S-1-5-21-1"), ProductCreatorAuthority.DataProductAdmin, DataProductStatus.Active, null,
         new LoadSettings(LoadMode.OnDemand, TtlMinutes: 5), ProductLimits.Default, null, new Sid("S-1-5-21-2"));
@@ -95,7 +95,7 @@ public sealed class ProductDefinerTests
         await Should.ThrowAsync<Exception>(() => executor.ExecuteAsync(definer, Request(Join, SqlTransports.WebSql), default));
 
         // the product load transport is never usable without a definer (client path)
-        await Should.ThrowAsync<Exception>(() => pipeline.Service.ExecuteQueryBufferedAsync(Request(Join), User(), Tenant));
+        await Should.ThrowAsync<Exception>(() => pipeline.Service.ExecuteQueryBufferedAsync(Request(Join), User()));
     }
 
     [Fact]
@@ -128,10 +128,10 @@ public sealed class ProductDefinerTests
             new FakeTimeProvider(new DateTimeOffset(2026, 11, 18, 10, 0, 0, TimeSpan.Zero)));
 
         // the product tenant is the tenant of the pipeline: re-store under it
-        var product = created with { Tenant = ProductHarness.Tenant };
+        var product = created with { };
         var result = await service.LoadAsync(product);
 
-        result.CacheKey.ShouldBe(ProductSource.ObjectOf(ProductHarness.Tenant, "sales", "orders_view"));
+        result.CacheKey.ShouldBe(ProductSource.ObjectOf("sales", "orders_view"));
         store.Staged.ShouldHaveSingleItem().Rows.ShouldBe(3);
         catalog.TryGet(result.CacheKey, out var meta).ShouldBeTrue();
         meta!.RowCount.ShouldBe(3);
@@ -231,13 +231,12 @@ public sealed class ProductDefinerTests
             IReadOnlyDictionary<TableIdentifier, TableAccessDecision> decisions,
             CrossSourceOptions options,
             ClaimsPrincipal user,
-            TenantId tenantId,
             IReadOnlyDictionary<TableIdentifier, VirtualFilterTablePlan>? virtualFilterPlans = null,
             SqlStatement? statement = null,
             FederatedParameterContract? parameters = null)
         {
             LastDecisions = new Dictionary<TableIdentifier, TableAccessDecision>(decisions);
-            return inner.Plan(rawSql, metadata, tables, decisions, options, user, tenantId, virtualFilterPlans, statement, parameters);
+            return inner.Plan(rawSql, metadata, tables, decisions, options, user, virtualFilterPlans, statement, parameters);
         }
     }
 }

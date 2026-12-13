@@ -31,7 +31,6 @@ public sealed record SubjectIdentity(
     SubjectType Type,              // User, Group, Role, ServicePrincipal
     IdentityProviderType Provider, // Identity Source
     string? DisplayName = null,    // UPN, Email or Client/App Name
-    TenantId? Tenant = null,       // Entra tid or resolved tenant
     IReadOnlySet<string>? Roles = null
 )
 {

@@ -120,7 +120,7 @@ public sealed class DatabricksOboTokenProvider : IDatabricksCredentialProvider, 
         var (_, secretRef, principalId) = ResolvePrincipal(db, tenant);
         var now = _time.GetUtcNow();
 
-        if (_tokenCache.TryGet(db.Host, tenant, DatabricksAuthMode.Pat, principalId, string.Empty, now, out var cached))
+        if (_tokenCache.TryGet(db.Host, DatabricksAuthMode.Pat, principalId, string.Empty, now, out var cached))
         {
             return cached;
         }
@@ -128,7 +128,7 @@ public sealed class DatabricksOboTokenProvider : IDatabricksCredentialProvider, 
         var pat = SecretReferenceResolver.Resolve(_secrets, secretRef, _environment, allowPlaintextInDevelopment: false, _logger, "Databricks PAT")
                ?? throw new DatabricksProviderException(DatabricksErrorCodes.Configuration, "The Databricks PAT reference is missing.");
 
-        _tokenCache.Set(db.Host, tenant, DatabricksAuthMode.Pat, principalId, string.Empty, pat, now.AddHours(1));
+        _tokenCache.Set(db.Host, DatabricksAuthMode.Pat, principalId, string.Empty, pat, now.AddHours(1));
         return pat;
     }
 
@@ -188,7 +188,7 @@ public sealed class DatabricksOboTokenProvider : IDatabricksCredentialProvider, 
             if (auth.Mode == DatabricksAuthMode.Pat)
             {
                 var (_, _, principalId) = ResolvePrincipal(db!, tenant);
-                _tokenCache.Remove(db!.Host, tenant, DatabricksAuthMode.Pat, principalId, string.Empty);
+                _tokenCache.Remove(db!.Host, DatabricksAuthMode.Pat, principalId, string.Empty);
                 return;
             }
 
@@ -201,12 +201,12 @@ public sealed class DatabricksOboTokenProvider : IDatabricksCredentialProvider, 
                     return;
                 }
 
-                _tokenCache.Remove(db!.Host, tenant, DatabricksAuthMode.OAuthObo, obo.ClientId, hash);
+                _tokenCache.Remove(db!.Host, DatabricksAuthMode.OAuthObo, obo.ClientId, hash);
                 return;
             }
 
             var (_, _, m2mPrincipalId) = ResolvePrincipal(db!, tenant);
-            _tokenCache.Remove(db!.Host, tenant, DatabricksAuthMode.OAuthM2M, m2mPrincipalId, string.Empty);
+            _tokenCache.Remove(db!.Host, DatabricksAuthMode.OAuthM2M, m2mPrincipalId, string.Empty);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -215,7 +215,7 @@ public sealed class DatabricksOboTokenProvider : IDatabricksCredentialProvider, 
     }
 
     /// <inheritdoc />
-    public void InvalidateSecret(DatabricksDataSourceOptions db, string? tenantId = null)
+    public void InvalidateSecret(DatabricksDataSourceOptions db)
     {
         try
         {
@@ -295,7 +295,7 @@ public sealed class DatabricksOboTokenProvider : IDatabricksCredentialProvider, 
         // Partition cache by SHA-256 hash of caller assertion
         var assertionHash = HashAssertion(rawToken);
         var tenant = context?.TenantId?.Value;
-        if (_tokenCache.TryGet(db.Host, tenant, DatabricksAuthMode.OAuthObo, obo.ClientId, assertionHash, now, out var cached))
+        if (_tokenCache.TryGet(db.Host, DatabricksAuthMode.OAuthObo, obo.ClientId, assertionHash, now, out var cached))
         {
             return cached;
         }
@@ -375,7 +375,7 @@ public sealed class DatabricksOboTokenProvider : IDatabricksCredentialProvider, 
             effectiveExp = now.AddSeconds(30);
         }
 
-        _tokenCache.Set(db.Host, tenant, DatabricksAuthMode.OAuthObo, obo.ClientId, assertionHash, accessToken, effectiveExp);
+        _tokenCache.Set(db.Host, DatabricksAuthMode.OAuthObo, obo.ClientId, assertionHash, accessToken, effectiveExp);
         return accessToken;
     }
 
@@ -389,7 +389,7 @@ public sealed class DatabricksOboTokenProvider : IDatabricksCredentialProvider, 
         }
 
         var now = _time.GetUtcNow();
-        if (_tokenCache.TryGet(db.Host, tenant, DatabricksAuthMode.OAuthM2M, principalId, string.Empty, now, out var cached))
+        if (_tokenCache.TryGet(db.Host, DatabricksAuthMode.OAuthM2M, principalId, string.Empty, now, out var cached))
         {
             return cached;
         }
@@ -422,7 +422,7 @@ public sealed class DatabricksOboTokenProvider : IDatabricksCredentialProvider, 
 
         var token = tokenEl.GetString()!;
         var lifetime = doc.RootElement.TryGetProperty("expires_in", out var exp) && exp.TryGetInt32(out var seconds) ? seconds : 300;
-        _tokenCache.Set(db.Host, tenant, DatabricksAuthMode.OAuthM2M, principalId, string.Empty, token, now.AddSeconds(Math.Max(30, lifetime - 60)));
+        _tokenCache.Set(db.Host, DatabricksAuthMode.OAuthM2M, principalId, string.Empty, token, now.AddSeconds(Math.Max(30, lifetime - 60)));
         return token;
     }
 

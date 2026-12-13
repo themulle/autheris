@@ -75,13 +75,13 @@ internal sealed class StubChangeDetectionService(Func<ChangesSinceRequest, Chang
 
     public Func<ChangesSinceRequest, ChangesSinceResponse> OnChangesSince { get; } = onChangesSince;
 
-    public Task<ChangeCheckResult> CheckTableModifiedAsync(TableIdentifier table, ClaimsPrincipal user, TenantId tenantId, string? ifNoneMatchToken = null, string? clientIp = null, CancellationToken ct = default) =>
+    public Task<ChangeCheckResult> CheckTableModifiedAsync(TableIdentifier table, ClaimsPrincipal user, string? ifNoneMatchToken = null, string? clientIp = null, CancellationToken ct = default) =>
         throw new NotSupportedException();
 
-    public string IssueCursor(TableIdentifier table, ClaimsPrincipal user, TenantId tenantId, long syncVersion, DateTimeOffset? issuedAtUtc = null) =>
+    public string IssueCursor(TableIdentifier table, ClaimsPrincipal user, long syncVersion, DateTimeOffset? issuedAtUtc = null) =>
         throw new NotSupportedException();
 
-    public ChangesSinceCursorPayload ValidateCursor(string cursor, TableIdentifier expectedTable, ClaimsPrincipal user, TenantId tenantId, long? minValidVersion = null) =>
+    public ChangesSinceCursorPayload ValidateCursor(string cursor, TableIdentifier expectedTable, ClaimsPrincipal user, long? minValidVersion = null) =>
         throw new NotSupportedException();
 
     public Task<ChangesSinceResponse> GetChangesSinceAsync(ChangesSinceRequest request, CancellationToken ct = default)
@@ -98,23 +98,23 @@ internal sealed class RecordingAsyncQueryJobManager(Func<AsyncQueryJobRequest, A
 
     public Func<AsyncQueryJobRequest, AsyncJobDescriptor>? OnSubmit { get; } = onSubmit;
 
-    public Task<AsyncJobDescriptor> SubmitJobAsync(AsyncQueryJobRequest request, ClaimsPrincipal user, TenantId tenantId, DataSourceTransportFlags ingress = DataSourceTransportFlags.None, CancellationToken ct = default)
+    public Task<AsyncJobDescriptor> SubmitJobAsync(AsyncQueryJobRequest request, ClaimsPrincipal user, DataSourceTransportFlags ingress = DataSourceTransportFlags.None, CancellationToken ct = default)
     {
         Submissions.Add((request, user, tenantId, ingress));
         return OnSubmit is null ? throw new NotSupportedException() : Task.FromResult(OnSubmit(request));
     }
 
-    public Task<AsyncJobDescriptor?> GetJobAsync(string jobId, TenantId tenantId, string userSid, CancellationToken ct = default) => throw new NotSupportedException();
+    public Task<AsyncJobDescriptor?> GetJobAsync(string jobId, string userSid, CancellationToken ct = default) => throw new NotSupportedException();
 
-    public Task<Stream?> GetJobResultStreamAsync(string jobId, TenantId tenantId, ClaimsPrincipal user, IAccessDecisionPoint decisionPoint, ITableMetadataRepository metadataRepository, TrinoSqlEngine.ISqlEngine? sqlEngine = null, CancellationToken ct = default) =>
+    public Task<Stream?> GetJobResultStreamAsync(string jobId, ClaimsPrincipal user, IAccessDecisionPoint decisionPoint, ITableMetadataRepository metadataRepository, TrinoSqlEngine.ISqlEngine? sqlEngine = null, CancellationToken ct = default) =>
         throw new NotSupportedException();
 
-    public Task<System.Collections.Generic.IReadOnlyList<AsyncJobDescriptor>> ListOwnJobsAsync(TenantId tenantId, string userSid, CancellationToken ct = default) =>
+    public Task<System.Collections.Generic.IReadOnlyList<AsyncJobDescriptor>> ListOwnJobsAsync(string userSid, CancellationToken ct = default) =>
 
         throw new NotSupportedException();
 
 
-    public Task<bool> CancelJobAsync(string jobId, TenantId tenantId, string userSid, CancellationToken ct = default) => throw new NotSupportedException();
+    public Task<bool> CancelJobAsync(string jobId, string userSid, CancellationToken ct = default) => throw new NotSupportedException();
 
     public Task PurgeExpiredJobsAsync(TimeSpan retentionPeriod, CancellationToken ct = default) => throw new NotSupportedException();
 }

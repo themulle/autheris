@@ -185,7 +185,7 @@ public sealed partial class WebSqlResultCache : IWebSqlResultCache, IDisposable
             }
 
             var now = _time.GetUtcNow();
-            var entry = new ResultCacheEntry(key.Hash, key.Tenant, key.UserSid, key.Tables, result, fill.Snapshot, now, now + lifetime, traceId);
+            var entry = new ResultCacheEntry(key.Hash, key.UserSid, key.Tables, result, fill.Snapshot, now, now + lifetime, traceId);
             if (!_store.TryPut(entry, reservation))
             {
                 fill.Reason = WebSqlResultCacheReasons.TooLarge;
@@ -222,7 +222,7 @@ public sealed partial class WebSqlResultCache : IWebSqlResultCache, IDisposable
     public IResultCacheReservation? TryReserve(WebSqlResultCacheKey key)
     {
         ArgumentNullException.ThrowIfNull(key);
-        return IsEnabled ? _store.BeginReservation(key.Tenant, key.UserSid) : null;
+        return IsEnabled ? _store.BeginReservation(key.UserSid) : null;
     }
 
     internal int EntryCount => _store.EntryCount;
@@ -264,7 +264,7 @@ public sealed partial class WebSqlResultCache : IWebSqlResultCache, IDisposable
     }
 
     private ValueTask<ResultCacheEpochSnapshot?> CaptureAsync(WebSqlResultCacheKey key, CancellationToken ct) =>
-        ResultCacheEpochSnapshot.TryCaptureAsync(_governance, _epochs, key.Tenant, key.Tables, ct);
+        ResultCacheEpochSnapshot.TryCaptureAsync(_governance, _epochs, key.Tables, ct);
 
     private WebSqlResultCacheHit? TryServe(
         WebSqlResultCacheKey key,
@@ -274,7 +274,7 @@ public sealed partial class WebSqlResultCache : IWebSqlResultCache, IDisposable
         out string? missReason)
     {
         missReason = null;
-        var entry = _store.TryGet(key.Hash, key.Tenant, key.UserSid, touchLru: false);
+        var entry = _store.TryGet(key.Hash, key.UserSid, touchLru: false);
         if (entry is null)
         {
             return null;

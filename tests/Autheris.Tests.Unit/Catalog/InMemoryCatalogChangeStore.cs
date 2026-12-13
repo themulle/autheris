@@ -20,7 +20,6 @@ internal sealed class InMemoryCatalogChangeStore : ICatalogChangeStore
     public Action? BeforeRead { get; set; }
 
     public Task<IReadOnlyDictionary<string, CatalogObjectVersionRow>> GetObjectVersionsAsync(
-        TenantId tenantId,
         CancellationToken ct = default)
     {
         var dict = _versions
@@ -30,7 +29,6 @@ internal sealed class InMemoryCatalogChangeStore : ICatalogChangeStore
     }
 
     public Task<long> ApplyVersionChangesAsync(
-        TenantId tenantId,
         IReadOnlyList<CatalogVersionUpsert> upserts,
         DateTimeOffset changedAt,
         CancellationToken ct = default)
@@ -62,7 +60,6 @@ internal sealed class InMemoryCatalogChangeStore : ICatalogChangeStore
     }
 
     public Task<CatalogChangesFeedResult> ReadCatalogChangesAsync(
-        TenantId tenantId,
         long sinceSeq,
         int limit,
         CancellationToken ct = default)
@@ -81,7 +78,7 @@ internal sealed class InMemoryCatalogChangeStore : ICatalogChangeStore
     }
 
     /// <summary>Retention purge of one tenant's feed below <paramref name="seqExclusive"/>, keeping the newest change like the SQL store.</summary>
-    public void PurgeBelow(string tenantId, long seqExclusive)
+    public void PurgeBelow(long seqExclusive)
     {
         if (_changesByTenant.TryGetValue(tenantId, out var all) && all.Count > 0)
         {
@@ -89,8 +86,4 @@ internal sealed class InMemoryCatalogChangeStore : ICatalogChangeStore
             all.RemoveAll(c => c.Seq < seqExclusive && c.Seq < newest);
         }
     }
-
-    public Task<IReadOnlyList<TenantId>> ListKnownTenantIdsAsync(CancellationToken ct = default) =>
-        Task.FromResult<IReadOnlyList<TenantId>>(_versions.Keys.Select(static k => k.TenantId).Concat(ExtraTenantIds)
-            .Distinct(StringComparer.Ordinal).OrderBy(static x => x, StringComparer.Ordinal).Select(static id => new TenantId(id)).ToList());
 }

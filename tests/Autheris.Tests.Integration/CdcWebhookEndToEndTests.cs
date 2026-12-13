@@ -38,7 +38,6 @@ using Autheris.Tests.Integration.Governance;
 /// </summary>
 public sealed class CdcWebhookEndToEndTests : IClassFixture<CdcWebhookEndToEndTests.HostFixture>, IDisposable
 {
-    private const string Tenant = "tenant_e2e";
     private const string AdminSid = "S-1-5-E2E-ADMIN";
     private const string AdminGroupSid = "S-1-5-21-1-2-3-9001";
     private static readonly string Secret = new('k', 40);
@@ -195,7 +194,6 @@ public sealed class CdcWebhookEndToEndTests : IClassFixture<CdcWebhookEndToEndTe
     {
         using var scope = host.Services.CreateScope();
         var identityStore = scope.ServiceProvider.GetRequiredService<IIdentityStoreRepository>();
-        var tenantId = new TenantId(Tenant);
         var seededAt = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
         // CDC webhook delivery enforces live creator liveness against IIdentityStoreRepository (#1437 #4).
@@ -210,7 +208,6 @@ public sealed class CdcWebhookEndToEndTests : IClassFixture<CdcWebhookEndToEndTe
                 DeactivatedAt: null,
                 CreatedAt: seededAt,
                 UpdatedAt: seededAt),
-            tenantId,
             "default");
         await identityStore.UpsertGroupAsync(
             new ScimGroup(
@@ -221,9 +218,8 @@ public sealed class CdcWebhookEndToEndTests : IClassFixture<CdcWebhookEndToEndTe
                 CreatedAt: seededAt,
                 UpdatedAt: seededAt,
                 ObjectSid: AdminGroupSid),
-            tenantId,
             "default");
-        await identityStore.AddGroupMemberAsync(tenantId, "default", AdminGroupSid, AdminSid);
+        await identityStore.AddGroupMemberAsync("default", AdminGroupSid, AdminSid);
     }
 
     private static async Task RegisterCatalogAsync(WebApplicationFactory<Program> host)
@@ -248,7 +244,6 @@ public sealed class CdcWebhookEndToEndTests : IClassFixture<CdcWebhookEndToEndTe
         var body = JsonSerializer.Serialize(new
         {
             id = "client-chosen",
-            tenantId = "other-tenant",
             targetUrl = url,
             filterTable = "salesdb.crm.customers",
             filterOperations = Array.Empty<int>(),

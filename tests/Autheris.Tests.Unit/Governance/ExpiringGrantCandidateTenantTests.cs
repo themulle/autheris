@@ -19,7 +19,7 @@ public sealed class ExpiringGrantCandidateTenantTests
     public async Task ReadExpiringGrantCandidates_AcceptsPlatformTenantOwnerGrant()
     {
         using var conn = new RecordingDbConnection(() => new NpgsqlCommand());
-        conn.EnqueueReader(Table(TenantId.Platform.Value));
+        conn.EnqueueReader(Table());
         await using var cmd = conn.CreateCommand();
 
         var result = await GovernanceRepository.ReadExpiringGrantCandidatesAsync(cmd, CancellationToken.None);
@@ -34,14 +34,14 @@ public sealed class ExpiringGrantCandidateTenantTests
     public async Task ReadExpiringGrantCandidates_RejectsOtherInvalidStoredTenants(string stored)
     {
         using var conn = new RecordingDbConnection(() => new NpgsqlCommand());
-        conn.EnqueueReader(Table(stored));
+        conn.EnqueueReader(Table());
         await using var cmd = conn.CreateCommand();
 
         await Should.ThrowAsync<StoredTenantIntegrityException>(
             () => GovernanceRepository.ReadExpiringGrantCandidatesAsync(cmd, CancellationToken.None));
     }
 
-    private static DataTable Table(string tenant)
+    private static DataTable Table()
     {
         var t = new DataTable();
         foreach (var name in new[]

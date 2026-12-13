@@ -30,7 +30,7 @@ public interface ITenantRegistry
     /// The budget key that rate-limits new registrations: the identity provider issuer, or <c>scheme:&lt;authentication scheme&gt;</c> for a
     /// token without an issuer (one bucket per scheme, never one shared bucket for all issuer-less tokens).
     /// </param>
-    ValueTask<TenantRegistration> RegisterOrGetAsync(TenantId tenant, string? issuer, CancellationToken ct);
+    ValueTask<TenantRegistration> RegisterOrGetAsync(string? issuer, CancellationToken ct);
 
     /// <summary>
     /// Phase 5 L6: a read-only lookup that never writes and never consumes a registration budget. <see cref="TenantRegistration.Existing"/>
@@ -38,7 +38,7 @@ public interface ITenantRegistry
     /// marked, and <c>null</c> when the tenant is unknown or is another spelling of a known group (only <see cref="RegisterOrGetAsync"/>
     /// may register a tenant or mark a collision). The default (a store without a lookup) is "unknown".
     /// </summary>
-    ValueTask<TenantRegistration?> TryGetAsync(TenantId tenant, CancellationToken ct) => ValueTask.FromResult<TenantRegistration?>(null);
+    ValueTask<TenantRegistration?> TryGetAsync(CancellationToken ct) => ValueTask.FromResult<TenantRegistration?>(null);
 
     /// <summary>
     /// M-A2: operator resolution of a collided group. Keeps <paramref name="keep"/> (exact spelling) as the tenant of its group and clears the
@@ -48,7 +48,7 @@ public interface ITenantRegistry
     /// with <paramref name="expectedCurrent"/> the change is a compare-and-swap: a group that holds another spelling is left unchanged
     /// (<see cref="TenantCollisionResolutionStatus.ExpectedMismatch"/>). The default (a store without a resolution path) is "not found".
     /// </summary>
-    ValueTask<TenantCollisionResolution> ResolveCollisionAsync(TenantId keep, string? expectedCurrent, CancellationToken ct) =>
+    ValueTask<TenantCollisionResolution> ResolveCollisionAsync(string? expectedCurrent, CancellationToken ct) =>
         ValueTask.FromResult(new TenantCollisionResolution(TenantCollisionResolutionStatus.NotFound, null));
 
     /// <summary>Records the configured tenant ids (not rate limited); configured spellings that collide mark their group.</summary>

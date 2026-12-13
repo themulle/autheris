@@ -28,7 +28,6 @@ using Xunit;
 /// </summary>
 public sealed class WebSqlMappedConnectionTests
 {
-    private const string Tenant = "tenant_finance";
     private const string Secret = "crmdb_secret_key";
 
     private static ClaimsPrincipal User() =>
@@ -60,9 +59,9 @@ public sealed class WebSqlMappedConnectionTests
 
     private sealed class EmptyConsentRepo : IConsentRepository
     {
-        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, TenantId? tenantId, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<Consent>>([]);
-        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, TenantId? tenantId, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<Consent>>([]);
         public Task<Consent> CreateConsentAsync(Consent consent, CancellationToken ct = default) => Task.FromResult(consent);
         public Task<Consent?> GetConsentByIdAsync(Guid consentId, CancellationToken ct = default) => Task.FromResult<Consent?>(null);
@@ -92,11 +91,11 @@ public sealed class WebSqlMappedConnectionTests
 
     private sealed class NoopSessionInitializer : IDbSessionContextInitializer
     {
-        public Task<DbTransaction?> InitializeSessionAsync(DbConnection connection, DatabaseDialect dialect, TenantId tenantId, string? userSid = null, string? purpose = null, bool requireTransaction = true, CancellationToken ct = default) =>
+        public Task<DbTransaction?> InitializeSessionAsync(DbConnection connection, DatabaseDialect dialect, string? userSid = null, string? purpose = null, bool requireTransaction = true, CancellationToken ct = default) =>
             Task.FromResult<DbTransaction?>(null);
-        public Task<DbTransaction?> InitializeSessionAsync(DbConnection connection, string? provider, TenantId tenantId, string? userSid = null, string? purpose = null, bool requireTransaction = true, CancellationToken ct = default) =>
+        public Task<DbTransaction?> InitializeSessionAsync(DbConnection connection, string? provider, string? userSid = null, string? purpose = null, bool requireTransaction = true, CancellationToken ct = default) =>
             Task.FromResult<DbTransaction?>(null);
-        public Task InitializeSessionAsync(DbConnection connection, DbTransaction? tx, DatabaseDialect dialect, TenantId tenantId, string? userSid = null, string? purpose = null, CancellationToken ct = default) =>
+        public Task InitializeSessionAsync(DbConnection connection, DbTransaction? tx, DatabaseDialect dialect, string? userSid = null, string? purpose = null, CancellationToken ct = default) =>
             Task.CompletedTask;
     }
 
@@ -135,7 +134,7 @@ public sealed class WebSqlMappedConnectionTests
     }
 
     private static Task<GovernedSqlResult> Query(Rig rig, string sql, string dataSource) =>
-        rig.Service.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest(sql, null, dataSource), User(), new TenantId(Tenant));
+        rig.Service.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest(sql, null, dataSource), User());
 
     [Fact]
     public async Task Query_MappedLogicalName_ExecutesOnTheMappedConnection()

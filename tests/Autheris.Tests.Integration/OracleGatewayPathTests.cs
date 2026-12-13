@@ -85,7 +85,7 @@ public sealed class OracleGatewayPathTests : IDisposable
         public MaskSpec GetMask(TableIdentity table, string column) => Masks[(table, column.ToUpperInvariant())];
     }
 
-    private CompileRequest Request(string tenant) => new()
+    private CompileRequest Request() => new()
     {
         TargetDialect = TargetSqlDialect.Oracle,
         TokenGuards = SqlTokenSecurityOptions.Strict,
@@ -98,11 +98,11 @@ public sealed class OracleGatewayPathTests : IDisposable
         }
     };
 
-    private async Task<List<object?[]>> RunAsync(string sql, string tenant, IReadOnlyDictionary<string, object?>? client = null, Func<DbConnection, Task>? dirtyAfter = null)
+    private async Task<List<object?[]>> RunAsync(string sql, IReadOnlyDictionary<string, object?>? client = null, Func<DbConnection, Task>? dirtyAfter = null)
     {
-        var compiled = _engine.Compile(sql.AsMemory(), Request(tenant), CancellationToken.None);
+        var compiled = _engine.Compile(sql.AsMemory(), Request(), CancellationToken.None);
         await using var conn = await _connections.CreateOpenConnectionAsync(_options);
-        await _sessions.InitializeSessionAsync(conn, "Oracle", new TenantId("tenant-" + Guid.NewGuid().ToString("N")[..8]), requireTransaction: false);
+        await _sessions.InitializeSessionAsync(conn, "Oracle", requireTransaction: false);
         var rows = new List<object?[]>();
         await using (var cmd = conn.CreateCommand())
         {
@@ -157,10 +157,10 @@ public sealed class OracleGatewayPathTests : IDisposable
     [Fact]
     public async Task Tenants_AreIsolated_UnderAHostileDatabaseDefault()
     {
-        Ids(await RunAsync("SELECT id FROM orders", "acme")).ShouldBe(new List<int> { 1, 2, 6 });
-        Ids(await RunAsync("SELECT id FROM orders", "ACME")).ShouldBe(new List<int> { 3, 4 });
-        Ids(await RunAsync("SELECT id FROM orders", "other")).ShouldBe(new List<int> { 5 });
-        (await RunAsync("SELECT id FROM orders", "nobody")).ShouldBeEmpty();
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 2, 6 });
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 3, 4 });
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 5 });
+        (await RunAsync("SELECT id FROM orders")).ShouldBeEmpty();
     }
 
     [Fact]
@@ -175,18 +175,18 @@ public sealed class OracleGatewayPathTests : IDisposable
         };
         foreach (string tenant in tenants)
         {
-            Ids(await RunAsync("SELECT id FROM orders", tenant, dirtyAfter: Dirty)).ShouldBe(expected[tenant]);
+            Ids(await RunAsync("SELECT id FROM orders", dirtyAfter: Dirty)).ShouldBe(expected[tenant]);
         }
 
         // A tenant-filtered join over a second table, still exact after the dirty rentals.
-        Ids(await RunAsync("SELECT o.id FROM orders o JOIN entitlements e ON e.order_id = o.id", "acme", dirtyAfter: Dirty)).ShouldBe(new List<int> { 1, 6 });
-        Ids(await RunAsync("SELECT o.id FROM orders o JOIN entitlements e ON e.order_id = o.id", "ACME", dirtyAfter: Dirty)).ShouldBe(new List<int> { 3 });
+        Ids(await RunAsync("SELECT o.id FROM orders o JOIN entitlements e ON e.order_id = o.id", dirtyAfter: Dirty)).ShouldBe(new List<int> { 1, 6 });
+        Ids(await RunAsync("SELECT o.id FROM orders o JOIN entitlements e ON e.order_id = o.id", dirtyAfter: Dirty)).ShouldBe(new List<int> { 3 });
     }
 
     [Fact]
     public async Task PooledSession_AfterADirtyRental_IsPinnedAgain_BeforeAnyStatement()
     {
-        await RunAsync("SELECT id FROM orders", "acme", dirtyAfter: Dirty);
+        await RunAsync("SELECT id FROM orders", dirtyAfter: Dirty);
 
         await using var conn = await _connections.CreateOpenConnectionAsync(_options);
         await using var check = conn.CreateCommand();
@@ -218,7 +218,7 @@ public sealed class OracleGatewayPathTests : IDisposable
         for (var rental = 0; rental < 3; rental++)
         {
             await using var conn = await _connections.CreateOpenConnectionAsync(_options);
-            var tx = await _sessions.InitializeSessionAsync(conn, "Oracle", new TenantId("acme"), AccessMode.ReadOnly);
+            var tx = await _sessions.InitializeSessionAsync(conn, "Oracle", AccessMode.ReadOnly);
             tx.ShouldNotBeNull();
             try
             {
@@ -241,7 +241,7 @@ public sealed class OracleGatewayPathTests : IDisposable
 
         // The read-only mode is transaction-scoped: the same pooled session accepts DML on the write path afterwards.
         await using var writeConn = await _connections.CreateOpenConnectionAsync(_options);
-        (await _sessions.InitializeSessionAsync(writeConn, "Oracle", new TenantId("acme"))).ShouldBeNull();
+        (await _sessions.InitializeSessionAsync(writeConn, "Oracle")).ShouldBeNull();
         await using var writeTx = await writeConn.BeginTransactionAsync();
         (await ExecAsync(writeConn, writeTx, InsertOrder(9100))).ShouldBe(1);
         await writeTx.RollbackAsync();
@@ -278,9 +278,9 @@ public sealed class OracleGatewayPathTests : IDisposable
             new MaskArguments(Constant: MaskParam("__mask_email", SqlParameterType.String)),
             new Dictionary<string, PolicyValue> { ["__mask_email"] = new("[REDACTED]", SqlParameterType.String) }.ToFrozenDictionary());
 
-        var rows = await RunAsync("SELECT id, email FROM orders", "acme");
+        var rows = await RunAsync("SELECT id, email FROM orders");
         rows.Select(r => (string?)r[1]).ShouldAllBe(e => e == "[REDACTED]");
-        (await RunAsync("SELECT * FROM orders", "acme")).SelectMany(r => r).Select(v => v?.ToString())
+        (await RunAsync("SELECT * FROM orders")).SelectMany(r => r).Select(v => v?.ToString())
             .ShouldNotContain(v => v != null && v.Contains("@acme.example"));
         // The mask does not weaken the row filter.
         Ids(rows).ShouldBe(new List<int> { 1, 2, 6 });
@@ -291,13 +291,11 @@ public sealed class OracleGatewayPathTests : IDisposable
     [Fact]
     public async Task ClientParameters_AreBoundByName_AndNeverBorrowedFromTenantOrPolicySlots()
     {
-        var closed = await RunAsync("SELECT id FROM orders WHERE status = __param_st AND amount > __param_min", "acme",
-            new Dictionary<string, object?> { ["st"] = "closed", ["min"] = 5 });
+        var closed = await RunAsync("SELECT id FROM orders WHERE status = __param_st AND amount > __param_min",             new Dictionary<string, object?> { ["st"] = "closed", ["min"] = 5 });
         Ids(closed).ShouldBe(new List<int> { 6 });
 
         // The same statement text for another tenant rebinds the tenant slot (plan cache) instead of reusing the first tenant's values.
-        Ids(await RunAsync("SELECT id FROM orders WHERE status = __param_st AND amount > __param_min", "ACME",
-            new Dictionary<string, object?> { ["st"] = "closed", ["min"] = 5 })).ShouldBe(new List<int> { 4 });
+        Ids(await RunAsync("SELECT id FROM orders WHERE status = __param_st AND amount > __param_min",             new Dictionary<string, object?> { ["st"] = "closed", ["min"] = 5 })).ShouldBe(new List<int> { 4 });
     }
 
     [Theory]
@@ -307,9 +305,9 @@ public sealed class OracleGatewayPathTests : IDisposable
     [InlineData("acme' OR '1'='1")]
     public async Task HostileValues_AreJustValues_ForTenantAndClientParameter(string hostile)
     {
-        (await RunAsync("SELECT id FROM orders", hostile)).ShouldBeEmpty();
-        (await RunAsync("SELECT id FROM orders WHERE status = __param_s", "acme", new Dictionary<string, object?> { ["s"] = hostile })).ShouldBeEmpty();
-        Ids(await RunAsync("SELECT id FROM orders", "acme")).ShouldBe(new List<int> { 1, 2, 6 });
+        (await RunAsync("SELECT id FROM orders")).ShouldBeEmpty();
+        (await RunAsync("SELECT id FROM orders WHERE status = __param_s", new Dictionary<string, object?> { ["s"] = hostile })).ShouldBeEmpty();
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 2, 6 });
     }
 
     // ---- errors ----
@@ -317,20 +315,20 @@ public sealed class OracleGatewayPathTests : IDisposable
     [Fact]
     public async Task MissingClientParameter_IsRejected_WithoutEchoingTenantValues()
     {
-        var ex = await Should.ThrowAsync<MissingClientParameterException>(() => RunAsync("SELECT id FROM orders WHERE status = __param_st", "acme"));
+        var ex = await Should.ThrowAsync<MissingClientParameterException>(() => RunAsync("SELECT id FROM orders WHERE status = __param_st"));
         ex.Message.ShouldNotContain("acme");
     }
 
     [Fact]
     public async Task EmptyTenant_IsRejected_BecauseOracleTreatsAnEmptyStringAsNull()
     {
-        await Should.ThrowAsync<System.Security.SecurityException>(() => RunAsync("SELECT id FROM orders", string.Empty));
+        await Should.ThrowAsync<System.Security.SecurityException>(() => RunAsync("SELECT id FROM orders"));
     }
 
     [Fact]
     public async Task TableOutsideTheCatalog_IsRejectedByTheCompiler_AndNeverReachesTheDatabase()
     {
-        var ex = await Should.ThrowAsync<Exception>(() => RunAsync("SELECT table_name FROM all_tables", "acme"));
+        var ex = await Should.ThrowAsync<Exception>(() => RunAsync("SELECT table_name FROM all_tables"));
         ex.ShouldNotBeOfType<Oracle.ManagedDataAccess.Client.OracleException>();
         ex.Message.ShouldNotContain("acme");
     }
@@ -347,7 +345,7 @@ public sealed class OracleGatewayPathTests : IDisposable
         };
         await Should.ThrowAsync<Oracle.ManagedDataAccess.Client.OracleException>(() => _connections.CreateOpenConnectionAsync(broken));
 
-        Ids(await RunAsync("SELECT id FROM orders", "other")).ShouldBe(new List<int> { 5 });
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 5 });
     }
 
     // ---- WebSQL admission (X1.3, SEC-X1-03) ----
@@ -379,7 +377,7 @@ public sealed class OracleGatewayPathTests : IDisposable
             });
         }
 
-        async Task<System.Text.Json.JsonDocument> RunAs(string tenant, string sql)
+        async Task<System.Text.Json.JsonDocument> RunAs(string sql)
         {
             var client = _host.CreateClient();
             client.DefaultRequestHeaders.Add("X-Tenant-Id", tenant);
@@ -393,11 +391,11 @@ public sealed class OracleGatewayPathTests : IDisposable
             doc.RootElement.GetProperty("rows").EnumerateArray()
                 .Select(r => r.ValueKind == System.Text.Json.JsonValueKind.Array ? r[0].GetInt32() : r.GetProperty("ID").GetInt32()).OrderBy(x => x).ToList();
 
-        using var acme = await RunAs("acme", $"SELECT id, email FROM {AstCompilerOracleFixture.AppUser}.ORDERS ORDER BY id");
+        using var acme = await RunAs($"SELECT id, email FROM {AstCompilerOracleFixture.AppUser}.ORDERS ORDER BY id");
         IdsOf(acme).ShouldBe(new List<int> { 1, 2, 6 });                                // 'ACME' (3, 4) and 'other' (5) are other tenants
         acme.RootElement.GetRawText().ShouldNotContain("alice.smith");                  // the raw value never leaves the database
 
-        using var other = await RunAs("other", $"SELECT id FROM {AstCompilerOracleFixture.AppUser}.ORDERS ORDER BY id");
+        using var other = await RunAs($"SELECT id FROM {AstCompilerOracleFixture.AppUser}.ORDERS ORDER BY id");
         IdsOf(other).ShouldBe(new List<int> { 5 });
 
         // The sanitising of a provider error (stable code, no ORA- text) is covered below the compiler by the executor unit tests: the

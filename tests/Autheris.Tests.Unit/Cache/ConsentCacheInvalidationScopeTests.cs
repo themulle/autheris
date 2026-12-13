@@ -26,8 +26,6 @@ using FakeRedisState = Autheris.Tests.Unit.Security.Issue1097CacheInvalidationSe
 [Trait("Category", "Security")]
 public sealed class ConsentCacheInvalidationScopeTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
-    private static readonly TenantId TenantB = new("tenant-b");
     private static readonly Sid User = new("S-1-5-21-1553-2-2-1001");
     private static readonly TableIdentifier Orders = new("prod", "sales", "orders");
 
@@ -39,16 +37,16 @@ public sealed class ConsentCacheInvalidationScopeTests
         shared.Set("odata:csdl:tenant-a", "document");
         using var cache = new ConsentCacheService(shared, new CountingEpochService(), new InProcessChannelEventBus());
 
-        await cache.SetCachedDecisionAsync(TenantA, User, Orders, Allowed(), TimeSpan.FromMinutes(10));
+        await cache.SetCachedDecisionAsync(User, Orders, Allowed(), TimeSpan.FromMinutes(10));
         cache.InvalidateAll();
 
-        (await cache.GetCachedDecisionAsync(TenantA, User, Orders)).ShouldBeNull();
+        (await cache.GetCachedDecisionAsync(User, Orders)).ShouldBeNull();
         shared.TryGetValue("odata:csdl:tenant-a", out _).ShouldBeTrue("consent invalidation must not clear entries it does not own");
 
-        await cache.SetCachedDecisionAsync(TenantA, User, Orders, Allowed(), TimeSpan.FromMinutes(10));
+        await cache.SetCachedDecisionAsync(User, Orders, Allowed(), TimeSpan.FromMinutes(10));
         await cache.ClearL1CacheAsync();
 
-        (await cache.GetCachedDecisionAsync(TenantA, User, Orders)).ShouldBeNull();
+        (await cache.GetCachedDecisionAsync(User, Orders)).ShouldBeNull();
         shared.TryGetValue("odata:csdl:tenant-a", out _).ShouldBeTrue();
         shared.Count.ShouldBe(1);
     }
@@ -64,18 +62,18 @@ public sealed class ConsentCacheInvalidationScopeTests
         using var node = Issue1097CacheInvalidationSecurityTests.CreateRedisConsentCache(mux, epochs, clock);
         using var peer = Issue1097CacheInvalidationSecurityTests.CreateRedisConsentCache(mux, epochs, clock);
 
-        await node.SetCachedDecisionAsync(TenantA, User, Orders, Allowed(), TimeSpan.FromMinutes(10));
-        await node.SetCachedDecisionAsync(TenantB, User, Orders, Allowed(), TimeSpan.FromMinutes(10));
+        await node.SetCachedDecisionAsync(User, Orders, Allowed(), TimeSpan.FromMinutes(10));
+        await node.SetCachedDecisionAsync(User, Orders, Allowed(), TimeSpan.FromMinutes(10));
 
-        node.InvalidateTenant(TenantA.Value);
+        node.InvalidateTenant();
         node.InvalidateAll();
-        await node.SetCachedDecisionAsync(TenantB, User, Orders, Allowed(), TimeSpan.FromMinutes(10));
-        node.InvalidateTenant(TenantA.Value);
+        await node.SetCachedDecisionAsync(User, Orders, Allowed(), TimeSpan.FromMinutes(10));
+        node.InvalidateTenant();
 
         epochs.Invalidations.ShouldBe(0, "tenant and full invalidation move generations, not the epochs of every tracked table");
-        (await node.GetCachedDecisionAsync(TenantA, User, Orders)).ShouldBeNull();
-        (await peer.GetCachedDecisionAsync(TenantA, User, Orders)).ShouldBeNull();
-        (await peer.GetCachedDecisionAsync(TenantB, User, Orders)).ShouldNotBeNull("another tenant's decision stays valid");
+        (await node.GetCachedDecisionAsync(User, Orders)).ShouldBeNull();
+        (await peer.GetCachedDecisionAsync(User, Orders)).ShouldBeNull();
+        (await peer.GetCachedDecisionAsync(User, Orders)).ShouldNotBeNull("another tenant's decision stays valid");
     }
 
     [Fact]
@@ -90,12 +88,12 @@ public sealed class ConsentCacheInvalidationScopeTests
         using var hosted = new GovernanceCacheInvalidationHostedService(notifier, [node]);
         await hosted.StartAsync(CancellationToken.None);
 
-        await node.SetCachedDecisionAsync(TenantA, User, Orders, Allowed(), TimeSpan.FromMinutes(10));
-        await notifier.NotifyAsync(new GovernanceChangeEvent(TenantA.Value, 1, null, clock.GetUtcNow()));
+        await node.SetCachedDecisionAsync(User, Orders, Allowed(), TimeSpan.FromMinutes(10));
+        await notifier.NotifyAsync(new GovernanceChangeEvent(1, null, clock.GetUtcNow()));
 
         // Every InvalidateTenant run increments the tenant's cluster generation once.
         redis.HashValue("t1097:consent:gen", TenantA.Value).ShouldBe(1);
-        (await node.GetCachedDecisionAsync(TenantA, User, Orders)).ShouldBeNull();
+        (await node.GetCachedDecisionAsync(User, Orders)).ShouldBeNull();
     }
 
     [Fact]

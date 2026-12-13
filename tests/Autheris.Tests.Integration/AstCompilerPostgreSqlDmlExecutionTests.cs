@@ -116,7 +116,7 @@ public sealed class AstCompilerPostgreSqlDmlExecutionTests : AstCompilerDmlContr
     {
         var probe = await QueryAsync($"SELECT count(*) FROM {RawTable("Orders")} WHERE tenantid = 'acme'");
         Convert.ToInt32(probe[0][0]).ShouldBe(5);
-        (await ExecAsync($"UPDATE {O} SET status = 'z' WHERE id > 0", "acme")).ShouldBe(3);
+        (await ExecAsync($"UPDATE {O} SET status = 'z' WHERE id > 0")).ShouldBe(3);
     }
 
     [Fact]
@@ -132,7 +132,7 @@ public sealed class AstCompilerPostgreSqlDmlExecutionTests : AstCompilerDmlContr
         }
 
         var realSql = $"UPDATE {O} SET status = 'real' WHERE id > 0";
-        var compiled = Engine.Compile(realSql.AsMemory(), Request("acme", realSql), default);
+        var compiled = Engine.Compile(realSql.AsMemory(), Request(realSql), default);
         await using var cmd = conn.CreateCommand();
         _binder.Bind(cmd, compiled, new Dictionary<string, object?>());
         (await cmd.ExecuteNonQueryAsync()).ShouldBe(3);

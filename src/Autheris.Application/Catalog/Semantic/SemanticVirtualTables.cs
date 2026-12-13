@@ -24,16 +24,16 @@ public static partial class SemanticVirtualTables
     private static partial Regex TenantSchemaPattern();
 
     /// <summary>The schema of the tenant's virtual tables (every tenant, the default tenant included): <c>t_</c> plus the first 16 lower-case hex digits of SHA-256 of the tenant id.</summary>
-    public static string TenantSchema(TenantId tenant) =>
+    public static string TenantSchema() =>
         "t_" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(tenant.Value)))[..16];
 
     public static bool IsTenantSchemaName(string? schema) => schema is not null && TenantSchemaPattern().IsMatch(schema);
 
     /// <summary>The schema name the ingestion service uses for <paramref name="tenant"/>; derived from the server-resolved tenant only.</summary>
-    public static string SchemaFor(TenantId tenant) => TenantSchema(tenant);
+    public static string SchemaFor() => TenantSchema();
 
-    public static TableIdentifier IdentifierFor(TenantId tenant, string modelName) =>
-        new(Domain, SchemaFor(tenant), modelName);
+    public static TableIdentifier IdentifierFor(string modelName) =>
+        new(Domain, SchemaFor(), modelName);
 
     /// <summary>
     /// True for a table the ingestion service created: domain <c>semantic</c>, the server-set source marker and a tenant schema. A real table that merely has a schema named like a tenant hash is not one.
@@ -59,7 +59,7 @@ public static partial class SemanticVirtualTables
     /// <summary>
     /// True when <paramref name="table"/> is a virtual table in the tenant schema of <paramref name="tenant"/>; an unset tenant owns nothing.
     /// </summary>
-    public static bool BelongsToTenant(TableMetadata table, TenantId tenant)
+    public static bool BelongsToTenant(TableMetadata table)
     {
         ArgumentNullException.ThrowIfNull(table);
         if (tenant.Value is null || !IsVirtualTable(table))
@@ -67,7 +67,7 @@ public static partial class SemanticVirtualTables
             return false;
         }
 
-        var expected = TenantSchema(tenant);
+        var expected = TenantSchema();
         return string.Equals(table.Identifier.Schema, expected, StringComparison.Ordinal) &&
                string.Equals(table.Table?.SchemaName, expected, StringComparison.Ordinal);
     }

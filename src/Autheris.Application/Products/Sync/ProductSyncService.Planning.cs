@@ -107,7 +107,6 @@ public sealed partial class ProductSyncService
         GitSyncScopeValidation.FixedTimeHexEquals(candidateHex, expectedHexLower);
 
     private static string ComputePlanHash(
-        TenantId tenant,
         string commit,
         string? normalizedRepository,
         bool allowEmpty,

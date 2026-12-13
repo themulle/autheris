@@ -19,7 +19,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class DeprovisioningGrantRevocationTests
 {
-    private static readonly TenantId Tenant = new("tenant-dep");
     private static readonly Sid Subject = new("S-1-5-21-77");
     private static readonly DateTimeOffset Now = new(2026, 11, 22, 12, 0, 0, TimeSpan.Zero);
     private const string Reason = "SCIM_DEPROVISION";
@@ -30,10 +29,10 @@ public sealed class DeprovisioningGrantRevocationTests
         var f = new Fixture();
         var data = f.AddGrant();
         var unmask = f.AddGrant(PermissionGrantKind.Unmask);
-        var cat = new CatalogVisibilityGrant { Id = Guid.NewGuid(), TenantId = Tenant, ContainerKind = ContainerKind.Domain, ContainerId = Guid.NewGuid(), GranteeSid = Subject };
+        var cat = new CatalogVisibilityGrant { Id = Guid.NewGuid(), ContainerKind = ContainerKind.Domain, ContainerId = Guid.NewGuid(), GranteeSid = Subject };
         f.ActiveCatalog.Add(cat);
 
-        var result = await f.Build().RevokeAllForSubjectAsync(Tenant, Subject, Reason);
+        var result = await f.Build().RevokeAllForSubjectAsync(Subject, Reason);
 
         result.Complete.ShouldBeTrue();
         result.GrantsRevoked.ShouldBe(2);
@@ -48,7 +47,7 @@ public sealed class DeprovisioningGrantRevocationTests
         var f = new Fixture();
         var unmask = f.AddGrant(PermissionGrantKind.Unmask);
 
-        var result = await f.Build().RevokeAllForSubjectAsync(Tenant, Subject, Reason);
+        var result = await f.Build().RevokeAllForSubjectAsync(Subject, Reason);
 
         result.Complete.ShouldBeTrue();
         f.Revoked.ShouldBe([unmask.Id]);
@@ -59,10 +58,10 @@ public sealed class DeprovisioningGrantRevocationTests
     public async Task Pending_withdrawn()
     {
         var f = new Fixture();
-        var req = new ConsentRequest { Id = Guid.NewGuid(), TenantId = Tenant, RequesterSid = Subject, Status = "PENDING", TableIdentifier = new TableIdentifier("s", "dbo", "t") };
+        var req = new ConsentRequest { Id = Guid.NewGuid(), RequesterSid = Subject, Status = "PENDING", TableIdentifier = new TableIdentifier("s", "dbo", "t") };
         f.Pending.Add(req);
 
-        var result = await f.Build().RevokeAllForSubjectAsync(Tenant, Subject, Reason);
+        var result = await f.Build().RevokeAllForSubjectAsync(Subject, Reason);
 
         result.RequestsWithdrawn.ShouldBe(1);
         f.Withdrawn.ShouldBe([req.Id]);
@@ -74,9 +73,9 @@ public sealed class DeprovisioningGrantRevocationTests
         var f = new Fixture();
         f.AddGrant();
         f.AddGrant(PermissionGrantKind.Unmask);
-        f.Pending.Add(new ConsentRequest { Id = Guid.NewGuid(), TenantId = Tenant, RequesterSid = Subject, Status = "PENDING", TableIdentifier = new TableIdentifier("s", "dbo", "t") });
+        f.Pending.Add(new ConsentRequest { Id = Guid.NewGuid(), RequesterSid = Subject, Status = "PENDING", TableIdentifier = new TableIdentifier("s", "dbo", "t") });
 
-        await f.Build().RevokeAllForSubjectAsync(Tenant, Subject, Reason);
+        await f.Build().RevokeAllForSubjectAsync(Subject, Reason);
 
         f.Audit.Entries.Count(e => e.EventType == AuditEventTypes.GrantRevokedDeprovisioned).ShouldBe(2);
         f.Audit.Entries.Count(e => e.EventType == AuditEventTypes.ConsentWithdrawn).ShouldBe(1);
@@ -91,14 +90,14 @@ public sealed class DeprovisioningGrantRevocationTests
         f.FailRevoke.Add(bad.Id);
         var service = f.Build();
 
-        var first = await service.RevokeAllForSubjectAsync(Tenant, Subject, Reason);
+        var first = await service.RevokeAllForSubjectAsync(Subject, Reason);
         first.Complete.ShouldBeFalse();
         first.Failed.ShouldBe(1);
         f.Revoked.ShouldBe([ok.Id]);
 
         // Retry is idempotent: the revoked grant is not touched again and the failing one succeeds once the store recovers.
         f.FailRevoke.Clear();
-        var second = await service.RevokeAllForSubjectAsync(Tenant, Subject, Reason);
+        var second = await service.RevokeAllForSubjectAsync(Subject, Reason);
         second.Complete.ShouldBeTrue();
         second.GrantsRevoked.ShouldBe(1);
         f.Revoked.Count.ShouldBe(2);
@@ -110,10 +109,10 @@ public sealed class DeprovisioningGrantRevocationTests
         var f = new Fixture();
         f.AddGrant();
         var service = f.Build();
-        await service.RevokeAllForSubjectAsync(Tenant, Subject, Reason);
+        await service.RevokeAllForSubjectAsync(Subject, Reason);
 
         // After revocation nothing is active again; a repeated run (re-activation then deprovision) finds nothing to restore.
-        var again = await service.RevokeAllForSubjectAsync(Tenant, Subject, Reason);
+        var again = await service.RevokeAllForSubjectAsync(Subject, Reason);
         again.GrantsRevoked.ShouldBe(0);
         again.Complete.ShouldBeTrue();
         f.Revoked.Count.ShouldBe(1);
@@ -125,7 +124,7 @@ public sealed class DeprovisioningGrantRevocationTests
         var f = new Fixture();
         for (var i = 0; i < 5; i++) f.AddGrant();
 
-        var result = await f.Build(maxItemsPerRun: 2).RevokeAllForSubjectAsync(Tenant, Subject, Reason);
+        var result = await f.Build(maxItemsPerRun: 2).RevokeAllForSubjectAsync(Subject, Reason);
 
         result.GrantsRevoked.ShouldBe(2);
         result.Truncated.ShouldBeTrue();
@@ -136,9 +135,9 @@ public sealed class DeprovisioningGrantRevocationTests
     public async Task Deny_effects_are_not_revoked()
     {
         var f = new Fixture();
-        f.Active.Add(new Consent { Id = Guid.NewGuid(), TenantId = Tenant, TableIdentifier = new TableIdentifier("s", "dbo", "t"), GranteeSid = Subject, Effect = ConsentEffect.Deny, ValidTo = Now.AddDays(5) });
+        f.Active.Add(new Consent { Id = Guid.NewGuid(), TableIdentifier = new TableIdentifier("s", "dbo", "t"), GranteeSid = Subject, Effect = ConsentEffect.Deny, ValidTo = Now.AddDays(5) });
 
-        var result = await f.Build().RevokeAllForSubjectAsync(Tenant, Subject, Reason);
+        var result = await f.Build().RevokeAllForSubjectAsync(Subject, Reason);
 
         result.GrantsRevoked.ShouldBe(0);
         f.Revoked.ShouldBeEmpty();
@@ -151,12 +150,12 @@ public sealed class DeprovisioningGrantRevocationTests
         var f = new Fixture();
         for (var i = 0; i < 3; i++)
         {
-            f.Active.Add(new Consent { Id = Guid.NewGuid(), TenantId = Tenant, TableIdentifier = new TableIdentifier("s", "dbo", "t"), GranteeSid = Subject, Effect = ConsentEffect.Deny, ValidTo = Now.AddDays(5) });
+            f.Active.Add(new Consent { Id = Guid.NewGuid(), TableIdentifier = new TableIdentifier("s", "dbo", "t"), GranteeSid = Subject, Effect = ConsentEffect.Deny, ValidTo = Now.AddDays(5) });
         }
 
         var allow = new[] { f.AddGrant(), f.AddGrant() };
 
-        var result = await f.Build(maxItemsPerRun: 2).RevokeAllForSubjectAsync(Tenant, Subject, Reason);
+        var result = await f.Build(maxItemsPerRun: 2).RevokeAllForSubjectAsync(Subject, Reason);
 
         f.Revoked.ShouldBe(allow.Select(a => a.Id), ignoreOrder: true);
         result.GrantsRevoked.ShouldBe(2);
@@ -170,7 +169,7 @@ public sealed class DeprovisioningGrantRevocationTests
         var f = new Fixture();
         for (var i = 0; i < 4; i++) f.AddGrant();
 
-        var result = await f.Build(maxActiveGrantsScanned: 3).RevokeAllForSubjectAsync(Tenant, Subject, Reason);
+        var result = await f.Build(maxActiveGrantsScanned: 3).RevokeAllForSubjectAsync(Subject, Reason);
 
         result.Complete.ShouldBeFalse();
         result.Truncated.ShouldBeTrue();
@@ -250,7 +249,7 @@ public sealed class DeprovisioningGrantRevocationTests
 
         public Consent AddGrant(PermissionGrantKind kind = PermissionGrantKind.Data)
         {
-            var c = new Consent { Id = Guid.NewGuid(), TenantId = Tenant, TableIdentifier = new TableIdentifier("s", "dbo", "t"), GranteeSid = Subject, GrantKind = kind, ValidFrom = Now.AddDays(-1), ValidTo = Now.AddDays(30) };
+            var c = new Consent { Id = Guid.NewGuid(), TableIdentifier = new TableIdentifier("s", "dbo", "t"), GranteeSid = Subject, GrantKind = kind, ValidFrom = Now.AddDays(-1), ValidTo = Now.AddDays(30) };
             Active.Add(c);
             return c;
         }

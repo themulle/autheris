@@ -104,7 +104,6 @@ public static partial class ProductEndpoints
     private static ProductCaller? CallerOf(SecurityPrincipalContext security) =>
         ProductAuthorityService.ForRestRoute(
             security.UserSid,
-            security.TenantId,
             security.HasRole(GatewayRole.DataProductAdmin),
             security.HasRole(GatewayRole.DataProductSync),
             security.HasRole(GatewayRole.SecurityAuditor),

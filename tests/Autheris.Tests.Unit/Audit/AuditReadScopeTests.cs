@@ -19,8 +19,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class AuditReadScopeTests
 {
-    private static readonly TenantId Tenant = TestTenants.Default;
-    private static readonly TenantId OtherTenant = new("other-tenant");
     private static readonly ContainerRef OwnContainer = new(ContainerKind.Domain, Guid.Parse("00000000-0000-0000-0000-0000000000a1"));
     private static readonly ContainerRef ForeignContainer = new(ContainerKind.Domain, Guid.Parse("00000000-0000-0000-0000-0000000000b2"));
 
@@ -29,29 +27,27 @@ public sealed class AuditReadScopeTests
         UserSid = new Sid(sid),
         GroupSids = new HashSet<Sid>(),
         TenantRoles = new HashSet<string>(),
-        ClusterRoles = new HashSet<string>(),
         AuthenticationScheme = "test"
     };
 
     private static InMemoryAuditLogRepository Repo()
     {
         var repo = new InMemoryAuditLogRepository();
-        void Add(string table, TenantId tenant, string eventType = AuditEventTypes.PermissionApproved, string? details = null) =>
+        void Add(string table, string eventType = AuditEventTypes.PermissionApproved, string? details = null) =>
             repo.RecordAuditEventAsync(new AuditLogEntry
             {
-                TenantId = tenant,
                 TargetTable = table,
                 EventType = eventType,
                 ActorSid = new Sid("S-1-5-21-ACTOR"),
                 DetailsJson = details ?? "{}"
             }).GetAwaiter().GetResult();
 
-        Add("default.sales.orders", Tenant);
-        Add("default.sales.orders", Tenant, AuditEventTypes.SelfGrant);
-        Add("default.hr.salaries", Tenant);
-        Add("default.sales.orders", OtherTenant);
-        Add("default.sales.orders", Tenant, details: "{\"ActorKind\":\"ServicePrincipal\"}");
-        Add("default.hr.salaries", Tenant, details: "{\"ActorKind\":\"ServicePrincipal\"}");
+        Add("default.sales.orders");
+        Add("default.sales.orders", AuditEventTypes.SelfGrant);
+        Add("default.hr.salaries");
+        Add("default.sales.orders");
+        Add("default.sales.orders", details: "{\"ActorKind\":\"ServicePrincipal\"}");
+        Add("default.hr.salaries", details: "{\"ActorKind\":\"ServicePrincipal\"}");
         return repo;
     }
 
@@ -68,9 +64,8 @@ public sealed class AuditReadScopeTests
         string? cursor = null,
         int? pageSize = null,
         string? table = null,
-        TenantId? tenant = null,
         SecurityPrincipalContext? caller = null) =>
-        new(caller ?? Caller(), tenant ?? Tenant, tenantWide, table, null, null, view, cursor, pageSize);
+        new(caller ?? Caller(), tenantWide, table, null, null, view, cursor, pageSize);
 
     [Fact]
     public async Task Owner_sees_only_own_containers()
@@ -325,7 +320,7 @@ file sealed class Domains : IGovernanceDomainRepository
 
     public int TableListCalls { get; private set; }
 
-    public Task<IReadOnlyList<GovernanceDomain>> ListAsync(TenantId tenant, int limit = 100, int offset = 0, CancellationToken ct = default)
+    public Task<IReadOnlyList<GovernanceDomain>> ListAsync(int limit = 100, int offset = 0, CancellationToken ct = default)
     {
         if (_throwOnList)
         {
@@ -334,38 +329,38 @@ file sealed class Domains : IGovernanceDomainRepository
 
         var now = DateTimeOffset.UnixEpoch;
         return Task.FromResult<IReadOnlyList<GovernanceDomain>>(_domains.Skip(offset).Take(limit).Select(d => new GovernanceDomain(
-            d.Id, tenant, "d", null, null, d.HasOwner ? new Sid("S-1-5-21-OWNERS") : (Sid?)null, ProtectionClass.Internal,
+            d.Id, "d", null, null, d.HasOwner ? new Sid("S-1-5-21-OWNERS") : (Sid?)null, ProtectionClass.Internal,
             CatalogVisibilityMode.Open, false, 1, now, now)).ToList());
     }
 
-    public Task<IReadOnlyList<Guid>> ListDomainTableIdsAsync(TenantId tenant, Guid domainId, int limit, CancellationToken ct = default)
+    public Task<IReadOnlyList<Guid>> ListDomainTableIdsAsync(Guid domainId, int limit, CancellationToken ct = default)
     {
         TableListCalls++;
         return Task.FromResult<IReadOnlyList<Guid>>(_domains.Where(d => d.Id == domainId).SelectMany(d => d.Tables).Order(StringComparer.Ordinal).Take(limit).Select(TableIds.For).ToList());
     }
 
-    public Task<GovernanceDomain?> GetAsync(TenantId tenant, Guid domainId, CancellationToken ct = default) => throw new NotSupportedException();
+    public Task<GovernanceDomain?> GetAsync(Guid domainId, CancellationToken ct = default) => throw new NotSupportedException();
     public Task<GovernanceDomainUpsertResult> UpsertAsync(GovernanceDomain domain, int expectedVersion, Sid actor, CancellationToken ct = default) => throw new NotSupportedException();
-    public Task<bool> DeleteAsync(TenantId tenant, Guid domainId, int expectedVersion, CancellationToken ct = default) => throw new NotSupportedException();
-    public Task<GovernanceDomain> EnsureUnassignedAsync(TenantId tenant, CancellationToken ct = default) => throw new NotSupportedException();
-    public Task AssignTablesAsync(TenantId tenant, Guid domainId, IReadOnlyList<Guid> tableIds, Sid actor, CancellationToken ct = default) => throw new NotSupportedException();
-    public Task<(ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns)> GetProtectionAsync(TenantId tenant, Guid tableId, CancellationToken ct = default) => throw new NotSupportedException();
-    public Task SetProtectionAsync(TenantId tenant, Guid tableId, string column, ObjectProtection protection, Sid actor, CancellationToken ct = default) => throw new NotSupportedException();
-    public Task SetTableProtectionAsync(TenantId tenant, Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default) => throw new NotSupportedException();
-    public Task<ContainerDefaults> GetContainerForTableAsync(TenantId tenant, Guid tableId, CancellationToken ct = default) => throw new NotSupportedException();
+    public Task<bool> DeleteAsync(Guid domainId, int expectedVersion, CancellationToken ct = default) => throw new NotSupportedException();
+    public Task<GovernanceDomain> EnsureUnassignedAsync(CancellationToken ct = default) => throw new NotSupportedException();
+    public Task AssignTablesAsync(Guid domainId, IReadOnlyList<Guid> tableIds, Sid actor, CancellationToken ct = default) => throw new NotSupportedException();
+    public Task<(ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns)> GetProtectionAsync(Guid tableId, CancellationToken ct = default) => throw new NotSupportedException();
+    public Task SetProtectionAsync(Guid tableId, string column, ObjectProtection protection, Sid actor, CancellationToken ct = default) => throw new NotSupportedException();
+    public Task SetTableProtectionAsync(Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default) => throw new NotSupportedException();
+    public Task<ContainerDefaults> GetContainerForTableAsync(Guid tableId, CancellationToken ct = default) => throw new NotSupportedException();
 }
 
 file sealed class Capabilities(ContainerRef ownedContainer) : IGovernanceCapabilities
 {
-    public bool IsGovernance(ClaimsPrincipal? principal, TenantId tenant) => false;
+    public bool IsGovernance(ClaimsPrincipal? principal) => false;
 
-    public bool IsItAdmin(ClaimsPrincipal? principal, TenantId tenant) => false;
+    public bool IsItAdmin(ClaimsPrincipal? principal) => false;
 
     public ValueTask<bool> IsOwnerMemberAsync(SecurityPrincipalContext principal, ContainerRef container, CancellationToken ct) =>
         ValueTask.FromResult(container == ownedContainer);
 
-    public ValueTask<bool> CanClassifyAsync(SecurityPrincipalContext principal, ContainerRef container, TenantId objectTenant, CancellationToken ct) =>
+    public ValueTask<bool> CanClassifyAsync(SecurityPrincipalContext principal, ContainerRef container, CancellationToken ct) =>
         ValueTask.FromResult(false);
 
-    public bool CanEditPolicy(ClaimsPrincipal? principal, TenantId objectTenant) => false;
+    public bool CanEditPolicy(ClaimsPrincipal? principal) => false;
 }

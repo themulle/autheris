@@ -38,7 +38,7 @@ public interface IGrantRevocationService
     /// Revokes all data, unmask and catalog grants of <paramref name="subject"/> within <paramref name="tenant"/> and withdraws
     /// its pending requests, with one audit entry per item. Revocation is terminal and the run is idempotent.
     /// </summary>
-    Task<GrantRevocationResult> RevokeAllForSubjectAsync(TenantId tenant, Sid subject, string reason, CancellationToken ct = default);
+    Task<GrantRevocationResult> RevokeAllForSubjectAsync(Sid subject, string reason, CancellationToken ct = default);
 }
 
 public sealed class GrantRevocationService : IGrantRevocationService
@@ -92,7 +92,7 @@ public sealed class GrantRevocationService : IGrantRevocationService
         _maxActiveGrantsScanned = Math.Max(1, maxActiveGrantsScanned);
     }
 
-    public async Task<GrantRevocationResult> RevokeAllForSubjectAsync(TenantId tenant, Sid subject, string reason, CancellationToken ct = default)
+    public async Task<GrantRevocationResult> RevokeAllForSubjectAsync(Sid subject, string reason, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(tenant.Value) || TenantId.IsReserved(tenant))
         {
@@ -135,8 +135,8 @@ public sealed class GrantRevocationService : IGrantRevocationService
 
                 var pageSize = Math.Min(remainingScanBudget + 1, defaultBatchSize);
                 var page = (afterId is null
-                    ? await _consents.GetActiveGrantsForSubjectsAsync(tenant, subjects, now, pageSize, token).ConfigureAwait(false)
-                    : await _consents.GetActiveGrantsForSubjectsAfterAsync(tenant, subjects, now, afterId, pageSize, token).ConfigureAwait(false))
+                    ? await _consents.GetActiveGrantsForSubjectsAsync(subjects, now, pageSize, token).ConfigureAwait(false)
+                    : await _consents.GetActiveGrantsForSubjectsAfterAsync(subjects, now, afterId, pageSize, token).ConfigureAwait(false))
                     ?? Array.Empty<Consent>();
 
                 if (page.Count == 0)
@@ -173,7 +173,7 @@ public sealed class GrantRevocationService : IGrantRevocationService
                         break;
                     }
 
-                    if (await TryRevokeGrantAsync(tenant, subject, consent, reason, token).ConfigureAwait(false))
+                    if (await TryRevokeGrantAsync(subject, consent, reason, token).ConfigureAwait(false))
                     {
                         revoked++;
                     }
@@ -194,7 +194,7 @@ public sealed class GrantRevocationService : IGrantRevocationService
             if (_catalog is not null && !truncated)
             {
                 var seenCatalogIds = new HashSet<Guid>();
-                var catalogGrants = await _catalog.ListForDeprovisioningAsync(tenant, subjects, now, token).ConfigureAwait(false)
+                var catalogGrants = await _catalog.ListForDeprovisioningAsync(subjects, now, token).ConfigureAwait(false)
                     ?? Array.Empty<CatalogVisibilityGrant>();
                 foreach (var grant in catalogGrants)
                 {
@@ -209,7 +209,7 @@ public sealed class GrantRevocationService : IGrantRevocationService
                         break;
                     }
 
-                    if (await TryRevokeCatalogGrantAsync(tenant, subject, grant, reason, now, token).ConfigureAwait(false))
+                    if (await TryRevokeCatalogGrantAsync(subject, grant, reason, now, token).ConfigureAwait(false))
                     {
                         catalogRevoked++;
                     }
@@ -223,7 +223,7 @@ public sealed class GrantRevocationService : IGrantRevocationService
             if (!truncated)
             {
                 var seenRequestIds = new HashSet<Guid>();
-                var pending = await _approvals.GetPendingRequestsForSubjectAsync(subject, tenant, token).ConfigureAwait(false)
+                var pending = await _approvals.GetPendingRequestsForSubjectAsync(subject, token).ConfigureAwait(false)
                     ?? Array.Empty<ConsentRequest>();
                 foreach (var request in pending)
                 {
@@ -238,7 +238,7 @@ public sealed class GrantRevocationService : IGrantRevocationService
                         break;
                     }
 
-                    if (await TryWithdrawAsync(tenant, subject, request, reason, token).ConfigureAwait(false))
+                    if (await TryWithdrawAsync(subject, request, reason, token).ConfigureAwait(false))
                     {
                         withdrawn++;
                     }
@@ -292,53 +292,49 @@ public sealed class GrantRevocationService : IGrantRevocationService
                new Sid(request.RequestedGranteeRef.Trim()) == subject;
     }
 
-    private Task<bool> TryRevokeGrantAsync(TenantId tenant, Sid subject, Consent consent, string reason, CancellationToken ct)
+    private Task<bool> TryRevokeGrantAsync(Sid subject, Consent consent, string reason, CancellationToken ct)
     {
         var target = !string.IsNullOrWhiteSpace(consent.TableIdentifier.TableName)
             ? consent.TableIdentifier.ToString()
             : consent.ObjectPattern ?? consent.Id.ToString("D");
         return TryExecuteWithAuditAsync(
             AuditEventTypes.GrantRevokedDeprovisioned,
-            tenant,
             subject,
             target,
             consent.Id,
             consent.GrantKind.ToSqlString(),
             reason,
-            () => _consents.RevokeSystemConsentByIdAsync(tenant, consent.Id, SystemActor, reason, SystemRevocationKind.Revoked, ct: ct),
+            () => _consents.RevokeSystemConsentByIdAsync(consent.Id, SystemActor, reason, SystemRevocationKind.Revoked, ct: ct),
             "Revoking grant",
             ct);
     }
 
-    private Task<bool> TryRevokeCatalogGrantAsync(TenantId tenant, Sid subject, CatalogVisibilityGrant grant, string reason, DateTimeOffset now, CancellationToken ct) =>
+    private Task<bool> TryRevokeCatalogGrantAsync(Sid subject, CatalogVisibilityGrant grant, string reason, DateTimeOffset now, CancellationToken ct) =>
         TryExecuteWithAuditAsync(
             AuditEventTypes.GrantRevokedDeprovisioned,
-            tenant,
             subject,
             $"{grant.ContainerKind}:{grant.ContainerId:D}",
             grant.Id,
             PermissionGrantKind.Catalog.ToSqlString(),
             reason,
-            () => _catalog!.RevokeAsync(tenant, grant.Id, SystemActor, reason, now, null, ct),
+            () => _catalog!.RevokeAsync(grant.Id, SystemActor, reason, now, null, ct),
             "Revoking catalog grant",
             ct);
 
-    private Task<bool> TryWithdrawAsync(TenantId tenant, Sid subject, ConsentRequest request, string reason, CancellationToken ct) =>
+    private Task<bool> TryWithdrawAsync(Sid subject, ConsentRequest request, string reason, CancellationToken ct) =>
         TryExecuteWithAuditAsync(
             AuditEventTypes.ConsentWithdrawn,
-            tenant,
             subject,
             request.TableIdentifier.TableName.Length > 0 ? request.TableIdentifier.ToString() : request.Id.ToString("D"),
             request.Id,
             request.GrantKind.ToSqlString(),
             reason,
-            () => _approvals.WithdrawConsentRequestAsync(tenant, request.Id, request.RequesterSid, ct),
+            () => _approvals.WithdrawConsentRequestAsync(request.Id, request.RequesterSid, ct),
             "Withdrawing request",
             ct);
 
     private async Task<bool> TryExecuteWithAuditAsync(
         string successEventType,
-        TenantId tenant,
         Sid subject,
         string target,
         Guid itemId,
@@ -351,7 +347,7 @@ public sealed class GrantRevocationService : IGrantRevocationService
         try
         {
             await AuditItemAsync(
-                AuditEventTypes.GrantRevocationAttempted, tenant, subject, target, itemId, grantKind, reason, "REVOKE_ATTEMPT", ct).ConfigureAwait(false);
+                AuditEventTypes.GrantRevocationAttempted, subject, target, itemId, grantKind, reason, "REVOKE_ATTEMPT", ct).ConfigureAwait(false);
             var done = await revokeAsync().ConfigureAwait(false);
             if (!done)
             {
@@ -360,7 +356,7 @@ public sealed class GrantRevocationService : IGrantRevocationService
             }
 
             await AuditItemAsync(
-                successEventType, tenant, subject, target, itemId, grantKind, reason, "REVOKED", ct).ConfigureAwait(false);
+                successEventType, subject, target, itemId, grantKind, reason, "REVOKED", ct).ConfigureAwait(false);
             return true;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -370,7 +366,7 @@ public sealed class GrantRevocationService : IGrantRevocationService
         }
     }
 
-    private Task AuditItemAsync(string eventType, TenantId tenant, Sid subject, string target, Guid itemId, string grantKind, string reason, string decision, CancellationToken ct) =>
+    private Task AuditItemAsync(string eventType, Sid subject, string target, Guid itemId, string grantKind, string reason, string decision, CancellationToken ct) =>
         _audit.RecordRequiredAsync(new AuditLogEntry
         {
             Id = Guid.NewGuid(),
@@ -380,7 +376,6 @@ public sealed class GrantRevocationService : IGrantRevocationService
             TargetTable = target,
             Decision = decision,
             TraceId = Guid.NewGuid().ToString("N"),
-            TenantId = tenant,
             DetailsJson = System.Text.Json.JsonSerializer.Serialize(new
             {
                 subject = subject.Value,

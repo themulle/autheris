@@ -113,7 +113,6 @@ public static class ScimEndpointGuard
             && httpContext.RequestServices?.GetService<IScimSyncStateTracker>() is { } tracker)
         {
             await tracker.RecordAuthenticatedContactAsync(
-                httpContext.User.GetTenantId(),
                 realmId,
                 isWrite: !HttpMethods.IsGet(httpContext.Request.Method),
                 ct).ConfigureAwait(false);

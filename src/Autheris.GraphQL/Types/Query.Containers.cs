@@ -46,7 +46,7 @@ public sealed partial class Query
             return [];
         }
 
-        return await containerCatalog.ListAsync(tenantId, principal, filter, limit, ct).ConfigureAwait(false);
+        return await containerCatalog.ListAsync(principal, filter, limit, ct).ConfigureAwait(false);
     }
 
     /// <summary>One container tile. An unknown kind, an unknown id and an unwired service all answer null, exactly like a missing container.</summary>
@@ -64,7 +64,7 @@ public sealed partial class Query
             return null;
         }
 
-        return await containerCatalog.GetAsync(tenantId, principal, parsed, id, ct).ConfigureAwait(false);
+        return await containerCatalog.GetAsync(principal, parsed, id, ct).ConfigureAwait(false);
     }
 
     private static (ClaimsPrincipal Principal, TenantId Tenant) ResolveContainerCaller(

@@ -16,7 +16,6 @@ namespace Autheris.Tests.Unit.Governance.Policy;
 [Trait("Category", "Security")]
 public sealed class PolicyAuditTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly Sid GovActor = new("S-1-5-21-1001-2002-3003-10");
     private static readonly DateTimeOffset T0 = new(2026, 11, 22, 10, 0, 0, TimeSpan.Zero);
 
@@ -26,18 +25,18 @@ public sealed class PolicyAuditTests
         public List<(TenantAccessPolicyUpdate Settings, int ExpectedVersion)> Upserts { get; } = [];
         public List<(TenantId Tenant, int ExpectedVersion)> Deletes { get; } = [];
 
-        public Task<StoredTenantAccessPolicy?> GetAsync(TenantId tenant, CancellationToken ct = default) =>
+        public Task<StoredTenantAccessPolicy?> GetAsync(CancellationToken ct = default) =>
             Task.FromResult(Stored is not null && Stored.Tenant == tenant ? Stored : null);
 
-        public Task<AccessPolicyWriteResult> UpsertAsync(TenantId tenant, TenantAccessPolicyUpdate settings, int expectedVersion, Sid actor, CancellationToken ct = default)
+        public Task<AccessPolicyWriteResult> UpsertAsync(TenantAccessPolicyUpdate settings, int expectedVersion, Sid actor, CancellationToken ct = default)
         {
             Upserts.Add((settings, expectedVersion));
             var status = expectedVersion == 0 ? AccessPolicyWriteStatus.Created : AccessPolicyWriteStatus.Updated;
-            Stored = new StoredTenantAccessPolicy(tenant, settings, expectedVersion + 1, actor.Value, T0.AddMinutes(5));
+            Stored = new StoredTenantAccessPolicy(settings, expectedVersion + 1, actor.Value, T0.AddMinutes(5));
             return Task.FromResult(new AccessPolicyWriteResult(status, Stored));
         }
 
-        public Task<bool> DeleteIfVersionAsync(TenantId tenant, int expectedVersion, CancellationToken ct = default)
+        public Task<bool> DeleteIfVersionAsync(int expectedVersion, CancellationToken ct = default)
         {
             Deletes.Add((tenant, expectedVersion));
             if (Stored is not null && Stored.Tenant == tenant && Stored.Version == expectedVersion)
@@ -54,7 +53,6 @@ public sealed class PolicyAuditTests
     public async Task Before_after_without_secrets()
     {
         var repo = new FakePolicyRepo(new StoredTenantAccessPolicy(
-            TenantA,
             new TenantAccessPolicyUpdate(MaxSelfGrantDays: 180, ServeImportSamples: true),
             Version: 1,
             UpdatedBy: GovActor.Value,
@@ -68,7 +66,6 @@ public sealed class PolicyAuditTests
             new FakeTimeProvider(T0.AddMinutes(5)));
 
         var updated = await provider.UpdateAsync(
-            TenantA,
             new TenantAccessPolicyUpdate(MaxSelfGrantDays: 90, ServeImportSamples: false),
             expectedVersion: 1,
             GovActor);
@@ -92,14 +89,14 @@ public sealed class PolicyAuditTests
     [Fact]
     public async Task Policy_update_compensates_and_throws_when_required_audit_fails()
     {
-        var before = new StoredTenantAccessPolicy(TenantA, new TenantAccessPolicyUpdate(MaxSelfGrantDays: 180), 1, GovActor.Value, T0);
+        var before = new StoredTenantAccessPolicy(new TenantAccessPolicyUpdate(MaxSelfGrantDays: 180), 1, GovActor.Value, T0);
         var repo = new FakePolicyRepo(before);
         var audit = new InMemoryAuditWriter(failure: new InvalidOperationException("audit store offline"));
 
         var provider = new AccessPolicySettingsProvider(repo, Options.Create(new AccessPolicyOptions()), audit, new FakeTimeProvider(T0));
 
         await Should.ThrowAsync<InvalidOperationException>(() =>
-            provider.UpdateAsync(TenantA, new TenantAccessPolicyUpdate(MaxSelfGrantDays: 60), 1, GovActor));
+            provider.UpdateAsync(new TenantAccessPolicyUpdate(MaxSelfGrantDays: 60), 1, GovActor));
 
         repo.Upserts.Count.ShouldBe(2);
         repo.Upserts[1].ExpectedVersion.ShouldBe(2);
@@ -114,7 +111,7 @@ public sealed class PolicyAuditTests
         var provider = new AccessPolicySettingsProvider(repo, Options.Create(new AccessPolicyOptions()), audit, new FakeTimeProvider(T0));
 
         await Should.ThrowAsync<InvalidOperationException>(() =>
-            provider.UpdateAsync(TenantA, new TenantAccessPolicyUpdate(MaxSelfGrantDays: 60), 0, GovActor));
+            provider.UpdateAsync(new TenantAccessPolicyUpdate(MaxSelfGrantDays: 60), 0, GovActor));
 
         repo.Deletes.ShouldBe([(TenantA, 1)]);
         repo.Stored.ShouldBeNull();

@@ -36,7 +36,6 @@ using Xunit;
 /// </summary>
 public sealed class SemanticDbt112ManifestEndToEndTests
 {
-    private static readonly TenantId Tenant = TestTenants.Default;
 
     private static ClaimsPrincipal MakeCaller() =>
         new(new ClaimsIdentity(
@@ -416,10 +415,10 @@ public sealed class SemanticDbt112ManifestEndToEndTests
         var (repo, _) = await CreateMetadataRepoAsync();
         var ingestion = new DbtSemanticManifestIngestionService(catalog, NullLogger<DbtSemanticManifestIngestionService>.Instance, repo, gatewayOptions: opts);
 
-        var ex = await Should.ThrowAsync<SemanticManifestInvalidException>(() => ingestion.ParseAndIngestAsync(badManifestJson, Tenant));
+        var ex = await Should.ThrowAsync<SemanticManifestInvalidException>(() => ingestion.ParseAndIngestAsync(badManifestJson));
 
         // All-or-nothing rejection: catalog remains empty.
-        (await catalog.ListMetricsAsync(null, Tenant)).ShouldBeEmpty();
+        (await catalog.ListMetricsAsync(null)).ShouldBeEmpty();
 
         // Every failing shape is reported at once in ErrorCodes and MetricDiagnostics.
         ex.ErrorCodes.ShouldContain("AGGREGATION_UNSUPPORTED");
@@ -459,7 +458,7 @@ public sealed class SemanticDbt112ManifestEndToEndTests
         var catalog = new InMemorySemanticCatalog(opts);
         var (repo, tables) = await CreateMetadataRepoAsync();
         var ingestion = new DbtSemanticManifestIngestionService(catalog, NullLogger<DbtSemanticManifestIngestionService>.Instance, repo, gatewayOptions: opts);
-        var manifest = await ingestion.ParseAndIngestAsync(manifestJson, Tenant);
+        var manifest = await ingestion.ParseAndIngestAsync(manifestJson);
 
         var sqlService = new InMemoryGlSqlService();
         var pdp = new AllowAllPdp(tables);
@@ -550,7 +549,7 @@ public sealed class SemanticDbt112ManifestEndToEndTests
     {
         public List<string> CapturedSqls { get; } = [];
 
-        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default)
+        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, CancellationToken ct = default)
         {
             CapturedSqls.Add(request.Sql);
             var sql = request.Sql;
@@ -615,7 +614,7 @@ public sealed class SemanticDbt112ManifestEndToEndTests
             return Task.FromResult(new GovernedSqlResult(sql, cols, outRows, outRows.Count, 1));
         }
 
-        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) => Task.CompletedTask;
+        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, CancellationToken ct = default) => Task.CompletedTask;
     }
 
     private sealed class ThrowingAggregationService : IGovernedAggregationService

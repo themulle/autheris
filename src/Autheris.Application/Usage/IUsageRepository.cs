@@ -24,7 +24,6 @@ public enum UsageGroupBy
 }
 
 public sealed record UsageReportQuery(
-    TenantId Tenant,
     DateOnly FromUtc,
     DateOnly ToUtc,
     UsageGroupBy GroupBy,
@@ -75,7 +74,6 @@ public sealed record UsageReportRow(
 public sealed record UsageReportPage(IReadOnlyList<UsageReportRow> Rows, string? NextCursor);
 
 public sealed record UsageTariffVersion(
-    string TenantId,
     string DataSource,
     int Version,
     DateOnly ValidFrom,
@@ -94,7 +92,6 @@ public sealed record UsageTariffVersion(
     string Reason);
 
 public sealed record UsageGrantRefRecord(
-    TenantId Tenant,
     string GrantId,
     DateTimeOffset? ValidFrom,
     DateTimeOffset? ValidUntil,
@@ -109,9 +106,9 @@ public interface IUsageRepository
 
     Task<int> PurgeAsync(DateOnly cutoffExclusive, int batchSize = 10_000, CancellationToken ct = default);
 
-    Task<int> EraseUserAsync(TenantId tenant, string userKey, CancellationToken ct = default);
+    Task<int> EraseUserAsync(string userKey, CancellationToken ct = default);
 
-    Task<IReadOnlyList<UsageTariffVersion>> GetTariffsAsync(TenantId tenant, DateOnly fromUtc, DateOnly toUtc, CancellationToken ct = default);
+    Task<IReadOnlyList<UsageTariffVersion>> GetTariffsAsync(DateOnly fromUtc, DateOnly toUtc, CancellationToken ct = default);
 
     /// <summary>
     /// Appends the next tariff version. With <paramref name="expectedLatestVersion"/> the append is a compare-and-set against the latest version
@@ -120,29 +117,21 @@ public interface IUsageRepository
     /// </summary>
     Task<UsageTariffVersion> AddTariffVersionAsync(UsageTariffVersion tariff, int? expectedLatestVersion, CancellationToken ct = default);
 
-    Task<UsageGrantRefRecord?> GetGrantRefAsync(TenantId tenant, string grantId, CancellationToken ct = default);
+    Task<UsageGrantRefRecord?> GetGrantRefAsync(string grantId, CancellationToken ct = default);
 
     Task<IReadOnlyList<ConsumerAppDailySummary>> QueryConsumerAppDailyAsync(
         TableIdentifier tableId,
-        TenantId tenantId,
         DateTimeOffset fromUtc,
         DateTimeOffset toUtc,
         CancellationToken ct = default);
 
     Task<IReadOnlyDictionary<string, int>> QueryDistinctActorCountsAsync(
         TableIdentifier tableId,
-        TenantId tenantId,
         DateTimeOffset fromUtc,
         DateTimeOffset toUtc,
         CancellationToken ct = default);
 
     Task<UsageQuotaTenantSnapshot> GetQuotaSnapshotAsync(
-        TenantId tenant,
-        DateOnly fromUtc,
-        DateOnly toUtc,
-        CancellationToken ct = default);
-
-    Task<IReadOnlyList<TenantId>> GetActiveUsageTenantsAsync(
         DateOnly fromUtc,
         DateOnly toUtc,
         CancellationToken ct = default);

@@ -48,9 +48,8 @@ public sealed class CatalogDiscoveryServiceTests
     {
         // Arrange
         var service = CreateService();
-        var tenant = new TenantId("tenant-a");
         var adminSid = new Sid("user:admin");
-        var context = new RequestContext(tenant, adminSid, Roles: ["GovernanceAdmin"]);
+        var context = new RequestContext(adminSid, Roles: ["GovernanceAdmin"]);
 
         const string rawSecret = "super-secret-vault-api-key-99999";
         var request = new DatasourceRegistrationRequest(
@@ -138,9 +137,8 @@ public sealed class CatalogDiscoveryServiceTests
     {
         // Arrange
         var service = CreateService();
-        var tenant = new TenantId("tenant-a");
         var userSid = new Sid("user:alice");
-        var context = new RequestContext(tenant, userSid, User: Wp0.User(userSid.Value, null, ["GovernanceAdmin"]));
+        var context = new RequestContext(userSid, User: Wp0.User(userSid.Value, ["GovernanceAdmin"]));
 
         var tableId = new TableIdentifier("crm", "dbo", "customers");
         var table = new TableMetadata
@@ -190,9 +188,8 @@ public sealed class CatalogDiscoveryServiceTests
     {
         // Arrange
         var service = CreateService();
-        var tenant = new TenantId("tenant-a");
         var userSid = new Sid("user:alice");
-        var context = new RequestContext(tenant, userSid, User: Wp0.User(userSid.Value, null, ["GovernanceAdmin"]));
+        var context = new RequestContext(userSid, User: Wp0.User(userSid.Value, ["GovernanceAdmin"]));
 
         var tableId = new TableIdentifier("sales", "dbo", "orders");
         var table = new TableMetadata
@@ -254,9 +251,8 @@ public sealed class CatalogDiscoveryServiceTests
     {
         // Arrange
         var service = CreateService();
-        var tenant = new TenantId("tenant-a");
         var userSid = new Sid("user:alice");
-        var context = new RequestContext(tenant, userSid, User: Wp0.User(userSid.Value, null, ["GovernanceAdmin"]));
+        var context = new RequestContext(userSid, User: Wp0.User(userSid.Value, ["GovernanceAdmin"]));
 
         var tableId = new TableIdentifier("crm", "dbo", "leads");
         var table = new TableMetadata

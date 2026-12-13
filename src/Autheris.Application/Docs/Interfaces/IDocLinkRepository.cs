@@ -28,7 +28,7 @@ public sealed record DocLinkTarget(DocLinkTargetKind Kind, string Domain, string
 
 /// <summary>Persisted link row. <see cref="TenantId"/> is always the tenant of the target object.</summary>
 public sealed record DocLinkRecord(
-    string TenantId, Guid LinkId, DocLinkSource Source, DocLinkTarget Target, string CreatedBy, DateTimeOffset CreatedAtUtc);
+Guid LinkId, DocLinkSource Source, DocLinkTarget Target, string CreatedBy, DateTimeOffset CreatedAtUtc);
 
 /// <summary>Maximum number of targets one link replacement may carry.</summary>
 public static class DocLinkLimits
@@ -40,14 +40,14 @@ public static class DocLinkLimits
 public interface IDocLinkRepository
 {
     /// <summary>Lists the links of <paramref name="tenantId"/> that point at any of <paramref name="targets"/> (at most 50 targets).</summary>
-    Task<IReadOnlyList<DocLinkRecord>> ListForTargetsAsync(string tenantId, IReadOnlyList<DocLinkTarget> targets, CancellationToken ct = default);
+    Task<IReadOnlyList<DocLinkRecord>> ListForTargetsAsync(IReadOnlyList<DocLinkTarget> targets, CancellationToken ct = default);
 
     /// <summary>Lists the links of <paramref name="tenantId"/> that originate from <paramref name="source"/>.</summary>
-    Task<IReadOnlyList<DocLinkRecord>> ListForSourceAsync(string tenantId, DocLinkSource source, CancellationToken ct = default);
+    Task<IReadOnlyList<DocLinkRecord>> ListForSourceAsync(DocLinkSource source, CancellationToken ct = default);
 
     /// <summary>Atomically replaces every link of <paramref name="source"/> in <paramref name="tenantId"/> with <paramref name="targets"/>.</summary>
-    Task ReplaceForSourceAsync(string tenantId, DocLinkSource source, IReadOnlyList<DocLinkTarget> targets, string actor, CancellationToken ct = default);
+    Task ReplaceForSourceAsync(DocLinkSource source, IReadOnlyList<DocLinkTarget> targets, string actor, CancellationToken ct = default);
 
     /// <summary>Deletes every link of <paramref name="source"/> in <paramref name="tenantId"/>; returns the number of removed links.</summary>
-    Task<int> DeleteForSourceAsync(string tenantId, DocLinkSource source, CancellationToken ct = default);
+    Task<int> DeleteForSourceAsync(DocLinkSource source, CancellationToken ct = default);
 }

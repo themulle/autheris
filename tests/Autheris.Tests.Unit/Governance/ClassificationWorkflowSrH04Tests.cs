@@ -21,7 +21,6 @@ using Xunit;
 /// </summary>
 public sealed class ClassificationWorkflowSrH04Tests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private const string Owner = "S-owner";
     private const string Admin = "S-admin";
     private const string Compliance = "S-compliance";
@@ -48,8 +47,7 @@ public sealed class ClassificationWorkflowSrH04Tests
             status,
             new List<ColumnClassificationProposal> { new("salary", "decimal", "KEY", rank, null, "REDACT", 0.95, false) },
             DateTimeOffset.UtcNow,
-            ProposedBySid: proposer,
-            TenantId: TenantA);
+            ProposedBySid: proposer);
 
     private static TableClassificationApprovalRequest Req(
         TableClassificationProposal p, string sid, string role, string action = "APPROVE",
@@ -62,7 +60,6 @@ public sealed class ClassificationWorkflowSrH04Tests
             action,
             decisions,
             StepUpAuthToken: token,
-            TenantId: TenantA,
             Caller: new ClaimsPrincipal(new ClaimsIdentity(
             [
                 new Claim(ClaimTypes.PrimarySid, sid),
@@ -90,7 +87,7 @@ public sealed class ClassificationWorkflowSrH04Tests
 
         result.Success.ShouldBeFalse();
         result.ErrorCode.ShouldBe("STEP_UP_AUTH_REQUIRED");
-        (await store.GetProposalByIdAsync(real.ProposalId, TenantA))!.Status.ShouldBe("PENDING_OWNER_REVIEW");
+        (await store.GetProposalByIdAsync(real.ProposalId))!.Status.ShouldBe("PENDING_OWNER_REVIEW");
 
         // Forged low ranks cannot dodge step-up either: stored rank 4 still requires the token.
         var ownerResult = await sm.TransitionAsync(forged, Req(forged, Owner, "DATA_OWNER"));
@@ -127,7 +124,7 @@ public sealed class ClassificationWorkflowSrH04Tests
 
         result.Success.ShouldBeFalse();
         result.ErrorCode.ShouldBe("INVALID_WORKFLOW_STATE");
-        (await store.GetProposalByIdAsync(p.ProposalId, TenantA))!.Status.ShouldBe(status);
+        (await store.GetProposalByIdAsync(p.ProposalId))!.Status.ShouldBe(status);
     }
 
     [Fact]
@@ -159,7 +156,7 @@ public sealed class ClassificationWorkflowSrH04Tests
 
         result.Success.ShouldBeTrue(result.Message);
         result.NewStatus.ShouldBe("CLASSIFIED");
-        var stored = (await store.GetProposalByIdAsync(p.ProposalId, TenantA))!;
+        var stored = (await store.GetProposalByIdAsync(p.ProposalId))!;
         stored.Status.ShouldBe("CLASSIFIED");
         stored.ApprovedBySid.ShouldBe(sid);
     }
@@ -244,7 +241,7 @@ public sealed class ClassificationWorkflowSrH04Tests
         decided.Success.ShouldBeTrue();
         decided.NewStatus.ShouldBe("CLASSIFIED");
 
-        var stored = (await store.GetProposalByIdAsync(p.ProposalId, TenantA))!;
+        var stored = (await store.GetProposalByIdAsync(p.ProposalId))!;
         stored.Status.ShouldBe("CLASSIFIED");
         stored.ApprovedBySid.ShouldBe(Owner);
 

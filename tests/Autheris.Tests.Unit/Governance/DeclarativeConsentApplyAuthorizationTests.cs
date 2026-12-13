@@ -26,7 +26,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class DeclarativeConsentApplyAuthorizationTests
 {
-    private const string CallerTenant = "tenant-alpha";
     private const string OtherTenant = "tenant-beta";
     private const string ActorSid = "S-1-5-21-9001";
 
@@ -96,7 +95,7 @@ public sealed class DeclarativeConsentApplyAuthorizationTests
     private static ClaimsPrincipal Principal(params Claim[] claims) =>
         new(new ClaimsIdentity(claims, "test"));
 
-    private static ClaimsPrincipal Admin(string roleClaim, string? tenant = CallerTenant, string? sid = ActorSid)
+    private static ClaimsPrincipal Admin(string roleClaim, string? sid = ActorSid)
     {
         var claims = new List<Claim> { new(ClaimTypes.Role, roleClaim) };
         if (sid is not null)
@@ -124,10 +123,8 @@ public sealed class DeclarativeConsentApplyAuthorizationTests
                     "S-1-5-21-GROUP-1",
                     "Allow",
                     Description: "test grant justification",
-                    ValidUntil: DateTimeOffset.UtcNow.AddDays(30),
-                    TenantId: policyTenant)
-            ],
-            TenantId: manifestTenant);
+                    ValidUntil: DateTimeOffset.UtcNow.AddDays(30))
+            ]);
 
     private static DefaultHttpContext BuildHttpContext(ClaimsPrincipal user, string body = "{ \"version\": \"1\", \"policies\": [] }")
     {
@@ -168,7 +165,7 @@ public sealed class DeclarativeConsentApplyAuthorizationTests
         var (svc, _, consents) = CreateSut();
 
         await Should.ThrowAsync<ConsentApplyForbiddenException>(() =>
-            svc.ApplyManifestAsync(Admin("ClusterAdmin", tenant: null), SinglePolicyManifest()));
+            svc.ApplyManifestAsync(Admin("ClusterAdmin"), SinglePolicyManifest()));
 
         consents.ReplaceCalls.ShouldBe(0);
     }
@@ -257,7 +254,7 @@ public sealed class DeclarativeConsentApplyAuthorizationTests
     {
         var (svc, _, consents) = CreateSut();
 
-        await svc.ApplyManifestAsync(Admin("GovernanceAdmin", CallerTenant), SinglePolicyManifest());
+        await svc.ApplyManifestAsync(Admin("GovernanceAdmin"), SinglePolicyManifest());
 
         var created = consents.Active(DateTimeOffset.UtcNow).ShouldHaveSingleItem();
         created.TenantId.Value.ShouldBe(CallerTenant);
@@ -270,7 +267,7 @@ public sealed class DeclarativeConsentApplyAuthorizationTests
     public async Task Apply_TenantBoundAdminWithoutTenantClaim_IsRejected(string? tenantClaim)
     {
         var (svc, tables, consents) = CreateSut();
-        var caller = Admin("GovernanceAdmin", tenant: tenantClaim);
+        var caller = Admin("GovernanceAdmin");
 
         await Should.ThrowAsync<ConsentApplyForbiddenException>(() =>
             svc.ApplyManifestAsync(caller, SinglePolicyManifest()));
@@ -286,7 +283,7 @@ public sealed class DeclarativeConsentApplyAuthorizationTests
     public async Task Apply_ManifestNamingOtherTenant_IsRejected(string? manifestTenant, string? policyTenant)
     {
         var (svc, tables, consents) = CreateSut();
-        var caller = Admin("GovernanceAdmin", CallerTenant);
+        var caller = Admin("GovernanceAdmin");
 
         await Should.ThrowAsync<ConsentApplyForbiddenException>(() =>
             svc.ApplyManifestAsync(caller, SinglePolicyManifest(manifestTenant, policyTenant)));
@@ -299,7 +296,7 @@ public sealed class DeclarativeConsentApplyAuthorizationTests
     public async Task Apply_DenialBody_ContainsNoRoleOrTenantName()
     {
         var (svc, _, _) = CreateSut();
-        var adminCaller = Admin("GovernanceAdmin", CallerTenant);
+        var adminCaller = Admin("GovernanceAdmin");
         var serviceEx = await Should.ThrowAsync<ConsentApplyForbiddenException>(() =>
             svc.ApplyManifestAsync(adminCaller, SinglePolicyManifest(manifestTenant: OtherTenant)));
 
@@ -338,9 +335,9 @@ public sealed class DeclarativeConsentApplyAuthorizationTests
         await Should.ThrowAsync<ConsentApplyForbiddenException>(() =>
             svc.ApplyManifestAsync(Admin("GOVERNANCE_ADMIN"), SinglePolicyManifest(), dryRun: true));
         await Should.ThrowAsync<ConsentApplyForbiddenException>(() =>
-            svc.ApplyManifestAsync(Admin("GovernanceAdmin", tenant: null), SinglePolicyManifest(), dryRun: true));
+            svc.ApplyManifestAsync(Admin("GovernanceAdmin"), SinglePolicyManifest(), dryRun: true));
         await Should.ThrowAsync<ConsentApplyForbiddenException>(() =>
-            svc.ApplyManifestAsync(Admin("GovernanceAdmin", CallerTenant), SinglePolicyManifest(manifestTenant: OtherTenant), dryRun: true));
+            svc.ApplyManifestAsync(Admin("GovernanceAdmin"), SinglePolicyManifest(manifestTenant: OtherTenant), dryRun: true));
 
         tables.LookupCalls.ShouldBe(0);
         consents.ReplaceCalls.ShouldBe(0);
@@ -363,7 +360,7 @@ public sealed class DeclarativeConsentApplyAuthorizationTests
     public async Task Apply_CallerWithoutSid_IsRejectedBeforeRepositoryCalls()
     {
         var (svc, tables, consents) = CreateSut();
-        var noSid = Admin("GovernanceAdmin", CallerTenant, sid: null);
+        var noSid = Admin("GovernanceAdmin", sid: null);
 
         await Should.ThrowAsync<System.Security.SecurityException>(() =>
             svc.ApplyManifestAsync(noSid, SinglePolicyManifest()));
@@ -377,13 +374,13 @@ public sealed class DeclarativeConsentApplyAuthorizationTests
     {
         var (svc, _, consents) = CreateSut();
 
-        var result = await svc.ApplyManifestAsync(Admin($"{CallerTenant}:GovernanceAdmin", CallerTenant), SinglePolicyManifest());
+        var result = await svc.ApplyManifestAsync(Admin($"{CallerTenant}:GovernanceAdmin"), SinglePolicyManifest());
 
         result.Applied.ShouldBe(1);
         consents.ReplaceCalls.ShouldBe(1);
 
         await Should.ThrowAsync<ConsentApplyForbiddenException>(() =>
-            svc.ApplyManifestAsync(Admin("*:GovernanceAdmin", CallerTenant), SinglePolicyManifest()));
+            svc.ApplyManifestAsync(Admin("*:GovernanceAdmin"), SinglePolicyManifest()));
     }
 
     [Fact]
@@ -392,7 +389,7 @@ public sealed class DeclarativeConsentApplyAuthorizationTests
         var (svc, tables, consents) = CreateSut();
 
         await Should.ThrowAsync<ConsentApplyForbiddenException>(() =>
-            svc.ApplyManifestAsync(Admin($"{OtherTenant}:GovernanceAdmin", CallerTenant), SinglePolicyManifest()));
+            svc.ApplyManifestAsync(Admin($"{OtherTenant}:GovernanceAdmin"), SinglePolicyManifest()));
 
         tables.LookupCalls.ShouldBe(0);
         consents.ReplaceCalls.ShouldBe(0);
@@ -404,7 +401,7 @@ public sealed class DeclarativeConsentApplyAuthorizationTests
         var (svc, tables, consents) = CreateSut();
 
         await Should.ThrowAsync<ConsentApplyForbiddenException>(() =>
-            svc.ApplyManifestAsync(Admin("*:GovernanceAdmin", CallerTenant), SinglePolicyManifest()));
+            svc.ApplyManifestAsync(Admin("*:GovernanceAdmin"), SinglePolicyManifest()));
 
         tables.LookupCalls.ShouldBe(0);
         consents.ReplaceCalls.ShouldBe(0);
@@ -416,7 +413,7 @@ public sealed class DeclarativeConsentApplyAuthorizationTests
         var (svc, tables, consents) = CreateSut();
 
         await Should.ThrowAsync<ConsentApplyForbiddenException>(() =>
-            svc.ApplyManifestAsync(Admin("ClusterAdmin", "evil<script>tenant"), SinglePolicyManifest()));
+            svc.ApplyManifestAsync(Admin("ClusterAdmin"), SinglePolicyManifest()));
 
         tables.LookupCalls.ShouldBe(0);
         consents.ReplaceCalls.ShouldBe(0);

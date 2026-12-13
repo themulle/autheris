@@ -59,7 +59,7 @@ public sealed class CatalogKeyDefinitionReportTests
             Substitute.For<ICatalogSearchEngine>(),
             NullLogger<CatalogDiscoveryService>.Instance);
 
-        var detail = await service.GetDatasetDetailAsync(Id, new RequestContext(new TenantId("t"), new Sid("user:x"), User: Wp0.User("user:x", null, ["GovernanceAdmin"])));
+        var detail = await service.GetDatasetDetailAsync(Id, new RequestContext(new Sid("user:x"), User: Wp0.User("user:x", ["GovernanceAdmin"])));
 
         detail.ShouldNotBeNull();
         detail.PrimaryKeys.ShouldBeEmpty();

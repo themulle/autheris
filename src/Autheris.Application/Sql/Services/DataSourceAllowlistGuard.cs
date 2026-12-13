@@ -15,12 +15,12 @@ using Microsoft.Extensions.Logging;
 /// </summary>
 public static class DataSourceAllowlistGuard
 {
-    public static string EnsureAllowed(GatewayOptions options, TenantId tenantId, string? dataSourceName) =>
-        EnsureAllowed(options, tenantId, dataSourceName, logger: null);
+    public static string EnsureAllowed(GatewayOptions options, string? dataSourceName) =>
+        EnsureAllowed(options, dataSourceName, logger: null);
 
-    public static string EnsureAllowed(GatewayOptions options, TenantId tenantId, string? dataSourceName, ILogger? logger)
+    public static string EnsureAllowed(GatewayOptions options, string? dataSourceName, ILogger? logger)
     {
-        string? denial = Evaluate(options, tenantId, dataSourceName, logger, out string resolved);
+        string? denial = Evaluate(options, dataSourceName, logger, out string resolved);
         if (denial != null)
         {
             throw new WebSqlPolicyException(denial);
@@ -33,13 +33,13 @@ public static class DataSourceAllowlistGuard
     /// non-throwing form of<see cref="EnsureAllowed(GatewayOptions, TenantId, string?)"/> with the identical decision (shared core). In-memory only, never
     /// touches a repository, so callers can answer a denied source uniformly before any metadata lookup.
     /// </summary>
-    public static bool IsAllowed(GatewayOptions options, TenantId tenantId, string? dataSourceName) =>
-        IsAllowed(options, tenantId, dataSourceName, logger: null);
+    public static bool IsAllowed(GatewayOptions options, string? dataSourceName) =>
+        IsAllowed(options, dataSourceName, logger: null);
 
-    public static bool IsAllowed(GatewayOptions options, TenantId tenantId, string? dataSourceName, ILogger? logger) =>
-        Evaluate(options, tenantId, dataSourceName, logger, out _) == null;
+    public static bool IsAllowed(GatewayOptions options, string? dataSourceName, ILogger? logger) =>
+        Evaluate(options, dataSourceName, logger, out _) == null;
 
-    private static string? Evaluate(GatewayOptions options, TenantId tenantId, string? dataSourceName, ILogger? logger, out string resolved)
+    private static string? Evaluate(GatewayOptions options, string? dataSourceName, ILogger? logger, out string resolved)
     {
         ArgumentNullException.ThrowIfNull(options);
         resolved = string.Empty;
@@ -62,7 +62,7 @@ public static class DataSourceAllowlistGuard
             return SqlDataSourceResolver.DataSourceNotEnabledMessage;
         }
 
-        if (!GovernedSqlExecutionService.IsDataSourceAllowedForTenant(options.WebSql ?? new WebSqlOptions(), tenantId, resolved, logger))
+        if (!GovernedSqlExecutionService.IsDataSourceAllowedForTenant(options.WebSql ?? new WebSqlOptions(), resolved, logger))
         {
             return SqlDataSourceResolver.DataSourceNotEnabledMessage;
         }

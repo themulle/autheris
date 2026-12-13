@@ -44,7 +44,6 @@ public sealed record DepositDocRequest(
     string? DocId = null,
     string? ErrorCode = null,
     IReadOnlyList<string>? Tags = null,
-    string? TenantId = null,
     string? AuthorSid = null
 );
 

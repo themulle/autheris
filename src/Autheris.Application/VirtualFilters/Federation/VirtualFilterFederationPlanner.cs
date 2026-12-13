@@ -59,7 +59,6 @@ public sealed class VirtualFilterFederationPlanner : IVirtualFilterFederationPla
         SqlStatement? statement,
         IReadOnlyList<ResolvedSourceTable> tables,
         IReadOnlyDictionary<TableIdentifier, TableAccessDecision> decisions,
-        TenantId tenant,
         CancellationToken ct,
         ICollection<VirtualFilterKeySourceRead>? keySourceReads = null)
     {
@@ -108,7 +107,7 @@ public sealed class VirtualFilterFederationPlanner : IVirtualFilterFederationPla
             var loaded = new List<(AppliedVirtualFilterBinding Pair, VirtualFilterKeySet Keys)>(table.Pairs.Count);
             for (int i = 0; i < table.Pairs.Count; i++)
             {
-                var keys = await LoadAsync(table.Pairs[i].Filter, table.KeyTypes[i], tenant, ct).ConfigureAwait(false);
+                var keys = await LoadAsync(table.Pairs[i].Filter, table.KeyTypes[i], ct).ConfigureAwait(false);
                 loaded.Add((table.Pairs[i], keys));
                 keySourceReads?.Add(new VirtualFilterKeySourceRead(table.Metadata.Identifier, KeySetAudit(table.Pairs[i], keys)));
             }
@@ -257,12 +256,11 @@ public sealed class VirtualFilterFederationPlanner : IVirtualFilterFederationPla
     private async Task<VirtualFilterKeySet> LoadAsync(
         VirtualFilter filter,
         IReadOnlyList<VirtualFilterKeyType> keyTypes,
-        TenantId tenant,
         CancellationToken ct)
     {
         try
         {
-            return await _keySets.GetAsync(filter, keyTypes, tenant, ct).AsTask().WaitAsync(ct).ConfigureAwait(false);
+            return await _keySets.GetAsync(filter, keyTypes, ct).AsTask().WaitAsync(ct).ConfigureAwait(false);
         }
         catch (GatewaySecurityException)
         {

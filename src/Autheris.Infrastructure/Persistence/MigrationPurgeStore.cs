@@ -123,7 +123,6 @@ public class MigrationPurgeStore
         {
             rows.Add(new GrantRecordHeadArchiveEntry(
                 reader.GetString(4),
-                reader.GetString(0),
                 Convert.ToInt64(reader.GetValue(1), CultureInfo.InvariantCulture),
                 reader.GetString(2),
                 ConsentWorkflowSql.ReadOptionalTimestamp(reader, 3) ?? _time.GetUtcNow()));

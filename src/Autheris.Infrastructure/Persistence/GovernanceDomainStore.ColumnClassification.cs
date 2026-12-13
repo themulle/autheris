@@ -57,7 +57,7 @@ public sealed partial class GovernanceDomainStore : IColumnClassificationStore
         {
             if (applied is { Epoch: { } epoch, EpochTenant: { } epochTenant })
             {
-                await NotifyChangedAsync(epochTenant, epoch, applied.TableId, now).ConfigureAwait(false);
+                await NotifyChangedAsync(epoch, applied.TableId, now).ConfigureAwait(false);
             }
 
             await AfterCommitAsync(() => catalogWriter.PublishAsync(applied.Bump!.Value, write.Scope, CancellationToken.None)).ConfigureAwait(false);
@@ -224,7 +224,7 @@ public sealed partial class GovernanceDomainStore : IColumnClassificationStore
         long? epoch = null;
         if (v.EpochTenant is not null)
         {
-            epoch = await BumpEpochInTxAsync(conn, tx, v.EpochTenant, now, ct).ConfigureAwait(false);
+            epoch = await BumpEpochInTxAsync(conn, tx, now, ct).ConfigureAwait(false);
         }
 
         var bump = await catalogWriter.BumpInTxAsync(conn, tx, w.TableColumnId, ct).ConfigureAwait(false);
@@ -330,7 +330,7 @@ public sealed partial class GovernanceDomainStore : IColumnClassificationStore
         string? protectionTenant = null;
         if (w.Tenant is { } tenant)
         {
-            protectionTenant = RequireTenant(tenant, GovernanceTable.ObjectProtection);
+            protectionTenant = RequireTenant(GovernanceTable.ObjectProtection);
             if (!isGlobal && !string.Equals(scope, protectionTenant, StringComparison.Ordinal))
             {
                 throw new ArgumentException("A tenant-scoped write must address the protection row of the same tenant.", nameof(w));

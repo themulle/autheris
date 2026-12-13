@@ -15,7 +15,7 @@ public sealed class McpSessionGroupTests
     private const string GroupSid = "S-1-5-21-1-2-3-1100";
 
     private static McpSessionContext Session(DateTimeOffset? groupsExpireAt, bool degraded = false) => new(
-        "s", "principal", "tenant-a", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddMinutes(-1),
+        "s", "principal", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddMinutes(-1),
         UserSid: "S-1-5-21-1-2-3-1001", GroupSids: [GroupSid], GroupsExpireAt: groupsExpireAt, GroupsDegraded: degraded);
 
     [Fact]

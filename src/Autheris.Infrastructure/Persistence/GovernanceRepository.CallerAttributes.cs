@@ -26,7 +26,7 @@ public partial class GovernanceRepository : ICallerAttributeRepository
         CallerAttributeDefinition definition, string actor, DateTimeOffset at, AuditLogEntry? audit = null, IReadOnlyList<string>? expectedHashes = null, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(definition);
-        CallerAttributeStore.GuardTenant(definition.Tenant, nameof(definition));
+        CallerAttributeStore.GuardTenant(nameof(definition));
         return await WriteWithAuditAsync(
             (c, tx) => CallerAttributeStore.SaveDefinitionAsync(c, tx, Dialect, definition, actor, at, expectedHashes, ct),
             r => r == CallerAttributeChangeResult.Applied,
@@ -34,23 +34,23 @@ public partial class GovernanceRepository : ICallerAttributeRepository
             ct).ConfigureAwait(false);
     }
 
-    public async Task<CallerAttributeChangeResult> DeleteDefinitionAsync(TenantId tenant, string name, AuditLogEntry? audit = null, CancellationToken ct = default)
+    public async Task<CallerAttributeChangeResult> DeleteDefinitionAsync(string name, AuditLogEntry? audit = null, CancellationToken ct = default)
     {
-        CallerAttributeStore.GuardTenant(tenant, nameof(tenant));
+        CallerAttributeStore.GuardTenant(nameof(tenant));
         return await WriteWithAuditAsync(
-            (c, tx) => CallerAttributeStore.DeleteDefinitionAsync(c, tx, tenant, name, ct),
+            (c, tx) => CallerAttributeStore.DeleteDefinitionAsync(c, tx, name, ct),
             r => r == CallerAttributeChangeResult.Applied,
             audit is null ? [] : [audit],
             ct).ConfigureAwait(false);
     }
 
     public async Task<CallerAttributeChangeResult> SaveServiceSetAsync(
-        TenantId tenant, string applicationId, string attributeName, IReadOnlyList<string> values, string actor, DateTimeOffset at,
+string applicationId, string attributeName, IReadOnlyList<string> values, string actor, DateTimeOffset at,
         AuditLogEntry? audit = null, IReadOnlyList<string>? expectedHashes = null, CancellationToken ct = default)
     {
-        CallerAttributeStore.GuardTenant(tenant, nameof(tenant));
+        CallerAttributeStore.GuardTenant(nameof(tenant));
         return await WriteWithAuditAsync(
-            (c, tx) => CallerAttributeStore.SaveServiceSetAsync(c, tx, Dialect, tenant, applicationId, attributeName, values, actor, at, expectedHashes, ct),
+            (c, tx) => CallerAttributeStore.SaveServiceSetAsync(c, tx, Dialect, applicationId, attributeName, values, actor, at, expectedHashes, ct),
             r => r == CallerAttributeChangeResult.Applied,
             audit is null ? [] : [audit],
             ct).ConfigureAwait(false);

@@ -22,10 +22,9 @@ public sealed partial class AdvisoryRegressionTests
         // A permissive write decision makes the scope guard observable (it runs before the write decision).
         await using var fixture = await BypassSemanticsAndDmlGuardrailTests.DmlFixture.CreateAsync();
         var service = BypassSemanticsAndDmlGuardrailTests.CreateDmlService(fixture, allowDml: true, permissiveWrite: true);
-        var tenant = new TenantId(BypassSemanticsAndDmlGuardrailTests.Tenant);
 
         var ex = await Should.ThrowAsync<WebSqlPolicyException>(() =>
-            service.ExecuteGovernedQueryAsync(new GovernedSqlQueryRequest(WriteScopeSql, Transport: SqlTransports.WebSql), BypassSemanticsAndDmlGuardrailTests.CreateWriter(withWriteScope: false), tenant, (_, _) => Task.CompletedTask));
+            service.ExecuteGovernedQueryAsync(new GovernedSqlQueryRequest(WriteScopeSql, Transport: SqlTransports.WebSql), BypassSemanticsAndDmlGuardrailTests.CreateWriter(withWriteScope: false), (_, _) => Task.CompletedTask));
         ex.Code.ShouldBe(WebSqlPolicyException.ReadOnlyTokenCode);
         (await fixture.ScalarAsync("SELECT COUNT(*) FROM orders")).ShouldBe(7);
     }
@@ -39,7 +38,7 @@ public sealed partial class AdvisoryRegressionTests
         TokenAccessScope.MarkReadOnly((ClaimsIdentity)writer.Identity!);
 
         var ex = await Should.ThrowAsync<WebSqlPolicyException>(() =>
-            service.ExecuteGovernedQueryAsync(new GovernedSqlQueryRequest(WriteScopeSql, Transport: SqlTransports.WebSql), writer, new TenantId(BypassSemanticsAndDmlGuardrailTests.Tenant), (_, _) => Task.CompletedTask));
+            service.ExecuteGovernedQueryAsync(new GovernedSqlQueryRequest(WriteScopeSql, Transport: SqlTransports.WebSql), writer, (_, _) => Task.CompletedTask));
         ex.Code.ShouldBe(WebSqlPolicyException.ReadOnlyTokenCode);
         (await fixture.ScalarAsync("SELECT COUNT(*) FROM orders")).ShouldBe(7);
     }
@@ -52,7 +51,7 @@ public sealed partial class AdvisoryRegressionTests
         var service = BypassSemanticsAndDmlGuardrailTests.CreateDmlService(fixture, allowDml: true, permissiveWrite: false, withDependency: true);
 
         var ex = await Should.ThrowAsync<WebSqlPolicyException>(() =>
-            service.ExecuteGovernedQueryAsync(new GovernedSqlQueryRequest(WriteScopeSql, Transport: SqlTransports.WebSql), BypassSemanticsAndDmlGuardrailTests.CreateWriter(), new TenantId(BypassSemanticsAndDmlGuardrailTests.Tenant), (_, _) => Task.CompletedTask));
+            service.ExecuteGovernedQueryAsync(new GovernedSqlQueryRequest(WriteScopeSql, Transport: SqlTransports.WebSql), BypassSemanticsAndDmlGuardrailTests.CreateWriter(), (_, _) => Task.CompletedTask));
         ex.Code.ShouldNotBe(WebSqlPolicyException.ReadOnlyTokenCode);
         (await fixture.ScalarAsync("SELECT COUNT(*) FROM orders")).ShouldBe(7);
     }

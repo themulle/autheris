@@ -34,7 +34,7 @@ public sealed class VirtualFilterBindingServiceValidationTests : IDisposable
     // The direct dbt governance import runs as the calling user in the caller's tenant (the tenant of DavidProfile / DavidFilter).
     // Access profiles are declarative grants: only a Data Governance caller may activate one (decision D5).
     private static readonly DbtGovernanceImportCaller ImportCaller =
-        new(new VirtualFilterActor(new Sid("S-1-5-21-LWE-GOVADMIN"), IsSync: false, IsDataGovernance: true), Autheris.Tests.Unit.VirtualFilters.VirtualFilterTestData.DavidProfile().TenantId);
+        new(new VirtualFilterActor(new Sid("S-1-5-21-LWE-GOVADMIN"), IsSync: false, IsDataGovernance: true));
 
     private readonly PostgreSqlGovernanceRepository _repository = GovernanceTestDatabase.CreateRepository(
         Substitute.For<IEpochValidationService>(),
@@ -104,7 +104,6 @@ public sealed class VirtualFilterBindingServiceValidationTests : IDisposable
     public async Task ApplySync_WithAnInvalidBinding_IsRejectedAndStoresNothing()
     {
         var request = new VirtualFilterSyncRequest(
-            Autheris.Tests.Unit.VirtualFilters.VirtualFilterTestData.DavidProfile().TenantId,
             new ManagedBy("governance/access", "c1"),
             [Autheris.Tests.Unit.VirtualFilters.VirtualFilterTestData.DavidFilter()],
             [ProfileWith(b => b with { MaxPushdownKeys = 51 })]);

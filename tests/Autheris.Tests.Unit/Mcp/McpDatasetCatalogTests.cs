@@ -27,7 +27,6 @@ using Xunit;
 /// </summary>
 public sealed class McpDatasetCatalogTests
 {
-    private const string Tenant = "tenant-a";
     private static readonly TableIdentifier Orders = new("sales", "public", "orders");
     private static readonly TableIdentifier Payroll = new("hr", "public", "payroll");
 
@@ -42,13 +41,12 @@ public sealed class McpDatasetCatalogTests
         _golden.GetGoldenQueriesAsync(Arg.Any<GoldenQueryReadContext>(), Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult<IReadOnlyList<GoldenQuery>>([]));
         // The caller has an Allow consent on orders that grants id and amount, but not customer_email.
-        _consents.GetAllActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        _consents.GetAllActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>(
             [
                 new Consent
                 {
                     TableIdentifier = Orders,
-                    TenantId = new TenantId(Tenant),
                     Effect = ConsentEffect.Allow,
                     GranteeSid = new Sid("S-1-USER"),
                     ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),

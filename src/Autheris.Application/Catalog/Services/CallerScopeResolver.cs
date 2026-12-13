@@ -42,7 +42,7 @@ public static class CallerScopeResolver
     /// Scope from an explicit <paramref name="resolution"/>. The catalog owner is the default tenant: a GovernanceAdmin whose resolved tenant
     /// <paramref name="catalogOwner"/> (<c>ITenantResolver.DefaultTenant</c>) is <see cref="CallerScope.CatalogOwner"/>.
     /// </summary>
-    public static CallerScope Resolve(ClaimsPrincipal? user, TenantResolution resolution, TenantId? catalogOwner)
+    public static CallerScope Resolve(ClaimsPrincipal? user, TenantResolution resolution)
     {
         if (user?.Identity?.IsAuthenticated != true)
         {
@@ -75,28 +75,28 @@ public static class CallerScopeResolver
             return CallerScope.None;
         }
 
-        if (!Autheris.Application.Security.GatewayRoleEvaluator.HasTenantBoundRole(user, GovernanceAdminRole, tenant.Value))
+        if (!Autheris.Application.Security.GatewayRoleEvaluator.HasTenantBoundRole(user, GovernanceAdminRole))
         {
             return CallerScope.Subject;
         }
 
-        return IsOwner(tenant, catalogOwner) ? CallerScope.CatalogOwner : CallerScope.Tenant;
+        return IsOwner() ? CallerScope.CatalogOwner : CallerScope.Tenant;
     }
 
     /// <summary>
     /// Scope for a caller whose tenant is read from the claims and filled with <paramref name="catalogOwner"/> (the default tenant) when absent.
     /// </summary>
-    public static CallerScope Resolve(ClaimsPrincipal? user, TenantId? catalogOwner) =>
-        Resolve(user, ResolutionOf(user, catalogOwner), catalogOwner);
+    public static CallerScope Resolve(ClaimsPrincipal? user) =>
+        Resolve(user, ResolutionOf(user));
 
     /// <summary>The tenant resolution of <paramref name="user"/> against <paramref name="catalogOwner"/> (the default tenant, <c>null</c> = none).</summary>
-    public static TenantResolution ResolutionOf(ClaimsPrincipal? user, TenantId? catalogOwner) =>
+    public static TenantResolution ResolutionOf(ClaimsPrincipal? user) =>
         user?.Identity?.IsAuthenticated != true
-            ? new TenantResolution(TenantResolutionOutcome.Unauthenticated, null)
-            : TenantResolver.Decide(TenantClaimReader.Read(user), catalogOwner);
+            ? new TenantResolution(TenantResolutionOutcome.Unauthenticated)
+            : TenantResolver.Decide(TenantClaimReader.Read(user));
 
     /// <summary>True when <paramref name="tenant"/> is the catalog owner (the default tenant).</summary>
-    public static bool IsOwner(TenantId tenant, TenantId? catalogOwner) =>
+    public static bool IsOwner() =>
         catalogOwner is { } owner && owner.Value is not null && tenant.Value is not null &&
         string.Equals(owner.Value, tenant.Value, StringComparison.Ordinal);
 
@@ -114,12 +114,12 @@ public static class CallerScopeResolver
         var claim = TenantClaimReader.Read(user);
         if (claim.Kind == ClaimTenantKind.Valid)
         {
-            return Autheris.Application.Security.GatewayRoleEvaluator.HasTenantBoundRole(user, GovernanceAdminRole, claim.Tenant.Value);
+            return Autheris.Application.Security.GatewayRoleEvaluator.HasTenantBoundRole(user, GovernanceAdminRole);
         }
 
         foreach (var raw in user.GetUserRoles())
         {
-            if (GatewayRoleExtensions.TryParseGatewayRoleValue(raw, out var roleTenant, out var parsed) &&
+            if (GatewayRoleExtensions.TryParseGatewayRoleValue(raw, out var parsed) &&
                 parsed == GatewayRole.GovernanceAdmin &&
                 roleTenant != "*")
             {

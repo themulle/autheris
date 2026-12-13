@@ -72,7 +72,7 @@ public sealed class ProfileAssignmentApplier(
             throw new ConsentDecisionException("VALIDATION_ERROR", "Grant target grantee reference is missing.", 422);
         }
 
-        var profile = await _profileRepository.GetProfileAsync(req.TenantId, req.ProfileId.Value.ToString("D"), ct).ConfigureAwait(false)
+        var profile = await _profileRepository.GetProfileAsync(req.ProfileId.Value.ToString("D"), ct).ConfigureAwait(false)
             ?? throw new ConsentDecisionException("NOT_FOUND", $"Access profile '{req.ProfileId.Value:D}' was not found.", 404);
 
         var targets = profile.TargetTables ?? [];
@@ -113,7 +113,7 @@ public sealed class ProfileAssignmentApplier(
                 }
 
                 var matched = await _metadataRepository.GetTableMetadataAsync(parsedTable, ct).ConfigureAwait(false);
-                if (!CatalogTenantOwnership.IsEligibleTargetInTenant(matched, req.TenantId))
+                if (!CatalogTenantOwnership.IsEligibleTargetInTenant(matched))
                 {
                     throw new ConsentDecisionException("NOT_FOUND", $"Profile target table '{rawTarget}' was not found.", 404);
                 }
@@ -133,7 +133,6 @@ public sealed class ProfileAssignmentApplier(
                 ProfileAssignmentId = req.Id,
                 ProfileItemNo = i,
                 Effect = ConsentEffect.Allow,
-                TenantId = req.TenantId,
                 GranteeType = req.RequestedGranteeType,
                 GranteeSid = granteeSid,
                 CreatedBySid = approved.DecidedBy,
@@ -163,7 +162,6 @@ public sealed class ProfileAssignmentApplier(
             });
 
             var input = new GrantRecordInput(
-                req.TenantId.Value,
                 scopeJson,
                 req.RequesterSid.Value,
                 decisionJson,

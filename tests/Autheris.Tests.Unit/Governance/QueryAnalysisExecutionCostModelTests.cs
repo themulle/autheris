@@ -115,10 +115,9 @@ public sealed class QueryAnalysisExecutionCostModelTests
         metadataRepo.StubAllTables([ordersTable]);
 
         var consentRepo = Substitute.For<IConsentRepository>();
-        consentRepo.GetAllActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        consentRepo.GetAllActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
             .Returns([new Consent
             {
-                TenantId = Autheris.Tests.Common.TestTenants.Default,
                 TableIdentifier = ordersTable.Identifier,
                 Effect = ConsentEffect.Allow,
                 GranteeSid = new Sid("user-1"),
@@ -154,10 +153,10 @@ public sealed class QueryAnalysisExecutionCostModelTests
         metadataRepo.StubAllTables([ordersTable, usersTable]);
 
         var consentRepo = Substitute.For<IConsentRepository>();
-        consentRepo.GetAllActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        consentRepo.GetAllActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
             .Returns([
-                new Consent { TenantId = Autheris.Tests.Common.TestTenants.Default, TableIdentifier = ordersTable.Identifier, Effect = ConsentEffect.Allow, GranteeSid = new Sid("user-1") },
-                new Consent { TenantId = Autheris.Tests.Common.TestTenants.Default, TableIdentifier = usersTable.Identifier, Effect = ConsentEffect.Allow, GranteeSid = new Sid("user-1") }
+                new Consent { TableIdentifier = ordersTable.Identifier, Effect = ConsentEffect.Allow, GranteeSid = new Sid("user-1") },
+                new Consent { TableIdentifier = usersTable.Identifier, Effect = ConsentEffect.Allow, GranteeSid = new Sid("user-1") }
             ]);
 
         var service = new QueryAnalysisService(
@@ -188,10 +187,9 @@ public sealed class QueryAnalysisExecutionCostModelTests
         metadataRepo.StubAllTables([ordersTable]);
 
         var consentRepo = Substitute.For<IConsentRepository>();
-        consentRepo.GetAllActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        consentRepo.GetAllActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
             .Returns([new Consent
             {
-                TenantId = Autheris.Tests.Common.TestTenants.Default,
                 TableIdentifier = ordersTable.Identifier,
                 Effect = ConsentEffect.Allow,
                 GranteeSid = new Sid("user-1"),
@@ -230,10 +228,9 @@ public sealed class QueryAnalysisExecutionCostModelTests
         metadataRepo.StubAllTables([ordersTable]);
 
         var consentRepo = Substitute.For<IConsentRepository>();
-        consentRepo.GetAllActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        consentRepo.GetAllActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
             .Returns([new Consent
             {
-                TenantId = Autheris.Tests.Common.TestTenants.Default,
                 TableIdentifier = ordersTable.Identifier,
                 Effect = ConsentEffect.Allow,
                 GranteeSid = new Sid("user-1"),
@@ -271,13 +268,12 @@ public sealed class QueryAnalysisExecutionCostModelTests
         var caller = CreatePrincipal("user-1");
 
         var consentRepo = Substitute.For<IConsentRepository>();
-        consentRepo.GetAllActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        consentRepo.GetAllActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
             .Returns([new Consent
             {
                 TableIdentifier = ordersTable.Identifier,
                 Effect = ConsentEffect.Allow,
                 GranteeSid = new Sid("user-1"),
-                TenantId = caller.GetTenantId(),
                 ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
                 ValidTo = DateTimeOffset.UtcNow.AddDays(5)
             }]);
@@ -304,10 +300,9 @@ public sealed class QueryAnalysisExecutionCostModelTests
         metadataRepo.StubAllTables([ordersTable]);
 
         var consentRepo = Substitute.For<IConsentRepository>();
-        consentRepo.GetAllActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        consentRepo.GetAllActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
             .Returns([new Consent
             {
-                TenantId = Autheris.Tests.Common.TestTenants.Default,
                 TableIdentifier = ordersTable.Identifier,
                 Effect = ConsentEffect.Allow,
                 GranteeSid = new Sid("user-1"),

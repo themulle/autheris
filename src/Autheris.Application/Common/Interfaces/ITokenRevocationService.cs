@@ -106,17 +106,11 @@ public static class TokenRevocationKeys
         {
             AddKey(keys, subject);
         }
-
-        // Review E-8: tenant administrators revoke tenant-scoped keys. They only match tokens of their own tenant and
-        // never a canonical ClusterAdmin (only a ClusterAdmin can lock out a ClusterAdmin).
-        TenantId? tenant;
         try
         {
-            tenant = principal.GetTenantId();
         }
         catch (Exception ex) when (ex is System.Security.SecurityException or Autheris.Domain.Exceptions.GatewaySecurityException)
         {
-            tenant = null; // malformed tenant claim: such tokens are rejected by the tenant resolution anyway
         }
 
         if (tenant != null && !Autheris.Domain.Security.ClusterAdminPolicy.IsCanonicalClusterAdmin(principal))
@@ -125,7 +119,7 @@ public static class TokenRevocationKeys
             {
                 if (!string.IsNullOrWhiteSpace(value))
                 {
-                    AddKey(keys, TenantScoped(tenant.Value, value));
+                    AddKey(keys, TenantScoped(value));
                 }
             }
         }
@@ -134,7 +128,7 @@ public static class TokenRevocationKeys
     }
 
     /// <summary>Review E-8: revocation key that only applies to tokens of <paramref name="tenant"/>.</summary>
-    public static string TenantScoped(TenantId tenant, string subjectOrJti)
+    public static string TenantScoped(string subjectOrJti)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(subjectOrJti);
         return Normalize($"TENANT:{tenant.Value}|{subjectOrJti.Trim()}");

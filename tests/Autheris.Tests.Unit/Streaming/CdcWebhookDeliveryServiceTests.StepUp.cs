@@ -20,7 +20,7 @@ public sealed partial class CdcWebhookDeliveryServiceTests
     private static readonly TableIdentifier Invoices = new("sales", "public", "invoices");
 
     private static CdcEvent EventOf(TableIdentifier table, string eventId) =>
-        new(eventId, table, CdcOperation.Insert, "tenant-a", null,
+        new(eventId, table, CdcOperation.Insert, null,
             new Dictionary<string, object?> { ["id"] = 7, ["name"] = "visible", ["ssn"] = "123-45-6789" }, Now);
 
     [Fact]
@@ -204,7 +204,7 @@ public sealed partial class CdcWebhookDeliveryServiceTests
         public List<(TableIdentifier Table, string? Tenant)> Calls { get; } = [];
 
         public ValueTask<bool> IsTableStepUpRestrictedAsync(
-            TableIdentifier table, TableAccessDecision? decision, TableMetadata? metadata, string? tenantId, CancellationToken ct = default)
+            TableIdentifier table, TableAccessDecision? decision, TableMetadata? metadata, CancellationToken ct = default)
         {
             lock (Calls)
             {

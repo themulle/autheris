@@ -22,20 +22,17 @@ public interface ISemanticWebSqlExecutionService
     Task ExecuteGovernedQueryAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
-        TenantId tenantId,
         Func<DbDataReader, GovernedResultInfo, CancellationToken, Task> rowWriter,
         CancellationToken ct = default);
 
     Task<GovernedSqlResult> ExecuteQueryBufferedAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
-        TenantId tenantId,
         CancellationToken ct = default);
 
     Task ValidateAsync(
         string rawSql,
         ClaimsPrincipal user,
-        TenantId tenantId,
         CancellationToken ct = default);
 
     /// <summary>
@@ -45,7 +42,6 @@ public interface ISemanticWebSqlExecutionService
     Task<SemanticWebSqlDryRunResult> DryRunAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
-        TenantId tenantId,
         CancellationToken ct = default);
 }
 

@@ -29,7 +29,7 @@ public sealed class ProductReadAccess(ITableMetadataRepository tables, IAccessDe
     {
         ArgumentNullException.ThrowIfNull(caller);
         ArgumentNullException.ThrowIfNull(product);
-        var meta = await tables.GetTableMetadataAsync(ProductSource.ObjectOf(product.Tenant, product.Schema, product.Name), ct).ConfigureAwait(false);
+        var meta = await tables.GetTableMetadataAsync(ProductSource.ObjectOf(product.Schema, product.Name), ct).ConfigureAwait(false);
         if (meta is null || !meta.Table.IsActive)
         {
             return Denied;
@@ -154,15 +154,15 @@ public sealed class ProductDiscoveryService(
         SecurityPrincipalContext security, ProductCaller caller, string schema, string name, CancellationToken ct = default)
     {
         var explained = await ExplainAsync(security, caller, schema, name, ct).ConfigureAwait(false);
-        var product = await products.GetProductAsync(caller.Tenant, explained.Schema, explained.Name, ct).ConfigureAwait(false)
+        var product = await products.GetProductAsync(explained.Schema, explained.Name, ct).ConfigureAwait(false)
             ?? throw NotFound();
-        return usage?.Snapshot(caller.Tenant, product.Id) ?? new ProductUsageSnapshot(0, 0, 0, 0, 0, 0, null);
+        return usage?.Snapshot(product.Id) ?? new ProductUsageSnapshot(0, 0, 0, 0, 0, 0, null);
     }
 
     public async Task<ProductExplanation> ExplainAsync(
         SecurityPrincipalContext security, ProductCaller caller, string schema, string name, CancellationToken ct = default)
     {
-        var product = await products.GetProductAsync(caller.Tenant, schema.Trim().ToLowerInvariant(), name.Trim().ToLowerInvariant(), ct).ConfigureAwait(false);
+        var product = await products.GetProductAsync(schema.Trim().ToLowerInvariant(), name.Trim().ToLowerInvariant(), ct).ConfigureAwait(false);
         var privileged = product is not null && IsPrivileged(caller, product);
         if (product is null || product.Tenant != caller.Tenant)
         {

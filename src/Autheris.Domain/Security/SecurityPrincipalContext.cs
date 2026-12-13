@@ -18,29 +18,6 @@ public sealed record SecurityPrincipalContext
 
     public required Sid UserSid { get; init; }
 
-    /// <summary>
-    /// DT-A-4: the request tenant; unresolved is representable. A caller that needs a tenant reads <see cref="TenantId"/>, which throws
-    /// <see cref="Autheris.Domain.Exceptions.TenantUnresolvedException"/> (or <see cref="Autheris.Domain.Exceptions.TenantClaimInvalidException"/>
-    /// for an invalid claim) instead of handing out a sentinel.
-    /// </summary>
-    public TenantId? ResolvedTenant { get; init; }
-
-    /// <summary>DT-A-4: the tenant claim of the principal is invalid, reserved or conflicting (S2/S5); the request is rejected by the middleware gate.</summary>
-    public bool TenantClaimInvalid { get; init; }
-
-    /// <summary>DT-SC-05: informational only (telemetry): <c>claim|realm|default|header</c>, null when unresolved. Never read by a decision.</summary>
-    public string? TenantSource { get; init; }
-
-    public TenantId TenantId
-    {
-        get => ResolvedTenant is { } tenant && tenant.Value is not null
-            ? tenant
-            : TenantClaimInvalid
-                ? throw new Autheris.Domain.Exceptions.TenantClaimInvalidException()
-                : throw new Autheris.Domain.Exceptions.TenantUnresolvedException();
-        init => ResolvedTenant = value;
-    }
-
     private bool PrintMembers(System.Text.StringBuilder builder)
     {
         // The generated printer would read TenantId (which throws when unresolved) and the claims; print safe members only.
@@ -76,29 +53,13 @@ public sealed record SecurityPrincipalContext
     public ControlPlaneEnrichment? ControlPlaneEnrichment { get; init; }
 
     public required IReadOnlySet<string> TenantRoles { get; init; }
-    public required IReadOnlySet<string> ClusterRoles { get; init; }
     public required string AuthenticationScheme { get; init; }
     public bool IsAuthenticated { get; init; } = true;
     public Autheris.Domain.Identity.IdentityRealmKind? RealmKind { get; init; }
-
-    /// <summary>
-    /// M-A2: the tenant was selected by a ClusterAdmin through the tenant header (not taken from the token claim). Such a tenant is only
-    /// looked up in the tenant registry: a header can never register a tenant or mark a collision.
-    /// </summary>
-    public bool TenantSelectedByHeader { get; init; }
-
-    /// <summary>The tenant of the caller's own token claim; null when the caller has none. Differs from <see cref="ResolvedTenant"/> exactly when a tenant override applies.</summary>
-    public TenantId? HomeTenant { get; init; }
-
-    /// <summary>A valid tenant header was sent (also when it names the caller's own tenant, which is not an override). Routes that act on exactly one tenant require it from a ClusterAdmin.</summary>
-    public bool TenantHeaderSupplied { get; init; }
     public System.Net.IPAddress? ClientIp { get; init; }
     public CallerContext? Caller { get; init; }
     public IEnumerable<System.Security.Claims.Claim>? Claims { get; init; }
     public System.Security.Claims.ClaimsPrincipal? Principal { get; init; }
-
-    /// <summary>Cluster-level administrator authorized to perform cross-tenant operations.</summary>
-    public bool IsClusterAdmin => ClusterRoles.Any(r => !r.Contains(':', StringComparison.Ordinal) && string.Equals(r, "ClusterAdmin", StringComparison.Ordinal));
 
     /// <summary>Returns true if the principal possesses any of the specified roles in either tenant or cluster scope.</summary>
     public bool HasAnyRole(params string[] roles)
@@ -213,7 +174,7 @@ public sealed record SecurityPrincipalContext
             }
         }
 
-        if (!GatewayRoleExtensions.TryParseTenantScopedRole(rawRole, out var roleTenant, out parsed) ||
+        if (!GatewayRoleExtensions.TryParseTenantScopedRole(rawRole, out parsed) ||
             roleTenant == "*" ||
             parsed == GatewayRole.ClusterAdmin)
         {
@@ -277,7 +238,6 @@ public sealed record SecurityPrincipalContext
         UserSid = new Sid("ANONYMOUS"),
         GroupSids = new HashSet<Sid>(),
         TenantRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
-        ClusterRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
         AuthenticationScheme = "Anonymous",
         IsAuthenticated = false,
         Caller = caller
@@ -288,7 +248,6 @@ public sealed record SecurityPrincipalContext
     /// </summary>
     public static SecurityPrincipalContext FromPrincipal(
         System.Security.Claims.ClaimsPrincipal principal,
-        TenantId? overrideTenant = null,
         string? authenticationScheme = null,
         System.Net.IPAddress? clientIp = null,
         CallerContext? caller = null,
@@ -312,7 +271,7 @@ public sealed record SecurityPrincipalContext
         foreach (var r in rawRoles)
         {
             if (hasAllowedRoles &&
-                GatewayRoleExtensions.TryParseGatewayRoleValue(r, out _, out var parsedRole) &&
+                GatewayRoleExtensions.TryParseGatewayRoleValue(r, out var parsedRole) &&
                 !allowedGatewayRoles.Contains(parsedRole))
             {
                 continue;
@@ -333,19 +292,14 @@ public sealed record SecurityPrincipalContext
 
         var claim = Autheris.Domain.Tenancy.TenantClaimReader.Read(principal);
         var claimInvalid = overrideTenant is null && claim.Kind == Autheris.Domain.Tenancy.ClaimTenantKind.Invalid;
-        TenantId? tenantId = overrideTenant ?? (claim.Kind == Autheris.Domain.Tenancy.ClaimTenantKind.Valid ? (TenantId?)claim.Tenant : null);
 
         return new SecurityPrincipalContext
         {
             UserSid = userSid,
-            ResolvedTenant = tenantId,
-            TenantClaimInvalid = claimInvalid,
-            TenantSource = tenantId is null ? null : principal.FindFirst(Autheris.Domain.Tenancy.TenantSourceClaim.ClaimType)?.Value,
             GroupSids = groupSids,
             GroupResolutionStatus = groupStatus,
             GroupsExpireAt = groupsExpireAt,
             TenantRoles = tenantRoles,
-            ClusterRoles = clusterRoles,
             AuthenticationScheme = authenticationScheme ?? principal.Identity?.AuthenticationType ?? "Token",
             IsAuthenticated = principal.Identity?.IsAuthenticated ?? true,
             RealmKind = ReadPipelineRealmKind(principal),

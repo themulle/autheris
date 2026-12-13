@@ -24,7 +24,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class ChangesSinceDisclosureTests
 {
-    internal static readonly TenantId Tenant = new("tenant-a");
     internal static readonly TableIdentifier Table = new("crm", "public", "customers");
 
     internal static ClaimsPrincipal User() =>
@@ -57,22 +56,22 @@ public sealed class ChangesSinceDisclosureTests
             repo, pdp, provider, Substitute.For<IColumnMaskingProvider>(), Substitute.For<IAuditLogRepository>(),
             options: Options.Create(new ChangeDetectionOptions { MaxChangesPerCall = maxChanges }),
             scopeGuard: scopeGuard);
-        return (service, provider, service.IssueCursor(Table, User(), Tenant, syncVersion: 1L));
+        return (service, provider, service.IssueCursor(Table, User(), syncVersion: 1L));
     }
 
     private static Dictionary<string, object?> Key(int id) => new() { ["id"] = id };
 
-    private static SourceChangeRecord Delete(int id, long version, string? tenant = "tenant-a", bool preImage = true) =>
+    private static SourceChangeRecord Delete(int id, long version, bool preImage = true) =>
         new(Key(id), CdcOperation.Delete, version, preImage ? new Dictionary<string, object?> { ["id"] = id, ["tenant_id"] = tenant } : null);
 
     [Fact]
     public async Task ChangesSince_KnownKeyOfOtherTenant_NotInRemoved()
     {
         var store = new InMemoryChangeVersionStore();
-        store.RecordChange(Table, Delete(7, 2, tenant: "tenant-b"));
+        store.RecordChange(Table, Delete(7, 2));
         var (service, _, cursor) = Setup(store, Customers());
 
-        var result = await service.GetChangesSinceAsync(new ChangesSinceRequest(Table, cursor, User(), Tenant, KnownKeys: [Key(7)]));
+        var result = await service.GetChangesSinceAsync(new ChangesSinceRequest(Table, cursor, User(), KnownKeys: [Key(7)]));
 
         result.Removed.ShouldBeEmpty();
     }
@@ -84,7 +83,7 @@ public sealed class ChangesSinceDisclosureTests
         store.RecordChange(Table, Delete(7, 2));
         var (service, _, cursor) = Setup(store, Customers());
 
-        var result = await service.GetChangesSinceAsync(new ChangesSinceRequest(Table, cursor, User(), Tenant));
+        var result = await service.GetChangesSinceAsync(new ChangesSinceRequest(Table, cursor, User()));
 
         result.Removed.Select(r => Convert.ToInt32(r["id"])).ShouldBe([7]);
     }
@@ -93,12 +92,12 @@ public sealed class ChangesSinceDisclosureTests
     public async Task ChangesSince_AllDeletedKeysOnTenantedTable_OnlyOwnTenant()
     {
         var store = new InMemoryChangeVersionStore();
-        store.RecordChange(Table, Delete(1, 2, tenant: "tenant-a"));
-        store.RecordChange(Table, Delete(2, 3, tenant: "tenant-b"));
+        store.RecordChange(Table, Delete(1, 2));
+        store.RecordChange(Table, Delete(2, 3));
         store.RecordChange(Table, Delete(3, 4, preImage: false));
         var (service, _, cursor) = Setup(store, Customers(policy: DeletedKeyPolicy.AllDeletedKeys));
 
-        var result = await service.GetChangesSinceAsync(new ChangesSinceRequest(Table, cursor, User(), Tenant));
+        var result = await service.GetChangesSinceAsync(new ChangesSinceRequest(Table, cursor, User()));
 
         result.Removed.Select(r => Convert.ToInt32(r["id"])).ShouldBe([1]);
     }
@@ -111,7 +110,7 @@ public sealed class ChangesSinceDisclosureTests
         store.SetCurrentRows(Table, [new Dictionary<string, object?> { ["id"] = 5, ["name"] = "shared", ["tenant_id"] = null }]);
         var (service, _, cursor) = Setup(store, Customers());
 
-        var result = await service.GetChangesSinceAsync(new ChangesSinceRequest(Table, cursor, User(), Tenant));
+        var result = await service.GetChangesSinceAsync(new ChangesSinceRequest(Table, cursor, User()));
 
         result.Upserted.ShouldBeEmpty();
     }
@@ -121,7 +120,7 @@ public sealed class ChangesSinceDisclosureTests
     {
         var (service, _, cursor) = Setup(new NoChangeLogVersionProvider(), Customers());
 
-        var ex = await Should.ThrowAsync<GatewaySecurityException>(() => service.GetChangesSinceAsync(new ChangesSinceRequest(Table, cursor, User(), Tenant)));
+        var ex = await Should.ThrowAsync<GatewaySecurityException>(() => service.GetChangesSinceAsync(new ChangesSinceRequest(Table, cursor, User())));
 
         ex.ErrorCode.ShouldBe(ChangeDetectionErrorCodes.ChangeTrackingNotSupported);
     }
@@ -134,7 +133,7 @@ public sealed class ChangesSinceDisclosureTests
         store.RecordChange(Table, Delete(2, 3));
         var (service, _, cursor) = Setup(store, Customers());
 
-        var result = await service.GetChangesSinceAsync(new ChangesSinceRequest(Table, cursor, User(), Tenant, KnownKeys: [Key(2)]));
+        var result = await service.GetChangesSinceAsync(new ChangesSinceRequest(Table, cursor, User(), KnownKeys: [Key(2)]));
 
         result.Removed.Select(r => Convert.ToInt32(r["id"])).ShouldBe([2]);
     }
@@ -146,7 +145,7 @@ public sealed class ChangesSinceDisclosureTests
     {
         var (service, _, cursor) = Setup(new NoChangeLogVersionProvider(), Customers(tenanted: false));
 
-        var ex = await Should.ThrowAsync<GatewaySecurityException>(() => service.GetChangesSinceAsync(new ChangesSinceRequest(Table, cursor, User(), Tenant)));
+        var ex = await Should.ThrowAsync<GatewaySecurityException>(() => service.GetChangesSinceAsync(new ChangesSinceRequest(Table, cursor, User())));
 
         ex.ErrorCode.ShouldBe(ChangeDetectionErrorCodes.ChangeTrackingNotSupported);
     }
@@ -160,13 +159,13 @@ public sealed class ChangesSinceDisclosureTests
         store.RecordChange(Table, Delete(3, 4));
         var (service, _, cursor) = Setup(store, Customers(), maxChanges: 2);
 
-        var first = await service.GetChangesSinceAsync(new ChangesSinceRequest(Table, cursor, User(), Tenant));
+        var first = await service.GetChangesSinceAsync(new ChangesSinceRequest(Table, cursor, User()));
 
         first.HasMore.ShouldBeTrue();
         first.SyncVersion.ShouldBe(3L);
         first.Removed.Select(r => Convert.ToInt32(r["id"])).ShouldBe([1, 2]);
 
-        var second = await service.GetChangesSinceAsync(new ChangesSinceRequest(Table, first.NextCursor, User(), Tenant));
+        var second = await service.GetChangesSinceAsync(new ChangesSinceRequest(Table, first.NextCursor, User()));
 
         second.HasMore.ShouldBeFalse();
         second.Removed.Select(r => Convert.ToInt32(r["id"])).ShouldBe([3]);
@@ -181,7 +180,7 @@ public sealed class ChangesSinceDisclosureTests
         store.RecordChange(Table, Delete(3, 2));
         var (service, _, cursor) = Setup(store, Customers(), maxChanges: 2);
 
-        var ex = await Should.ThrowAsync<GatewaySecurityException>(() => service.GetChangesSinceAsync(new ChangesSinceRequest(Table, cursor, User(), Tenant)));
+        var ex = await Should.ThrowAsync<GatewaySecurityException>(() => service.GetChangesSinceAsync(new ChangesSinceRequest(Table, cursor, User())));
 
         ex.ErrorCode.ShouldBe(ChangeDetectionErrorCodes.ChangeTrackingNotSupported);
     }
@@ -192,7 +191,7 @@ public sealed class ChangesSinceDisclosureTests
         var provider = new RecordingChangeVersionProvider(currentVersion: 5L);
         var (service, _, cursor) = Setup(provider, Customers(), maxChanges: 10);
 
-        await service.GetChangesSinceAsync(new ChangesSinceRequest(Table, cursor, User(), Tenant));
+        await service.GetChangesSinceAsync(new ChangesSinceRequest(Table, cursor, User()));
 
         provider.RangeCalls.ShouldBe([(Table, 1L, 5L, 11)]);
     }
@@ -206,13 +205,13 @@ public sealed class ChangesSinceDisclosureTests
         store.RecordChange(Table, Delete(3, 4));
         var (service, _, cursor) = Setup(store, Customers(), maxChanges: 1000);
 
-        var first = await service.GetChangesSinceAsync(new ChangesSinceRequest(Table, cursor, User(), Tenant, MaxChanges: 2));
+        var first = await service.GetChangesSinceAsync(new ChangesSinceRequest(Table, cursor, User(), MaxChanges: 2));
 
         first.HasMore.ShouldBeTrue();
         first.SyncVersion.ShouldBe(3L);
         first.Removed.Select(r => Convert.ToInt32(r["id"])).ShouldBe([1, 2]);
 
-        var second = await service.GetChangesSinceAsync(new ChangesSinceRequest(Table, first.NextCursor, User(), Tenant, MaxChanges: 2));
+        var second = await service.GetChangesSinceAsync(new ChangesSinceRequest(Table, first.NextCursor, User(), MaxChanges: 2));
 
         second.HasMore.ShouldBeFalse();
         second.Removed.Select(r => Convert.ToInt32(r["id"])).ShouldBe([3]);
@@ -224,7 +223,7 @@ public sealed class ChangesSinceDisclosureTests
         var provider = new RecordingChangeVersionProvider(currentVersion: 5L);
         var (service, _, cursor) = Setup(provider, Customers(), maxChanges: 10);
 
-        await service.GetChangesSinceAsync(new ChangesSinceRequest(Table, cursor, User(), Tenant, MaxChanges: 500));
+        await service.GetChangesSinceAsync(new ChangesSinceRequest(Table, cursor, User(), MaxChanges: 500));
 
         provider.RangeCalls.ShouldBe([(Table, 1L, 5L, 11)]);
     }

@@ -31,7 +31,7 @@ public sealed partial class GovernanceDomainStoreSqlTests
         rows.Rows.Add(ids[0].ToString("D"), "email", DBNull.Value, "PUBLIC");
         conn.EnqueueReader(rows);
 
-        var result = await store.GetProtectionBatchAsync(TenantA, ids);
+        var result = await store.GetProtectionBatchAsync(ids);
 
         var batchCommands = conn.Commands.Where(static c => c.CommandText.StartsWith(GovernanceDomainStore.GetProtectionBatchSqlPrefix, StringComparison.Ordinal)).ToList();
         batchCommands.Count.ShouldBe(2);
@@ -76,7 +76,7 @@ public sealed partial class GovernanceDomainStoreSqlTests
         unassignedRow.Rows.Add(Guid.Empty.ToString("D"), DBNull.Value, "CONFIDENTIAL", "ON_REQUEST");
         conn.EnqueueReader(unassignedRow);
 
-        var result = await store.GetContainersForTablesAsync(TenantA, [assigned, orphaned, unassigned]);
+        var result = await store.GetContainersForTablesAsync([assigned, orphaned, unassigned]);
 
         result[assigned].Container.ShouldBe(new ContainerRef(ContainerKind.Domain, domainId));
         result[assigned].DefaultClass.ShouldBe(ProtectionClass.Secret);
@@ -95,8 +95,8 @@ public sealed partial class GovernanceDomainStoreSqlTests
     {
         var (store, _) = CreateStore(dialectName);
 
-        await Should.ThrowAsync<ArgumentException>(() => store.GetProtectionBatchAsync(default, [Guid.NewGuid()]));
-        await Should.ThrowAsync<ArgumentException>(() => store.GetContainersForTablesAsync(TenantId.Platform, [Guid.NewGuid()]));
-        await Should.ThrowAsync<ArgumentException>(() => store.GetProtectionBatchAsync(TenantA, [Guid.Empty]));
+        await Should.ThrowAsync<ArgumentException>(() => store.GetProtectionBatchAsync([Guid.NewGuid()]));
+        await Should.ThrowAsync<ArgumentException>(() => store.GetContainersForTablesAsync([Guid.NewGuid()]));
+        await Should.ThrowAsync<ArgumentException>(() => store.GetProtectionBatchAsync([Guid.Empty]));
     }
 }

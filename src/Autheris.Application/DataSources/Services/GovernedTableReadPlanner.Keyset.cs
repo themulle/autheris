@@ -40,7 +40,6 @@ public sealed partial class GovernedTableReadPlanner
         BulkTableStreamRequest request,
         TableMetadata metadata,
         TableAccessDecision decision,
-        string? tenantId = null,
         string? callerSid = null)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -174,7 +173,7 @@ public sealed partial class GovernedTableReadPlanner
 
             // The context is built by the same factory the endpoint issues cursors with (tenant, caller, table, key,
             // direction, filter and projection), and verified with the same DI encoder; any mismatch fails closed.
-            var cursorContext = KeysetCursorContextFactory.ForBulkStream(tenantId, metadata, pkCols, callerSid, request, streamKey.Directions);
+            var cursorContext = KeysetCursorContextFactory.ForBulkStream(metadata, pkCols, callerSid, request, streamKey.Directions);
             var pkValues = _cursorEncoder.DecodeCursor(request.Cursor, metadata, cursorContext);
 
             var cursorParamNames = new List<string>(pkCols.Count);

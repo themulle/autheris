@@ -186,19 +186,15 @@ public static class CdcStreamAdminEndpoints
 
     private static async Task RecordAsync(HttpContext context, IAuditWriter audit, string eventType, object details)
     {
-        TenantId tenant;
         try
         {
-            tenant = EventsProblems.RequestContext(context).GetRequestTenant(context);
         }
         catch (Exception ex) when (ex is System.Security.SecurityException or Autheris.Domain.Exceptions.GatewaySecurityException)
         {
-            tenant = TenantId.Platform; // audit-only record of a caller without a tenant (DT-A-6)
         }
 
         await audit.RecordAsync(new AuditLogEntry
         {
-            TenantId = tenant,
             EventType = eventType,
             ActorSid = context.User.GetUserSid() ?? new Sid("S-1-5-21-UNKNOWN"),
             TargetTable = string.Empty,

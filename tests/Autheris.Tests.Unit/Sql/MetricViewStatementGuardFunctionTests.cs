@@ -89,7 +89,7 @@ public sealed class MetricViewStatementGuardFunctionTests
             new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-AST"), new Claim("tenant_id", "tenant_a")], "Test")));
         var plainEx = await Should.ThrowAsync<FunctionNotPermittedException>(() =>
             AstCompilerWebSqlTests.CreateService("Databricks")
-                .CompileAsync("SELECT id, pg_sleep(1) FROM orders", principal, new TenantId("tenant_a")));
+                .CompileAsync("SELECT id, pg_sleep(1) FROM orders", principal));
 
         Mapper.TryMap(viewEx, out var viewMapped).ShouldBeTrue();
         Mapper.TryMap(plainEx, out var plainMapped).ShouldBeTrue();

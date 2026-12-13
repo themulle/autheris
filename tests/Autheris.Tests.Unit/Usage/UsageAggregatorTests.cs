@@ -20,7 +20,6 @@ public sealed class UsageAggregatorTests
     {
         var aggregator = new UsageAggregator();
         var key = new UsageSeriesKey(
-            new TenantId("t1"),
             new DateOnly(2026, 11, 8),
             "user1",
             "groupSet1",
@@ -82,7 +81,6 @@ public sealed class UsageAggregatorTests
     {
         var aggregator = new UsageAggregator();
         var key = new UsageSeriesKey(
-            new TenantId("t1"),
             new DateOnly(2026, 11, 8),
             "u1",
             "none",
@@ -160,14 +158,12 @@ public sealed class UsageAggregatorTests
             MaxSeries = 10
         };
         var aggregator = new UsageAggregator(Options.Create(options));
-        var tenant = new TenantId("t1");
         var day = new DateOnly(2026, 11, 8);
 
         // Fill up to MaxSeries (10)
         for (int i = 0; i < 10; i++)
         {
             var k = new UsageSeriesKey(
-                tenant,
                 day,
                 "u1",
                 "none",
@@ -194,7 +190,6 @@ public sealed class UsageAggregatorTests
 
         // Add 11th key for same user/datasource - beyond capacity -> should fold into *other*
         var overflowKey = new UsageSeriesKey(
-            tenant,
             day,
             "u1",
             "none",
@@ -240,14 +235,12 @@ public sealed class UsageAggregatorTests
             MaxSeries = 10 // headroom is max(1, 10/100) = 1, so max 11 entries
         };
         var aggregator = new UsageAggregator(Options.Create(options));
-        var tenant = new TenantId("t1");
         var day = new DateOnly(2026, 11, 8);
 
         // Fill up to MaxSeries (10)
         for (int i = 0; i < 10; i++)
         {
             var k = new UsageSeriesKey(
-                tenant,
                 day,
                 $"u-{i}",
                 "none",
@@ -274,7 +267,6 @@ public sealed class UsageAggregatorTests
 
         // Add 11th distinct key (user u-11) -> creates folded key in 1% headroom (entry 11)
         var k11 = new UsageSeriesKey(
-            tenant,
             day,
             "u-11",
             "none",
@@ -301,7 +293,6 @@ public sealed class UsageAggregatorTests
         // Now count is 11 (MaxSeries + headroom).
         // Adding another distinct user (u-12) will exceed headroom and be dropped!
         var k12 = new UsageSeriesKey(
-            tenant,
             day,
             "u-12",
             "none",
@@ -336,7 +327,7 @@ public sealed class UsageAggregatorTests
     public void Request_metrics_attributed_to_first_fact_table()
     {
         var aggregator = new UsageAggregator();
-        var identity = new UsageIdentity(new TenantId("t1"), new Sid("S-1-5-21-user"), new HashSet<Sid>());
+        var identity = new UsageIdentity(new Sid("S-1-5-21-user"), new HashSet<Sid>());
         var table1 = new TableIdentifier("sales", "dbo", "orders");
         var table2 = new TableIdentifier("sales", "dbo", "order_items");
 
@@ -373,7 +364,6 @@ public sealed class UsageAggregatorTests
 
         var day = DateOnly.FromDateTime(DateTime.UtcNow);
         var key1 = new UsageSeriesKey(
-            new TenantId("t1"),
             day,
             "S-1-5-21-user",
             UsageAttribution.NoneGroupSetId,
@@ -385,7 +375,6 @@ public sealed class UsageAggregatorTests
             table1.ToString());
 
         var key2 = new UsageSeriesKey(
-            new TenantId("t1"),
             day,
             "S-1-5-21-user",
             UsageAttribution.NoneGroupSetId,
@@ -419,7 +408,7 @@ public sealed class UsageAggregatorTests
     public void Request_without_fact_uses_empty_table()
     {
         var aggregator = new UsageAggregator();
-        var identity = new UsageIdentity(new TenantId("t1"), new Sid("S-1-5-21-user"), new HashSet<Sid>());
+        var identity = new UsageIdentity(new Sid("S-1-5-21-user"), new HashSet<Sid>());
 
         aggregator.Record(
             identity,
@@ -434,7 +423,6 @@ public sealed class UsageAggregatorTests
         var day = DateOnly.FromDateTime(DateTime.UtcNow);
 
         var key = new UsageSeriesKey(
-            new TenantId("t1"),
             day,
             "S-1-5-21-user",
             UsageAttribution.NoneGroupSetId,

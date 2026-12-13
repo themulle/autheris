@@ -261,7 +261,7 @@ public class CompiledSqlTemplateRuleTests
         Assert.Equal(new CompileCacheStats(1, 2, 1), cache.Stats);
     }
 
-    private static CompileRequest Request(string tenantValue = "acme", string tenantParameter = "__t", SqlParameterType tenantType = SqlParameterType.String) => new()
+    private static CompileRequest Request(string tenantParameter = "__t", SqlParameterType tenantType = SqlParameterType.String) => new()
     {
         TargetDialect = TargetSqlDialect.SqlServer,
         TokenGuards = SqlTokenSecurityOptions.Strict,
@@ -282,7 +282,7 @@ public class CompiledSqlTemplateRuleTests
     {
         string baseline = Material(Request());
 
-        Assert.Equal(baseline, Material(Request(tenantValue: "other-tenant")));
+        Assert.Equal(baseline, Material(Request()));
         Assert.DoesNotContain("acme", baseline, StringComparison.Ordinal);
         Assert.Contains("tenant(__t,String)", baseline, StringComparison.Ordinal);
         Assert.NotEqual(baseline, Material(Request(tenantParameter: "__u")));

@@ -23,10 +23,10 @@ public sealed class ExternalCatalogApiTests
     public async Task CatalogObjects_PersonTokenWithoutRole_Returns200_WithDiscoveryScopedItems()
     {
         await using var harness = ExternalCatalogTestHarness.Create();
-        var visible = harness.AddTable("pg", "customers", ownerTenantId: "tenant-a", hidden: false);
-        harness.AddTable("pg", "secret_audit", ownerTenantId: "tenant-a", hidden: true);
+        var visible = harness.AddTable("pg", "customers", hidden: false);
+        harness.AddTable("pg", "secret_audit", hidden: true);
 
-        var person = ExternalCatalogTestHarness.BuildDelegatedUserPrincipal("tenant-a", "S-1-5-21-PERSON", scopes: "Apps.Read");
+        var person = ExternalCatalogTestHarness.BuildDelegatedUserPrincipal("S-1-5-21-PERSON", scopes: "Apps.Read");
 
         var list = await harness.ListObjectsAsync(person);
         list.StatusCode.Should().Be(StatusCodes.Status200OK);
@@ -42,10 +42,10 @@ public sealed class ExternalCatalogApiTests
     public async Task CatalogObjects_AppOnlyTokenWithoutScopeOrRole_StaysForbidden()
     {
         await using var harness = ExternalCatalogTestHarness.Create();
-        harness.RegisterExternalSystem("tenant-a", "some-app", enabled: true);
-        harness.AddTable("pg", "customers", ownerTenantId: "tenant-a", hidden: false);
+        harness.RegisterExternalSystem("some-app", enabled: true);
+        harness.AddTable("pg", "customers", hidden: false);
 
-        var app = ExternalCatalogTestHarness.BuildAppPrincipal("tenant-a", "some-app");
+        var app = ExternalCatalogTestHarness.BuildAppPrincipal("some-app");
 
         (await harness.ListObjectsAsync(app)).StatusCode.Should().Be(StatusCodes.Status403Forbidden);
     }
@@ -54,9 +54,9 @@ public sealed class ExternalCatalogApiTests
     public async Task CatalogObjects_ViewObject_ReportsKindViewOnListByIdAndKindFilter()
     {
         await using var harness = ExternalCatalogTestHarness.Create();
-        var view = harness.AddTable("pg", "v_customers", ownerTenantId: "tenant-a", kind: DiscoveryObjectKind.View);
-        harness.AddTable("pg", "customers", ownerTenantId: "tenant-a");
-        var person = ExternalCatalogTestHarness.BuildDelegatedUserPrincipal("tenant-a", "S-1-5-21-PERSON", scopes: "Apps.Read");
+        var view = harness.AddTable("pg", "v_customers", kind: DiscoveryObjectKind.View);
+        harness.AddTable("pg", "customers");
+        var person = ExternalCatalogTestHarness.BuildDelegatedUserPrincipal("S-1-5-21-PERSON", scopes: "Apps.Read");
 
         var list = await harness.ListObjectsAsync(person);
         var items = list.ReadJson().GetProperty("items").EnumerateArray().ToList();
@@ -77,7 +77,7 @@ public sealed class ExternalCatalogApiTests
     public async Task CatalogObjects_PersonTokenWithOtherExternalScope_StaysForbidden()
     {
         await using var harness = ExternalCatalogTestHarness.Create();
-        var person = ExternalCatalogTestHarness.BuildDelegatedUserPrincipal("tenant-a", "S-1-5-21-PERSON", scopes: "Autheris.Consent.Read");
+        var person = ExternalCatalogTestHarness.BuildDelegatedUserPrincipal("S-1-5-21-PERSON", scopes: "Autheris.Consent.Read");
 
         (await harness.ListObjectsAsync(person)).StatusCode.Should().Be(StatusCodes.Status403Forbidden);
     }
@@ -95,11 +95,11 @@ public sealed class ExternalCatalogApiTests
     public async Task CatalogObjects_PlainPerson_SeesSameAsCatalogReadScoped()
     {
         await using var harness = ExternalCatalogTestHarness.Create();
-        harness.AddTable("pg", "customers", ownerTenantId: "tenant-a", hidden: false);
-        harness.AddTable("pg", "secret_audit", ownerTenantId: "tenant-a", hidden: true);
+        harness.AddTable("pg", "customers", hidden: false);
+        harness.AddTable("pg", "secret_audit", hidden: true);
 
-        var plain = ExternalCatalogTestHarness.BuildDelegatedUserPrincipal("tenant-a", "S-1-5-21-PERSON", scopes: "Apps.Read");
-        var scoped = ExternalCatalogTestHarness.BuildDelegatedUserPrincipal("tenant-a", "S-1-5-21-PERSON", scopes: ExternalApiPermissions.CatalogRead);
+        var plain = ExternalCatalogTestHarness.BuildDelegatedUserPrincipal("S-1-5-21-PERSON", scopes: "Apps.Read");
+        var scoped = ExternalCatalogTestHarness.BuildDelegatedUserPrincipal("S-1-5-21-PERSON", scopes: ExternalApiPermissions.CatalogRead);
 
         static List<string?> Ids(ExecutedCatalogResponse r) =>
             r.ReadJson().GetProperty("items").EnumerateArray().Select(i => i.GetProperty("objectId").GetString()).Order().ToList();
@@ -114,9 +114,9 @@ public sealed class ExternalCatalogApiTests
     public async Task CatalogObjects_TenantlessPersonToken_Is403TenantUnresolved()
     {
         await using var harness = ExternalCatalogTestHarness.Create();
-        harness.AddTable("pg", "customers", ownerTenantId: "tenant-a", hidden: false);
+        harness.AddTable("pg", "customers", hidden: false);
 
-        var tenantless = ExternalCatalogTestHarness.BuildDelegatedUserPrincipal(null, "S-1-5-21-PERSON", scopes: "Apps.Read");
+        var tenantless = ExternalCatalogTestHarness.BuildDelegatedUserPrincipal("S-1-5-21-PERSON", scopes: "Apps.Read");
 
         var response = await harness.ListObjectsAsync(tenantless);
         response.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
@@ -127,9 +127,9 @@ public sealed class ExternalCatalogApiTests
     public async Task CatalogObjectById_HiddenTable_NonAdminPerson_Is404()
     {
         await using var harness = ExternalCatalogTestHarness.Create();
-        var hidden = harness.AddTable("pg", "secret_audit", ownerTenantId: "tenant-a", hidden: true);
+        var hidden = harness.AddTable("pg", "secret_audit", hidden: true);
 
-        var person = ExternalCatalogTestHarness.BuildDelegatedUserPrincipal("tenant-a", "S-1-5-21-PERSON", scopes: "Apps.Read");
+        var person = ExternalCatalogTestHarness.BuildDelegatedUserPrincipal("S-1-5-21-PERSON", scopes: "Apps.Read");
 
         (await harness.GetObjectByIdAsync(person, hidden.Identifier.ToString())).StatusCode.Should().Be(StatusCodes.Status404NotFound);
         (await harness.GetObjectByIdAsync(person, hidden.Identifier.ToString())).StatusCode.Should().Be(StatusCodes.Status404NotFound);
@@ -139,10 +139,10 @@ public sealed class ExternalCatalogApiTests
     public async Task CatalogChanges_PersonToken_HiddenObjectReportedAsRemoved()
     {
         await using var harness = ExternalCatalogTestHarness.Create();
-        harness.AddTable("pg", "secret_audit", ownerTenantId: "tenant-a", hidden: true);
+        harness.AddTable("pg", "secret_audit", hidden: true);
         await harness.CreateIndexer().IndexOnceAsync();
 
-        var person = ExternalCatalogTestHarness.BuildDelegatedUserPrincipal("tenant-a", "S-1-5-21-PERSON", scopes: "Apps.Read");
+        var person = ExternalCatalogTestHarness.BuildDelegatedUserPrincipal("S-1-5-21-PERSON", scopes: "Apps.Read");
 
         var feed = await harness.GetChangesAsync(person, since: 0);
         feed.StatusCode.Should().Be(StatusCodes.Status200OK);
@@ -154,12 +154,11 @@ public sealed class ExternalCatalogApiTests
     public async Task HiddenObjectsAndColumns_Excluded_ForCatalogRead()
     {
         await using var harness = ExternalCatalogTestHarness.Create();
-        harness.RegisterExternalSystem("tenant-a", "catalog-sync-app", enabled: true);
+        harness.RegisterExternalSystem("catalog-sync-app", enabled: true);
 
         var visible = harness.AddTable(
             "pg",
             "customers",
-            ownerTenantId: "tenant-a",
             hidden: false,
             columns:
             [
@@ -170,7 +169,6 @@ public sealed class ExternalCatalogApiTests
         var hiddenTable = harness.AddTable(
             "pg",
             "secret_audit",
-            ownerTenantId: "tenant-a",
             hidden: true,
             columns:
             [
@@ -179,7 +177,6 @@ public sealed class ExternalCatalogApiTests
             ]);
 
         var appCaller = ExternalCatalogTestHarness.BuildAppPrincipal(
-            "tenant-a",
             "catalog-sync-app",
             ExternalApiPermissions.CatalogRead);
 
@@ -201,12 +198,11 @@ public sealed class ExternalCatalogApiTests
     public async Task Hidden_Included_WithFlags_ForAppOnlyExternalSystemWithCatalogReadAdmin()
     {
         await using var harness = ExternalCatalogTestHarness.Create();
-        harness.RegisterExternalSystem("tenant-a", "servicenow-sync", enabled: true);
+        harness.RegisterExternalSystem("servicenow-sync", enabled: true);
 
         var visible = harness.AddTable(
             "pg",
             "orders",
-            ownerTenantId: "tenant-a",
             hidden: false,
             columns:
             [
@@ -216,7 +212,6 @@ public sealed class ExternalCatalogApiTests
         var hiddenTable = harness.AddTable(
             "pg",
             "hr_comp",
-            ownerTenantId: "tenant-a",
             hidden: true,
             columns:
             [
@@ -225,7 +220,6 @@ public sealed class ExternalCatalogApiTests
             ]);
 
         var adminApp = ExternalCatalogTestHarness.BuildAppPrincipal(
-            "tenant-a",
             "servicenow-sync",
             ExternalApiPermissions.CatalogReadAdmin);
 
@@ -244,9 +238,8 @@ public sealed class ExternalCatalogApiTests
         hiddenDto.GetProperty("callerState").ValueKind.Should().Be(JsonValueKind.Null);
 
         // Unregistered or disabled external system with CatalogReadAdmin must NOT see hidden objects or columns.
-        harness.RegisterExternalSystem("tenant-a", "disabled-sync", enabled: false);
+        harness.RegisterExternalSystem("disabled-sync", enabled: false);
         var disabledApp = ExternalCatalogTestHarness.BuildAppPrincipal(
-            "tenant-a",
             "disabled-sync",
             ExternalApiPermissions.CatalogReadAdmin);
         var disabledList = await harness.ListObjectsAsync(disabledApp);
@@ -258,11 +251,10 @@ public sealed class ExternalCatalogApiTests
     public async Task DelegatedReadAdminScope_DoesNotRevealHidden()
     {
         await using var harness = ExternalCatalogTestHarness.Create();
-        harness.AddTable("pg", "public_sales", ownerTenantId: "tenant-a", hidden: false);
-        var hidden = harness.AddTable("pg", "private_board", ownerTenantId: "tenant-a", hidden: true);
+        harness.AddTable("pg", "public_sales", hidden: false);
+        var hidden = harness.AddTable("pg", "private_board", hidden: true);
 
         var delegatedAdminScopeUser = ExternalCatalogTestHarness.BuildDelegatedUserPrincipal(
-            "tenant-a",
             "S-1-5-21-DELEGATED-USER",
             scopes: $"{ExternalApiPermissions.CatalogReadAdmin} {ExternalApiPermissions.CatalogRead}");
 
@@ -285,7 +277,6 @@ public sealed class ExternalCatalogApiTests
         var ownedHidden = harness.AddTable(
             "pg",
             "owned_hidden",
-            ownerTenantId: "tenant-a",
             hidden: true,
             columns:
             [
@@ -295,7 +286,6 @@ public sealed class ExternalCatalogApiTests
         var otherHidden = harness.AddTable(
             "pg",
             "other_hidden",
-            ownerTenantId: "tenant-a",
             hidden: true);
 
         const string ownerSid = "S-1-5-21-OWNER-A";
@@ -304,7 +294,6 @@ public sealed class ExternalCatalogApiTests
         harness.Owners.AssignOwner(otherHidden.Identifier, otherSid, "Owner B");
 
         var ownerCaller = ExternalCatalogTestHarness.BuildDelegatedUserPrincipal(
-            "tenant-a",
             ownerSid,
             scopes: ExternalApiPermissions.CatalogRead);
 
@@ -325,13 +314,12 @@ public sealed class ExternalCatalogApiTests
     public async Task IfNoneMatch_Returns304()
     {
         await using var harness = ExternalCatalogTestHarness.Create();
-        harness.RegisterExternalSystem("tenant-a", "catalog-sync", enabled: true);
-        var table = harness.AddTable("pg", "invoices", ownerTenantId: "tenant-a", hidden: false);
+        harness.RegisterExternalSystem("catalog-sync", enabled: true);
+        var table = harness.AddTable("pg", "invoices", hidden: false);
         var indexer = harness.CreateIndexer();
         await indexer.IndexOnceAsync();
 
         var appCaller = ExternalCatalogTestHarness.BuildAppPrincipal(
-            "tenant-a",
             "catalog-sync",
             ExternalApiPermissions.CatalogRead);
 
@@ -357,7 +345,6 @@ public sealed class ExternalCatalogApiTests
         byIdNotModified.StatusCode.Should().Be(StatusCodes.Status304NotModified);
 
         var userCaller = ExternalCatalogTestHarness.BuildDelegatedUserPrincipal(
-            "tenant-a",
             "S-1-5-21-USER-ETAG",
             scopes: ExternalApiPermissions.CatalogRead);
         var userById = await harness.GetObjectByIdAsync(userCaller, table.Identifier.ToString(), ifNoneMatch: byIdEtag);
@@ -378,13 +365,13 @@ public sealed class ExternalCatalogApiTests
     public async Task ChangesFeed_CursorBeforeRetainedRange_Returns410_WithoutItems_AndNeverForCursorsBeyondTheHead()
     {
         await using var harness = ExternalCatalogTestHarness.Create();
-        harness.RegisterExternalSystem("tenant-a", "catalog-sync", enabled: true);
-        harness.AddTable("pg", "ledger_a", ownerTenantId: "tenant-a", hidden: false);
-        harness.AddTable("pg", "ledger_b", ownerTenantId: "tenant-a", hidden: false);
-        harness.AddTable("pg", "ledger_c", ownerTenantId: "tenant-a", hidden: false);
+        harness.RegisterExternalSystem("catalog-sync", enabled: true);
+        harness.AddTable("pg", "ledger_a", hidden: false);
+        harness.AddTable("pg", "ledger_b", hidden: false);
+        harness.AddTable("pg", "ledger_c", hidden: false);
         await harness.CreateIndexer().IndexOnceAsync();
-        var appCaller = ExternalCatalogTestHarness.BuildAppPrincipal("tenant-a", "catalog-sync", ExternalApiPermissions.CatalogRead);
-        harness.ChangeStore.PurgeBelow("tenant-a", 3);
+        var appCaller = ExternalCatalogTestHarness.BuildAppPrincipal("catalog-sync", ExternalApiPermissions.CatalogRead);
+        harness.ChangeStore.PurgeBelow(3);
 
         var expired = await harness.GetChangesAsync(appCaller, since: 1);
         expired.StatusCode.Should().Be(StatusCodes.Status410Gone);
@@ -405,14 +392,13 @@ public sealed class ExternalCatalogApiTests
     public async Task ChangesFeed_HidingObject_EmitsRemoved()
     {
         await using var harness = ExternalCatalogTestHarness.Create();
-        harness.RegisterExternalSystem("tenant-a", "catalog-sync", enabled: true);
-        var table = harness.AddTable("pg", "ledger", ownerTenantId: "tenant-a", hidden: false);
+        harness.RegisterExternalSystem("catalog-sync", enabled: true);
+        var table = harness.AddTable("pg", "ledger", hidden: false);
         var indexer = harness.CreateIndexer();
 
         await indexer.IndexOnceAsync();
 
         var appCaller = ExternalCatalogTestHarness.BuildAppPrincipal(
-            "tenant-a",
             "catalog-sync",
             ExternalApiPermissions.CatalogRead);
 
@@ -430,7 +416,6 @@ public sealed class ExternalCatalogApiTests
         harness.Tables.Tables.Add(new TableMetadata
         {
             Identifier = table.Identifier,
-            OwnerTenantId = table.OwnerTenantId,
             CatalogTags = table.CatalogTags,
             Columns = table.Columns,
             Table = new Table
@@ -471,16 +456,16 @@ public sealed class ExternalCatalogApiTests
         await using var harness = ExternalCatalogTestHarness.Create();
         for (var i = 0; i < 3; i++)
         {
-            harness.AddTable("pg", $"visible_{i}", ownerTenantId: "tenant-a", hidden: false);
+            harness.AddTable("pg", $"visible_{i}", hidden: false);
         }
 
         for (var i = 0; i < 4; i++)
         {
-            harness.AddTable("pg", $"hidden_{i}", ownerTenantId: "tenant-a", hidden: true);
+            harness.AddTable("pg", $"hidden_{i}", hidden: true);
         }
 
-        harness.AddTable("pg", "other_tenant", ownerTenantId: "tenant-b", hidden: false);
-        var person = ExternalCatalogTestHarness.BuildDelegatedUserPrincipal("tenant-a", "S-1-5-21-PERSON", scopes: "Apps.Read");
+        harness.AddTable("pg", "other_tenant", hidden: false);
+        var person = ExternalCatalogTestHarness.BuildDelegatedUserPrincipal("S-1-5-21-PERSON", scopes: "Apps.Read");
 
         var page1 = (await harness.ListObjectsAsync(person, pageSize: 2)).ReadJson();
         page1.GetProperty("totalCount").GetInt32().Should().Be(3);
@@ -498,8 +483,8 @@ public sealed class ExternalCatalogApiTests
     {
         // SEC-1620-11
         await using var harness = ExternalCatalogTestHarness.Create();
-        harness.RegisterExternalSystem("tenant-a", "catalog-sync", enabled: true);
-        var app = ExternalCatalogTestHarness.BuildAppPrincipal("tenant-a", "catalog-sync", ExternalApiPermissions.CatalogRead);
+        harness.RegisterExternalSystem("catalog-sync", enabled: true);
+        var app = ExternalCatalogTestHarness.BuildAppPrincipal("catalog-sync", ExternalApiPermissions.CatalogRead);
 
         var feed = await harness.GetChangesAsync(app, since: -1);
         feed.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
@@ -515,13 +500,13 @@ public sealed class ExternalCatalogApiTests
     {
         // SEC-1620-11
         await using var harness = ExternalCatalogTestHarness.Create();
-        harness.RegisterExternalSystem("tenant-a", "catalog-sync", enabled: true);
-        var visibleFirst = harness.AddTable("pg", "a_visible", ownerTenantId: "tenant-a", hidden: false);
-        harness.AddTable("pg", "b_hidden", ownerTenantId: "tenant-a", hidden: true);
-        harness.AddTable("pg", "c_hidden", ownerTenantId: "tenant-a", hidden: true);
+        harness.RegisterExternalSystem("catalog-sync", enabled: true);
+        var visibleFirst = harness.AddTable("pg", "a_visible", hidden: false);
+        harness.AddTable("pg", "b_hidden", hidden: true);
+        harness.AddTable("pg", "c_hidden", hidden: true);
         await harness.CreateIndexer().IndexOnceAsync();
 
-        var app = ExternalCatalogTestHarness.BuildAppPrincipal("tenant-a", "catalog-sync", ExternalApiPermissions.CatalogRead);
+        var app = ExternalCatalogTestHarness.BuildAppPrincipal("catalog-sync", ExternalApiPermissions.CatalogRead);
 
         // The store head is 3, but the two newest changes are hidden objects: the checkpoint must not reveal them.
         var feed = (await harness.GetChangesAsync(app, since: 0)).ReadJson();
@@ -541,15 +526,15 @@ public sealed class ExternalCatalogApiTests
     private static async Task<(ExternalCatalogTestHarness Harness, System.Security.Claims.ClaimsPrincipal App)> HiddenWindowsAsync(int hidden)
     {
         var harness = ExternalCatalogTestHarness.Create();
-        harness.RegisterExternalSystem("tenant-a", "catalog-sync", enabled: true);
+        harness.RegisterExternalSystem("catalog-sync", enabled: true);
         for (var i = 0; i < hidden; i++)
         {
-            harness.AddTable("pg", $"h_{i:00}", ownerTenantId: "tenant-a", hidden: true);
+            harness.AddTable("pg", $"h_{i:00}", hidden: true);
         }
 
-        harness.AddTable("pg", "z_visible", ownerTenantId: "tenant-a", hidden: false);
+        harness.AddTable("pg", "z_visible", hidden: false);
         await harness.CreateIndexer().IndexOnceAsync();
-        var app = ExternalCatalogTestHarness.BuildAppPrincipal("tenant-a", "catalog-sync", ExternalApiPermissions.CatalogRead);
+        var app = ExternalCatalogTestHarness.BuildAppPrincipal("catalog-sync", ExternalApiPermissions.CatalogRead);
         return (harness, app);
     }
 
@@ -594,12 +579,12 @@ public sealed class ExternalCatalogApiTests
         // SEC-1620-11
         var (harness, app) = await HiddenWindowsAsync(hidden: 25);
         await using var _ = harness;
-        harness.RegisterExternalSystem("tenant-a", "other-sync", enabled: true);
-        harness.RegisterExternalSystem("tenant-b", "catalog-sync", enabled: true);
+        harness.RegisterExternalSystem("other-sync", enabled: true);
+        harness.RegisterExternalSystem("catalog-sync", enabled: true);
         var cursor = (await harness.GetChangesAsync(app, since: 0, limit: 2)).ReadJson().GetProperty("nextCursor").GetString()!;
 
-        var otherCaller = ExternalCatalogTestHarness.BuildAppPrincipal("tenant-a", "other-sync", ExternalApiPermissions.CatalogRead);
-        var otherTenant = ExternalCatalogTestHarness.BuildAppPrincipal("tenant-b", "catalog-sync", ExternalApiPermissions.CatalogRead);
+        var otherCaller = ExternalCatalogTestHarness.BuildAppPrincipal("other-sync", ExternalApiPermissions.CatalogRead);
+        var otherTenant = ExternalCatalogTestHarness.BuildAppPrincipal("catalog-sync", ExternalApiPermissions.CatalogRead);
         foreach (var caller in new[] { otherCaller, otherTenant })
         {
             var resp = await harness.GetChangesAsync(caller, since: 0, limit: 2, cursor: cursor);
@@ -638,15 +623,15 @@ public sealed class ExternalCatalogApiTests
         // SEC-1620-11: one visible change, then more than 10 hidden windows, then an empty last page.
         var harness = ExternalCatalogTestHarness.Create();
         await using var _ = harness;
-        harness.RegisterExternalSystem("tenant-a", "catalog-sync", enabled: true);
-        var visible = harness.AddTable("pg", "a_visible", ownerTenantId: "tenant-a", hidden: false);
+        harness.RegisterExternalSystem("catalog-sync", enabled: true);
+        var visible = harness.AddTable("pg", "a_visible", hidden: false);
         for (var i = 0; i < 25; i++)
         {
-            harness.AddTable("pg", $"h_{i:00}", ownerTenantId: "tenant-a", hidden: true);
+            harness.AddTable("pg", $"h_{i:00}", hidden: true);
         }
 
         await harness.CreateIndexer().IndexOnceAsync();
-        var app = ExternalCatalogTestHarness.BuildAppPrincipal("tenant-a", "catalog-sync", ExternalApiPermissions.CatalogRead);
+        var app = ExternalCatalogTestHarness.BuildAppPrincipal("catalog-sync", ExternalApiPermissions.CatalogRead);
 
         var first = (await harness.GetChangesAsync(app, since: 0, limit: 2)).ReadJson();
         var items = first.GetProperty("items").EnumerateArray().ToList();
@@ -678,11 +663,11 @@ public sealed class ExternalCatalogApiTests
         // SEC-1620-11: the length must not reveal the digit count of the hidden scan position.
         var key = new byte[32];
         var now = ExternalCatalogTestHarness.FixedNow;
-        var small = CatalogChangesCursor.Seal(key, "tenant-a", "scope", 0, 1, 0, now);
-        var large = CatalogChangesCursor.Seal(key, "tenant-a", "scope", 123456789, 987654321012345, 55, now);
+        var small = CatalogChangesCursor.Seal(key, "scope", 0, 1, 0, now);
+        var large = CatalogChangesCursor.Seal(key, "scope", 123456789, 987654321012345, 55, now);
 
         large.Length.Should().Be(small.Length);
-        CatalogChangesCursor.TryUnseal(key, "tenant-a", "scope", large, now, out var since, out var position, out var best).Should().BeTrue();
+        CatalogChangesCursor.TryUnseal(key, "scope", large, now, out var since, out var position, out var best).Should().BeTrue();
         (since, position, best).Should().Be((123456789L, 987654321012345L, 55L));
     }
 
@@ -690,13 +675,12 @@ public sealed class ExternalCatalogApiTests
     public async Task CrossTenant_ObjectId_Returns404()
     {
         await using var harness = ExternalCatalogTestHarness.Create();
-        harness.RegisterExternalSystem("tenant-a", "sync-a", enabled: true);
+        harness.RegisterExternalSystem("sync-a", enabled: true);
 
-        var tenantATable = harness.AddTable("pg", "alpha_orders", ownerTenantId: "tenant-a", hidden: false);
-        var tenantBTable = harness.AddTable("pg", "beta_secrets", ownerTenantId: "tenant-b", hidden: false);
+        var tenantATable = harness.AddTable("pg", "alpha_orders", hidden: false);
+        var tenantBTable = harness.AddTable("pg", "beta_secrets", hidden: false);
 
         var tenantACaller = ExternalCatalogTestHarness.BuildAppPrincipal(
-            "tenant-a",
             "sync-a",
             ExternalApiPermissions.CatalogReadAdmin);
 
@@ -713,7 +697,6 @@ public sealed class ExternalCatalogApiTests
 
         // Caller missing tenant_id must fail closed with 403
         var missingTenantCaller = ExternalCatalogTestHarness.BuildAppPrincipal(
-            null,
             "sync-a",
             ExternalApiPermissions.CatalogRead);
         var missingTenantResp = await harness.ListObjectsAsync(missingTenantCaller);
@@ -727,7 +710,6 @@ public sealed class ExternalCatalogApiTests
         var tableOne = harness.AddTable(
             "finance",
             "payroll_entries",
-            ownerTenantId: "tenant-a",
             columns:
             [
                 ("id", Sensitive: false, Hidden: false),
@@ -736,7 +718,6 @@ public sealed class ExternalCatalogApiTests
         var tableTwo = harness.AddTable(
             "finance",
             "cost_centers",
-            ownerTenantId: "tenant-a",
             columns: [("id", Sensitive: false, Hidden: false)]);
 
         harness.Pdp.Decide = req =>
@@ -755,7 +736,6 @@ public sealed class ExternalCatalogApiTests
         };
 
         var userCaller = ExternalCatalogTestHarness.BuildDelegatedUserPrincipal(
-            "tenant-a",
             "S-1-5-21-USER-1",
             scopes: ExternalApiPermissions.CatalogRead);
         var page1 = await harness.ListObjectsAsync(userCaller, pageSize: 1);

@@ -30,7 +30,7 @@ public sealed class VirtualFilterInMemorySourcesTests
     {
         var decision = Allowed().WithMandatoryPredicate("EXISTS (SELECT 1 FROM client)", ["filter_a"]);
 
-        var ex = Should.Throw<GatewayForbiddenException>(() => GovernedConnectorReader.Apply(Rows, Meta, decision, "t", rlsPushdownExecuted: false, inDbMaskingExecuted: false, Policy));
+        var ex = Should.Throw<GatewayForbiddenException>(() => GovernedConnectorReader.Apply(Rows, Meta, decision, rlsPushdownExecuted: false, inDbMaskingExecuted: false, Policy));
         ex.Message.ShouldContain("Virtual filters");
     }
 
@@ -39,12 +39,12 @@ public sealed class VirtualFilterInMemorySourcesTests
     {
         var decision = Allowed().WithMandatoryPredicate("EXISTS (SELECT 1 FROM client)", ["filter_a"]);
 
-        GovernedConnectorReader.Apply(Rows, Meta, decision, "t", rlsPushdownExecuted: true, inDbMaskingExecuted: false, Policy).Count.ShouldBe(1);
+        GovernedConnectorReader.Apply(Rows, Meta, decision, rlsPushdownExecuted: true, inDbMaskingExecuted: false, Policy).Count.ShouldBe(1);
     }
 
     [Fact]
     public void InMemoryFilter_WithoutVirtualFilter_IsUnchanged()
     {
-        GovernedConnectorReader.Apply(Rows, Meta, Allowed(), "t", rlsPushdownExecuted: false, inDbMaskingExecuted: false, Policy).Count.ShouldBe(1);
+        GovernedConnectorReader.Apply(Rows, Meta, Allowed(), rlsPushdownExecuted: false, inDbMaskingExecuted: false, Policy).Count.ShouldBe(1);
     }
 }

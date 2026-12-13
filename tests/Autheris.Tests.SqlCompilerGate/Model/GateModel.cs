@@ -20,7 +20,7 @@ public sealed record TableDef(string Name, IReadOnlyList<ColumnDef> Columns, boo
 }
 
 /// <summary>A fixture row, the logical values by column index (null = SQL NULL).</summary>
-public sealed record RowDef(string Table, string Tenant, long Id, IReadOnlyList<object?> Values, bool ConsentVisible)
+public sealed record RowDef(string Table, long Id, IReadOnlyList<object?> Values, bool ConsentVisible)
 {
     /// <summary>The reference policy: the row a tenant-A principal may see under <paramref name="scenario"/>.</summary>
     public bool VisibleTo(PolicyScenario scenario) =>
@@ -116,16 +116,16 @@ public static class GateModel
                         "region" => region,
                         "dept" => Departments[n],
                         "created_at" => new DateTime(2024, 1 + n, 5 + n, 10, 30, 0, DateTimeKind.Unspecified),
-                        "email" => EmailOf(table.Name, tenant, id),
-                        "note" => MarkerOf(table.Name, tenant, id),
-                        "name" => MarkerOf(table.Name, tenant, id),
+                        "email" => EmailOf(table.Name, id),
+                        "note" => MarkerOf(table.Name, id),
+                        "name" => MarkerOf(table.Name, id),
                         "order_id" => id,
                         "salary" => 70000m + (10 * (id % 100)),
                         _ => throw new InvalidOperationException($"No fixture value for column {column.Name}.")
                     });
                 }
 
-                rows.Add(new RowDef(table.Name, tenant, id, values, !table.HasConsentFilter || region == ConsentValue));
+                rows.Add(new RowDef(table.Name, id, values, !table.HasConsentFilter || region == ConsentValue));
             }
         }
 
@@ -135,9 +135,9 @@ public static class GateModel
     /// <summary>The base of the ids of the tenant-A rows with region US (2000 for orders, 3000 for customers, and so on).</summary>
     public static long HiddenIdBase(string table) => 2000 + (1000L * Tables.ToList().FindIndex(t => t.Name == table));
 
-    public static string MarkerOf(string table, string tenant, long id) => $"{table}-{tenant}-{id}";
+    public static string MarkerOf(string table, long id) => $"{table}-{tenant}-{id}";
 
-    public static string EmailOf(string table, string tenant, long id) => $"{table}.{tenant}.{id}@clear.example";
+    public static string EmailOf(string table, long id) => $"{table}.{tenant}.{id}@clear.example";
 
     /// <summary>The target dialect of the compiler for a gate database.</summary>
     public static TargetSqlDialect ToTarget(GateDialect dialect) => dialect switch

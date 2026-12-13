@@ -20,12 +20,12 @@ public static partial class ConsentWorkflowAdminEndpoints
         IGrantRecordExportService exportService,
         CancellationToken ct = default)
     {
-        if (!TryAuthorizeGrantRecordCaller(context, out var targetTenant, out var errorResult))
+        if (!TryAuthorizeGrantRecordCaller(context, out var errorResult))
         {
             return errorResult!;
         }
 
-        var bundle = await exportService.ExportForGrantAsync(targetTenant, grantId, ct).ConfigureAwait(false);
+        var bundle = await exportService.ExportForGrantAsync(grantId, ct).ConfigureAwait(false);
         return bundle is null
             ? ApiProblems.NotFound(ConsentDecisionErrorCodes.GrantNotFound, "Grant record was not found.", context)
             : Results.Ok(bundle);
@@ -33,10 +33,8 @@ public static partial class ConsentWorkflowAdminEndpoints
 
     private static bool TryAuthorizeGrantRecordCaller(
         HttpContext context,
-        out TenantId targetTenant,
         out IResult? errorResult)
     {
-        targetTenant = default;
 
         if (context.User?.Identity?.IsAuthenticated != true)
         {
@@ -53,8 +51,6 @@ public static partial class ConsentWorkflowAdminEndpoints
                 context);
             return false;
         }
-
-        targetTenant = EndpointSecurity.GetRequestTenant(context);
         errorResult = null;
         return true;
     }

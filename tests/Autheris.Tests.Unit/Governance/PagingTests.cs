@@ -57,10 +57,10 @@ public sealed class PagingTests
     [Fact]
     public void SEC_SC_16_PageSize_IsClamped()
     {
-        new AuditLogPageQuery(Autheris.Tests.Common.TestTenants.Default, PageSize: 0).EffectivePageSize.ShouldBe(1);
-        new AuditLogPageQuery(Autheris.Tests.Common.TestTenants.Default, PageSize: 100000).EffectivePageSize.ShouldBe(AuditLogPageQuery.MaxPageSize);
-        new ConsentPageQuery(Autheris.Tests.Common.TestTenants.Default, PageSize: -3).EffectivePageSize.ShouldBe(1);
-        new ConsentPageQuery(Autheris.Tests.Common.TestTenants.Default, PageSize: 100000).EffectivePageSize.ShouldBe(ConsentPageQuery.MaxPageSize);
+        new AuditLogPageQuery(PageSize: 0).EffectivePageSize.ShouldBe(1);
+        new AuditLogPageQuery(PageSize: 100000).EffectivePageSize.ShouldBe(AuditLogPageQuery.MaxPageSize);
+        new ConsentPageQuery(PageSize: -3).EffectivePageSize.ShouldBe(1);
+        new ConsentPageQuery(PageSize: 100000).EffectivePageSize.ShouldBe(ConsentPageQuery.MaxPageSize);
     }
 
     // ---- consent reader --------------------------------------------------------------------------------------------------------
@@ -79,8 +79,8 @@ public sealed class PagingTests
         }
 
         public Task ReplaceConsentsAsync(IReadOnlyList<Guid> revokeConsentIds, IReadOnlyList<Consent> create, Sid actor, string reason, Autheris.Domain.Security.ConsentRevocationAuthority authority, IReadOnlyList<AuditLogEntry>? auditEntries = null, CancellationToken ct = default) => throw new NotImplementedException();
-        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, TenantId? tenantId, CancellationToken ct = default) => throw new NotImplementedException();
-        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, TenantId? tenantId, CancellationToken ct = default) => throw new NotImplementedException();
+        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default) => throw new NotImplementedException();
+        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, CancellationToken ct = default) => throw new NotImplementedException();
         public Task<Consent> CreateConsentAsync(Consent consent, CancellationToken ct = default) => throw new NotImplementedException();
         public Task<Consent?> GetConsentByIdAsync(Guid consentId, CancellationToken ct = default) => throw new NotImplementedException();
         public Task RevokeConsentAsync(Guid consentId, Sid revokedBySid, string reason, Autheris.Domain.Security.ConsentRevocationAuthority authority, CancellationToken ct = default) => throw new NotImplementedException();
@@ -89,10 +89,9 @@ public sealed class PagingTests
         public Task<bool> RevokeSystemConsentAsync(Guid consentId, SystemConsentOwner owner, Sid revokedBySid, string reason, CancellationToken ct = default) => throw new NotImplementedException();
     }
 
-    private static Consent C(int n, GranteeType type = GranteeType.User, DateTimeOffset? validTo = null, DateTimeOffset? validFrom = null, string tenant = "t1") => new()
+    private static Consent C(int n, GranteeType type = GranteeType.User, DateTimeOffset? validTo = null, DateTimeOffset? validFrom = null) => new()
     {
         Id = new Guid(n, 0, 0, [0, 0, 0, 0, 0, 0, 0, 0]),
-        TenantId = new TenantId(tenant),
         TableIdentifier = Orders,
         GranteeType = type,
         GranteeSid = new Sid($"S-1-5-21-{n}"),
@@ -111,7 +110,7 @@ public sealed class PagingTests
         int pages = 0;
         do
         {
-            var page = await ConsentPageReader.ReadAsync(repo, new ConsentPageQuery(new TenantId("t1"), AfterId: after, PageSize: 10), false, Now, Limits);
+            var page = await ConsentPageReader.ReadAsync(repo, new ConsentPageQuery(AfterId: after, PageSize: 10), false, Now, Limits);
             seen.AddRange(page.Items.Select(c => c.Id));
             after = page.NextAfterId;
             pages++;
@@ -126,9 +125,9 @@ public sealed class PagingTests
     [Fact]
     public async Task SEC_SC_16_ConsentPages_AreTenantBound()
     {
-        var repo = new ConsentPages([C(1, tenant: "t1"), C(2, tenant: "t2")]);
+        var repo = new ConsentPages([C(1), C(2)]);
 
-        var page = await ConsentPageReader.ReadAsync(repo, new ConsentPageQuery(new TenantId("t1")), false, Now, Limits);
+        var page = await ConsentPageReader.ReadAsync(repo, new ConsentPageQuery(), false, Now, Limits);
 
         page.Items.ShouldHaveSingleItem().TenantId.Value.ShouldBe("t1");
     }
@@ -141,7 +140,7 @@ public sealed class PagingTests
         var normal = C(3);
         var role = C(4, GranteeType.Group, validFrom: Now.AddDays(-400), validTo: DateTimeOffset.MaxValue); // standing, never clamped
         var repo = new ConsentPages([legacyActive, legacyExpired, normal, role]);
-        var q = new ConsentPageQuery(new TenantId("t1"));
+        var q = new ConsentPageQuery();
 
         var activeClamped = await ConsentPageReader.ReadAsync(repo, q, clampedOnly: true, Now, Limits);
         activeClamped.Items.Select(c => c.Id).ShouldBe([legacyActive.Id]);
@@ -156,7 +155,7 @@ public sealed class PagingTests
         var active = C(1);
         var expired = C(2, validFrom: Now.AddDays(-40), validTo: Now.AddDays(-30));
         var repo = new ConsentPages([active, expired]);
-        var q = new ConsentPageQuery(new TenantId("t1"), IncludeInactive: true);
+        var q = new ConsentPageQuery(IncludeInactive: true);
 
         var inactive = await ConsentPageReader.ReadAsync(repo, q, clampedOnly: false, Now, IndividualGrantLimits.Unbounded, inactiveOnly: true);
         var all = await ConsentPageReader.ReadAsync(repo, q, clampedOnly: false, Now, IndividualGrantLimits.Unbounded);
@@ -171,7 +170,7 @@ public sealed class PagingTests
         var all = Enumerable.Range(1, 400).Select(i => C(i)).ToList(); // nothing is clamped
         var repo = new ConsentPages(all);
 
-        var page = await ConsentPageReader.ReadAsync(repo, new ConsentPageQuery(new TenantId("t1"), PageSize: 10), clampedOnly: true, Now, Limits);
+        var page = await ConsentPageReader.ReadAsync(repo, new ConsentPageQuery(PageSize: 10), clampedOnly: true, Now, Limits);
 
         page.Items.ShouldBeEmpty();
         repo.PageCalls.ShouldBe(ConsentPageReader.MaxScanPages);
@@ -180,7 +179,7 @@ public sealed class PagingTests
 
     // ---- endpoints -------------------------------------------------------------------------------------------------------------
 
-    private static DefaultHttpContext Ctx(string role, string tenant = "t1", IContainerOwnership? owners = null, params (string Name, string Value)[] query)
+    private static DefaultHttpContext Ctx(string role, IContainerOwnership? owners = null, params (string Name, string Value)[] query)
     {
         var services = new ServiceCollection();
         services.AddSingleton(Limits);
@@ -209,7 +208,6 @@ public sealed class PagingTests
     private static AuditLogEntry Entry(long seq) => new()
     {
         ChainSequence = seq,
-        TenantId = new TenantId("t1"),
         EventType = "TABLE_QUERY",
         ActorSid = new Sid("S-1-5-21-X"),
         TargetTable = "default.sales.orders",

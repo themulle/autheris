@@ -23,8 +23,6 @@ using Shouldly;
 public sealed class SqlVirtualFilterKeySetProviderIntegrationTests
 {
     private const string Domain = "lwetem_prod";
-    private static readonly TenantId TenantA = new("tenant_lwe");
-    private static readonly TenantId TenantB = new("tenant_other");
     private static readonly IReadOnlyList<VirtualFilterKeyType> IntegerKey = [VirtualFilterKeyType.IntegerNumber];
 
     private static IReadOnlyList<TableMetadata> Tables { get; } =
@@ -45,7 +43,6 @@ public sealed class SqlVirtualFilterKeySetProviderIntegrationTests
 
     private static VirtualFilter Filter(string name, string fromSchema, string fromTable, string alias, string key, params FilterCondition[] where) => new()
     {
-        TenantId = TenantA,
         Name = name,
         Source = Domain,
         KeyColumns = [$"{alias}.{key}"],
@@ -57,7 +54,7 @@ public sealed class SqlVirtualFilterKeySetProviderIntegrationTests
         }
     };
 
-    private static VirtualFilter David() => VirtualFilterTestData.DavidFilter() with { TenantId = TenantA };
+    private static VirtualFilter David() => VirtualFilterTestData.DavidFilter() with { };
 
     private static VirtualFilter Parity() => Filter("parity", "auth", "assignment", "a", "client_id") with
     {
@@ -153,7 +150,7 @@ public sealed class SqlVirtualFilterKeySetProviderIntegrationTests
         if (!db.IsAvailable) return;
         await using var _ = await SeedAsync(db);
 
-        var set = await CreateProvider(db.ConnectionString).GetAsync(David(), IntegerKey, TenantA);
+        var set = await CreateProvider(db.ConnectionString).GetAsync(David(), IntegerKey);
 
         Values(set).ShouldBe([3L, 4L, 5L]);
         set.CacheHit.ShouldBeFalse();
@@ -173,7 +170,7 @@ public sealed class SqlVirtualFilterKeySetProviderIntegrationTests
         var sqlChannel = (await QueryAsync(conn, $"SELECT DISTINCT \"client_id\" FROM \"fms\".\"air1\" AS \"autheris_target\" WHERE {predicate}"))
             .Select(v => Convert.ToInt64(v)).OrderBy(v => v).ToArray();
 
-        var set = await CreateProvider(db.ConnectionString).GetAsync(filter, IntegerKey, TenantA);
+        var set = await CreateProvider(db.ConnectionString).GetAsync(filter, IntegerKey);
 
         var authorizedAir1Keys = (await QueryAsync(conn, "SELECT DISTINCT client_id FROM fms.air1 WHERE client_id IS NOT NULL"))
             .Select(v => Convert.ToInt64(v)).Where(v => Values(set).Contains(v)).OrderBy(v => v).ToArray();
@@ -193,7 +190,7 @@ public sealed class SqlVirtualFilterKeySetProviderIntegrationTests
         var filter = Filter("not_inactive", "auth", "assignment", "a", "client_id",
             new FilterCondition("a.status", FilterConditionOperator.NotEq, "INACTIVE"));
 
-        var set = await CreateProvider(db.ConnectionString).GetAsync(filter, [VirtualFilterKeyType.Text], TenantA);
+        var set = await CreateProvider(db.ConnectionString).GetAsync(filter, [VirtualFilterKeyType.Text]);
 
         set.Keys.Select(k => (string)k[0]).ShouldNotContain("4");
         set.Keys.Select(k => (string)k[0]).ShouldContain("3");
@@ -208,7 +205,7 @@ public sealed class SqlVirtualFilterKeySetProviderIntegrationTests
 
         var filter = Filter("all_assignments", "auth", "assignment", "a", "client_id");
 
-        var set = await CreateProvider(db.ConnectionString).GetAsync(filter, [VirtualFilterKeyType.Text], TenantA);
+        var set = await CreateProvider(db.ConnectionString).GetAsync(filter, [VirtualFilterKeyType.Text]);
 
         set.Keys.Select(k => (string)k[0]).OrderBy(v => v, StringComparer.Ordinal).ShouldBe(["1", "3", "4", "5", "7", "8", "x"]);
         set.DroppedKeyCount.ShouldBe(0);
@@ -225,7 +222,7 @@ public sealed class SqlVirtualFilterKeySetProviderIntegrationTests
             new FilterCondition("a.status", FilterConditionOperator.Eq, "ACTIVE")) with
         { KeyColumns = ["a.client_id", "a.crane_serial_number"] };
 
-        var set = await CreateProvider(db.ConnectionString).GetAsync(filter, [VirtualFilterKeyType.Text, VirtualFilterKeyType.Text], TenantA);
+        var set = await CreateProvider(db.ConnectionString).GetAsync(filter, [VirtualFilterKeyType.Text, VirtualFilterKeyType.Text]);
 
         set.Keys.Select(k => $"{k[0]}/{k[1]}").OrderBy(v => v, StringComparer.Ordinal)
             .ShouldBe(["1/C1", "3/C3", "5/C5", "7/C3", "8/NO-CRANE", "x/C3"]);
@@ -242,8 +239,8 @@ public sealed class SqlVirtualFilterKeySetProviderIntegrationTests
         Tables.Single(t => t.Identifier.TableName == "grant_t").TenantColumnName.ShouldBe("tenant_id");
 
         var provider = CreateProvider(db.ConnectionString);
-        var forA = await provider.GetAsync(filter, IntegerKey, TenantA);
-        var forB = await provider.GetAsync(filter with { TenantId = TenantB }, IntegerKey, TenantB);
+        var forA = await provider.GetAsync(filter, IntegerKey);
+        var forB = await provider.GetAsync(filter with { }, IntegerKey);
 
         Values(forA).ShouldBe([1L, 2L, 3L]);
         Values(forB).ShouldBe([3L]);
@@ -257,7 +254,7 @@ public sealed class SqlVirtualFilterKeySetProviderIntegrationTests
         await using var _ = await SeedAsync(db);
 
         var provider = CreateProvider(db.ConnectionString, requireTenantColumn: true, exempt: ["conf.client", "crane"]);
-        var set = await provider.GetAsync(David(), IntegerKey, TenantA);
+        var set = await provider.GetAsync(David(), IntegerKey);
 
         Values(set).ShouldBe([3L, 4L, 5L]);
     }

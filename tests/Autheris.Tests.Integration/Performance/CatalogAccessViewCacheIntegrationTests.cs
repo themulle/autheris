@@ -27,7 +27,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class CatalogAccessViewCacheIntegrationTests : IClassFixture<CatalogAccessViewCacheIntegrationTests.HostFixture>
 {
-    private const string Tenant = "tenant-view";
     private const string UserSid = "S-1-5-21-1044-1044-1044-1001";
     private const string GroupSid = "S-1-5-21-1044-1044-1044-3001";
 
@@ -209,7 +208,6 @@ public sealed class CatalogAccessViewCacheIntegrationTests : IClassFixture<Catal
             {
                 TableId = meta!.Table.Id,
                 TableIdentifier = id,
-                TenantId = new TenantId(Tenant),
                 Effect = effect,
                 GranteeType = GranteeType.User,
                 GranteeSid = new Sid(UserSid),
@@ -226,7 +224,6 @@ public sealed class CatalogAccessViewCacheIntegrationTests : IClassFixture<Catal
             DataSource = "dom_view",
             ColumnSetMode = ColumnSetMode.AllNonHidden,
             WorkflowMode = ConsentWorkflowMode.External,
-            TenantId = new TenantId(Tenant),
             Effect = ConsentEffect.Deny,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid(UserSid),

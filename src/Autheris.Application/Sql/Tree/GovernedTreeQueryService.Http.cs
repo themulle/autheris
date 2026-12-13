@@ -186,7 +186,6 @@ public sealed partial class GovernedTreeQueryService
                 Relation: relModel,
                 ParentRows: parentRowDicts,
                 User: principal ?? rootAccess.Principal,
-                TenantId: rootAccess.Tenant,
                 SelectColumns: cr.Child.Columns.Count > 0 ? cr.Child.Columns : null,
                 PerParentLimit: cr.Child.Limit,
                 ParentDecision: rootAccess.Decision,
@@ -247,7 +246,6 @@ public sealed partial class GovernedTreeQueryService
 
             var auditEntry = GovernedQueryStages.BuildEntry(
                 AuditEventTypes.CrossSourceRelationResolved,
-                rootAccess.Tenant,
                 rootAccess.UserSid,
                 target: cr.Child.Table.ToString(),
                 allowed: true,
@@ -352,7 +350,6 @@ public sealed partial class GovernedTreeQueryService
         var paged = ordered.Skip(Math.Max(0, root.Offset)).Take(Math.Max(0, root.Limit)).ToList();
 
         var rootArray = new JsonArray();
-        var tenant = rootAccess.Tenant.Value;
         foreach (var row in paged)
         {
             var rowObj = new JsonObject();
@@ -364,7 +361,7 @@ public sealed partial class GovernedTreeQueryService
                 {
                     var rule = metadata.ColumnMaskingRules.TryGetValue(colName, out var r) ? r : DefaultHttpRedactRule;
                     var scopedRule = rule.IsHmac
-                        ? MaskingRule.CreateTenantScopedHmacRule(rule, tenant, _options.DataMasking?.HmacKeyId)
+                        ? MaskingRule.CreateTenantScopedHmacRule(rule, _options.DataMasking?.HmacKeyId)
                         : rule;
                     val = _maskingProvider.MaskValue(colName, val, scopedRule);
                 }

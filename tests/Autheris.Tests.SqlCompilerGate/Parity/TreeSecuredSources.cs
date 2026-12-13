@@ -48,21 +48,20 @@ internal sealed class GateTreeSources
 
     public TreeSecuredSourceBuilder Builder { get; }
 
-    public Task<TreeSecuredSource> BuildAsync(TableMetadata metadata, TableAccessDecision decision, string tenant) =>
+    public Task<TreeSecuredSource> BuildAsync(TableMetadata metadata, TableAccessDecision decision) =>
         Builder.BuildAsync(
-            new ResolvedTableAccess(metadata, decision, new TenantId(tenant), new Sid("S-1-5-21-GATE"), new ClaimsPrincipal()),
+            new ResolvedTableAccess(metadata, decision, new Sid("S-1-5-21-GATE"), new ClaimsPrincipal()),
             ParityData.Source,
             Context.Database,
             CancellationToken.None);
 
     /// <summary>The WebSQL path: <c>SELECT id FROM orders</c> compiled with the same factory, engine and decision, bound through the binder.</summary>
-    public async Task<IReadOnlyList<long>> WebSqlOrderIdsAsync(GateDatabase database, TableMetadata metadata, TableAccessDecision decision, string tenant)
+    public async Task<IReadOnlyList<long>> WebSqlOrderIdsAsync(GateDatabase database, TableMetadata metadata, TableAccessDecision decision)
     {
         var identity = new TableIdentity(Context.Schema, "orders");
         var governed = await _factory.CreateAsync(
             new GovernedPolicyInput(
                 ParityData.Source,
-                new TenantId(tenant),
                 new Dictionary<TableIdentity, TableAccessDecision> { [identity] = decision },
                 new HashSet<TableIdentity>(),
                 GovernedSubqueryStrategy.Correlated)

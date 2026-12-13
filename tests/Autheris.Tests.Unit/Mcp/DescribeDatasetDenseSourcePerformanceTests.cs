@@ -32,7 +32,6 @@ using Xunit;
 
 public sealed class DescribeDatasetDenseSourcePerformanceTests
 {
-    private const string Tenant = "tenant-a";
     private const string UserSid = "S-1-USER";
 
     [Fact]
@@ -240,7 +239,7 @@ public sealed class DescribeDatasetDenseSourcePerformanceTests
         McpDatasetTools.Definitions().First(t => string.Equals(t.Name, McpDatasetTools.DescribeDataset, StringComparison.OrdinalIgnoreCase));
 
     private static McpSessionContext Session() =>
-        new("s1", "agent", Tenant, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: UserSid, Roles: ["Analyst"]);
+        new("s1", "agent", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: UserSid, Roles: ["Analyst"]);
 
     private sealed class DenseHarness
     {
@@ -415,7 +414,7 @@ public sealed class DescribeDatasetDenseSourcePerformanceTests
                 discoveryService: discoveryService,
                 switches: ReadPathSwitches.From(gwOpts.Value));
 
-            var principal = DiscoveryTestBuilder.User(UserSid, Tenant);
+            var principal = DiscoveryTestBuilder.User(UserSid);
             return new DenseHarness(
                 catalog, principal, metadataRepo, consentRepo, goldenRepo, visibilitySpy, mappings, discoveryRepo, tables, consents, snapshotProvider, pdp);
         }
@@ -457,15 +456,12 @@ public sealed class DescribeDatasetDenseSourcePerformanceTests
             Identifier = id,
             Table = new Table { TableName = id.TableName, SchemaName = id.Schema, IsActive = true },
             PrimaryKeyColumns = pk,
-            Columns = cols,
-            OwnerTenantId = Tenant
-        };
+            Columns = cols        };
 
         private static Consent AllowAll(TableIdentifier id, IEnumerable<string> cols) => new()
         {
             Id = Guid.NewGuid(),
             GranteeSid = new Sid(UserSid),
-            TenantId = new TenantId(Tenant),
             TableIdentifier = id,
             Effect = ConsentEffect.Allow,
             ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
@@ -535,10 +531,10 @@ public sealed class DescribeDatasetDenseSourcePerformanceTests
         private int _allActiveCalls;
         public int AllActiveCalls => Volatile.Read(ref _allActiveCalls);
 
-        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, TenantId? tenantId, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<Consent>>([]);
 
-        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, TenantId? tenantId, CancellationToken ct = default)
+        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, CancellationToken ct = default)
         {
             Interlocked.Increment(ref _allActiveCalls);
             return Task.FromResult(consents);
@@ -559,10 +555,10 @@ public sealed class DescribeDatasetDenseSourcePerformanceTests
         private int _calls;
         public int GetForTenantCalls => Volatile.Read(ref _calls);
 
-        public Task ReplaceForTableAsync(TenantId tenant, string tableId, GoldenQuerySource source, IReadOnlyList<GoldenQueryStoreEntry> entries, CancellationToken ct = default) =>
+        public Task ReplaceForTableAsync(string tableId, GoldenQuerySource source, IReadOnlyList<GoldenQueryStoreEntry> entries, CancellationToken ct = default) =>
             Task.CompletedTask;
 
-        public Task<IReadOnlyList<GoldenQueryStoreRecord>> GetForTenantAsync(TenantId tenant, CancellationToken ct = default)
+        public Task<IReadOnlyList<GoldenQueryStoreRecord>> GetForTenantAsync(CancellationToken ct = default)
         {
             Interlocked.Increment(ref _calls);
             return Task.FromResult(rows);
@@ -575,9 +571,9 @@ public sealed class DescribeDatasetDenseSourcePerformanceTests
             Task.FromResult(map.TryGetValue(table, out var entry) ? entry : null);
         public Task<string?> GetRootFieldAsync(TableIdentifier table, CancellationToken ct = default) =>
             Task.FromResult(map.TryGetValue(table, out var entry) ? entry.QueryField : null);
-        public Task<TableIdentifier?> ResolveRootFieldAsync(string field, Autheris.Domain.Common.TenantId tenant, CancellationToken ct = default) =>
+        public Task<TableIdentifier?> ResolveRootFieldAsync(string field, CancellationToken ct = default) =>
             Task.FromResult<TableIdentifier?>(null);
-        public Task<IReadOnlyList<TableIdentifier>?> ResolveDocumentTablesAsync(string document, Autheris.Domain.Common.TenantId tenant, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<TableIdentifier>?> ResolveDocumentTablesAsync(string document, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<TableIdentifier>?>(null);
     }
 

@@ -36,7 +36,6 @@ public sealed class AccessDecisionPointMigrationSecurityTests
 {
     private const string TenantValue = "tenant_a";
     private const string UserSidValue = "S-1-5-21-USER";
-    private static readonly TenantId Tenant = new(TenantValue);
     private static readonly TableIdentifier Orders = new("sales", "main", "orders");
 
     private static TableMetadata Meta() => new()
@@ -50,7 +49,7 @@ public sealed class AccessDecisionPointMigrationSecurityTests
         PipelinePrincipals.MarkComplete(
             new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, UserSidValue), new Claim("tenant_id", TenantValue)], "Bearer")));
 
-    private static SecurityPrincipalContext Subject() => SecurityPrincipalContext.FromPrincipal(User(), Tenant);
+    private static SecurityPrincipalContext Subject() => SecurityPrincipalContext.FromPrincipal(User());
 
     private static TableAccessDecision Allowed() =>
         TableAccessDecision.Allowed(Orders, new Dictionary<string, ColumnAccessLevel> { ["id"] = ColumnAccessLevel.Clear }, hasUnconstrainedColumnAllow: true);
@@ -59,7 +58,6 @@ public sealed class AccessDecisionPointMigrationSecurityTests
     {
         Id = Guid.NewGuid(),
         TableIdentifier = Orders,
-        TenantId = Tenant,
         Effect = ConsentEffect.Allow,
         GranteeType = GranteeType.User,
         GranteeSid = new Sid(UserSidValue),
@@ -79,7 +77,7 @@ public sealed class AccessDecisionPointMigrationSecurityTests
     private static IConsentRepository ConsentsReturning(Func<IReadOnlyList<Consent>> consents)
     {
         var repo = Substitute.For<IConsentRepository>();
-        repo.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        repo.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(_ => Task.FromResult(consents()));
         return repo;
     }
@@ -124,7 +122,7 @@ public sealed class AccessDecisionPointMigrationSecurityTests
     {
         // REST reads: the shared authorization stage used by the stream endpoint, data query, change detection and relations.
         var restPdp = RecordingPdp(out var restSeen);
-        await GovernedQueryStages.AuthorizeTableAsync(restPdp, Orders, Meta(), User(), Tenant, clientIp: null, requestedColumns: ["id"], CancellationToken.None);
+        await GovernedQueryStages.AuthorizeTableAsync(restPdp, Orders, Meta(), User(), clientIp: null, requestedColumns: ["id"], CancellationToken.None);
         var rest = restSeen.ShouldHaveSingleItem();
         rest.Transport.ShouldBe(AccessTransport.Rest);
         rest.Operation.ShouldBe(AccessOperation.Read);
@@ -173,14 +171,14 @@ public sealed class AccessDecisionPointMigrationSecurityTests
         var throwing = AccessDecisionPointStubs.Throwing(() => new InvalidOperationException("decision point unavailable"));
 
         await Should.ThrowAsync<InvalidOperationException>(() =>
-            GovernedQueryStages.AuthorizeTableAsync(throwing, Orders, Meta(), User(), Tenant, null, null, CancellationToken.None));
+            GovernedQueryStages.AuthorizeTableAsync(throwing, Orders, Meta(), User(), null, null, CancellationToken.None));
         await Should.ThrowAsync<InvalidOperationException>(() => InvokeAggregationDecisionAsync(throwing));
         await Should.ThrowAsync<InvalidOperationException>(() => InvokeMetricDecisionAsync(throwing));
 
         // Cancellation stays a cancellation; it is never turned into a decision.
         var cancelled = AccessDecisionPointStubs.Throwing(() => new OperationCanceledException());
         await Should.ThrowAsync<OperationCanceledException>(() =>
-            GovernedQueryStages.AuthorizeTableAsync(cancelled, Orders, Meta(), User(), Tenant, null, null, CancellationToken.None));
+            GovernedQueryStages.AuthorizeTableAsync(cancelled, Orders, Meta(), User(), null, null, CancellationToken.None));
     }
 
     [Fact]
@@ -344,49 +342,49 @@ public sealed class AccessDecisionPointMigrationSecurityTests
         public int Reads { get; private set; }
 
         public void Seed(TableIdentifier table, TableAccessDecision decision) =>
-            _entries[Key(Tenant, new Sid(UserSidValue), table, null)] = decision;
+            _entries[Key(new Sid(UserSidValue), table, null)] = decision;
 
         public void BumpEpoch(TableIdentifier table) => _epochs[table] = _epochs.GetValueOrDefault(table) + 1;
 
         // The contextHash is part of the real key; the fake keys on tenant, subject and table and ignores the hash on purpose so a
         // seeded entry would be served if the policy asked for it.
-        private static string Key(TenantId tenant, Sid sid, TableIdentifier table, string? hash) => $"{tenant.Value}|{sid.Value}|{table}";
+        private static string Key(Sid sid, TableIdentifier table, string? hash) => $"{tenant.Value}|{sid.Value}|{table}";
 
-        public Task<TableAccessDecision?> GetCachedDecisionAsync(TenantId tenant, Sid userSid, TableIdentifier table, string? contextHash = null, CancellationToken ct = default)
+        public Task<TableAccessDecision?> GetCachedDecisionAsync(Sid userSid, TableIdentifier table, string? contextHash = null, CancellationToken ct = default)
         {
             Reads++;
-            return Task.FromResult(_entries.GetValueOrDefault(Key(tenant, userSid, table, contextHash)));
+            return Task.FromResult(_entries.GetValueOrDefault(Key(userSid, table, contextHash)));
         }
 
         public async Task<IReadOnlyDictionary<TableIdentifier, TableAccessDecision?>> GetCachedDecisionsAsync(
-            TenantId tenant, Sid userSid, IReadOnlyList<TableIdentifier> tables, string? contextHash = null, CancellationToken ct = default)
+Sid userSid, IReadOnlyList<TableIdentifier> tables, string? contextHash = null, CancellationToken ct = default)
         {
             var result = new Dictionary<TableIdentifier, TableAccessDecision?>();
             foreach (var table in tables)
             {
-                result[table] = await GetCachedDecisionAsync(tenant, userSid, table, contextHash, ct);
+                result[table] = await GetCachedDecisionAsync(userSid, table, contextHash, ct);
             }
 
             return result;
         }
 
-        public Task SetCachedDecisionAsync(TenantId tenant, Sid userSid, TableIdentifier table, TableAccessDecision decision, TimeSpan ttl, string? contextHash = null, CancellationToken ct = default)
+        public Task SetCachedDecisionAsync(Sid userSid, TableIdentifier table, TableAccessDecision decision, TimeSpan ttl, string? contextHash = null, CancellationToken ct = default)
         {
-            _entries[Key(tenant, userSid, table, contextHash)] = decision;
+            _entries[Key(userSid, table, contextHash)] = decision;
             return Task.CompletedTask;
         }
 
-        public Task<ConsentCacheLoadSnapshot?> GetLoadSnapshotAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default) =>
+        public Task<ConsentCacheLoadSnapshot?> GetLoadSnapshotAsync(TableIdentifier table, CancellationToken ct = default) =>
             Task.FromResult<ConsentCacheLoadSnapshot?>(new ConsentCacheLoadSnapshot(_epochs.GetValueOrDefault(table)));
 
-        public Task SetCachedDecisionAsync(TenantId tenant, Sid userSid, TableIdentifier table, TableAccessDecision decision, TimeSpan ttl, string? contextHash, ConsentCacheLoadSnapshot? loadSnapshot, CancellationToken ct = default)
+        public Task SetCachedDecisionAsync(Sid userSid, TableIdentifier table, TableAccessDecision decision, TimeSpan ttl, string? contextHash, ConsentCacheLoadSnapshot? loadSnapshot, CancellationToken ct = default)
         {
             if (loadSnapshot is { } snapshot && snapshot.Epoch != _epochs.GetValueOrDefault(table))
             {
                 return Task.CompletedTask;
             }
 
-            return SetCachedDecisionAsync(tenant, userSid, table, decision, ttl, contextHash, ct);
+            return SetCachedDecisionAsync(userSid, table, decision, ttl, contextHash, ct);
         }
 
         public void InvalidateTable(TableIdentifier table)

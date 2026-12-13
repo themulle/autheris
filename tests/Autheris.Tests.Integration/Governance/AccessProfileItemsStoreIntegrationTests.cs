@@ -37,11 +37,11 @@ public abstract class AccessProfileItemsStoreIntegrationTests : IAsyncLifetime
     {
         if (!Store.IsAvailable) return;
         var id = Id("shared");
-        await Repo.UpsertProfileAsync(Profile(Store.TenantA, id, MaskingPolicyMode.Unmasked, "sales.*", "hr.people"));
-        await Repo.UpsertProfileAsync(Profile(Store.TenantB, id, MaskingPolicyMode.Strict, "ops.*"));
+        await Repo.UpsertProfileAsync(Profile(id, MaskingPolicyMode.Unmasked, "sales.*", "hr.people"));
+        await Repo.UpsertProfileAsync(Profile(id, MaskingPolicyMode.Strict, "ops.*"));
 
-        var a = (await Repo.GetProfileAsync(Store.TenantA, id))!;
-        var b = (await Repo.GetProfileAsync(Store.TenantB, id))!;
+        var a = (await Repo.GetProfileAsync(id))!;
+        var b = (await Repo.GetProfileAsync(id))!;
 
         a.TargetTables.ShouldBe(["sales.*", "hr.people"]);
         a.MaskingMode.ShouldBe(MaskingPolicyMode.Unmasked);
@@ -55,10 +55,10 @@ public abstract class AccessProfileItemsStoreIntegrationTests : IAsyncLifetime
     {
         if (!Store.IsAvailable) return;
         var id = Id("del");
-        await Repo.UpsertProfileAsync(Profile(Store.TenantA, id, MaskingPolicyMode.Default, "sales.*", "hr.*"));
+        await Repo.UpsertProfileAsync(Profile(id, MaskingPolicyMode.Default, "sales.*", "hr.*"));
         (await CountAsync($"SELECT COUNT(*) FROM ACCESS_PROFILE_ITEMS WHERE profile_id = '{id}'")).ShouldBe(2);
 
-        (await Repo.DeleteProfileAsync(Store.TenantA, id)).ShouldBeTrue();
+        (await Repo.DeleteProfileAsync(id)).ShouldBeTrue();
 
         (await CountAsync($"SELECT COUNT(*) FROM ACCESS_PROFILE_ITEMS WHERE profile_id = '{id}'")).ShouldBe(0);
         (await CountAsync($"SELECT COUNT(*) FROM ACCESS_PROFILE_CLASSIFICATION_ACCESS WHERE profile_id = '{id}'")).ShouldBe(0);
@@ -70,13 +70,13 @@ public abstract class AccessProfileItemsStoreIntegrationTests : IAsyncLifetime
     {
         if (!Store.IsAvailable) return;
         var id = Id("race");
-        await Repo.UpsertProfileAsync(Profile(Store.TenantA, id, MaskingPolicyMode.Default, "seed.*"));
-        var writerOne = Profile(Store.TenantA, id, MaskingPolicyMode.Strict, "one.a", "one.b", "one.c");
-        var writerTwo = Profile(Store.TenantA, id, MaskingPolicyMode.Unmasked, "two.a", "two.b");
+        await Repo.UpsertProfileAsync(Profile(id, MaskingPolicyMode.Default, "seed.*"));
+        var writerOne = Profile(id, MaskingPolicyMode.Strict, "one.a", "one.b", "one.c");
+        var writerTwo = Profile(id, MaskingPolicyMode.Unmasked, "two.a", "two.b");
 
         await Task.WhenAll(Enumerable.Range(0, 10).Select(i => Repo.UpsertProfileAsync(i % 2 == 0 ? writerOne : writerTwo)));
 
-        IsCompleteState((await Repo.GetProfileAsync(Store.TenantA, id))!).ShouldBeTrue("the stored profile is always one writer's complete state");
+        IsCompleteState((await Repo.GetProfileAsync(id))!).ShouldBeTrue("the stored profile is always one writer's complete state");
     }
 
     [RequiresContainerRuntimeFact]
@@ -85,9 +85,9 @@ public abstract class AccessProfileItemsStoreIntegrationTests : IAsyncLifetime
     {
         if (!Store.IsAvailable) return;
         var id = Id("mix");
-        await Repo.UpsertProfileAsync(Profile(Store.TenantA, id, MaskingPolicyMode.Strict, "one.a", "one.b", "one.c"));
-        var writerOne = Profile(Store.TenantA, id, MaskingPolicyMode.Strict, "one.a", "one.b", "one.c");
-        var writerTwo = Profile(Store.TenantA, id, MaskingPolicyMode.Unmasked, "two.a", "two.b");
+        await Repo.UpsertProfileAsync(Profile(id, MaskingPolicyMode.Strict, "one.a", "one.b", "one.c"));
+        var writerOne = Profile(id, MaskingPolicyMode.Strict, "one.a", "one.b", "one.c");
+        var writerTwo = Profile(id, MaskingPolicyMode.Unmasked, "two.a", "two.b");
         var mixed = 0;
 
         var writers = Task.Run(async () =>
@@ -101,7 +101,7 @@ public abstract class AccessProfileItemsStoreIntegrationTests : IAsyncLifetime
         {
             for (var i = 0; i < 40; i++)
             {
-                var read = await Repo.GetProfileAsync(Store.TenantA, id);
+                var read = await Repo.GetProfileAsync(id);
                 if (read is null || !IsCompleteState(read))
                 {
                     Interlocked.Increment(ref mixed);
@@ -120,24 +120,23 @@ public abstract class AccessProfileItemsStoreIntegrationTests : IAsyncLifetime
     {
         if (!Store.IsAvailable) return;
         var id = Id("atomic");
-        await Repo.UpsertProfileAsync(Profile(Store.TenantA, id, MaskingPolicyMode.Default, "keep.*"));
-        var failing = Profile(Store.TenantA, id, MaskingPolicyMode.Strict, "replaced.*");
+        await Repo.UpsertProfileAsync(Profile(id, MaskingPolicyMode.Default, "keep.*"));
+        var failing = Profile(id, MaskingPolicyMode.Strict, "replaced.*");
         failing.Assignments.Add(new AccessProfileAssignment { Subject = "analysts", SubjectType = AccessProfileSubjectType.Role });
 
         await Should.ThrowAsync<Exception>(() => Repo.UpsertProfileAsync(failing));
 
-        var stored = (await Repo.GetProfileAsync(Store.TenantA, id))!;
+        var stored = (await Repo.GetProfileAsync(id))!;
         stored.TargetTables.ShouldBe(["keep.*"]);
         stored.MaskingMode.ShouldBe(MaskingPolicyMode.Default);
     }
 
     private static string Id(string prefix) => prefix + "-" + Guid.NewGuid().ToString("N")[..10];
 
-    private static AccessProfile Profile(TenantId tenant, string id, MaskingPolicyMode mode, params string[] tables) => new()
+    private static AccessProfile Profile(string id, MaskingPolicyMode mode, params string[] tables) => new()
     {
         ProfileId = id,
         Name = id,
-        TenantId = tenant,
         MaskingMode = mode,
         TargetTables = [.. tables],
         ValidTo = DateTimeOffset.UtcNow.AddDays(10),

@@ -17,21 +17,9 @@ internal static class RequestCatalogNames
     /// passes <see cref="DatasetId.TryParse"/>, or a short <c>semantic.&lt;model&gt;</c> name, resolved for the request tenant. False otherwise.
     /// </summary>
     public static bool TryParseRoute(HttpContext httpContext, string? raw, out TableIdentifier id) =>
-        CatalogObjectNames.TryParseStrict(raw, RequestTenantOrNone(httpContext), allowBareModelName: false, out id);
+        CatalogObjectNames.TryParseStrict(raw, allowBareModelName: false, out id);
 
     /// <summary>The catalog identity of a three-part route (<c>/{domain}/{schema}/{table}</c>) for the request tenant.</summary>
     public static TableIdentifier Expand(HttpContext httpContext, TableIdentifier id) =>
-        CatalogObjectNames.Expand(id, RequestTenantOrNone(httpContext));
-
-    private static TenantId RequestTenantOrNone(HttpContext httpContext)
-    {
-        try
-        {
-            return EndpointSecurity.GetRequestTenant(httpContext);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            return default;
-        }
-    }
+        CatalogObjectNames.Expand(id);
 }

@@ -387,7 +387,7 @@ public sealed class LakehouseAndCatalogExtensionsSecurityTests
         return (executor, metadata);
     }
 
-    private static DataSourceExecutionContext CreateContext(TableMetadata metadata, TenantId? tenant) => new(
+    private static DataSourceExecutionContext CreateContext(TableMetadata metadata) => new(
         SourceName: "lake",
         Metadata: metadata,
         Principal: new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "analyst")], "Test")),
@@ -401,7 +401,6 @@ public sealed class LakehouseAndCatalogExtensionsSecurityTests
             }),
         Arguments: new Dictionary<string, object?>(),
         RequestedFields: ["region", "note", "tenantId"],
-        Tenant: tenant,
         Limit: 10);
 
     [Fact]
@@ -409,7 +408,7 @@ public sealed class LakehouseAndCatalogExtensionsSecurityTests
     {
         var (executor, metadata) = CreateLakehouseExecutor();
 
-        var rows = await executor.ExecuteAsync(CreateContext(metadata, tenant: null));
+        var rows = await executor.ExecuteAsync(CreateContext(metadata));
 
         rows.ShouldBeEmpty();
     }
@@ -419,7 +418,7 @@ public sealed class LakehouseAndCatalogExtensionsSecurityTests
     {
         var (executor, metadata) = CreateLakehouseExecutor();
 
-        var rows = await executor.ExecuteAsync(CreateContext(metadata, new TenantId("tenant-a")));
+        var rows = await executor.ExecuteAsync(CreateContext(metadata));
 
         rows.Count.ShouldBe(2); // 2 records from the tenant-a file only; the unpartitioned file is pruned (fail-closed)
         foreach (var row in rows)
@@ -430,7 +429,7 @@ public sealed class LakehouseAndCatalogExtensionsSecurityTests
         }
 
         // Without explicit Clear, catalog sensitivity / masking rules force masking – also for partition values
-        var maskedContext = CreateContext(metadata, new TenantId("tenant-a")) with
+        var maskedContext = CreateContext(metadata) with
         {
             AccessDecision = TableAccessDecision.Allowed(metadata.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true)
         };
@@ -553,7 +552,6 @@ public sealed class LakehouseAndCatalogExtensionsSecurityTests
         var table = new TableIdentifier("hr_service", "dbo", "employees");
         var staleSyncConsent = new Consent
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             Id = Guid.NewGuid(),
             TableIdentifier = table,
             GranteeType = GranteeType.Group,
@@ -565,7 +563,6 @@ public sealed class LakehouseAndCatalogExtensionsSecurityTests
         };
         var manualConsent = new Consent
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             Id = Guid.NewGuid(),
             TableIdentifier = table,
             GranteeType = GranteeType.Group,
@@ -1029,7 +1026,6 @@ public sealed class LakehouseAndCatalogExtensionsSecurityTests
             TableId = Guid.NewGuid(),
             TableIdentifier = new TableIdentifier("other-service", "dbo", "records"),
             GrantSource = ConsentGrantSource.OpenMetadataSync,
-            TenantId = new TenantId("tenant-unrelated"),
             GranteeType = GranteeType.Group,
             GranteeSid = new Sid("BlockedRole"),
             Effect = ConsentEffect.Deny,
@@ -1083,7 +1079,7 @@ public sealed class LakehouseAndCatalogExtensionsSecurityTests
         // In the mock storage (CreateLakehouseExecutor): partition region is 'SECRET-REGION'.
         // Evaluating on raw values MUST drop the row.
         // If it were evaluated on masked values ("MASKED[REDACT]"), "MASKED[REDACT]" <> 'SECRET-REGION' would evaluate to true and leak!
-        var context = CreateContext(metadata, new TenantId("tenant-a")) with
+        var context = CreateContext(metadata) with
         {
             AccessDecision = TableAccessDecision.Allowed(
                 metadata.Identifier,
@@ -1103,7 +1099,7 @@ public sealed class LakehouseAndCatalogExtensionsSecurityTests
         rows.ShouldBeEmpty();
 
         // And when the row filter matches raw data:
-        var matchContext = CreateContext(metadata, new TenantId("tenant-a")) with
+        var matchContext = CreateContext(metadata) with
         {
             AccessDecision = TableAccessDecision.Allowed(
                 metadata.Identifier,

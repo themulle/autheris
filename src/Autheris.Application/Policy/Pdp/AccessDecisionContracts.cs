@@ -44,7 +44,6 @@ public enum AccessTransport
 
 public sealed record WriteGrantQuery(
     ClaimsPrincipal? User = null,
-    TenantId? Tenant = null,
     TableMetadata? Table = null,
     IReadOnlySet<string>? WrittenColumns = null);
 

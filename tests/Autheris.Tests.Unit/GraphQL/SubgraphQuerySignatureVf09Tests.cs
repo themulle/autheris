@@ -34,7 +34,7 @@ public sealed class SubgraphQuerySignatureVf09Tests
         var service = new SubgraphContextPropagationService(Options.Create(options), NullLogger<SubgraphContextPropagationService>.Instance);
         var request = new HttpRequestMessage(HttpMethod.Get, url);
         var user = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-FED-USER")], "Test"));
-        await service.ApplySecurityHeadersAsync(request, "products", user, "tenant_alpha");
+        await service.ApplySecurityHeadersAsync(request, "products", user);
         return (
             request.Headers.GetValues("X-Autheris-Signature").First(),
             request.Headers.GetValues("X-Autheris-Timestamp").First(),
@@ -45,7 +45,6 @@ public sealed class SubgraphQuerySignatureVf09Tests
     private static bool MatchesCanonicalV2((string Sig, string Ts, string Nonce, string BodyHash) s, string pathAndQuery)
     {
         var canonical = FederationContextSignature.BuildCanonicalV2(
-            tenant: "tenant_alpha",
             userSid: "S-1-5-21-FED-USER",
             timestamp: s.Ts,
             nonce: s.Nonce,

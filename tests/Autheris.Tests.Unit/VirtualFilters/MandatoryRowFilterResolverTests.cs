@@ -20,7 +20,6 @@ using Xunit;
 /// </summary>
 public sealed class MandatoryRowFilterResolverTests
 {
-    internal static readonly TenantId Tenant = new("tenant_lwe");
     internal static readonly Sid David = new("S-1-5-21-LWE-DAVID");
 
     internal sealed class FixedSnapshot(VirtualFilterSnapshot snapshot) : IVirtualFilterSnapshotProvider
@@ -44,7 +43,6 @@ public sealed class MandatoryRowFilterResolverTests
 
     internal static VirtualFilterAccessProfile Profile(UncoveredPolicy uncovered, params FilterBinding[] bindings) => new()
     {
-        TenantId = Tenant,
         Name = "david",
         GranteeSid = David,
         Scope = "lwetem_prod.*.*",
@@ -60,8 +58,8 @@ public sealed class MandatoryRowFilterResolverTests
     internal static VirtualFilterSnapshot Snapshot(IEnumerable<VirtualFilter> filters, params VirtualFilterAccessProfile[] profiles) => new(1, filters.ToList(), profiles);
 
     internal static MandatoryFilterQuery Query(TableMetadata table, Sid? user = null, IReadOnlySet<Sid>? groups = null, IReadOnlySet<string>? roles = null,
-        FilterObjectKinds kind = FilterObjectKinds.Relation, TenantId? tenant = null) =>
-        new(user ?? David, groups ?? new HashSet<Sid>(), roles ?? new HashSet<string>(), tenant ?? Tenant, table, kind);
+        FilterObjectKinds kind = FilterObjectKinds.Relation) =>
+        new(user ?? David, groups ?? new HashSet<Sid>(), roles ?? new HashSet<string>(), table, kind);
 
     private static readonly VirtualFilter ByClient = Filter("filter_a", "client_id");
     private static readonly VirtualFilter ByClientAndTs = Filter("filter_b", "client_id", "ts");
@@ -97,8 +95,8 @@ public sealed class MandatoryRowFilterResolverTests
         var profile = Profile(UncoveredPolicy.Deny, new FilterBinding { FilterName = "filter_a" }) with { Status = status };
         var resolver = Resolver(Snapshot([ByClient], profile));
 
-        (await resolver.HasActiveProfilesAsync(Tenant)).ShouldBe(expected);
-        (await resolver.HasActiveProfilesAsync(new TenantId("another_tenant"))).ShouldBeFalse();
+        (await resolver.HasActiveProfilesAsync()).ShouldBe(expected);
+        (await resolver.HasActiveProfilesAsync()).ShouldBeFalse();
     }
 
     [Theory]
@@ -124,7 +122,7 @@ public sealed class MandatoryRowFilterResolverTests
     {
         var resolver = Resolver(Snapshot([ByClient], Profile(UncoveredPolicy.Deny, new FilterBinding { FilterName = "filter_a" })));
 
-        (await resolver.ResolveAsync(Query(Table("fms", "air1", "client_id"), tenant: new TenantId("other")))).ShouldBe(MandatoryFilterOutcome.None);
+        (await resolver.ResolveAsync(Query(Table("fms", "air1", "client_id")))).ShouldBe(MandatoryFilterOutcome.None);
     }
 
     [Fact]
@@ -343,7 +341,6 @@ public sealed class MandatoryRowFilterResolverTests
             UserSid: entraOid,
             GroupSids: new HashSet<Sid>(),
             Roles: new HashSet<string>(),
-            Tenant: Tenant,
             Metadata: Table("fms", "air1", "client_id"),
             AllUserSids: new HashSet<Sid> { entraOid, onpremSid });
 
@@ -370,7 +367,6 @@ public sealed class MandatoryRowFilterResolverTests
             UserSid: entraOid,
             GroupSids: new HashSet<Sid>(),
             Roles: new HashSet<string>(),
-            Tenant: Tenant,
             Metadata: Table("fms", "air1", "client_id"),
             AllUserSids: new HashSet<Sid> { entraOid });
 
@@ -385,7 +381,6 @@ public sealed class MandatoryRowFilterResolverTests
     {
         var sqlFilter = new VirtualFilter
         {
-            TenantId = Tenant,
             Name = "stale_sql",
             Source = "fms",
             Sql = "from fms.air1 a where a.client_id = target.client_id",

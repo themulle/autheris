@@ -20,7 +20,6 @@ using Xunit;
 
 public sealed class GrantExpiryReminderStageTests
 {
-    private static readonly TenantId Tenant = new("tenant-stage");
     private static readonly TableIdentifier Table = new("warehouse", "dbo", "customers");
     private static readonly DateTimeOffset ValidTo = new(2026, 12, 31, 0, 0, 0, TimeSpan.Zero);
     private static readonly int[] Days = [30, 7];
@@ -78,7 +77,6 @@ public sealed class GrantExpiryReminderStageTests
         {
             Id = Guid.NewGuid(),
             TableIdentifier = Table,
-            TenantId = Tenant,
             GranteeSid = new Sid("S-1-5-21-1001"),
             ValidFrom = ValidTo.AddDays(-60),
             ValidTo = ValidTo,
@@ -103,7 +101,7 @@ public sealed class GrantExpiryReminderStageTests
         {
             nameof(IGrantExpiryStore.GetGrantsWithPendingReminderAsync) => Task.FromResult<IReadOnlyList<ExpiringGrantCandidate>>(
             [
-                new(new Consent { Id = Guid.NewGuid(), TableIdentifier = Table, TenantId = Tenant, ValidFrom = ValidTo.AddDays(-90), ValidTo = ValidTo, ExpiryNoticeStage = sentStage },
+                new(new Consent { Id = Guid.NewGuid(), TableIdentifier = Table, ValidFrom = ValidTo.AddDays(-90), ValidTo = ValidTo, ExpiryNoticeStage = sentStage },
                     ConsentWorkflowMode.Internal, null)
             ]),
             nameof(IGrantExpiryStore.MarkReminderStageSentAsync) => Task.FromResult(MarkStage(args!)),

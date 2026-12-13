@@ -29,28 +29,24 @@ public sealed class PrincipalResolverServiceTests
     [Fact]
     public async Task ResolvePrincipalAsync_ExactMatch_ReturnsSingleExactMatch()
     {
-        // Arrange
-        var tenant = new TenantId("tenant-a");
         var users = new List<BasicAuthUserConfig>
         {
             new()
             {
                 Username = "david",
                 Sid = "S-1-5-21-david",
-                TenantId = "tenant-a",
                 GroupSids = ["S-1-5-32-operators"]
             },
             new()
             {
                 Username = "sarah",
                 Sid = "S-1-5-21-sarah",
-                TenantId = "tenant-a",
                 GroupSids = ["S-1-5-32-analysts"]
             }
         };
 
         var service = CreateService(users);
-        var context = new RequestContext(tenant, new Sid("user:admin"));
+        var context = new RequestContext(new Sid("user:admin"));
 
         // Act
         var results = await service.ResolvePrincipalAsync("david", context);
@@ -68,28 +64,24 @@ public sealed class PrincipalResolverServiceTests
     [Fact]
     public async Task ResolvePrincipalAsync_AmbiguousMatches_ReturnsAllSuggestionsWithExactMatchFalse()
     {
-        // Arrange
-        var tenant = new TenantId("tenant-a");
         var users = new List<BasicAuthUserConfig>
         {
             new()
             {
                 Username = "philipp_dev",
                 Sid = "S-1-5-21-philipp-dev",
-                TenantId = "tenant-a",
                 GroupSids = ["S-1-5-32-developers"]
             },
             new()
             {
                 Username = "philipp_ops",
                 Sid = "S-1-5-21-philipp-ops",
-                TenantId = "tenant-a",
                 GroupSids = ["S-1-5-32-operators"]
             }
         };
 
         var service = CreateService(users);
-        var context = new RequestContext(tenant, new Sid("user:admin"));
+        var context = new RequestContext(new Sid("user:admin"));
 
         // Act
         var results = await service.ResolvePrincipalAsync("philipp", context);
@@ -105,21 +97,18 @@ public sealed class PrincipalResolverServiceTests
     [Fact]
     public async Task ResolvePrincipalAsync_FuzzyMatchTypo_ReturnsSuggestionsWithExactMatchFalse()
     {
-        // Arrange
-        var tenant = new TenantId("tenant-a");
         var users = new List<BasicAuthUserConfig>
         {
             new()
             {
                 Username = "philipp",
                 Sid = "S-1-5-21-philipp",
-                TenantId = "tenant-a",
                 GroupSids = ["S-1-5-32-operators"]
             }
         };
 
         var service = CreateService(users);
-        var context = new RequestContext(tenant, new Sid("user:admin"));
+        var context = new RequestContext(new Sid("user:admin"));
 
         // Act - query has typo "phillip" (two l's)
         var results = await service.ResolvePrincipalAsync("phillip", context);
@@ -134,26 +123,20 @@ public sealed class PrincipalResolverServiceTests
     [Fact]
     public async Task ResolvePrincipalAsync_CrossTenantIsolation_OnlyReturnsPrincipalsInCallerTenant()
     {
-        // Arrange
-        var tenantA = new TenantId("tenant-a");
         var users = new List<BasicAuthUserConfig>
         {
             new()
             {
                 Username = "david",
-                Sid = "S-1-5-21-david-a",
-                TenantId = "tenant-a"
-            },
+                Sid = "S-1-5-21-david-a"            },
             new()
             {
                 Username = "david",
-                Sid = "S-1-5-21-david-b",
-                TenantId = "tenant-b"
-            }
+                Sid = "S-1-5-21-david-b"            }
         };
 
         var service = CreateService(users);
-        var context = new RequestContext(tenantA, new Sid("user:admin"));
+        var context = new RequestContext(new Sid("user:admin"));
 
         // Act
         var results = await service.ResolvePrincipalAsync("david", context);

@@ -74,7 +74,6 @@ public sealed partial class WebSqlDatasetFactsContainerAndOriginTests
         return new TableMetadata
         {
             Identifier = id,
-            OwnerTenantId = TenantA.Value,
             Table = new Table
             {
                 Id = guid,
@@ -170,7 +169,7 @@ public sealed partial class WebSqlDatasetFactsContainerAndOriginTests
         var singleDef = "SELECT id, region FROM erp.dbo.orders";
         var singleHash = ProductDefinitions.Hash(singleDef);
         var singleProduct = new DataProduct(
-            singleProductId, TenantA, "sales", "v_orders", DataProductKind.View,
+            singleProductId, "sales", "v_orders", DataProductKind.View,
             singleDef, singleHash, [new TableIdentifier("erp", "dbo", "orders")],
             [
                 new DataProductColumn("id", "int", ProductColumnClass.NonPii, [], null, null),
@@ -181,7 +180,7 @@ public sealed partial class WebSqlDatasetFactsContainerAndOriginTests
         var multiDef = "SELECT id FROM billing.rev.invoices JOIN crm.sales.customers ON 1=1";
         var multiHash = ProductDefinitions.Hash(multiDef);
         var multiProduct = new DataProduct(
-            multiProductId, TenantA, "finance", "v_billing", DataProductKind.View,
+            multiProductId, "finance", "v_billing", DataProductKind.View,
             multiDef, multiHash,
             [new TableIdentifier("billing", "rev", "invoices"), new TableIdentifier("crm", "sales", "customers")],
             [new DataProductColumn("id", "int", ProductColumnClass.NonPii, [], null, null)],

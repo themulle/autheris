@@ -7,5 +7,5 @@ using Autheris.Domain.Common;
 /// <summary>Resolves canonical group SIDs to configured or SCIM-directory display names.</summary>
 public interface IUsageGroupNameResolver
 {
-    Task<string> ResolveGroupNameAsync(TenantId tenant, string groupSid, CancellationToken ct = default);
+    Task<string> ResolveGroupNameAsync(string groupSid, CancellationToken ct = default);
 }

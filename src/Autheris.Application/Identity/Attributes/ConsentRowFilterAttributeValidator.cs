@@ -25,12 +25,12 @@ public static class ConsentRowFilterAttributeValidator
         Consent consent, CallerAttributeSnapshot snapshot, CallerAttributeOptions options, TableMetadata? metadata)
     {
         ArgumentNullException.ThrowIfNull(consent);
-        ValidateAgainstRegistry(consent.TenantId, consent.RowFilters, snapshot, options, metadata);
+        ValidateAgainstRegistry(consent.RowFilters, snapshot, options, metadata);
     }
 
     /// <summary>The registry rules for the filters of a consent of <paramref name="tenant"/> (also used before a consent object exists).</summary>
     public static void ValidateAgainstRegistry(
-        TenantId tenant, IEnumerable<ConsentRowFilter> filters, CallerAttributeSnapshot snapshot, CallerAttributeOptions options, TableMetadata? metadata)
+IEnumerable<ConsentRowFilter> filters, CallerAttributeSnapshot snapshot, CallerAttributeOptions options, TableMetadata? metadata)
     {
         ArgumentNullException.ThrowIfNull(filters);
         ArgumentNullException.ThrowIfNull(snapshot);
@@ -42,7 +42,7 @@ public static class ConsentRowFilterAttributeValidator
                 throw Refuse(filter, "caller attributes are disabled");
             }
 
-            if (!snapshot.TryGetDefinition(tenant, filter.UserAttribute!, out var definition))
+            if (!snapshot.TryGetDefinition(filter.UserAttribute!, out var definition))
             {
                 throw Refuse(filter, "the attribute is not registered and active");
             }

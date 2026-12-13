@@ -242,13 +242,10 @@ public sealed class Issue112SecurityConditionsTests
     [Trait("Category", "Security")]
     public void T_SEC_DATA112_11_TenantIsolationForSemanticManifest()
     {
-        // F-6 / M-1 / T-S-11: Tenant partition isolation
-        var tenantA = new TenantId("tenant-a");
-        var tenantB = new TenantId("tenant-b");
         tenantA.ShouldNotBe(tenantB);
 
-        var schemaA = SemanticVirtualTables.TenantSchema(tenantA);
-        var schemaB = SemanticVirtualTables.TenantSchema(tenantB);
+        var schemaA = SemanticVirtualTables.TenantSchema();
+        var schemaB = SemanticVirtualTables.TenantSchema();
         schemaA.ShouldNotBe(schemaB);
     }
 
@@ -268,16 +265,13 @@ public sealed class Issue112SecurityConditionsTests
         {
             SemanticVirtualTables.EnsureNamespaceRespected(table);
         });
-
-        var tenantA = new TenantId("tenant-a");
-        var tenantB = new TenantId("tenant-b");
         var validTable = new TableMetadata
         {
-            Identifier = SemanticVirtualTables.IdentifierFor(tenantA, "model1"),
-            Table = new Table { DocumentationSource = "dbt", SchemaName = SemanticVirtualTables.TenantSchema(tenantA) }
+            Identifier = SemanticVirtualTables.IdentifierFor("model1"),
+            Table = new Table { DocumentationSource = "dbt", SchemaName = SemanticVirtualTables.TenantSchema() }
         };
-        SemanticVirtualTables.BelongsToTenant(validTable, tenantA).ShouldBeTrue();
-        SemanticVirtualTables.BelongsToTenant(validTable, tenantB).ShouldBeFalse();
+        SemanticVirtualTables.BelongsToTenant(validTable).ShouldBeTrue();
+        SemanticVirtualTables.BelongsToTenant(validTable).ShouldBeFalse();
     }
 
     [Fact]

@@ -40,7 +40,7 @@ public static partial class ProductEndpoints
             .WithRequestBodyLimit(MaxSyncBodyBytes)
             .WithIdempotencyKey()
             .WithAudit(AuditLevel.Full, AuditEventTypes.ProductSyncApplied);
-        app.MapPost("/api/v1/products/sync/webhook/{tenant}", (string tenant, HttpContext context, ProductSyncWebhookService service) => WebhookAsync(tenant, context, service))
+        app.MapPost("/api/v1/products/sync/webhook/{tenant}", (HttpContext context, ProductSyncWebhookService service) => WebhookAsync(context, service))
             .AllowAnonymous()
             .WithRequestBodyLimit(ProductSyncWebhookService.MaxBodyBytes)
             .WithAudit(AuditLevel.Delegated, AuditEventTypes.ProductSyncWebhookReceived);
@@ -86,15 +86,15 @@ public static partial class ProductEndpoints
             return ApiProblems.Forbidden(ProductErrorCodes.CreationNotAuthorized, "A read-only token cannot apply a synchronisation.", context);
         }
 
-        var caller = new ProductCaller(security.UserSid, security.TenantId, false, ViaSyncPath: true);
+        var caller = new ProductCaller(security.UserSid, false, ViaSyncPath: true);
         var isClusterAdmin = EndpointSecurity.IsCanonicalClusterAdmin(context.User);
-        var httpApiCaller = new HttpApiSyncCaller(security.UserSid, security.TenantId, isClusterAdmin, ViaSyncPath: true);
+        var httpApiCaller = new HttpApiSyncCaller(security.UserSid, ViaSyncPath: true);
 
         return await MapErrorsAsync(async () =>
         {
             var body = await ReadAsync<SyncBody>(context).ConfigureAwait(false);
             await using var tenantLock = apply && !string.IsNullOrWhiteSpace(security.TenantId.Value)
-                ? await GitSyncTenantLock.Shared.AcquireAsync(security.TenantId.Value, context.RequestAborted).ConfigureAwait(false)
+                ? await GitSyncTenantLock.Shared.AcquireAsync(context.RequestAborted).ConfigureAwait(false)
                 : null;
             var commit = body.Commit ?? string.Empty;
             var allFiles = body.Files ?? [];
@@ -432,7 +432,7 @@ public static partial class ProductEndpoints
         reason = item.Reason
     };
 
-    internal static async Task<IResult> WebhookAsync(string tenant, HttpContext context, ProductSyncWebhookService service)
+    internal static async Task<IResult> WebhookAsync(HttpContext context, ProductSyncWebhookService service)
     {
         if (!TenantId.TryParse(tenant, out var tenantId))
         {
@@ -454,7 +454,7 @@ public static partial class ProductEndpoints
             return Results.Unauthorized();
         }
 
-        var status = await service.HandleAsync(tenantId, body, delivery, context.RequestAborted).ConfigureAwait(false);
+        var status = await service.HandleAsync(body, delivery, context.RequestAborted).ConfigureAwait(false);
         return status switch
         {
             ProductSyncWebhookStatus.Accepted => Results.Json(new { status = ApiStatusValues.Accepted, message = "Delivery accepted" }, statusCode: StatusCodes.Status202Accepted),

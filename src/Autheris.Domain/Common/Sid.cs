@@ -204,20 +204,4 @@ public static class ClaimsPrincipalExtensions
             .Select(c => c.Value)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
-
-    /// <summary>
-    /// DT-A-3: the tenant of the principal, read from its claims only (the claims transformation stamped the resolved tenant: claim, realm
-    /// binding or the configured default tenant). Never returns a sentinel: an absent tenant throws <see cref="Autheris.Domain.Exceptions.TenantUnresolvedException"/>,
-    /// an invalid, reserved or conflicting one <see cref="Autheris.Domain.Exceptions.TenantClaimInvalidException"/> (fixed messages, no value echo).
-    /// </summary>
-    public static TenantId GetTenantId(this System.Security.Claims.ClaimsPrincipal? principal)
-    {
-        var claim = Autheris.Domain.Tenancy.TenantClaimReader.Read(principal);
-        return claim.Kind switch
-        {
-            Autheris.Domain.Tenancy.ClaimTenantKind.Valid => claim.Tenant,
-            Autheris.Domain.Tenancy.ClaimTenantKind.Invalid => throw new Autheris.Domain.Exceptions.TenantClaimInvalidException(),
-            _ => throw new Autheris.Domain.Exceptions.TenantUnresolvedException()
-        };
-    }
 }

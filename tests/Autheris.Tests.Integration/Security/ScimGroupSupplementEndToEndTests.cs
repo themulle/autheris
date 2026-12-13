@@ -55,7 +55,6 @@ public sealed class ScimGroupSupplementEndToEndTests : IClassFixture<ScimGroupSu
     private const string EntraClient = "22222222-2222-2222-2222-222222222222";
     private const string Issuer = $"https://login.microsoftonline.com/{EntraTenant}/v2.0";
     private const string PartnerIssuer = "https://partner-idp.example.org/oauth2";
-    private const string RequestTenant = "scim-e2e-tenant";
     private const string AliceOid = "44444444-4444-4444-4444-444444444444";
     private const string BobOid = "55555555-5555-5555-5555-555555555555";
 
@@ -172,7 +171,6 @@ public sealed class ScimGroupSupplementEndToEndTests : IClassFixture<ScimGroupSu
             {
                 TableId = openMeta!.Table.Id,
                 TableIdentifier = OpenTable,
-                TenantId = new TenantId(RequestTenant),
                 Effect = ConsentEffect.Allow,
                 GranteeType = GranteeType.Group,
                 GranteeSid = new Sid(ScimGroupSid),
@@ -186,7 +184,6 @@ public sealed class ScimGroupSupplementEndToEndTests : IClassFixture<ScimGroupSu
             {
                 TableId = filteredMeta!.Table.Id,
                 TableIdentifier = FilteredTable,
-                TenantId = new TenantId(RequestTenant),
                 Effect = ConsentEffect.Allow,
                 GranteeType = GranteeType.Group,
                 GranteeSid = new Sid(ScimGroupSid),
@@ -235,11 +232,10 @@ public sealed class ScimGroupSupplementEndToEndTests : IClassFixture<ScimGroupSu
     {
         using var scope = factory.Services.CreateScope();
         var scim = scope.ServiceProvider.GetRequiredService<IScimService>();
-        var tenant = new TenantId(RequestTenant);
 
-        if (await scim.GetUserAsync(tenant, RealmId, userKey) is null)
+        if (await scim.GetUserAsync(RealmId, userKey) is null)
         {
-            await scim.CreateUserAsync(tenant, RealmId, new ScimUser(
+            await scim.CreateUserAsync(RealmId, new ScimUser(
                 Id: userKey,
                 ExternalId: oid,
                 UserName: $"{userKey}@example.com",
@@ -253,10 +249,10 @@ public sealed class ScimGroupSupplementEndToEndTests : IClassFixture<ScimGroupSu
                 EntraObjectId: oid));
         }
 
-        var existingGroup = await scim.GetGroupAsync(tenant, RealmId, "grp-scim-1");
+        var existingGroup = await scim.GetGroupAsync(RealmId, "grp-scim-1");
         if (existingGroup is null)
         {
-            await scim.CreateGroupAsync(tenant, RealmId, new ScimGroup(
+            await scim.CreateGroupAsync(RealmId, new ScimGroup(
                 Id: "grp-scim-1",
                 ExternalId: "grp-scim-1",
                 DisplayName: "SCIM Group 1",
@@ -268,7 +264,7 @@ public sealed class ScimGroupSupplementEndToEndTests : IClassFixture<ScimGroupSu
         else if (existingGroup.Members?.Any(m => m.Value == userKey) != true)
         {
             // The group is shared by the tests of this class: a user seeded later must still be a member.
-            await scim.UpdateGroupAsync(tenant, RealmId, "grp-scim-1", existingGroup with
+            await scim.UpdateGroupAsync(RealmId, "grp-scim-1", existingGroup with
             {
                 Members = [.. existingGroup.Members ?? [], new ScimGroupMember(userKey, Type: ScimMemberTypes.User)]
             });
@@ -276,7 +272,7 @@ public sealed class ScimGroupSupplementEndToEndTests : IClassFixture<ScimGroupSu
 
         // The sync state is shared as well (the stale test ages it): every test starts from a fresh contact.
         var store = scope.ServiceProvider.GetRequiredService<IIdentityStoreRepository>();
-        await store.UpsertRealmSyncStateAsync(tenant, RealmId, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+        await store.UpsertRealmSyncStateAsync(RealmId, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
     }
 
     [Fact]
@@ -335,7 +331,6 @@ public sealed class ScimGroupSupplementEndToEndTests : IClassFixture<ScimGroupSu
         {
             var store = scope.ServiceProvider.GetRequiredService<IIdentityStoreRepository>();
             await store.UpsertRealmSyncStateAsync(
-                new TenantId(RequestTenant),
                 RealmId,
                 DateTimeOffset.UtcNow.AddMinutes(-300),
                 DateTimeOffset.UtcNow.AddMinutes(-300));
@@ -375,7 +370,7 @@ public sealed class ScimGroupSupplementEndToEndTests : IClassFixture<ScimGroupSu
 
         using var scope = _fixture.Factory.Services.CreateScope();
         var auditRepo = scope.ServiceProvider.GetRequiredService<IAuditLogRepository>();
-        var logs = await auditRepo.QueryAuditLogsAsync(targetTable: "IDENTITY_USERS", tenantId: new TenantId(RequestTenant), limit: 50);
+        var logs = await auditRepo.QueryAuditLogsAsync(targetTable: "IDENTITY_USERS", limit: 50);
         logs.Any(e => e.EventType == AuditEventTypes.IdentityCorrelationAmbiguous).ShouldBeTrue();
     }
 
@@ -414,10 +409,9 @@ public sealed class ScimGroupSupplementEndToEndTests : IClassFixture<ScimGroupSu
 
         using var scope = _fixture.Factory.Services.CreateScope();
         var aggregator = scope.ServiceProvider.GetRequiredService<IUsageAggregator>();
-        var tenant = new TenantId(RequestTenant);
 
         aggregator.Record(
-            new UsageIdentity(tenant, new Sid(UserSid), new HashSet<Sid> { new(ScimGroupSid) }),
+            new UsageIdentity(new Sid(UserSid), new HashSet<Sid> { new(ScimGroupSid) }),
             default(DataSourceTransportFlags),
             caller: null,
             durationMs: 12,
@@ -436,7 +430,6 @@ public sealed class ScimGroupSupplementEndToEndTests : IClassFixture<ScimGroupSu
         const string mallorySid = "S-1-5-21-5100-5200-5300-1099";
         const string requesterSid = "S-1-5-21-5100-5200-5300-1055";
         const string ownerGroupId = "owner-group-99";
-        var tenant = new TenantId(RequestTenant);
 
         using var scope = _fixture.Factory.Services.CreateScope();
         var repo = scope.ServiceProvider.GetRequiredService<IGovernanceRepository>();
@@ -450,7 +443,7 @@ public sealed class ScimGroupSupplementEndToEndTests : IClassFixture<ScimGroupSu
         var ownerMeta = await repo.GetTableMetadataAsync(OwnerTable);
         ownerMeta.ShouldNotBeNull();
         // #1009 D13: the owner group of the table's container is the only owner authority.
-        await Autheris.Tests.Integration.Governance.OpenDomainSeeder.AssignToOpenDomainAsync(_fixture.Factory.Services, tenant, OwnerTable, new Sid(OwnerGroupSid));
+        await Autheris.Tests.Integration.Governance.OpenDomainSeeder.AssignToOpenDomainAsync(_fixture.Factory.Services, OwnerTable, new Sid(OwnerGroupSid));
 
         // 1. A SCIM client in a foreign GenericOidc realm cannot inject an AD/owner objectSid.
         using var client = _fixture.Factory.CreateClient();
@@ -469,24 +462,24 @@ public sealed class ScimGroupSupplementEndToEndTests : IClassFixture<ScimGroupSu
         (await client.SendAsync(hijackSidReq)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
 
         // 2. Creating a SCIM group in the foreign realm binds its key strictly to (realm_id, group_id).
-        if (await scim.GetUserAsync(tenant, PartnerRealmId, "partner-u1") is null)
+        if (await scim.GetUserAsync(PartnerRealmId, "partner-u1") is null)
         {
-            await scim.CreateUserAsync(tenant, PartnerRealmId, new ScimUser(
+            await scim.CreateUserAsync(PartnerRealmId, new ScimUser(
                 "partner-u1", malloryOid, "partner-u1@example.org", "Partner U1", "partner-u1@example.org", true, null, null, null, EntraObjectId: malloryOid));
         }
 
-        if (await scim.GetGroupAsync(tenant, PartnerRealmId, ownerGroupId) is null)
+        if (await scim.GetGroupAsync(PartnerRealmId, ownerGroupId) is null)
         {
-            await scim.CreateGroupAsync(tenant, PartnerRealmId, new ScimGroup(
+            await scim.CreateGroupAsync(PartnerRealmId, new ScimGroup(
                 ownerGroupId, OwnerGroupSid, "Foreign Owner Id Group",
                 [new ScimGroupMember("partner-u1", Type: ScimMemberTypes.User)], null, null));
         }
 
-        await store.UpsertRealmSyncStateAsync(tenant, PartnerRealmId, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+        await store.UpsertRealmSyncStateAsync(PartnerRealmId, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
         var partnerRealm = realmRegistry.GetRealm(PartnerRealmId)!;
         var partnerPrincipal = new ClaimsPrincipal(new ClaimsIdentity(
             [new Claim("iss", PartnerIssuer), new Claim("oid", malloryOid)], "Bearer"));
-        var partnerGroups = await groupResolver.ResolveAsync(partnerPrincipal, partnerRealm, tenant, "Bearer", CancellationToken.None);
+        var partnerGroups = await groupResolver.ResolveAsync(partnerPrincipal, partnerRealm, "Bearer", CancellationToken.None);
         partnerGroups.Status.ShouldBe(GroupResolutionStatus.Complete);
         partnerGroups.GroupSids.ShouldBe([new Sid($"realm:{PartnerRealmId}:{ownerGroupId}")]);
         partnerGroups.GroupSids.ShouldNotContain(new Sid(OwnerGroupSid));
@@ -494,20 +487,20 @@ public sealed class ScimGroupSupplementEndToEndTests : IClassFixture<ScimGroupSu
 
         // 3. The owner group itself owns the table (#1009: container owner group); an unqualified identifier never resolves group
         //    memberships while several realms are configured, so a bare member SID is no owner (fail closed).
-        if (await scim.GetUserAsync(tenant, RealmId, "mallory-e2e") is null)
+        if (await scim.GetUserAsync(RealmId, "mallory-e2e") is null)
         {
-            await scim.CreateUserAsync(tenant, RealmId, new ScimUser(
+            await scim.CreateUserAsync(RealmId, new ScimUser(
                 "mallory-e2e", malloryOid, "mallory-e2e@example.com", "Mallory E2E", "mallory-e2e@example.com", true, null, null, null, ObjectSid: mallorySid, EntraObjectId: malloryOid));
         }
 
-        if (await scim.GetGroupAsync(tenant, RealmId, ownerGroupId) is null)
+        if (await scim.GetGroupAsync(RealmId, ownerGroupId) is null)
         {
-            await scim.CreateGroupAsync(tenant, RealmId, new ScimGroup(
+            await scim.CreateGroupAsync(RealmId, new ScimGroup(
                 ownerGroupId, ownerGroupId, "Entra SCIM Owner SID Group",
                 [new ScimGroupMember("mallory-e2e", Type: ScimMemberTypes.User)], null, null, ObjectSid: OwnerGroupSid));
         }
 
-        await store.UpsertRealmSyncStateAsync(tenant, RealmId, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+        await store.UpsertRealmSyncStateAsync(RealmId, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
         (await ownership.IsAuthorizedApproverForTableAsync(OwnerTable, new Sid(OwnerGroupSid))).ShouldBeTrue();
         (await ownership.IsAuthorizedApproverForTableAsync(OwnerTable, new Sid(mallorySid))).ShouldBeFalse();
 
@@ -520,7 +513,6 @@ public sealed class ScimGroupSupplementEndToEndTests : IClassFixture<ScimGroupSu
             RequestedGranteeRef = requesterSid,
             BusinessJustification = "Ownership isolation test",
             RequestedValidTo = DateTimeOffset.UtcNow.AddDays(5),
-            TenantId = tenant,
             RequesterIdentifiers = [requesterSid]
         });
 
@@ -551,20 +543,19 @@ public sealed class ScimGroupSupplementEndToEndTests : IClassFixture<ScimGroupSu
     internal static async Task AssertRecursiveCteMatchesAsync(GovernanceTestStore store)
     {
         var repo = store.Services.GetRequiredService<IIdentityStoreRepository>();
-        var tenant = store.TenantA;
         const string realm = "cte-realm";
 
-        await repo.CreateUserAsync(tenant, realm, new ScimUser(
+        await repo.CreateUserAsync(realm, new ScimUser(
             "u-cte", "u-cte", "cte@example.com", "CTE User", "cte@example.com", true, null, null, null, EntraObjectId: AliceOid));
 
-        await repo.CreateGroupAsync(tenant, realm, new ScimGroup("g-child", "g-child", "Child", null, null, null, ObjectSid: ScimGroupSid));
-        await repo.CreateGroupAsync(tenant, realm, new ScimGroup("g-parent", "g-parent", "Parent", null, null, null, ObjectSid: ScimNestedParentSid));
-        await repo.AddGroupMemberAsync(tenant, realm, "g-child", "u-cte");
-        await repo.AddGroupNestingEdgeAsync(tenant, realm, "g-parent", "g-child");
+        await repo.CreateGroupAsync(realm, new ScimGroup("g-child", "g-child", "Child", null, null, null, ObjectSid: ScimGroupSid));
+        await repo.CreateGroupAsync(realm, new ScimGroup("g-parent", "g-parent", "Parent", null, null, null, ObjectSid: ScimNestedParentSid));
+        await repo.AddGroupMemberAsync(realm, "g-child", "u-cte");
+        await repo.AddGroupNestingEdgeAsync(realm, "g-parent", "g-child");
         // Cyclic edge to verify termination across PostgreSQL and SQL Server
-        await repo.AddGroupNestingEdgeAsync(tenant, realm, "g-child", "g-parent");
+        await repo.AddGroupNestingEdgeAsync(realm, "g-child", "g-parent");
 
-        var effective = await repo.GetEffectiveGroupSidsForUserAsync(tenant, realm, "u-cte");
+        var effective = await repo.GetEffectiveGroupSidsForUserAsync(realm, "u-cte");
         effective.MaxDepthExceeded.ShouldBeFalse();
         effective.HasNonCanonicalSid.ShouldBeFalse();
         effective.GroupObjectSids.ShouldContain(ScimGroupSid);

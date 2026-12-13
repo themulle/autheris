@@ -157,7 +157,6 @@ public static class CatalogGovernanceRatchet
         {
             Table = table,
             Identifier = incoming.Identifier,
-            OwnerTenantId = existing.OwnerTenantId,
             Columns = mergedColumns,
             ColumnMaskingRules = mergedRules,
             ColumnClassifications = ClassificationMetadata.Merge(existing.ColumnClassifications, incoming.ColumnClassifications),

@@ -122,7 +122,7 @@ public sealed class OpenLineageClientTests
 
         return new OpenLineageClient(
             new HttpClient(handler ?? new CapturingHttpHandler()),
-            graphStore ?? new StubGraphStore(new LineageNode("finance.dbo.invoices", "dbo.invoices", LineageNodeType.Table, [], TenantId: "tenant-a")),
+            graphStore ?? new StubGraphStore(new LineageNode("finance.dbo.invoices", "dbo.invoices", LineageNodeType.Table, [])),
             options,
             logger ?? new RecordingLogger<OpenLineageClient>(),
             gatewayOptions,
@@ -188,7 +188,7 @@ public sealed class OpenLineageClientTests
         var client = CreateClient(endpoint, apiKey: "token", environment: env, handler: handler, logger: logger);
 
         var pushEvent = await client.PushLineageEventAsync(SampleEvent());
-        var pushGraph = await client.PushLineageGraphAsync(new TenantId("tenant-a"));
+        var pushGraph = await client.PushLineageGraphAsync();
 
         pushEvent.ShouldBeFalse();
         pushGraph.ShouldBeFalse();
@@ -261,7 +261,7 @@ public sealed class OpenLineageClientTests
         var client = CreateClient("http://openlineage.example.com/api/v1/lineage", apiKey: "secret", environment: env, handler: handler, logger: logger);
 
         (await client.PushLineageEventAsync(SampleEvent())).ShouldBeFalse();
-        (await client.PushLineageGraphAsync(new TenantId("tenant-a"))).ShouldBeFalse();
+        (await client.PushLineageGraphAsync()).ShouldBeFalse();
         handler.Requests.ShouldBeEmpty();
         logger.Entries.Count(e => e.Level == LogLevel.Error).ShouldBe(1);
     }
@@ -276,7 +276,7 @@ public sealed class OpenLineageClientTests
         var client = CreateClient(new LineageModuleOptions().OpenLineageEndpoint, environment: new StubHostEnvironment(Environments.Production), handler: handler, logger: logger);
 
         (await client.PushLineageEventAsync(SampleEvent())).ShouldBeFalse();
-        (await client.PushLineageGraphAsync(new TenantId("tenant-a"))).ShouldBeFalse();
+        (await client.PushLineageGraphAsync()).ShouldBeFalse();
         handler.Requests.ShouldBeEmpty();
         logger.Entries.ShouldNotContain(e => e.Level == LogLevel.Error);
     }
@@ -298,7 +298,7 @@ public sealed class OpenLineageClientTests
         for (int i = 0; i < 3; i++)
         {
             (await client.PushLineageEventAsync(SampleEvent())).ShouldBeFalse();
-            (await client.PushLineageGraphAsync(new TenantId("tenant-a"))).ShouldBeFalse();
+            (await client.PushLineageGraphAsync()).ShouldBeFalse();
         }
 
         handler.Requests.ShouldBeEmpty();

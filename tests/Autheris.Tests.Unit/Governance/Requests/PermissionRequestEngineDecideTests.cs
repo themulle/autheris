@@ -31,7 +31,6 @@ namespace Autheris.Tests.Unit.Governance.Requests;
 [Trait("Category", "Security")]
 public sealed class PermissionRequestEngineDecideTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly TableIdentifier OrdersTable = new("sales", "dbo", "orders");
     private static readonly DateTimeOffset Now = DateTimeOffset.Parse("2026-11-22T12:00:00Z");
 
@@ -46,11 +45,9 @@ public sealed class PermissionRequestEngineDecideTests
         return new SecurityPrincipalContext
         {
             UserSid = new Sid(sid),
-            TenantId = TenantA,
             GroupSids = new HashSet<Sid>(),
             GroupResolutionStatus = GroupResolutionStatus.Complete,
             TenantRoles = new HashSet<string>([role], StringComparer.OrdinalIgnoreCase),
-            ClusterRoles = new HashSet<string>(),
             AuthenticationScheme = "Bearer",
             Principal = principal
         };
@@ -69,7 +66,6 @@ public sealed class PermissionRequestEngineDecideTests
         RequestedAt = requestedAt ?? Now.AddHours(-1),
         RequestedValidFrom = Now,
         RequestedValidTo = Now.AddDays(30),
-        TenantId = TenantA,
         Version = 1,
         RequestKind = ConsentRequestKind.Data,
         GrantKind = PermissionGrantKind.Data
@@ -98,7 +94,7 @@ public sealed class PermissionRequestEngineDecideTests
             if (m.Name == nameof(IGrantWriter.InsertAndGrantAsync))
             {
                 var c = (Consent)args![1]!;
-                return Task.FromResult(new GrantRecord(c.TenantId.Value, 1, Guid.NewGuid(), GrantRecordType.Issued, c.Id, c.ConsentRequestId,
+                return Task.FromResult(new GrantRecord(1, Guid.NewGuid(), GrantRecordType.Issued, c.Id, c.ConsentRequestId,
                     c.GrantSource, null, c.GranteeType.ToString(), c.GranteeSid!.Value.Value, OrdersTable.ToString(), "{}", c.ValidFrom, c.ValidTo, "user:alice", "{}", Now, Now, GrantRecordChain.GenesisHash));
             }
 
@@ -501,13 +497,13 @@ public sealed class PermissionRequestEngineDecideTests
     private sealed class FixedTimeoutRouter(int timeoutDays) : Autheris.Application.ConsentRequests.Routing.IConsentWorkflowRouter
     {
         public Task<Autheris.Application.ConsentRequests.Routing.ConsentWorkflowRouteResolution> ResolveForTableAsync(
-            TenantId tenantId, TableIdentifier table, CancellationToken ct = default) =>
+TableIdentifier table, CancellationToken ct = default) =>
             Task.FromResult(new Autheris.Application.ConsentRequests.Routing.ConsentWorkflowRouteResolution(
                 ConsentWorkflowMode.Internal, null, 60, timeoutDays, true, WorkflowRouteScopeKind.Tenant));
 
         public Task<Autheris.Application.ConsentRequests.Routing.ConsentWorkflowRouteResolution> ResolveForTablesAsync(
-            TenantId tenantId, IReadOnlyList<TableIdentifier> tables, CancellationToken ct = default) =>
-            ResolveForTableAsync(tenantId, tables[0], ct);
+IReadOnlyList<TableIdentifier> tables, CancellationToken ct = default) =>
+            ResolveForTableAsync(tables[0], ct);
     }
 
     private sealed class DummyDbTransaction : DbTransaction

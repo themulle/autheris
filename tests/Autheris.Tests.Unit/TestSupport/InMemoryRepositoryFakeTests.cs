@@ -14,10 +14,10 @@ public sealed class InMemoryRepositoryFakeTests
         var table = default(TableIdentifier);
 
         await Should.ThrowAsync<ArgumentException>(() =>
-            repo.GetActiveConsentsForSubjectsAsync([], table, DateTimeOffset.UtcNow, null));
+            repo.GetActiveConsentsForSubjectsAsync([], table, DateTimeOffset.UtcNow));
         await Should.ThrowAsync<ArgumentException>(() =>
-            repo.GetAllActiveConsentsForSubjectsAsync([], null, null, null));
-        (await repo.GetAllActiveConsentsForSubjectsAsync([], null, null, Autheris.Tests.Common.TestTenants.Default)).ShouldBeEmpty();
+            repo.GetAllActiveConsentsForSubjectsAsync([], null, null));
+        (await repo.GetAllActiveConsentsForSubjectsAsync([], null, null)).ShouldBeEmpty();
     }
 
     [Fact]

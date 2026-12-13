@@ -25,7 +25,7 @@ public sealed class TenantCollisionGuard
 
     public bool HasCollisions => _denied.Count > 0;
 
-    public bool IsDenied(string? tenantId) => !string.IsNullOrWhiteSpace(tenantId) && _denied.Contains(tenantId.Trim());
+    public bool IsDenied() => !string.IsNullOrWhiteSpace(tenantId) && _denied.Contains(tenantId.Trim());
 
     /// <summary>Every tenant id that configuration names; the only reliable tenant set at startup and request time.</summary>
     public static IEnumerable<string?> ConfiguredTenantIds(GatewayOptions options)

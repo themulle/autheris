@@ -122,7 +122,7 @@ public sealed class GraphQlTreeBuilderNullTests
         var decision = TableAccessDecision.Allowed(Logs, new Dictionary<string, ColumnAccessLevel>(), null, hasUnconstrainedColumnAllow: true);
         var access = new Dictionary<TableIdentifier, TreeTableAccess>
         {
-            [Logs] = new(Meta(), decision, "tenant_id", "tenant-1", null)
+            [Logs] = new(Meta(), decision, "tenant_id", null)
         };
         var root = new TreeQueryNode(Logs, ["id", "action"])
         {

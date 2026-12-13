@@ -58,10 +58,10 @@ public sealed class CatalogSettingsPatchEndpointTests
         new StaticOptionsMonitor<GatewayOptions>(new GatewayOptions { Catalog = new DataCatalogOptions { MaxTagsPerDataset = 32 } }),
         TimeProvider.System, _bus, _caps);
 
-    private static ClaimsPrincipal Admin() => Wp0.User("S-1-5-21-root", null, ["ClusterAdmin"]);
-    private static ClaimsPrincipal Owner() => Wp0.User("S-1-5-21-owner", "tenant-a");
-    private static ClaimsPrincipal Delegate() => Wp0.User("S-1-5-21-delegate", "tenant-a");
-    private static ClaimsPrincipal Stranger() => Wp0.User("S-1-5-21-stranger", "tenant-a");
+    private static ClaimsPrincipal Admin() => Wp0.User("S-1-5-21-root", ["ClusterAdmin"]);
+    private static ClaimsPrincipal Owner() => Wp0.User("S-1-5-21-owner");
+    private static ClaimsPrincipal Delegate() => Wp0.User("S-1-5-21-delegate");
+    private static ClaimsPrincipal Stranger() => Wp0.User("S-1-5-21-stranger");
 
     private void ManagedBy(params string[] sids) => _owners.Managers = [.. sids];
 
@@ -622,15 +622,15 @@ public sealed class CatalogSettingsPatchEndpointTests
     {
         public bool ItAdmin { get; set; }
 
-        public bool IsGovernance(ClaimsPrincipal? principal, TenantId tenant) => false;
+        public bool IsGovernance(ClaimsPrincipal? principal) => false;
 
-        public bool IsItAdmin(ClaimsPrincipal? principal, TenantId tenant) => ItAdmin;
+        public bool IsItAdmin(ClaimsPrincipal? principal) => ItAdmin;
 
         public ValueTask<bool> IsOwnerMemberAsync(SecurityPrincipalContext principal, ContainerRef container, CancellationToken ct) => ValueTask.FromResult(false);
 
-        public ValueTask<bool> CanClassifyAsync(SecurityPrincipalContext principal, ContainerRef container, TenantId objectTenant, CancellationToken ct) => ValueTask.FromResult(false);
+        public ValueTask<bool> CanClassifyAsync(SecurityPrincipalContext principal, ContainerRef container, CancellationToken ct) => ValueTask.FromResult(false);
 
-        public bool CanEditPolicy(ClaimsPrincipal? principal, TenantId objectTenant) => false;
+        public bool CanEditPolicy(ClaimsPrincipal? principal) => false;
     }
 
     private sealed class CountingBus : IEventBus

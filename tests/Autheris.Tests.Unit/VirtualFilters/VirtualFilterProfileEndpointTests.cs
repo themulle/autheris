@@ -22,12 +22,9 @@ using Xunit;
 /// <summary>GET of one virtual filter access profile by name (tenant scoped like the list).</summary>
 public sealed class VirtualFilterProfileEndpointTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
-    private static readonly TenantId TenantB = new("tenant-b");
 
-    private static VirtualFilterAccessProfile Profile(TenantId tenant, string name) => new()
+    private static VirtualFilterAccessProfile Profile(string name) => new()
     {
-        TenantId = tenant,
         Name = name,
         GranteeType = GranteeType.User,
         GranteeSid = new Sid("S-1-5-21-USER"),
@@ -50,16 +47,14 @@ public sealed class VirtualFilterProfileEndpointTests
         public Task ApplyAsync(VirtualFilterChangeSet changes, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
-    private static DefaultHttpContext Http(TenantId tenant, params string[] clusterRoles)
+    private static DefaultHttpContext Http(params string[] clusterRoles)
     {
         var ctx = new DefaultHttpContext { RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider() };
         ctx.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext
         {
             UserSid = new Sid("S-1-5-21-ADMIN"),
-            TenantId = tenant,
             GroupSids = new HashSet<Sid>(),
             TenantRoles = new HashSet<string>(),
-            ClusterRoles = new HashSet<string>(clusterRoles),
             AuthenticationScheme = "Test"
         };
         ctx.Response.Body = new MemoryStream();
@@ -76,9 +71,9 @@ public sealed class VirtualFilterProfileEndpointTests
     [Fact]
     public async Task Get_OwnProfile_Returns200WithView()
     {
-        var ctx = Http(TenantA, "GovernanceAdmin");
+        var ctx = Http("GovernanceAdmin");
 
-        var (status, body) = await RunAsync(await VirtualFilterEndpoints.GetProfileAsync("sales", ctx, Service(Profile(TenantA, "sales"))), ctx);
+        var (status, body) = await RunAsync(await VirtualFilterEndpoints.GetProfileAsync("sales", ctx, Service(Profile("sales"))), ctx);
 
         status.ShouldBe(200);
         using var json = JsonDocument.Parse(body);
@@ -89,9 +84,9 @@ public sealed class VirtualFilterProfileEndpointTests
     [Fact]
     public async Task Get_Missing_Returns404()
     {
-        var ctx = Http(TenantA, "GovernanceAdmin");
+        var ctx = Http("GovernanceAdmin");
 
-        var (status, _) = await RunAsync(await VirtualFilterEndpoints.GetProfileAsync("nope", ctx, Service(Profile(TenantA, "sales"))), ctx);
+        var (status, _) = await RunAsync(await VirtualFilterEndpoints.GetProfileAsync("nope", ctx, Service(Profile("sales"))), ctx);
 
         status.ShouldBe(404);
     }
@@ -99,9 +94,9 @@ public sealed class VirtualFilterProfileEndpointTests
     [Fact]
     public async Task Get_WithoutReadRole_Returns403()
     {
-        var ctx = Http(TenantA);
+        var ctx = Http();
 
-        var (status, _) = await RunAsync(await VirtualFilterEndpoints.GetProfileAsync("sales", ctx, Service(Profile(TenantA, "sales"))), ctx);
+        var (status, _) = await RunAsync(await VirtualFilterEndpoints.GetProfileAsync("sales", ctx, Service(Profile("sales"))), ctx);
 
         status.ShouldBe(403);
     }
@@ -111,9 +106,9 @@ public sealed class VirtualFilterProfileEndpointTests
     public async Task Get_OtherTenant_Returns404SameAsMissing()
     {
         // SEC-1626-4
-        var service = Service(Profile(TenantB, "secret_profile"));
-        var otherTenant = Http(TenantA, "GovernanceAdmin");
-        var missing = Http(TenantA, "GovernanceAdmin");
+        var service = Service(Profile("secret_profile"));
+        var otherTenant = Http("GovernanceAdmin");
+        var missing = Http("GovernanceAdmin");
 
         var foreign = await RunAsync(await VirtualFilterEndpoints.GetProfileAsync("secret_profile", otherTenant, service), otherTenant);
         var unknown = await RunAsync(await VirtualFilterEndpoints.GetProfileAsync("does_not_exist", missing, service), missing);

@@ -17,7 +17,6 @@ public sealed record EnvoyCheckResponse
 
     public static EnvoyCheckResponse Allow(
         string principal,
-        string tenantId,
         string? rlsFilter = null,
         IReadOnlyDictionary<string, string>? additionalHeaders = null)
     {

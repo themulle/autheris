@@ -130,14 +130,14 @@ public sealed class AstCompilerSqlServerDmlExecutionTests : AstCompilerDmlContra
     public async Task Merge_IsRejected_MergeNotSupported()
     {
         if (!Available()) return;
-        await MergeRejectedAsync($"MERGE INTO {O} t USING {E} s ON t.id = s.orderid WHEN MATCHED THEN UPDATE SET status = 'm'", "acme");
+        await MergeRejectedAsync($"MERGE INTO {O} t USING {E} s ON t.id = s.orderid WHEN MATCHED THEN UPDATE SET status = 'm'");
     }
 
     [Fact]
     public async Task Insert_DuplicateKey_RawDriverTextCarriesTheKey_TheTypedErrorDoesNot()
     {
         if (!Available()) return;
-        var raw = await Should.ThrowAsync<SqlException>(() => ExecAsync($"INSERT INTO {O} (id, tenantid, region, status, amount) VALUES (5, 'acme', 'EU', 'x', 1)", "acme"));
+        var raw = await Should.ThrowAsync<SqlException>(() => ExecAsync($"INSERT INTO {O} (id, tenantid, region, status, amount) VALUES (5, 'acme', 'EU', 'x', 1)"));
         raw.Message.ShouldContain("5");
         raw.Message.ShouldContain(_schema);   // the schema and constraint names are in the driver text only
         var mapped = DmlErrorSanitizer.TryMap(TargetSqlDialect.SqlServer, raw)!;

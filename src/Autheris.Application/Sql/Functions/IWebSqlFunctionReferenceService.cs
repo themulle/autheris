@@ -15,8 +15,8 @@ public interface IWebSqlFunctionReferenceService
     /// Resolves the function set for <paramref name="sources"/> (none = core only). Any unknown, invisible, malformed or surplus source
     /// throws one <see cref="WebSqlTableDeniedException"/> with a fixed message.
     /// </summary>
-    Task<SqlFunctionSet> ResolveAsync(IReadOnlyList<string> sources, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct);
+    Task<SqlFunctionSet> ResolveAsync(IReadOnlyList<string> sources, ClaimsPrincipal user, CancellationToken ct);
 
     /// <summary>Answers a <c>SHOW FUNCTIONS</c> statement as a result set.</summary>
-    Task<GovernedSqlResult> ShowAsync(string sql, ClaimsPrincipal user, TenantId tenantId, int? rowLimit, CancellationToken ct);
+    Task<GovernedSqlResult> ShowAsync(string sql, ClaimsPrincipal user, int? rowLimit, CancellationToken ct);
 }

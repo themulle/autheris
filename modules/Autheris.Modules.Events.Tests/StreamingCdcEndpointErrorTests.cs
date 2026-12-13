@@ -32,16 +32,14 @@ public sealed class StreamingCdcEndpointErrorTests
         services.AddSingleton(store);
         var protector = Substitute.For<Autheris.Application.Webhooks.IWebhookSecretProtector>();
         protector.IsAvailable.Returns(true);
-        protector.Protect(default!, default!, default!).ReturnsForAnyArgs("enc:v1:test");
+        protector.Protect(default!, default!).ReturnsForAnyArgs("enc:v1:test");
         services.AddSingleton(protector);
         var context = new DefaultHttpContext { RequestServices = services.BuildServiceProvider() };
         context.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext
         {
             UserSid = new Sid("S-1-5-21-ADMIN"),
-            TenantId = new TenantId("tenant-a"),
             GroupSids = new HashSet<Sid>(),
             TenantRoles = new HashSet<string>(),
-            ClusterRoles = new HashSet<string> { "GovernanceAdmin" },
             AuthenticationScheme = "Test"
         };
         context.User = new ClaimsPrincipal(new ClaimsIdentity(
@@ -57,7 +55,7 @@ public sealed class StreamingCdcEndpointErrorTests
     }
 
     private static CloudEventWebhookSubscription Subscription(string url) =>
-        new("client-id", "tenant-a", url, "public.orders", [], new string('s', 40));
+        new("client-id", url, "public.orders", [], new string('s', 40));
 
     [Fact]
     public async Task CdcSubscription_PrivateAddressTarget_ResponseDoesNotContainResolverDetails()

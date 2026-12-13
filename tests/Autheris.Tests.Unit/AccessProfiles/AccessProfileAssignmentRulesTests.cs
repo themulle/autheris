@@ -13,11 +13,10 @@ public sealed class AccessProfileAssignmentRulesTests
     private IIndividualGrantLimits _limits = IndividualGrantLimits.Unbounded;
 
     private static readonly DateTimeOffset Now = new(2026, 10, 16, 12, 0, 0, TimeSpan.Zero);
-    private static readonly TenantId Tenant = new("tenant-a");
 
     private static AccessProfile Profile(MaskingPolicyMode mode, string id = "p1") => new()
     {
-        ProfileId = id, Name = id, TenantId = Tenant, MaskingMode = mode, TargetTables = ["*.*"], CreatedAt = Now.AddDays(-400)
+        ProfileId = id, Name = id, MaskingMode = mode, TargetTables = ["*.*"], CreatedAt = Now.AddDays(-400)
     };
 
     private static AccessProfileAssignment User(string subject = "alice", int? days = 10, string? created = "req", string? approved = "app", string? why = "need") => new()
@@ -140,7 +139,7 @@ public sealed class AccessProfileAssignmentRulesTests
     [Fact]
     public void ProfileValidTo_StillEndsEveryAssignment()
     {
-        var profile = new AccessProfile { ProfileId = "p", Name = "p", TenantId = Tenant, ValidTo = Now.AddDays(1), MaskingMode = MaskingPolicyMode.Default };
+        var profile = new AccessProfile { ProfileId = "p", Name = "p", ValidTo = Now.AddDays(1), MaskingMode = MaskingPolicyMode.Default };
 
         AccessProfileAssignmentRules.IsEffective(profile, User(), Now.AddDays(2), _limits).ShouldBeFalse();
     }

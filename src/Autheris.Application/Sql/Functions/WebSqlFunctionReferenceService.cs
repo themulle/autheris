@@ -54,7 +54,7 @@ public sealed class WebSqlFunctionReferenceService : IWebSqlFunctionReferenceSer
         _timeZoneState = timeZoneState;
     }
 
-    public async Task<SqlFunctionSet> ResolveAsync(IReadOnlyList<string> sources, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct)
+    public async Task<SqlFunctionSet> ResolveAsync(IReadOnlyList<string> sources, ClaimsPrincipal user, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(sources);
         ArgumentNullException.ThrowIfNull(user);
@@ -65,12 +65,12 @@ public sealed class WebSqlFunctionReferenceService : IWebSqlFunctionReferenceSer
         }
 
         var shapes = await TrinoMetadataQueryHandler.ResolveVisibleSourcesAsync(
-            sources, user, tenantId, _tables, _consents, options, new TrinoMetadataVisibility(_discovery, _decisionPoint, _grantLimits), ct,
+            sources, user, _tables, _consents, options, new TrinoMetadataVisibility(_discovery, _decisionPoint, _grantLimits), ct,
             _liveEnablement).ConfigureAwait(false);
         return BuildSet(sources, shapes, options.WebSql?.AdditionalAllowedFunctions, _timeZoneState);
     }
 
-    public async Task<GovernedSqlResult> ShowAsync(string sql, ClaimsPrincipal user, TenantId tenantId, int? rowLimit, CancellationToken ct)
+    public async Task<GovernedSqlResult> ShowAsync(string sql, ClaimsPrincipal user, int? rowLimit, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(sql);
         // Same refusal as any unparsable statement: this method is only reached for an exact SHOW FUNCTIONS.
@@ -79,7 +79,7 @@ public sealed class WebSqlFunctionReferenceService : IWebSqlFunctionReferenceSer
             throw new ArgumentException("The statement is not SHOW FUNCTIONS.", nameof(sql));
         }
 
-        var set = await ResolveAsync(sources, user, tenantId, ct).ConfigureAwait(false);
+        var set = await ResolveAsync(sources, user, ct).ConfigureAwait(false);
         return TrinoMetadataQueryHandler.ShowFunctionsResult(sql, set, like, rowLimit);
     }
 

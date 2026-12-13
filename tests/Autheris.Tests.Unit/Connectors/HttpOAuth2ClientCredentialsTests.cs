@@ -65,7 +65,7 @@ public sealed class HttpOAuth2ClientCredentialsTests
         OAuth2 = new HttpOAuth2Config(tokenUrl, clientId, scope, authMethod, expirySkewSeconds)
     };
 
-    private static DataSourceExecutionContext CreateContext(HttpEndpointDescriptor descriptor, string tenantId = "tenant-a")
+    private static DataSourceExecutionContext CreateContext(HttpEndpointDescriptor descriptor)
     {
         var metadata = new TableMetadata
         {
@@ -95,8 +95,7 @@ public sealed class HttpOAuth2ClientCredentialsTests
             ["id", "total"],
             null,
             0,
-            100,
-            new TenantId(tenantId));
+            100);
     }
 
     [Fact]
@@ -198,7 +197,7 @@ public sealed class HttpOAuth2ClientCredentialsTests
 
         var descriptor = CreateOAuth2Descriptor();
         var tasks = Enumerable.Range(0, 12)
-            .Select(_ => tokenProvider.GetAccessTokenAsync(descriptor, "tenant-a"))
+            .Select(_ => tokenProvider.GetAccessTokenAsync(descriptor))
             .ToArray();
 
         // Release the single in-flight token request.
@@ -315,7 +314,7 @@ public sealed class HttpOAuth2ClientCredentialsTests
 
         var descriptor = CreateOAuth2Descriptor(authMethod: HttpOAuth2ClientAuthMethod.ClientSecretPost);
 
-        var ex1 = await Should.ThrowAsync<HttpOAuth2TokenException>(() => tokenProvider.GetAccessTokenAsync(descriptor, "tenant-a"));
+        var ex1 = await Should.ThrowAsync<HttpOAuth2TokenException>(() => tokenProvider.GetAccessTokenAsync(descriptor));
         ex1.OAuthErrorCode.ShouldBe("invalid_client");
         ex1.StatusCode.ShouldBe(400);
         ex1.Message.ShouldNotContain(ClientSecretValue);
@@ -324,7 +323,7 @@ public sealed class HttpOAuth2ClientCredentialsTests
         capturedBody.ShouldContain("client_secret=" + Uri.EscapeDataString(ClientSecretValue));
 
         // Immediate second call hits backoff without calling token endpoint again.
-        var ex2 = await Should.ThrowAsync<HttpOAuth2TokenException>(() => tokenProvider.GetAccessTokenAsync(descriptor, "tenant-a"));
+        var ex2 = await Should.ThrowAsync<HttpOAuth2TokenException>(() => tokenProvider.GetAccessTokenAsync(descriptor));
         ex2.Message.ShouldContain("backoff");
         tokenCalls.ShouldBe(1);
     }
@@ -382,7 +381,7 @@ public sealed class HttpOAuth2ClientCredentialsTests
             opts);
 
         var descriptor = CreateOAuth2Descriptor(tokenUrl: badTokenUrl);
-        await Should.ThrowAsync<SecurityException>(() => provider.GetAccessTokenAsync(descriptor, "tenant-a"));
+        await Should.ThrowAsync<SecurityException>(() => provider.GetAccessTokenAsync(descriptor));
     }
 
     [Fact]
@@ -415,11 +414,11 @@ public sealed class HttpOAuth2ClientCredentialsTests
 
         // Secret ref outside datasource namespace fails closed.
         var badSecretDesc = CreateOAuth2Descriptor(secretRef: "Gateway:Security:SigningKey");
-        await Should.ThrowAsync<SecurityException>(() => provider.GetAccessTokenAsync(badSecretDesc, "tenant-a"));
+        await Should.ThrowAsync<SecurityException>(() => provider.GetAccessTokenAsync(badSecretDesc));
 
         // Redirect from token endpoint fails closed.
         var validDesc = CreateOAuth2Descriptor();
-        await Should.ThrowAsync<SecurityException>(() => provider.GetAccessTokenAsync(validDesc, "tenant-a"));
+        await Should.ThrowAsync<SecurityException>(() => provider.GetAccessTokenAsync(validDesc));
     }
 
     [Fact]
@@ -591,7 +590,7 @@ public sealed class HttpOAuth2ClientCredentialsTests
         var descriptor = CreateOAuth2Descriptor();
 
         // Fail at t=0s -> 1s backoff (retry allowed at t=1s).
-        await Should.ThrowAsync<HttpOAuth2TokenException>(() => tokenProvider.GetAccessTokenAsync(descriptor, "tenant-a"));
+        await Should.ThrowAsync<HttpOAuth2TokenException>(() => tokenProvider.GetAccessTokenAsync(descriptor));
         tokenCalls.ShouldBe(1);
 
         int? recoveredAtSecond = null;
@@ -603,7 +602,7 @@ public sealed class HttpOAuth2ClientCredentialsTests
             {
                 try
                 {
-                    var token = await tokenProvider.GetAccessTokenAsync(descriptor, "tenant-a");
+                    var token = await tokenProvider.GetAccessTokenAsync(descriptor);
                     token.ShouldBe("recovered-token");
                     recoveredAtSecond = second;
                 }
@@ -617,7 +616,7 @@ public sealed class HttpOAuth2ClientCredentialsTests
             }
             else
             {
-                var cached = await tokenProvider.GetAccessTokenAsync(descriptor, "tenant-a");
+                var cached = await tokenProvider.GetAccessTokenAsync(descriptor);
                 cached.ShouldBe("recovered-token");
             }
         }
@@ -663,21 +662,21 @@ public sealed class HttpOAuth2ClientCredentialsTests
 
         var descriptor = CreateOAuth2Descriptor();
 
-        await Should.ThrowAsync<HttpOAuth2TokenException>(() => tokenProvider.GetAccessTokenAsync(descriptor, "tenant-a"));
+        await Should.ThrowAsync<HttpOAuth2TokenException>(() => tokenProvider.GetAccessTokenAsync(descriptor));
         tokenCalls.ShouldBe(1);
 
         // Five blocked calls inside the initial 1s backoff window must not push out NextRetryAllowedUtc.
         for (int i = 0; i < 5; i++)
         {
             clock.Advance(TimeSpan.FromMilliseconds(150));
-            var blockedEx = await Should.ThrowAsync<HttpOAuth2TokenException>(() => tokenProvider.GetAccessTokenAsync(descriptor, "tenant-a"));
+            var blockedEx = await Should.ThrowAsync<HttpOAuth2TokenException>(() => tokenProvider.GetAccessTokenAsync(descriptor));
             blockedEx.Message.ShouldContain("backoff");
         }
         tokenCalls.ShouldBe(1);
 
         // Advancing past the initial 1s window (5 * 150ms + 250ms = 1000ms) succeeds immediately.
         clock.Advance(TimeSpan.FromMilliseconds(250));
-        var token = await tokenProvider.GetAccessTokenAsync(descriptor, "tenant-a");
+        var token = await tokenProvider.GetAccessTokenAsync(descriptor);
         token.ShouldBe("healthy-after-1s");
         tokenCalls.ShouldBe(2);
     }
@@ -688,7 +687,7 @@ public sealed class HttpOAuth2ClientCredentialsTests
     private sealed class FakeTokenProvider(Func<HttpEndpointDescriptor, string?, bool, CancellationToken, Task<string>> handler)
         : IHttpOAuth2TokenProvider
     {
-        public Task<string> GetAccessTokenAsync(HttpEndpointDescriptor descriptor, string? tenantId = null, bool forceRefresh = false, CancellationToken ct = default)
+        public Task<string> GetAccessTokenAsync(HttpEndpointDescriptor descriptor, bool forceRefresh = false, CancellationToken ct = default)
             => handler(descriptor, tenantId, forceRefresh, ct);
     }
 

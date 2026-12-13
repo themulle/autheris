@@ -79,7 +79,7 @@ public sealed class CatalogGraphQlMapRefreshTests
         var c1 = map.GetTableAsync(Customers, cts1.Token);
         var c2 = map.GetRootFieldAsync(Orders, cts2.Token);
         var c3 = map.GetTableAsync(Orders);
-        var c4 = map.ResolveRootFieldAsync("crm_dbo_customers", default);
+        var c4 = map.ResolveRootFieldAsync("crm_dbo_customers");
 
         await entered.Task.WaitAsync(WaitHelper.HangGuard);
         cts1.Cancel();

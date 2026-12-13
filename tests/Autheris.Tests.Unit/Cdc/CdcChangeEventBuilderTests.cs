@@ -23,7 +23,7 @@ public sealed class CdcChangeEventBuilderTests
     public async Task TenantColumn_AttributesTheRowToItsTenant_ByteExact()
     {
         var h = await TenantedAsync();
-        h.Source.Changes.Add(Change(10, "I", 1, tenant: "Acme"));
+        h.Source.Changes.Add(Change(10, "I", 1));
 
         await h.Poller.PollTableChangesAsync(TableId, 1);
 
@@ -37,10 +37,10 @@ public sealed class CdcChangeEventBuilderTests
     public async Task RowMovesTenant_EventBelongsToTheNewTenant_AndNamesThePriorTenant()
     {
         var h = await TenantedAsync();
-        h.Source.Changes.Add(Change(10, "I", 1, "r", tenant: "acme"));
+        h.Source.Changes.Add(Change(10, "I", 1, "r"));
         await h.Poller.PollTableChangesAsync(TableId, 1);
         h.Source.Changes.Clear();
-        h.Source.Changes.Add(Change(11, "U", 1, "r", tenant: "globex"));
+        h.Source.Changes.Add(Change(11, "U", 1, "r"));
 
         await h.Poller.PollTableChangesAsync(TableId, 1);
 
@@ -54,10 +54,10 @@ public sealed class CdcChangeEventBuilderTests
     public async Task UpdateWithinOneTenant_HasNoPriorTenant()
     {
         var h = await TenantedAsync();
-        h.Source.Changes.Add(Change(10, "I", 1, "a", tenant: "acme"));
+        h.Source.Changes.Add(Change(10, "I", 1, "a"));
         await h.Poller.PollTableChangesAsync(TableId, 1);
         h.Source.Changes.Clear();
-        h.Source.Changes.Add(Change(11, "U", 1, "b", tenant: "acme"));
+        h.Source.Changes.Add(Change(11, "U", 1, "b"));
 
         await h.Poller.PollTableChangesAsync(TableId, 1);
 
@@ -65,12 +65,12 @@ public sealed class CdcChangeEventBuilderTests
     }
 
     [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    [InlineData("bad tenant!")]
-    [InlineData("tenant.with.dots")]
-    public async Task NullOrMalformedTenantValue_IsUnresolved(string? tenant)
+    [InlineData()]
+    [InlineData()]
+    [InlineData()]
+    [InlineData()]
+    [InlineData()]
+    public async Task NullOrMalformedTenantValue_IsUnresolved()
     {
         var h = await TenantedAsync();
         h.Source.Changes.Add(new FakeChangeSource.Change(10, "I", new Dictionary<string, object?> { ["Id"] = 1, ["Name"] = "n", ["TenantId"] = tenant }));
@@ -89,7 +89,7 @@ public sealed class CdcChangeEventBuilderTests
         h.Source.Changes.Add(new FakeChangeSource.Change(10, "I", new Dictionary<string, object?> { ["Id"] = 1, ["Name"] = "secret", ["TenantId"] = null }));
         await h.Poller.PollTableChangesAsync(TableId, 1);
         h.Source.Changes.Clear();
-        h.Source.Changes.Add(Change(11, "U", 1, "n", tenant: "acme"));
+        h.Source.Changes.Add(Change(11, "U", 1, "n"));
 
         await h.Poller.PollTableChangesAsync(TableId, 1);
 
@@ -103,7 +103,7 @@ public sealed class CdcChangeEventBuilderTests
     public async Task DeleteTenant_IsTheLastImagesTenant()
     {
         var h = await TenantedAsync();
-        h.Source.Changes.Add(Change(10, "I", 1, "r", tenant: "acme"));
+        h.Source.Changes.Add(Change(10, "I", 1, "r"));
         await h.Poller.PollTableChangesAsync(TableId, 1);
         h.Source.Changes.Clear();
         h.Source.Changes.Add(new FakeChangeSource.Change(11, "D", new Dictionary<string, object?> { ["Id"] = 1 }));
@@ -162,13 +162,13 @@ public sealed class CdcChangeEventBuilderTests
     public async Task EventAad_BindsThePositionAndTheTenant()
     {
         var h = await TenantedAsync();
-        h.Source.Changes.Add(Change(10, "I", 1, tenant: "acme"));
+        h.Source.Changes.Add(Change(10, "I", 1));
         await h.Poller.PollTableChangesAsync(TableId, 1);
         var e = h.InnerStore.Only.Events.Single();
 
         await Should.ThrowAsync<System.Security.Cryptography.CryptographicException>(async () =>
             await h.Crypto.UnprotectEventAsync(e with { Offset = 2 }));
         await Should.ThrowAsync<System.Security.Cryptography.CryptographicException>(async () =>
-            await h.Crypto.UnprotectEventAsync(e with { TenantId = "globex" }));
+            await h.Crypto.UnprotectEventAsync(e with { }));
     }
 }

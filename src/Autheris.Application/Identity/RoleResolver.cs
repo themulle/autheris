@@ -145,7 +145,7 @@ public sealed class RoleResolver : IRoleResolver
                     foreach (var role in result.AppRoles)
                     {
                         if (!string.IsNullOrWhiteSpace(role) &&
-                            Autheris.Domain.Security.GatewayRoleExtensions.TryParseGatewayRoleValue(role, out _, out var parsedRole) &&
+                            Autheris.Domain.Security.GatewayRoleExtensions.TryParseGatewayRoleValue(role, out var parsedRole) &&
                             realm.AllowedGatewayRoles.Contains(parsedRole))
                         {
                             mergedAppRoles.Add(role.Trim());
@@ -225,7 +225,7 @@ public sealed class RoleResolver : IRoleResolver
             return $"role:t{identity.TenantId.Value}:{identity.UserKey}";
         }
 
-        var syncState = await _scimProvisioningStore.GetRealmSyncStateAsync(identity.TenantId, realm.Id, ct).ConfigureAwait(false);
+        var syncState = await _scimProvisioningStore.GetRealmSyncStateAsync(realm.Id, ct).ConfigureAwait(false);
         var epoch = syncState?.DeprovisionEpoch ?? 0;
         return $"role:t{identity.TenantId.Value}:e{epoch}:{identity.UserKey}";
     }

@@ -133,10 +133,8 @@ public sealed class AccessDecisionContractsTests
         var subject = new SecurityPrincipalContext
         {
             UserSid = new Sid("S-1-5-21-USER"),
-            ResolvedTenant = new TenantId("tenant-a"),
             GroupSids = new HashSet<Sid>(),
             TenantRoles = new HashSet<string>(),
-            ClusterRoles = new HashSet<string>(),
             AuthenticationScheme = "Bearer"
         };
         var table = new TableMetadata { Identifier = new TableIdentifier("sales", "crm", "orders") };

@@ -14,8 +14,6 @@ namespace Autheris.Modules.Abstractions;
 /// </summary>
 public interface IModuleRequestContext
 {
-    /// <summary>Resolves the request tenant. Throws on a malformed tenant claim (fail closed).</summary>
-    TenantId GetRequestTenant(HttpContext context);
 
     SecurityPrincipalContext GetSecurityContext(HttpContext context);
 

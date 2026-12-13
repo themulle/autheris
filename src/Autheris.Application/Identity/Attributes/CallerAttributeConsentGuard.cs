@@ -30,7 +30,7 @@ public sealed class CallerAttributeConsentGuard : IConsentMaterializationGuard
     }
 
     public async ValueTask EnsureMayMaterializeAsync(
-        TenantId tenant, TableIdentifier table, IReadOnlyList<ConsentRowFilter> filters, CancellationToken ct = default)
+TableIdentifier table, IReadOnlyList<ConsentRowFilter> filters, CancellationToken ct = default)
     {
         filters ??= Array.Empty<ConsentRowFilter>();
         ConsentRowFilterAttributeValidator.ValidateShape(filters);
@@ -46,7 +46,7 @@ public sealed class CallerAttributeConsentGuard : IConsentMaterializationGuard
         if (hasAttribute)
         {
             var metadata = await _tables().GetTableMetadataAsync(table, ct).ConfigureAwait(false);
-            ConsentRowFilterAttributeValidator.ValidateAgainstRegistry(tenant, filters, snapshot, _options, metadata);
+            ConsentRowFilterAttributeValidator.ValidateAgainstRegistry(filters, snapshot, _options, metadata);
         }
     }
 }

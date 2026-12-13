@@ -30,7 +30,6 @@ public sealed class TypedVirtualFilterIntegrationTests
 
     private static VirtualFilter SqlFilter(string sql) => new()
     {
-        TenantId = new TenantId("tenant_lwe"),
         Name = "typed_sql_filter",
         Source = "lwetem_prod",
         Sql = sql

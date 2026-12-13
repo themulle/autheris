@@ -220,18 +220,12 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
     public Task<DbtSyncResult> IngestManifestStreamAsync(
         Stream manifestStream,
         bool dryRun = false,
-        TenantId? tenant = null,
         CancellationToken ct = default)
     {
-        // DT-A-9: a tenant-less sync runs for the configured default tenant; without one it is refused (no legacy fallback).
-        var resolved = tenant ?? Autheris.Application.Tenancy.TenantResolver.EffectiveDefaultOf(_gatewayOptions?.Value.Tenancy)
-            ?? throw new InvalidOperationException("The dbt sync has no tenant: pass one or configure Gateway:Tenancy:DefaultTenantId.");
         return IngestManifestStreamAsync(
             manifestStream,
             new DbtGovernanceImportCaller(
-                new VirtualFilterActor(new Sid("system:dbt-sync"), IsSync: true, null),
-                resolved,
-                IsClusterAdmin: tenant == null),
+                new VirtualFilterActor(new Sid("system:dbt-sync"), IsSync: true, null)),
             dryRun,
             ct);
     }
@@ -437,7 +431,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                 modelToTable[m.UniqueId] = tid;
                 modelToTable[m.Name] = tid;
             }
-            _testTargetMap.Replace(caller.Tenant, modelToTable, testToModels);
+            _testTargetMap.Replace(modelToTable, testToModels);
         }
         testToModels = ImmutableDictionary<string, IReadOnlyList<string>>.Empty;
 
@@ -690,9 +684,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                 Type: LineageNodeType.Table,
                 DownstreamNodeIds: downstream,
                 OwnerTeam: ownerTeam,
-                OwnerEmail: model.Meta.GetValueOrDefault("owner_email"),
-                TenantId: caller.Tenant.Value
-            ));
+                OwnerEmail: model.Meta.GetValueOrDefault("owner_email")            ));
 
             // 3. Omnichannel Documentation Sync (F-DOC-01): Synchronize dbt model and column descriptions
             // (existing entry read above)
@@ -717,10 +709,6 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                         existingMeta.Identifier, existingMeta.Table.RequiredFilterColumnGroups, parsedReqGroups,
                         parsedReqGroups.HasValue, suppressedRelaxations, _logger);
 
-                    var tenant = existingMeta.OwnerTenantId is { } owner
-                        ? new TenantId(owner)
-                        : TenantResolver.EffectiveDefaultOf(_gatewayOptions?.Value?.Tenancy) ?? TenantId.Platform;
-
                     bool isTableApprover = caller.Actor?.Sid is { } actorSid && !string.IsNullOrWhiteSpace(actorSid.Value) &&
                         _ownershipRepo != null && await _ownershipRepo.IsAuthorizedApproverForTableAsync(existingMeta.Identifier, actorSid, ct).ConfigureAwait(false);
                     bool hasStanding = caller.IsClusterAdmin || caller.IsGovernanceAdmin || isTableApprover;
@@ -732,7 +720,6 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                         existingMeta.Table.MinGroupSize,
                         existingMeta.Table.NonPersonal,
                         _auditWriter,
-                        tenant,
                         hasStanding,
                         warnings,
                         _logger,
@@ -853,7 +840,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
 
                     if (targetKind == DiscoveryObjectKind.MetricView && metricViewSyncContext is not null)
                     {
-                        await CheckMetricViewSyncConsistencyAsync(updatedMetadata, tenant, warnings, metricViewSyncContext, ct).ConfigureAwait(false);
+                        await CheckMetricViewSyncConsistencyAsync(updatedMetadata, warnings, metricViewSyncContext, ct).ConfigureAwait(false);
                     }
 
                     var upsertMetadata = !IsTableMetadataUnchanged(existingMeta, updatedMetadata);
@@ -938,7 +925,6 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
 
         await FlushPendingModelUpdatesAsync(
             pendingModelUpdates,
-            caller.Tenant,
             warnings,
             removedColumnClassifications,
             suppressedRelaxations,
@@ -952,7 +938,6 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
         {
             await SyncProtectionClassesAsync(
                 dryRunProtectionBatch,
-                caller.Tenant,
                 warnings,
                 dryRun: true,
                 deprecationCollector,
@@ -964,7 +949,6 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
         {
             await SyncColumnClassificationsAsync(
                 dryRunClassificationBatch,
-                caller.Tenant,
                 warnings,
                 removedColumnClassifications,
                 suppressedRelaxations,
@@ -1342,7 +1326,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
              root.TryGetProperty("virtualFilters", out filtersProp) ||
              root.TryGetProperty("filters", out filtersProp)))
         {
-            filters = ParseVirtualFilters(filtersProp, caller.Tenant);
+            filters = ParseVirtualFilters(filtersProp);
         }
 
         var profiles = new List<VirtualFilterAccessProfile>();
@@ -1351,7 +1335,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
              root.TryGetProperty("accessProfiles", out profilesProp) ||
              root.TryGetProperty("profiles", out profilesProp)))
         {
-            profiles = ParseAccessProfiles(profilesProp, caller.Tenant, warnings);
+            profiles = ParseAccessProfiles(profilesProp, warnings);
         }
 
         if (!caller.IsClusterAdmin)

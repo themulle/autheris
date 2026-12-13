@@ -42,7 +42,7 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class WebSqlCostQuotaTests
 {
-    private static ClaimsPrincipal CreateUser(string sid = "user-1", string tenant = "tenant-1") =>
+    private static ClaimsPrincipal CreateUser(string sid = "user-1") =>
         new(new ClaimsIdentity(
             [
                 new Claim(ClaimTypes.PrimarySid, sid),
@@ -105,13 +105,12 @@ public sealed class WebSqlCostQuotaTests
 
         var request = new GovernedSqlQueryRequest("SELECT * FROM orders o JOIN customers c ON o.cid = c.id", Transport: "WebSql");
         var user = CreateUser();
-        var tenant = new TenantId("tenant-1");
 
         // The query cost is 576, which exceeds the maxStatementCost of 100
         var meta = FastSqlEngine.Default.Analyze(request.Sql.AsMemory());
         var rewrite = new GovernedRewrite(new CompiledSql("SELECT 1", [], TargetSqlDialect.PostgreSql, SqlStatementClass.Select, [], "v"), [], "default", Metadata: meta);
 
-        var act = () => executor.ExecuteRewrittenAsync(request, user, tenant, rewrite, new DmlAuditContext(), new Dictionary<string, object?>(), (reader, ct) => Task.CompletedTask, CancellationToken.None);
+        var act = () => executor.ExecuteRewrittenAsync(request, user, rewrite, new DmlAuditContext(), new Dictionary<string, object?>(), (reader, ct) => Task.CompletedTask, CancellationToken.None);
 
         await act.Should().ThrowAsync<SqlCostExceededException>();
         await connFactory.DidNotReceiveWithAnyArgs().CreateOpenConnectionAsync(default!, default);
@@ -180,8 +179,8 @@ public sealed class WebSqlCostQuotaTests
     public async Task Quota_IsPerCallerAndTenant()
     {
         var (quota, _, options) = CreateQuotaService(standardCapacity: 200);
-        var user1Tenant1 = CreateUser("user-1", "tenant-1");
-        var user2Tenant1 = CreateUser("user-2", "tenant-1");
+        var user1Tenant1 = CreateUser("user-1");
+        var user2Tenant1 = CreateUser("user-2");
 
         // User 1 consumes tokens
         var adm1 = await quota.AdmitAsync(

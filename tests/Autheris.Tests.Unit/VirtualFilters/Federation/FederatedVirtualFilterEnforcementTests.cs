@@ -242,7 +242,7 @@ public sealed class FederatedVirtualFilterEnforcementTests
     {
         // ST-10: Bob's profile binds the same table with another filter; Alice's query loads only Alice's filter.
         var snapshot = AliceSnapshot("crm_api.*.*", "crm_api.public.customers");
-        var bobFilter = VirtualFilterModelTests.DavidFilter("vf_bob") with { TenantId = Tenant };
+        var bobFilter = VirtualFilterModelTests.DavidFilter("vf_bob") with { };
         var bobProfile = snapshot.Profiles[0] with
         {
             Name = "bob",
@@ -294,7 +294,7 @@ public sealed class FederatedVirtualFilterEnforcementTests
         var resolver = Substitute.For<IMandatoryRowFilterResolver>();
         resolver.ResolveAsync(Arg.Any<MandatoryFilterQuery>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(MandatoryFilterOutcome.Deny("VF_BINDING_MISCONFIGURED: bad binding")));
-        resolver.HasActiveProfilesAsync(Arg.Any<TenantId>(), Arg.Any<CancellationToken>()).Returns(ValueTask.FromResult(true));
+        resolver.HasActiveProfilesAsync(Arg.Any<CancellationToken>()).Returns(ValueTask.FromResult(true));
         var (crm, pipeline) = BypassSetup(resolver);
 
         var ex = await Should.ThrowAsync<GatewaySecurityException>(() => pipeline.RunAsync(Join));

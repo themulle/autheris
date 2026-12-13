@@ -25,7 +25,7 @@ public sealed class VirtualFilterAuditTests
     {
         public ValueTask<MandatoryFilterOutcome> ResolveAsync(MandatoryFilterQuery query, CancellationToken ct = default) => ValueTask.FromResult(outcome);
 
-        public ValueTask<bool> HasActiveProfilesAsync(Autheris.Domain.Common.TenantId tenant, CancellationToken ct = default) => ValueTask.FromResult(false);
+        public ValueTask<bool> HasActiveProfilesAsync(CancellationToken ct = default) => ValueTask.FromResult(false);
     }
 
     private static readonly MandatoryFilterOutcome Applied = new(false, null, "1 = 1", ["nicht_ausgelieferte_krane"]);
@@ -37,7 +37,7 @@ public sealed class VirtualFilterAuditTests
         var metadata = Substitute.For<ITableMetadataRepository>();
         metadata.GetTableMetadataAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>()).Returns(table);
         var consents = Substitute.For<IConsentRepository>();
-        consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<System.DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<System.DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>([]));
         var resolution = Substitute.For<IConsentResolutionService>();
         resolution.ResolveAccess(Arg.Any<Sid>(), Arg.Any<IReadOnlySet<Sid>>(), Arg.Any<IReadOnlySet<string>>(), Arg.Any<TableIdentifier>(), Arg.Any<IReadOnlyList<Consent>>(), Arg.Any<DatabaseDialect>())
@@ -74,7 +74,7 @@ public sealed class VirtualFilterAuditTests
         var (service, _, _) = WebSqlTwoPartNameDataSourceTests.CreateServiceWithCommand(audit, new FixedOutcome(appliedTyped), WebSqlTwoPartNameDataSourceTests.CraneId);
 
         await service.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest("SELECT id FROM lwetem_prod.md.crane"),
-            WebSqlTwoPartNameDataSourceTests.CreateUser(), new TenantId(WebSqlTwoPartNameDataSourceTests.Tenant));
+            WebSqlTwoPartNameDataSourceTests.CreateUser());
 
         await audit.Received().RecordAuditEventAsync(
             Arg.Is<AuditLogEntry>(e => e.EventType == "WEBSQL_QUERY" && e.DetailsJson.Contains("nicht_ausgelieferte_krane")),

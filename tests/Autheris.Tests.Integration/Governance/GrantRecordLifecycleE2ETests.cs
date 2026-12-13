@@ -52,7 +52,6 @@ public sealed class GrantRecordLifecycleE2ETests(GovernancePostgresFixture fixtu
         }
 
         var now = DateTimeOffset.UtcNow;
-        var tenant = store.TenantA;
         var requesterSid = new Sid("S-1-5-21-1000-1000-1000-2001");
         var approverSid = new Sid("S-1-5-21-1000-1000-1000-3001");
         var ownerSid = new Sid("S-1-5-21-1000-1000-1000-4001");
@@ -64,7 +63,6 @@ public sealed class GrantRecordLifecycleE2ETests(GovernancePostgresFixture fixtu
         var externalSystemId = Guid.NewGuid();
         await store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(new ExternalWorkflowSystem(
             externalSystemId,
-            tenant.Value,
             "ServiceNow-E2E",
             "sn-e2e-client",
             "https://workflow.example.invalid/events",
@@ -75,7 +73,6 @@ public sealed class GrantRecordLifecycleE2ETests(GovernancePostgresFixture fixtu
             DisabledAt: null), null);
 
         await store.ConsentWorkflowAdmin.UpsertWorkflowRouteAsync(new ConsentWorkflowRoute(
-            tenant.Value,
             WorkflowRouteScopeKind.Tenant,
             "*",
             ConsentWorkflowMode.External,
@@ -89,7 +86,7 @@ public sealed class GrantRecordLifecycleE2ETests(GovernancePostgresFixture fixtu
 
         // 2. Submit consent request -> PENDING_EXTERNAL_APPROVAL + consent.request.created event
         var requestService = store.Services.GetRequiredService<IConsentRequestService>();
-        var requesterPrincipal = BuildPrincipal(requesterSid.Value, tenant, "DataConsumer");
+        var requesterPrincipal = BuildPrincipal(requesterSid.Value, "DataConsumer");
         var submission = await requestService.SubmitAsync(new ConsentRequestSubmission(
             tableId.Domain,
             tableId.Schema,
@@ -98,8 +95,7 @@ public sealed class GrantRecordLifecycleE2ETests(GovernancePostgresFixture fixtu
             DurationDays: 10,
             IdempotencyKey: "e2e-req-1",
             UserSid: requesterSid,
-            Principal: requesterPrincipal,
-            ContextTenant: tenant));
+            Principal: requesterPrincipal));
 
         submission.Status.Should().Be("PENDING_EXTERNAL_APPROVAL");
 
@@ -129,7 +125,6 @@ public sealed class GrantRecordLifecycleE2ETests(GovernancePostgresFixture fixtu
         await store.AuditLogs.RecordAuditEventAsync(new AuditLogEntry
         {
             Id = Guid.NewGuid(),
-            TenantId = tenant,
             OccurredAt = now.AddMinutes(1),
             EventType = "DATA_READ",
             ActorSid = requesterSid,
@@ -152,7 +147,7 @@ public sealed class GrantRecordLifecycleE2ETests(GovernancePostgresFixture fixtu
 
         // 4. Verify via endpoint handler & service -> signed ISSUED record + correlated audit entry
         var exportService = store.Services.GetRequiredService<IGrantRecordExportService>();
-        var verifyCtx = BuildHttpContext(tenant, "SecurityAuditor");
+        var verifyCtx = BuildHttpContext("SecurityAuditor");
         var verifyHttp = await ConsentApiEndpoints.VerifyGrantRecordsRangeAsync(
             new GrantRecordVerifyRequest(GrantId: grantId),
             verifyCtx,
@@ -160,7 +155,7 @@ public sealed class GrantRecordLifecycleE2ETests(GovernancePostgresFixture fixtu
         await verifyHttp.ExecuteAsync(verifyCtx);
         verifyCtx.Response.StatusCode.Should().Be(StatusCodes.Status200OK);
 
-        var initialBundle = await exportService.ExportForGrantAsync(tenant, grantId);
+        var initialBundle = await exportService.ExportForGrantAsync(grantId);
         initialBundle.Should().NotBeNull();
         initialBundle!.ChainVerified.Should().BeTrue();
         initialBundle.Records.Should().ContainSingle(r => r.RecordType == GrantRecordType.Issued);
@@ -171,7 +166,7 @@ public sealed class GrantRecordLifecycleE2ETests(GovernancePostgresFixture fixtu
             grantId,
             approverSid,
             "Access no longer needed after compliance audit.",
-            ConsentRevocationAuthority.FromPrincipal(BuildPrincipal(approverSid.Value, tenant, "GovernanceAdmin")));
+            ConsentRevocationAuthority.FromPrincipal(BuildPrincipal(approverSid.Value, "GovernanceAdmin")));
 
         var webhookHandler = new RecordingWebhookHandler();
         var dispatcher = BuildDispatcher(store, webhookHandler);
@@ -189,8 +184,7 @@ public sealed class GrantRecordLifecycleE2ETests(GovernancePostgresFixture fixtu
             DurationDays: 1,
             IdempotencyKey: "e2e-req-2",
             UserSid: requesterSid,
-            Principal: requesterPrincipal,
-            ContextTenant: tenant));
+            Principal: requesterPrincipal));
 
         var expiringApproved = await engine.DecideAsync(new Autheris.Application.Governance.Requests.PermissionDecisionCommand(
             expiringSubmission.RequestId,
@@ -211,24 +205,24 @@ public sealed class GrantRecordLifecycleE2ETests(GovernancePostgresFixture fixtu
         sweepSummary.GrantsExpired.Should().BeGreaterOrEqualTo(1);
 
         // 7. Re-verify full tenant chain, export revoked + expired bundles, and confirm audit event feed
-        var tenantChainResult = await exportService.VerifyAsync(tenant, new GrantRecordVerifyRequest());
+        var tenantChainResult = await exportService.VerifyAsync(new GrantRecordVerifyRequest());
         tenantChainResult.Should().NotBeNull();
         tenantChainResult!.IsValid.Should().BeTrue();
         tenantChainResult.VerifiedCount.Should().Be(4);
 
-        var revokedExport = await exportService.ExportForGrantAsync(tenant, grantId);
+        var revokedExport = await exportService.ExportForGrantAsync(grantId);
         revokedExport!.Records.Select(r => r.RecordType).Should().Equal(
             GrantRecordType.Issued,
             GrantRecordType.Revoked);
         revokedExport.ChainVerified.Should().BeTrue();
 
-        var expiredExport = await exportService.ExportForGrantAsync(tenant, expiringGrantId);
+        var expiredExport = await exportService.ExportForGrantAsync(expiringGrantId);
         expiredExport!.Records.Select(r => r.RecordType).Should().Equal(
             GrantRecordType.Issued,
             GrantRecordType.Expired);
         expiredExport.ChainVerified.Should().BeTrue();
 
-        var feed = await store.ConsentEventOutbox.ReadFeedAsync(tenant, 0, 50);
+        var feed = await store.ConsentEventOutbox.ReadFeedAsync(0, 50);
         feed.Events.Select(e => e.Type).Should()
             .Contain(ConsentEventTypes.RequestCreated)
             .And.Contain(ConsentEventTypes.GrantRevoked)
@@ -254,7 +248,6 @@ public sealed class GrantRecordLifecycleE2ETests(GovernancePostgresFixture fixtu
         {
             Id = Guid.NewGuid(),
             TableIdentifier = table,
-            TenantId = store.TenantA,
             GranteeType = GranteeType.User,
             GranteeSid = grantee,
             Effect = ConsentEffect.Allow,
@@ -262,9 +255,9 @@ public sealed class GrantRecordLifecycleE2ETests(GovernancePostgresFixture fixtu
             ValidTo = now.AddHours(-1)
         });
 
-        (await store.Consents.GetActiveConsentsForSubjectsAsync([grantee], table, now, store.TenantA)).Should().NotContain(c => c.Id == expired.Id);
-        (await store.Consents.GetAllActiveConsentsForSubjectsAsync([grantee], null, now, store.TenantA)).Should().NotContain(c => c.Id == expired.Id);
-        (await store.Consents.GetActiveGrantsForSubjectsAsync(store.TenantA, [grantee], now, 100)).Should().NotContain(c => c.Id == expired.Id);
+        (await store.Consents.GetActiveConsentsForSubjectsAsync([grantee], table, now)).Should().NotContain(c => c.Id == expired.Id);
+        (await store.Consents.GetAllActiveConsentsForSubjectsAsync([grantee], null, now)).Should().NotContain(c => c.Id == expired.Id);
+        (await store.Consents.GetActiveGrantsForSubjectsAsync([grantee], now, 100)).Should().NotContain(c => c.Id == expired.Id);
     }
 
     private static async Task<TableIdentifier> SeedTableAndOwnerGroupAsync(GovernanceTestStore store, Sid ownerGroupSid)
@@ -293,7 +286,7 @@ public sealed class GrantRecordLifecycleE2ETests(GovernancePostgresFixture fixtu
 
         // the workflow under test needs a table the requester can see (an unassigned table is OnRequest); ownership is the owner
         // group of that container (#1009), not a legacy per-table owner assignment
-        await OpenDomainSeeder.AssignToOpenDomainAsync(store.Services, store.TenantA, tableId, ownerGroupSid);
+        await OpenDomainSeeder.AssignToOpenDomainAsync(store.Services, tableId, ownerGroupSid);
 
         return tableId;
     }
@@ -331,7 +324,7 @@ public sealed class GrantRecordLifecycleE2ETests(GovernancePostgresFixture fixtu
     {
         // The export takes its tenant from the request tenant (the ClusterAdmin header), never from a query or body value.
         var service = new TenantRecordingExportService();
-        var ctx = BuildHttpContext(new TenantId("tenant-a"), "ClusterAdmin");
+        var ctx = BuildHttpContext("ClusterAdmin");
         ctx.Request.Headers["X-Tenant-ID"] = "tenant-b";
         ctx.Request.QueryString = new QueryString("?tenantId=tenant-c");
         ctx.Items[SecurityPrincipalContext.ItemKey] = Autheris.Api.Security.SecurityContextFactory.CreateFromHttpContext(ctx);
@@ -341,7 +334,7 @@ public sealed class GrantRecordLifecycleE2ETests(GovernancePostgresFixture fixtu
         service.ExportTenants.Should().Equal(new TenantId("tenant-b"));
     }
 
-    private static ClaimsPrincipal BuildPrincipal(string sid, TenantId tenant, string role) =>
+    private static ClaimsPrincipal BuildPrincipal(string sid, string role) =>
         new(new ClaimsIdentity(
         [
             new Claim("sub", sid),
@@ -349,12 +342,12 @@ public sealed class GrantRecordLifecycleE2ETests(GovernancePostgresFixture fixtu
             new Claim(ClaimTypes.Role, role)
         ], "Test"));
 
-    private static DefaultHttpContext BuildHttpContext(TenantId tenant, string role)
+    private static DefaultHttpContext BuildHttpContext(string role)
     {
         var ctx = new DefaultHttpContext
         {
             RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider(),
-            User = BuildPrincipal("S-1-5-21-auditor", tenant, role)
+            User = BuildPrincipal("S-1-5-21-auditor", role)
         };
         ctx.Response.Body = new MemoryStream();
         return ctx;
@@ -362,19 +355,18 @@ public sealed class GrantRecordLifecycleE2ETests(GovernancePostgresFixture fixtu
 
     private sealed class TenantRecordingExportService : Autheris.Application.Governance.Grants.Records.IGrantRecordExportService
     {
-        public List<TenantId> ExportTenants { get; } = [];
 
-        public Task<Autheris.Application.Governance.Grants.Records.GrantRecordExportBundle?> ExportForGrantAsync(TenantId tenantId, Guid grantId, System.Threading.CancellationToken ct = default)
+        public Task<Autheris.Application.Governance.Grants.Records.GrantRecordExportBundle?> ExportForGrantAsync(Guid grantId, System.Threading.CancellationToken ct = default)
         {
             ExportTenants.Add(tenantId);
             return Task.FromResult<Autheris.Application.Governance.Grants.Records.GrantRecordExportBundle?>(null);
         }
 
-        public Task<Autheris.Application.Governance.Grants.Records.GrantChainVerificationResult?> VerifyAsync(TenantId tenantId, Autheris.Application.Governance.Grants.Records.GrantRecordVerifyRequest request, System.Threading.CancellationToken ct = default) =>
+        public Task<Autheris.Application.Governance.Grants.Records.GrantChainVerificationResult?> VerifyAsync(Autheris.Application.Governance.Grants.Records.GrantRecordVerifyRequest request, System.Threading.CancellationToken ct = default) =>
             Task.FromResult<Autheris.Application.Governance.Grants.Records.GrantChainVerificationResult?>(null);
 
         public Task<Autheris.Application.Governance.Grants.Records.GrantProofEvaluationResult> EvaluateProofAsync(
-            TenantId tenantId, string? granteeRef = null, string? tableRef = null, string? scopeHash = null, DateTimeOffset? atTime = null, System.Threading.CancellationToken ct = default) =>
+string? granteeRef = null, string? tableRef = null, string? scopeHash = null, DateTimeOffset? atTime = null, System.Threading.CancellationToken ct = default) =>
             throw new NotSupportedException();
     }
 

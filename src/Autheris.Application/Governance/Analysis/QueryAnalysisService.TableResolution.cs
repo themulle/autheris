@@ -26,7 +26,6 @@ public sealed partial class QueryAnalysisService
     /// </summary>
     private async Task<Dictionary<string, TableMetadata>> ResolveReferencedTablesAsync(
         IReadOnlyList<QueryAnalysisItem> queries,
-        TenantId callerTenant,
         Func<TableMetadata, ValueTask<bool>> isListed,
         CancellationToken ct)
     {
@@ -53,7 +52,7 @@ public sealed partial class QueryAnalysisService
             if (parts.Length == 3 &&
                 TableIdentifier.TryCreate(parts[0].Trim(), parts[1].Trim(), parts[2].Trim(), out var tid))
             {
-                threePart.Add((rawName, CatalogObjectNames.Expand(tid, callerTenant)));
+                threePart.Add((rawName, CatalogObjectNames.Expand(tid)));
             }
             else if (parts.Length == 2 &&
                      !string.IsNullOrWhiteSpace(parts[0]) &&
@@ -67,14 +66,13 @@ public sealed partial class QueryAnalysisService
             }
         }
 
-        await ResolveThreePartTablesAsync(threePart, callerTenant, isListed, lookup, ct).ConfigureAwait(false);
-        await ResolvePartialTablesAsync(onePart, twoPart, callerTenant, isListed, lookup, ct).ConfigureAwait(false);
+        await ResolveThreePartTablesAsync(threePart, isListed, lookup, ct).ConfigureAwait(false);
+        await ResolvePartialTablesAsync(onePart, twoPart, isListed, lookup, ct).ConfigureAwait(false);
         return lookup;
     }
 
     private async Task ResolveThreePartTablesAsync(
         List<(string RawName, TableIdentifier Identifier)> threePart,
-        TenantId callerTenant,
         Func<TableMetadata, ValueTask<bool>> isListed,
         Dictionary<string, TableMetadata> lookup,
         CancellationToken ct)
@@ -102,7 +100,7 @@ public sealed partial class QueryAnalysisService
 
             foreach (var meta in resolvedBatch)
             {
-                if (CatalogTenantOwnership.IsEligibleTargetInTenant(meta, callerTenant, allowDiscoveryHidden: true) &&
+                if (CatalogTenantOwnership.IsEligibleTargetInTenant(meta, allowDiscoveryHidden: true) &&
                     await isListed(meta!).ConfigureAwait(false))
                 {
                     resolvedById[meta!.Identifier] = meta;
@@ -123,7 +121,6 @@ public sealed partial class QueryAnalysisService
     private async Task ResolvePartialTablesAsync(
         List<(string RawName, string Table)> onePart,
         List<(string RawName, string Schema, string Table)> twoPart,
-        TenantId callerTenant,
         Func<TableMetadata, ValueTask<bool>> isListed,
         Dictionary<string, TableMetadata> lookup,
         CancellationToken ct)
@@ -151,7 +148,7 @@ public sealed partial class QueryAnalysisService
                 }
 
                 queryBudget--;
-                candidates = await QueryEligibleMatchesAsync(schema: null, tableName, callerTenant, isListed, ct).ConfigureAwait(false);
+                candidates = await QueryEligibleMatchesAsync(schema: null, tableName, isListed, ct).ConfigureAwait(false);
                 byTableNameCache[tableName] = candidates;
             }
 
@@ -195,7 +192,7 @@ public sealed partial class QueryAnalysisService
                 }
 
                 queryBudget--;
-                candidates = await QueryEligibleMatchesAsync(schemaName, tableName, callerTenant, isListed, ct).ConfigureAwait(false);
+                candidates = await QueryEligibleMatchesAsync(schemaName, tableName, isListed, ct).ConfigureAwait(false);
                 bySchemaTableCache[(schemaName, tableName)] = candidates;
             }
 
@@ -218,7 +215,6 @@ public sealed partial class QueryAnalysisService
     private async Task<IReadOnlyList<TableMetadata>> QueryEligibleMatchesAsync(
         string? schema,
         string tableName,
-        TenantId callerTenant,
         Func<TableMetadata, ValueTask<bool>> isListed,
         CancellationToken ct)
     {
@@ -243,7 +239,7 @@ public sealed partial class QueryAnalysisService
             foreach (var item in page.Items)
             {
                 if (string.Equals(item.Identifier.TableName, tableName, StringComparison.OrdinalIgnoreCase) &&
-                    CatalogTenantOwnership.IsEligibleTargetInTenant(item, callerTenant, allowDiscoveryHidden: true) &&
+                    CatalogTenantOwnership.IsEligibleTargetInTenant(item, allowDiscoveryHidden: true) &&
                     await isListed(item).ConfigureAwait(false))
                 {
                     matches.Add(item);

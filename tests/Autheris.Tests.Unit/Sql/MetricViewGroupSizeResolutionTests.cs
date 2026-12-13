@@ -20,7 +20,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class MetricViewGroupSizeResolutionTests
 {
-    private static readonly TenantId Tenant = new("tenant_a");
 
     private static TableMetadata MetricView(int? catalogMinGroupSize = null, bool nonPersonal = false) =>
         new()
@@ -68,7 +67,7 @@ public sealed class MetricViewGroupSizeResolutionTests
 
     [Fact]
     public async Task Resolve_WithoutAnalyticsOptions_DefaultsToFive() =>
-        (await Rewriter(null).ResolveMetricViewMinGroupSizeAsync(MetricView(), Tenant, CancellationToken.None)).ShouldBe(5);
+        (await Rewriter(null).ResolveMetricViewMinGroupSizeAsync(MetricView(), CancellationToken.None)).ShouldBe(5);
 
     [Fact]
     public async Task Resolve_UsesOperatorDefault_WhenCatalogValueMissing()
@@ -76,7 +75,7 @@ public sealed class MetricViewGroupSizeResolutionTests
         var options = new AnalyticsOptions();
         options.Privacy.DefaultMinGroupSize = 8;
 
-        (await Rewriter(options).ResolveMetricViewMinGroupSizeAsync(MetricView(), Tenant, CancellationToken.None)).ShouldBe(8);
+        (await Rewriter(options).ResolveMetricViewMinGroupSizeAsync(MetricView(), CancellationToken.None)).ShouldBe(8);
     }
 
     [Fact]
@@ -85,7 +84,7 @@ public sealed class MetricViewGroupSizeResolutionTests
         var options = new AnalyticsOptions();
         options.Privacy.DefaultMinGroupSize = 5;
 
-        (await Rewriter(options).ResolveMetricViewMinGroupSizeAsync(MetricView(catalogMinGroupSize: 12), Tenant, CancellationToken.None))
+        (await Rewriter(options).ResolveMetricViewMinGroupSizeAsync(MetricView(catalogMinGroupSize: 12), CancellationToken.None))
             .ShouldBe(12);
     }
 
@@ -95,10 +94,10 @@ public sealed class MetricViewGroupSizeResolutionTests
         var options = new AnalyticsOptions();
         options.Privacy.DefaultMinGroupSize = 5;
         options.TableMinimumGroupSizes["analytics.sales_mv"] = 7;
-        (await Rewriter(options).ResolveMetricViewMinGroupSizeAsync(MetricView(), Tenant, CancellationToken.None)).ShouldBe(7);
+        (await Rewriter(options).ResolveMetricViewMinGroupSizeAsync(MetricView(), CancellationToken.None)).ShouldBe(7);
 
         options.Privacy.Datasets["analytics.sales_mv"] = new DatasetPrivacyOverrideOptions { MinGroupSize = 9 };
-        (await Rewriter(options).ResolveMetricViewMinGroupSizeAsync(MetricView(), Tenant, CancellationToken.None)).ShouldBe(9);
+        (await Rewriter(options).ResolveMetricViewMinGroupSizeAsync(MetricView(), CancellationToken.None)).ShouldBe(9);
     }
 
     [Fact]
@@ -106,9 +105,9 @@ public sealed class MetricViewGroupSizeResolutionTests
     {
         var view = MetricView(catalogMinGroupSize: 1, nonPersonal: true);
 
-        (await Rewriter(LoweringEnabled()).ResolveMetricViewMinGroupSizeAsync(view, Tenant, CancellationToken.None)).ShouldBe(5);
+        (await Rewriter(LoweringEnabled()).ResolveMetricViewMinGroupSizeAsync(view, CancellationToken.None)).ShouldBe(5);
         (await Rewriter(LoweringEnabled(), new FakeProtectionProvider(_ => Protection(ProtectionClass.Internal)))
-            .ResolveMetricViewMinGroupSizeAsync(view, Tenant, CancellationToken.None)).ShouldBe(1);
+            .ResolveMetricViewMinGroupSizeAsync(view, CancellationToken.None)).ShouldBe(1);
     }
 
     [Fact]
@@ -117,7 +116,7 @@ public sealed class MetricViewGroupSizeResolutionTests
         var view = MetricView(catalogMinGroupSize: 1, nonPersonal: true);
         var provider = new FakeProtectionProvider(_ => throw new InvalidOperationException("snapshot unavailable"));
 
-        (await Rewriter(LoweringEnabled(), provider).ResolveMetricViewMinGroupSizeAsync(view, Tenant, CancellationToken.None)).ShouldBe(5);
+        (await Rewriter(LoweringEnabled(), provider).ResolveMetricViewMinGroupSizeAsync(view, CancellationToken.None)).ShouldBe(5);
     }
 
     [Fact]
@@ -129,12 +128,12 @@ public sealed class MetricViewGroupSizeResolutionTests
         var rewriter = Rewriter(LoweringEnabled(), provider);
 
         await Should.ThrowAsync<OperationCanceledException>(
-            () => rewriter.ResolveMetricViewMinGroupSizeAsync(MetricView(catalogMinGroupSize: 1, nonPersonal: true), Tenant, cts.Token));
+            () => rewriter.ResolveMetricViewMinGroupSizeAsync(MetricView(catalogMinGroupSize: 1, nonPersonal: true), cts.Token));
     }
 
     private sealed class FakeProtectionProvider(Func<TableIdentifier, EffectiveProtection> get) : IProtectionSnapshotProvider
     {
-        public ValueTask<EffectiveProtection> GetAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default) =>
+        public ValueTask<EffectiveProtection> GetAsync(TableIdentifier table, CancellationToken ct = default) =>
             ValueTask.FromResult(get(table));
 
     }

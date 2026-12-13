@@ -32,7 +32,6 @@ public interface IScimIdentityCorrelator
     ValueTask<CorrelationResult> CorrelateAsync(
         ClaimsPrincipal normalized,
         IdentityRealm realm,
-        TenantId tenant,
         CancellationToken ct = default);
 }
 
@@ -86,7 +85,6 @@ public sealed class ScimIdentityCorrelator(
     public async ValueTask<CorrelationResult> CorrelateAsync(
         ClaimsPrincipal normalized,
         IdentityRealm realm,
-        TenantId tenant,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(normalized);
@@ -99,13 +97,13 @@ public sealed class ScimIdentityCorrelator(
         if (objectSids.Count > 1 || objectSids.Any(s => !SidFormat.IsCanonical(s)))
         {
             presentKeys.Add("objectSid");
-            return await AmbiguousAsync(tenant, realm.Id, "malformed_or_conflicting_objectSid", presentKeys, 0, ct).ConfigureAwait(false);
+            return await AmbiguousAsync(realm.Id, "malformed_or_conflicting_objectSid", presentKeys, 0, ct).ConfigureAwait(false);
         }
 
         if (objectSids.Count == 1)
         {
             presentKeys.Add("objectSid");
-            var user = await _userStore.GetUserByObjectSidAsync(tenant, realm.Id, objectSids[0], ct).ConfigureAwait(false);
+            var user = await _userStore.GetUserByObjectSidAsync(realm.Id, objectSids[0], ct).ConfigureAwait(false);
             candidateKeys.Add((1, "objectSid", user is null ? [] : [user]));
         }
 
@@ -113,13 +111,13 @@ public sealed class ScimIdentityCorrelator(
         if (immutableIds.Count > 1)
         {
             presentKeys.Add("onPremisesImmutableId");
-            return await AmbiguousAsync(tenant, realm.Id, "conflicting_onPremisesImmutableId", presentKeys, 0, ct).ConfigureAwait(false);
+            return await AmbiguousAsync(realm.Id, "conflicting_onPremisesImmutableId", presentKeys, 0, ct).ConfigureAwait(false);
         }
 
         if (immutableIds.Count == 1)
         {
             presentKeys.Add("onPremisesImmutableId");
-            var user = await _userStore.GetUserByImmutableIdAsync(tenant, realm.Id, immutableIds[0], ct).ConfigureAwait(false);
+            var user = await _userStore.GetUserByImmutableIdAsync(realm.Id, immutableIds[0], ct).ConfigureAwait(false);
             candidateKeys.Add((2, "onPremisesImmutableId", user is null ? [] : [user]));
         }
 
@@ -132,13 +130,13 @@ public sealed class ScimIdentityCorrelator(
         if (oids.Count > 1)
         {
             presentKeys.Add("entraObjectId");
-            return await AmbiguousAsync(tenant, realm.Id, "conflicting_entraObjectId", presentKeys, 0, ct).ConfigureAwait(false);
+            return await AmbiguousAsync(realm.Id, "conflicting_entraObjectId", presentKeys, 0, ct).ConfigureAwait(false);
         }
 
         if (oids.Count == 1)
         {
             presentKeys.Add("entraObjectId");
-            var matches = await _userStore.GetUsersByEntraObjectIdOrExternalIdAsync(tenant, realm.Id, oids[0], ct).ConfigureAwait(false);
+            var matches = await _userStore.GetUsersByEntraObjectIdOrExternalIdAsync(realm.Id, oids[0], ct).ConfigureAwait(false);
             candidateKeys.Add((3, "entraObjectId", DeduplicateUsers(matches)));
         }
 
@@ -153,13 +151,13 @@ public sealed class ScimIdentityCorrelator(
             if (upns.Count > 1)
             {
                 presentKeys.Add("userPrincipalName");
-                return await AmbiguousAsync(tenant, realm.Id, "conflicting_userPrincipalName", presentKeys, 0, ct).ConfigureAwait(false);
+                return await AmbiguousAsync(realm.Id, "conflicting_userPrincipalName", presentKeys, 0, ct).ConfigureAwait(false);
             }
 
             if (upns.Count == 1)
             {
                 presentKeys.Add("userPrincipalName");
-                var matches = await _userStore.GetUsersByUpnOrUserNameAsync(tenant, realm.Id, upns[0], ct).ConfigureAwait(false);
+                var matches = await _userStore.GetUsersByUpnOrUserNameAsync(realm.Id, upns[0], ct).ConfigureAwait(false);
                 candidateKeys.Add((4, "userPrincipalName", DeduplicateUsers(matches)));
             }
         }
@@ -196,14 +194,14 @@ public sealed class ScimIdentityCorrelator(
 
         if (anyMultiUserKey || allMatchedUsers.Count > 1)
         {
-            return await AmbiguousAsync(tenant, realm.Id, "multiple_user_matches", presentKeys, allMatchedUsers.Count, ct).ConfigureAwait(false);
+            return await AmbiguousAsync(realm.Id, "multiple_user_matches", presentKeys, allMatchedUsers.Count, ct).ConfigureAwait(false);
         }
 
         var chosen = strongestMatch!.Value;
         bool unmatchedStrongerKey = candidateKeys.Any(k => k.Tier < chosen.Tier && k.Matches.Count == 0);
         if (unmatchedStrongerKey)
         {
-            return await AmbiguousAsync(tenant, realm.Id, "unmatched_stronger_key", presentKeys, allMatchedUsers.Count, ct).ConfigureAwait(false);
+            return await AmbiguousAsync(realm.Id, "unmatched_stronger_key", presentKeys, allMatchedUsers.Count, ct).ConfigureAwait(false);
         }
 
         var userKey = chosen.User.Id!;
@@ -213,7 +211,7 @@ public sealed class ScimIdentityCorrelator(
         }
 
         if (_provisioningStore is not null
-            && await _provisioningStore.IsSubjectLockedAsync(tenant, realm.Id, userKey, ct).ConfigureAwait(false))
+            && await _provisioningStore.IsSubjectLockedAsync(realm.Id, userKey, ct).ConfigureAwait(false))
         {
             return new CorrelationResult(CorrelationStatus.Deprovisioned, userKey, chosen.KeyName);
         }
@@ -222,7 +220,6 @@ public sealed class ScimIdentityCorrelator(
     }
 
     private async ValueTask<CorrelationResult> AmbiguousAsync(
-        TenantId tenant,
         string realmId,
         string reason,
         IReadOnlyList<string> presentKeys,
@@ -233,7 +230,6 @@ public sealed class ScimIdentityCorrelator(
         {
             var entry = new AuditLogEntry
             {
-                TenantId = tenant,
                 EventType = AuditEventTypes.IdentityCorrelationAmbiguous,
                 ActorSid = new Sid("IDENTITY_PIPELINE"),
                 TargetTable = "IDENTITY_USERS",

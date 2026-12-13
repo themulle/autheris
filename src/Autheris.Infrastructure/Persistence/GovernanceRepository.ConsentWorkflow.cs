@@ -30,8 +30,8 @@ public partial class GovernanceRepository : IConsentWorkflowConfigRepository, IC
         var req = await GetConsentRequestAsync(requestId, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"Request {requestId} not found.");
 
-        TenantScope.RequireTenant(req.TenantId, nameof(GovernanceTable.ConsentRequests));
-        StoredTenant.RequireWritable(req.TenantId);
+        TenantScope.RequireTenant(nameof(GovernanceTable.ConsentRequests));
+        StoredTenant.RequireWritable();
 
         if (req.WorkflowMode != ConsentWorkflowMode.External)
         {
@@ -47,7 +47,7 @@ public partial class GovernanceRepository : IConsentWorkflowConfigRepository, IC
         await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
         try
         {
-            string currentStatus = await ConsentSqlCore.ReadRequestStatusOrThrowAsync(conn, tx, SelectRequestStatusForUpdateSql, requestId, req.TenantId, ct).ConfigureAwait(false);
+            string currentStatus = await ConsentSqlCore.ReadRequestStatusOrThrowAsync(conn, tx, SelectRequestStatusForUpdateSql, requestId, ct).ConfigureAwait(false);
             if (!ConsentApprovalPolicy.IsRejectableStatus(currentStatus))
             {
                 throw new Autheris.Application.Governance.ConsentRequests.ConsentRequestStatusConflictException(requestId);
@@ -81,25 +81,24 @@ public partial class GovernanceRepository : IConsentWorkflowConfigRepository, IC
     public async Task<ConsentRequest?> GetConsentRequestByExternalReferenceAsync(
         Guid externalSystemId,
         string externalReference,
-        TenantId tenantId,
         CancellationToken ct = default)
     {
-        TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.ConsentRequests));
+        TenantScope.RequireTenant(nameof(GovernanceTable.ConsentRequests));
         if (string.IsNullOrWhiteSpace(externalReference))
         {
             return null;
         }
 
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        var id = await ConsentSqlCore.FindRequestIdByExternalReferenceAsync(conn, externalSystemId, externalReference, tenantId, ct).ConfigureAwait(false);
+        var id = await ConsentSqlCore.FindRequestIdByExternalReferenceAsync(conn, externalSystemId, externalReference, ct).ConfigureAwait(false);
         if (id == null) return null;
-        var request = await GetConsentRequestAsync(tenantId, id.Value, ct).ConfigureAwait(false);
+        var request = await GetConsentRequestAsync(id.Value, ct).ConfigureAwait(false);
         return request != null && request.TenantId == tenantId ? request : null;
     }
 
-    public async Task<ConsentWorkflowRoute?> ResolveWorkflowRouteAsync(TenantId tenantId, TableIdentifier table, CancellationToken ct = default)
+    public async Task<ConsentWorkflowRoute?> ResolveWorkflowRouteAsync(TableIdentifier table, CancellationToken ct = default)
     {
-        TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.ConsentWorkflowRoutes));
+        TenantScope.RequireTenant(nameof(GovernanceTable.ConsentWorkflowRoutes));
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = ConsentSql.SelectWorkflowRoutesByTenantSql;
@@ -110,7 +109,6 @@ public partial class GovernanceRepository : IConsentWorkflowConfigRepository, IC
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
             routes.Add(new ConsentWorkflowRoute(
-                StoredTenant.Parse(reader.GetString(0)).Value,
                 ConsentWorkflowSqlMapping.TryParseRouteScopeKind(reader.GetString(1), out var scopeKind) ? scopeKind : WorkflowRouteScopeKind.Unknown,
                 reader.GetString(2),
                 ConsentWorkflowSql.RequireWorkflowMode(reader.GetString(3), "CONSENT_WORKFLOW_ROUTES.mode"),
@@ -126,9 +124,9 @@ public partial class GovernanceRepository : IConsentWorkflowConfigRepository, IC
         return routes.FirstOrDefault(r => r.ScopeKind == WorkflowRouteScopeKind.Tenant);
     }
 
-    public async Task<ExternalWorkflowSystem?> GetExternalWorkflowSystemAsync(TenantId tenantId, Guid systemId, CancellationToken ct = default)
+    public async Task<ExternalWorkflowSystem?> GetExternalWorkflowSystemAsync(Guid systemId, CancellationToken ct = default)
     {
-        TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.ExternalWorkflowSystems));
+        TenantScope.RequireTenant(nameof(GovernanceTable.ExternalWorkflowSystems));
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = ConsentSql.SelectExternalWorkflowSystemByIdSql;
@@ -139,9 +137,9 @@ public partial class GovernanceRepository : IConsentWorkflowConfigRepository, IC
         return await reader.ReadAsync(ct).ConfigureAwait(false) ? ReadExternalWorkflowSystem(reader) : null;
     }
 
-    public async Task<ExternalWorkflowSystem?> GetExternalWorkflowSystemByClientIdAsync(TenantId tenantId, string clientId, CancellationToken ct = default)
+    public async Task<ExternalWorkflowSystem?> GetExternalWorkflowSystemByClientIdAsync(string clientId, CancellationToken ct = default)
     {
-        TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.ExternalWorkflowSystems));
+        TenantScope.RequireTenant(nameof(GovernanceTable.ExternalWorkflowSystems));
         if (string.IsNullOrWhiteSpace(clientId))
         {
             return null;
@@ -165,7 +163,7 @@ public partial class GovernanceRepository : IConsentWorkflowConfigRepository, IC
     public async Task<ConsentRequestPage> QueryTenantConsentRequestsAsync(ConsentRequestPageQuery query, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(query);
-        TenantScope.RequireTenant(query.TenantId, nameof(GovernanceTable.ConsentRequests));
+        TenantScope.RequireTenant(nameof(GovernanceTable.ConsentRequests));
 
         var effectiveLimit = Math.Clamp(query.Limit, 1, 200);
         var (cursorUpdatedAt, cursorId) = DecodeConsentRequestCursor(query.Cursor);
@@ -266,7 +264,6 @@ public partial class GovernanceRepository : IConsentWorkflowConfigRepository, IC
     private static ExternalWorkflowSystem ReadExternalWorkflowSystem(DbDataReader reader) =>
         new(
             Guid.Parse(reader.GetString(0)),
-            StoredTenant.Parse(reader.GetString(1)).Value,
             reader.GetString(2),
             reader.GetString(3),
             reader.GetString(4),

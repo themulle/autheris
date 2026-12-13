@@ -418,12 +418,11 @@ internal sealed class CdcProducerHarness
     {
         Table = new Table { SourceType = sourceType, SourceName = sourceName, SchemaName = "dbo", TableName = "invoices", IsActive = active },
         Identifier = TableId,
-        OwnerTenantId = owner,
         Columns = (columns ?? ["Id", "Name"]).Select(c => new TableColumn { ColumnName = c }).ToList(),
         PrimaryKeyColumns = (pk ?? ["Id"]).ToList()
     };
 
-    public static FakeChangeSource.Change Change(long version, string op, int id, string? name = null, string? tenant = null)
+    public static FakeChangeSource.Change Change(long version, string op, int id, string? name = null)
     {
         var values = new Dictionary<string, object?> { ["Id"] = id, ["Name"] = name ?? "row" + id };
         if (tenant is not null)

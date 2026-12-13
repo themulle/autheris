@@ -27,7 +27,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class ClassificationAuditTests
 {
-    private static readonly TenantId Tenant = new("tenant-alpha");
     private static readonly Sid UserSid = new("S-1-5-21-USER-1");
     private static readonly TableIdentifier CustomersTable = new("crm", "public", "customers");
     private static readonly DateTimeOffset FixedNow = new(2026, 11, 15, 12, 0, 0, TimeSpan.Zero);
@@ -35,7 +34,7 @@ public sealed class ClassificationAuditTests
     [Fact]
     public async Task Masked_column_audit_lists_classifications_function_and_keyRef_without_key_material()
     {
-        var classRepo = new TestInMemoryClassificationStore(Tenant.Value);
+        var classRepo = new TestInMemoryClassificationStore();
         await classRepo.UpsertClassificationMaskRuleAsync(new ClassificationMaskRule
         {
             Scope = ClassificationScopes.Global,
@@ -53,7 +52,6 @@ public sealed class ClassificationAuditTests
         var meta = new TableMetadata
         {
             Identifier = CustomersTable,
-            OwnerTenantId = Tenant.Value,
             Table = new Table { Id = Guid.NewGuid(), SourceName = "crm", SchemaName = "public", TableName = "customers", IsActive = true },
             Columns =
             [
@@ -75,7 +73,6 @@ public sealed class ClassificationAuditTests
         var consent = new Consent
         {
             Id = grantId,
-            TenantId = Tenant,
             TableIdentifier = CustomersTable,
             GranteeType = GranteeType.User,
             GranteeSid = UserSid,
@@ -106,7 +103,7 @@ public sealed class ClassificationAuditTests
             timeProvider: time,
             classificationResolver: resolver);
 
-        var decision = await policy.DecideAsync(new TableAccessQuery(UserSid, Tenant, new HashSet<Sid>(), new HashSet<string>(), meta), CancellationToken.None);
+        var decision = await policy.DecideAsync(new TableAccessQuery(UserSid, new HashSet<Sid>(), new HashSet<string>(), meta), CancellationToken.None);
         decision.IsAllowed.ShouldBeTrue();
         decision.MaskedColumnsAudit.ShouldNotBeEmpty();
 

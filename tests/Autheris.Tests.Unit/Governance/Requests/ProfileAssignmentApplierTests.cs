@@ -24,7 +24,6 @@ namespace Autheris.Tests.Unit.Governance.Requests;
 [Trait("Category", "Security")]
 public sealed class ProfileAssignmentApplierTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly Guid ProfileId = Guid.NewGuid();
     private static readonly TableIdentifier OrdersTable = new("sales", "dbo", "orders");
     private static readonly DateTimeOffset Now = DateTimeOffset.Parse("2026-11-22T12:00:00Z");
@@ -76,7 +75,6 @@ public sealed class ProfileAssignmentApplierTests
                 {
                     ProfileId = ProfileId.ToString("D"),
                     Name = "SalesAnalyst",
-                    TenantId = TenantA,
                     TargetTables = [OrdersTable.ToString()]
                 })
                 : NullFake.UseDefault);
@@ -97,7 +95,7 @@ public sealed class ProfileAssignmentApplierTests
             {
                 var c = (Consent)args![1]!;
                 inserted.Add(c);
-                return Task.FromResult(new GrantRecord(TenantA.Value, 1, Guid.NewGuid(), GrantRecordType.Issued, c.Id, c.ConsentRequestId,
+                return Task.FromResult(new GrantRecord(1, Guid.NewGuid(), GrantRecordType.Issued, c.Id, c.ConsentRequestId,
                     ConsentGrantSource.AccessProfile, ProfileId, "User", "user:alice", OrdersTable.ToString(), "{}", c.ValidFrom, c.ValidTo, "user:alice", "{}", Now, Now, GrantRecordChain.GenesisHash));
             }
 
@@ -151,7 +149,7 @@ public sealed class ProfileAssignmentApplierTests
         fx.Consents.Count.ShouldBe(grantCount);
         fx.Consents.Single(c => c.Id == patternConsent.Id).ApprovingOwners.ShouldContain(ProfileAssignmentTests.OwnerC.Value);
         fx.Records.Count(r => r.ConsentId == patternConsent.Id && r.RecordType == GrantRecordType.Issued).ShouldBe(2);
-        (await new GrantChainVerifier(fx, fx.Signer).VerifyTenantChainAsync(ProfileAssignmentTests.Tenant.Value)).IsValid.ShouldBeTrue();
+        (await new GrantChainVerifier(fx, fx.Signer).VerifyTenantChainAsync()).IsValid.ShouldBeTrue();
     }
 
     [Fact]
@@ -200,7 +198,6 @@ public sealed class ProfileAssignmentApplierTests
         var forged = new ConsentRequest
         {
             Id = Guid.NewGuid(),
-            TenantId = ProfileAssignmentTests.Tenant,
             RequesterSid = ProfileAssignmentTests.Requester,
             RequestedGranteeType = GranteeType.User,
             RequestedGranteeRef = ProfileAssignmentTests.Requester.Value,
@@ -231,7 +228,6 @@ public sealed class ProfileAssignmentApplierTests
     private static ConsentRequest CreateRequest() => new()
     {
         Id = Guid.NewGuid(),
-        TenantId = TenantA,
         RequesterSid = new Sid("user:alice"),
         RequestedGranteeType = GranteeType.User,
         RequestedGranteeRef = "user:alice",

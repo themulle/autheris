@@ -134,7 +134,7 @@ public sealed class TreeSqlCompilerConsumer : IParityConsumer
             // SQLA-06 follow-up: a typed predicate with a subquery runs through the engine pipeline (the secured source); anything else is refused.
             try
             {
-                secured = await new GateTreeSources(env.Context).BuildAsync(metadata, decision, GateModel.TenantA);
+                secured = await new GateTreeSources(env.Context).BuildAsync(metadata, decision);
             }
             catch (Exception ex) when (ex is SecurityException or InvalidOperationException or ArgumentException or Autheris.Domain.Exceptions.GatewaySecurityException)
             {
@@ -144,7 +144,7 @@ public sealed class TreeSqlCompilerConsumer : IParityConsumer
 
         var access = new Dictionary<TableIdentifier, TreeTableAccess>
         {
-            [metadata.Identifier] = new(metadata, decision, GateModel.TenantColumn, GateModel.TenantA, secured)
+            [metadata.Identifier] = new(metadata, decision, GateModel.TenantColumn, secured)
         };
         var root = new TreeQueryNode(metadata.Identifier, ["id"]) { OrderBy = [new TreeOrder("id")], Limit = 5000 };
         CompiledTreeQuery compiled;
@@ -214,7 +214,7 @@ public sealed class ProcedureRowScopeConsumer : IParityConsumer
         {
             var allowed = await resolver.GetAllowedKeysAsync(
                 definition, ParityData.OrdersMetadata(env.Context), ParityData.Decision(env.Context, filter), ["id"],
-                [.. ids.Select(i => new object?[] { i })], new ProcedureSecurityContext(GateModel.TenantA, "S-1-5-21-GATE", null), CancellationToken.None);
+                [.. ids.Select(i => new object?[] { i })], new ProcedureSecurityContext("S-1-5-21-GATE", null), CancellationToken.None);
             return ParityData.Ids(allowed.Select(k => byKey[k]));
         }
         catch (Exception ex) when (ex is SecurityException or InvalidOperationException or ArgumentException)
@@ -335,7 +335,7 @@ public sealed class ConnectorPushdownValidationConsumer : IParityConsumer
     public Task<EngineOutcome> RunAsync(ParityEnv env, FilterText filter)
     {
         var session = new ConnectorSessionContext(
-            ParityData.Principal(), new TenantId(GateModel.TenantA), ParityData.Decision(env.Context, filter), ["id"],
+            ParityData.Principal(), ParityData.Decision(env.Context, filter), ["id"],
             new Dictionary<string, object?>(), filter.Sql);
         try
         {

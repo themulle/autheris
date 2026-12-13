@@ -48,7 +48,6 @@ public sealed class SemanticWebSqlExecutionService : ISemanticWebSqlExecutionSer
     public async Task ValidateAsync(
         string rawSql,
         ClaimsPrincipal user,
-        TenantId tenantId,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(user);
@@ -68,7 +67,6 @@ public sealed class SemanticWebSqlExecutionService : ISemanticWebSqlExecutionSer
     public async Task ExecuteGovernedQueryAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
-        TenantId tenantId,
         Func<DbDataReader, GovernedResultInfo, CancellationToken, Task> rowWriter,
         CancellationToken ct = default)
     {
@@ -77,7 +75,7 @@ public sealed class SemanticWebSqlExecutionService : ISemanticWebSqlExecutionSer
         ArgumentNullException.ThrowIfNull(rowWriter);
 
         var (columns, pageRows, hasMoreRows, metadata, datasetFacts, isOuterCount) =
-            await ExecuteInternalAsync(request, user, tenantId, ct).ConfigureAwait(false);
+            await ExecuteInternalAsync(request, user, ct).ConfigureAwait(false);
 
         request.OnSemanticMetadata?.Invoke(metadata);
         if (!isOuterCount)
@@ -94,7 +92,6 @@ public sealed class SemanticWebSqlExecutionService : ISemanticWebSqlExecutionSer
     public async Task<GovernedSqlResult> ExecuteQueryBufferedAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
-        TenantId tenantId,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -108,7 +105,7 @@ public sealed class SemanticWebSqlExecutionService : ISemanticWebSqlExecutionSer
         }
 
         var (columns, pageRows, hasMoreRows, metadata, datasetFacts, isOuterCount) =
-            await ExecuteInternalAsync(request, user, tenantId, ct).ConfigureAwait(false);
+            await ExecuteInternalAsync(request, user, ct).ConfigureAwait(false);
         request.OnSemanticMetadata?.Invoke(metadata);
         if (!isOuterCount)
         {
@@ -143,7 +140,6 @@ public sealed class SemanticWebSqlExecutionService : ISemanticWebSqlExecutionSer
     private async Task<(IReadOnlyList<string> Columns, List<Dictionary<string, object?>> PageRows, bool HasMoreRows, SemanticExecutionMetadata Metadata, IReadOnlyList<DatasetAccessFacts> DatasetFacts, bool IsOuterTotalCount)> ExecuteInternalAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
-        TenantId tenantId,
         CancellationToken ct)
     {
         var (parsed, metricResult) = await PlanAndQueryAsync(request, user, planOnly: false, ct).ConfigureAwait(false);
@@ -209,7 +205,6 @@ public sealed class SemanticWebSqlExecutionService : ISemanticWebSqlExecutionSer
     public async Task<SemanticWebSqlDryRunResult> DryRunAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
-        TenantId tenantId,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -254,7 +249,7 @@ public sealed class SemanticWebSqlExecutionService : ISemanticWebSqlExecutionSer
         // The full form semantic.<tenant schema>.<model> is accepted with the caller's own tenant schema only; any other schema answers like an unknown model.
         if (parsed.ExplicitTenantSchema is { } tenantSchema &&
             (catalogTenant is not { } ownTenant ||
-             !string.Equals(tenantSchema, SemanticVirtualTables.TenantSchema(ownTenant), StringComparison.OrdinalIgnoreCase)))
+             !string.Equals(tenantSchema, SemanticVirtualTables.TenantSchema(), StringComparison.OrdinalIgnoreCase)))
         {
             throw new WebSqlTableDeniedException("Access denied.");
         }
@@ -414,15 +409,14 @@ public sealed class SemanticWebSqlExecutionService : ISemanticWebSqlExecutionSer
         ClaimsPrincipal user,
         CancellationToken ct)
     {
-        var catalogTenant = _tenancy.ResolveCallerTenant(user);
         if (catalogTenant is null)
         {
             return (new Dictionary<string, DbtMetric>(StringComparer.OrdinalIgnoreCase), [], "1.0", null);
         }
 
-        var metricsList = await _catalogService.ListMetricsAsync(null, catalogTenant.Value, ct).ConfigureAwait(false);
-        var modelsList = await _catalogService.ListSemanticModelsAsync(catalogTenant.Value, ct).ConfigureAwait(false);
-        var version = await _catalogService.GetManifestVersionAsync(catalogTenant.Value, ct).ConfigureAwait(false);
+        var metricsList = await _catalogService.ListMetricsAsync(null, ct).ConfigureAwait(false);
+        var modelsList = await _catalogService.ListSemanticModelsAsync(ct).ConfigureAwait(false);
+        var version = await _catalogService.GetManifestVersionAsync(ct).ConfigureAwait(false);
 
         var metricsDict = metricsList.ToDictionary(m => m.Name, StringComparer.OrdinalIgnoreCase);
         return (metricsDict, modelsList, version, catalogTenant.Value);

@@ -76,14 +76,14 @@ internal sealed class InMemoryConsentStore(
     public List<GrantRecord> GrantRecords { get; } = new();
     public List<ConsentEventRecord> Events { get; } = new();
 
-    public Guid RegisterExternalSystem(string tenantId, string clientId, bool enabled, ExternalWorkflowSystemRole role = ExternalWorkflowSystemRole.Workflow)
+    public Guid RegisterExternalSystem(string clientId, bool enabled, ExternalWorkflowSystemRole role = ExternalWorkflowSystemRole.Workflow)
     {
         var id = Guid.NewGuid();
-        Systems.Add(new ExternalWorkflowSystem(id, tenantId, clientId, clientId, "https://example.invalid/hook", "secret-ref", enabled, "admin", clock.GetUtcNow(), enabled ? null : clock.GetUtcNow(), role));
+        Systems.Add(new ExternalWorkflowSystem(id, clientId, clientId, "https://example.invalid/hook", "secret-ref", enabled, "admin", clock.GetUtcNow(), enabled ? null : clock.GetUtcNow(), role));
         return id;
     }
 
-    public ConsentRequest SeedExternalRequest(string tenantId, Guid externalSystemId, string externalRef)
+    public ConsentRequest SeedExternalRequest(Guid externalSystemId, string externalRef)
     {
         var req = new ConsentRequest
         {
@@ -99,7 +99,6 @@ internal sealed class InMemoryConsentStore(
             RequestedValidFrom = clock.GetUtcNow().AddHours(-1),
             RequestedValidTo = clock.GetUtcNow().AddDays(30),
             UpdatedAt = clock.GetUtcNow().AddHours(-1),
-            TenantId = new TenantId(tenantId),
             WorkflowMode = ConsentWorkflowMode.External,
             ExternalSystemId = externalSystemId,
             ExternalReference = externalRef,
@@ -109,7 +108,7 @@ internal sealed class InMemoryConsentStore(
         return req;
     }
 
-    public ConsentRequest SeedInternalRequest(string tenantId)
+    public ConsentRequest SeedInternalRequest()
     {
         var req = new ConsentRequest
         {
@@ -125,7 +124,6 @@ internal sealed class InMemoryConsentStore(
             RequestedValidFrom = clock.GetUtcNow().AddHours(-1),
             RequestedValidTo = clock.GetUtcNow().AddDays(30),
             UpdatedAt = clock.GetUtcNow().AddHours(-1),
-            TenantId = new TenantId(tenantId),
             WorkflowMode = ConsentWorkflowMode.Internal,
             Version = 1
         };
@@ -135,9 +133,9 @@ internal sealed class InMemoryConsentStore(
 
     private readonly Dictionary<Guid, Guid> _eventSystems = [];
 
-    public void AddEvent(string tenantId, long seq, string type, string subjectId, string payloadJson, DateTimeOffset createdAt, Guid? externalSystemId = null)
+    public void AddEvent(long seq, string type, string subjectId, string payloadJson, DateTimeOffset createdAt, Guid? externalSystemId = null)
     {
-        var record = new ConsentEventRecord(tenantId, seq, Guid.NewGuid(), type, subjectId, payloadJson, createdAt);
+        var record = new ConsentEventRecord(seq, Guid.NewGuid(), type, subjectId, payloadJson, createdAt);
         Events.Add(record);
         if (externalSystemId is { } system)
         {
@@ -145,22 +143,22 @@ internal sealed class InMemoryConsentStore(
         }
     }
 
-    public Task<ConsentWorkflowRoute?> ResolveWorkflowRouteAsync(TenantId tenantId, TableIdentifier table, CancellationToken ct = default)
+    public Task<ConsentWorkflowRoute?> ResolveWorkflowRouteAsync(TableIdentifier table, CancellationToken ct = default)
     {
         var sys = Systems.FirstOrDefault(s => s.TenantId == tenantId && s.IsActiveWorkflow);
-        return Task.FromResult<ConsentWorkflowRoute?>(sys is null ? null : new ConsentWorkflowRoute(tenantId.Value, WorkflowRouteScopeKind.Tenant, "*", ConsentWorkflowMode.External, sys.Id, 90, 30, false, "admin", clock.GetUtcNow()));
+        return Task.FromResult<ConsentWorkflowRoute?>(sys is null ? null : new ConsentWorkflowRoute(WorkflowRouteScopeKind.Tenant, "*", ConsentWorkflowMode.External, sys.Id, 90, 30, false, "admin", clock.GetUtcNow()));
     }
 
-    public Task<ExternalWorkflowSystem?> GetExternalWorkflowSystemAsync(TenantId tenantId, Guid systemId, CancellationToken ct = default) =>
+    public Task<ExternalWorkflowSystem?> GetExternalWorkflowSystemAsync(Guid systemId, CancellationToken ct = default) =>
         Task.FromResult(Systems.FirstOrDefault(s => s.TenantId == tenantId && s.Id == systemId));
 
-    public Task<ExternalWorkflowSystem?> GetExternalWorkflowSystemByClientIdAsync(TenantId tenantId, string clientId, CancellationToken ct = default) =>
+    public Task<ExternalWorkflowSystem?> GetExternalWorkflowSystemByClientIdAsync(string clientId, CancellationToken ct = default) =>
         Task.FromResult(Systems.FirstOrDefault(s => s.TenantId == tenantId && string.Equals(s.ClientId, clientId, StringComparison.OrdinalIgnoreCase)));
 
     public Task<ConsentRequest?> GetConsentRequestAsync(Guid requestId, CancellationToken ct = default) =>
         Task.FromResult(Requests.FirstOrDefault(r => r.Id == requestId));
 
-    public Task<ConsentRequest?> GetConsentRequestAsync(TenantId tenantId, Guid requestId, CancellationToken ct = default) =>
+    public Task<ConsentRequest?> GetConsentRequestAsync(Guid requestId, CancellationToken ct = default) =>
         Task.FromResult(Requests.FirstOrDefault(r => r.Id == requestId && r.TenantId == tenantId));
 
     public Task<ConsentRequestPage> QueryTenantConsentRequestsAsync(ConsentRequestPageQuery query, CancellationToken ct = default)
@@ -190,7 +188,6 @@ internal sealed class InMemoryConsentStore(
             RequestedValidFrom = request.RequestedValidFrom ?? request.RequestedAt,
             RequestedValidTo = request.RequestedValidTo,
             UpdatedAt = clock.GetUtcNow(),
-            TenantId = request.TenantId,
             Version = 1,
             WorkflowMode = request.WorkflowMode,
             ExternalSystemId = request.ExternalSystemId
@@ -230,7 +227,7 @@ internal sealed class InMemoryConsentStore(
         return Task.FromResult(true);
     }
 
-    public Task<bool> WithdrawConsentRequestAsync(TenantId tenantId, Guid requestId, Sid requesterSid, CancellationToken ct = default)
+    public Task<bool> WithdrawConsentRequestAsync(Guid requestId, Sid requesterSid, CancellationToken ct = default)
     {
         var existing = Requests.FirstOrDefault(r => r.Id == requestId && r.TenantId == tenantId && r.RequesterSid == requesterSid && r.Status.StartsWith("PENDING", StringComparison.OrdinalIgnoreCase));
         if (existing is null) return Task.FromResult(false);
@@ -273,7 +270,6 @@ internal sealed class InMemoryConsentStore(
         var origin = Requests.FirstOrDefault(r => r.Id == owner.ConsentRequestId);
         var workflowMode = origin?.WorkflowMode ?? ConsentWorkflowMode.Internal;
         AppendAsync(new ConsentEventWrite(
-            Consents[idx].TenantId.Value,
             Guid.NewGuid(),
             ConsentEventTypes.GrantRevoked,
             consentId.ToString("D"),
@@ -322,7 +318,6 @@ internal sealed class InMemoryConsentStore(
         IEnumerable<Sid> subjects,
         TableIdentifier table,
         DateTimeOffset atTime,
-        TenantId tenantId,
         CancellationToken ct = default)
     {
         var subjectSet = subjects.Select(s => s.Value.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -339,7 +334,7 @@ internal sealed class InMemoryConsentStore(
         return Task.FromResult<IReadOnlyList<Consent>>(matches);
     }
 
-    public Task<ConsentEventFeedPage> ReadFeedAsync(TenantId tenantId, long sinceSeq, int pageSize, Guid? externalSystemId = null, DateTimeOffset? retentionCutoff = null, CancellationToken ct = default)
+    public Task<ConsentEventFeedPage> ReadFeedAsync(long sinceSeq, int pageSize, Guid? externalSystemId = null, DateTimeOffset? retentionCutoff = null, CancellationToken ct = default)
     {
         var tenantEvents = Events.Where(e => e.TenantId == tenantId.Value).OrderBy(e => e.Seq).ToList();
         if (tenantEvents.Count > 0 && sinceSeq < tenantEvents[0].Seq - 1)
@@ -358,34 +353,34 @@ internal sealed class InMemoryConsentStore(
     public Task<long> AppendAsync(ConsentEventWrite entry, DbTransaction? transaction = null, CancellationToken ct = default)
     {
         var nextSeq = Events.Count + 1L;
-        Events.Add(new ConsentEventRecord(entry.TenantId, nextSeq, entry.EventId, entry.EventType, entry.SubjectId, entry.PayloadJson, entry.CreatedAt));
+        Events.Add(new ConsentEventRecord(nextSeq, entry.EventId, entry.EventType, entry.SubjectId, entry.PayloadJson, entry.CreatedAt));
         return Task.FromResult(nextSeq);
     }
 
-    public Task<IReadOnlyList<GrantRecord>> ReadTenantChainAsync(string tenantId, CancellationToken ct = default) =>
+    public Task<IReadOnlyList<GrantRecord>> ReadTenantChainAsync(CancellationToken ct = default) =>
         Task.FromResult<IReadOnlyList<GrantRecord>>(GrantRecords.Where(r => r.TenantId == tenantId).OrderBy(r => r.Seq).ToList());
 
     public Task<TableMetadata?> GetTableMetadataAsync(TableIdentifier table, CancellationToken ct = default) =>
         Task.FromResult<TableMetadata?>(table.Equals(_ordersTable.Identifier) ? _ordersTable : table.Equals(_hiddenTable.Identifier) ? _hiddenTable : null);
 
-    public Task<TableMetadata?> GetTableMetadataAsync(TableIdentifier table, TenantId? tenantId, CancellationToken ct = default) =>
+    public Task<TableMetadata?> GetTableMetadataAsync(TableIdentifier table, CancellationToken ct = default) =>
         GetTableMetadataAsync(table, ct);
 
-    public Task<IReadOnlyList<ConsentRequest>> GetRequestsByRequesterSidAsync(Sid requesterSid, TenantId tenantId, string? status = null, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ConsentRequest>>(Requests.Where(r => r.RequesterSid == requesterSid && (r.TenantId == default || r.TenantId == tenantId)).ToList());
-    public Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForApproverAsync(Sid approverSid, TenantId tenantId, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ConsentRequest>>(Array.Empty<ConsentRequest>());
+    public Task<IReadOnlyList<ConsentRequest>> GetRequestsByRequesterSidAsync(Sid requesterSid, string? status = null, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ConsentRequest>>(Requests.Where(r => r.RequesterSid == requesterSid && (r.TenantId == default || r.TenantId == tenantId)).ToList());
+    public Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForApproverAsync(Sid approverSid, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ConsentRequest>>(Array.Empty<ConsentRequest>());
     public Task<ConsentRequest> RejectConsentRequestAsync(Guid requestId, Sid approverSid, string reason, CancellationToken ct = default) => throw new NotImplementedException();
     public Task ActivateConsentAsync(Guid requestId, CancellationToken ct = default) => Task.CompletedTask;
     public Task UpdateRequestStatusAsync(Guid requestId, string status, CancellationToken ct = default) => Task.CompletedTask;
     public Task UpdateRequestStatusAsync(Guid requestId, string status, string? itsmTicketId, CancellationToken ct = default) => Task.CompletedTask;
     public Task<IReadOnlyList<ConsentRequest>> GetExpiredPendingRequestsAsync(DateTimeOffset beforeTime, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ConsentRequest>>(Array.Empty<ConsentRequest>());
     public Task<IReadOnlyList<ConsentRequest>> GetTimedOutRequestsAsync(DateTimeOffset olderThan, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ConsentRequest>>(Array.Empty<ConsentRequest>());
-    public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, TenantId? tenantId, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Consent>>(Array.Empty<Consent>());
-    public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, TenantId? tenantId, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Consent>>(Array.Empty<Consent>());
+    public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Consent>>(Array.Empty<Consent>());
+    public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Consent>>(Array.Empty<Consent>());
     public Task<Consent> CreateConsentAsync(Consent consent, CancellationToken ct = default) => throw new NotImplementedException();
     public Task<IReadOnlyList<Consent>> GetExpiringConsentsAsync(DateTimeOffset threshold, int maxResults = 1000, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Consent>>(Array.Empty<Consent>());
     public Task<IReadOnlyList<Consent>> GetActiveSystemConsentsAsync(SystemConsentOwner owner, DateTimeOffset atTime, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Consent>>(Array.Empty<Consent>());
     public Task ReplaceConsentsAsync(IReadOnlyList<Guid> revokeConsentIds, IReadOnlyList<Consent> create, Sid actor, string reason, ConsentRevocationAuthority authority, IReadOnlyList<AuditLogEntry>? auditEntries = null, CancellationToken ct = default) => Task.CompletedTask;
-    public Task ReplaceConsentsAsync(IReadOnlyList<Guid> revokeConsentIds, IReadOnlyList<Consent> create, Sid actor, string reason, ConsentRevocationAuthority authority, TenantId? expectedTenant, IReadOnlyList<AuditLogEntry>? auditEntries = null, CancellationToken ct = default) => Task.CompletedTask;
+    public Task ReplaceConsentsAsync(IReadOnlyList<Guid> revokeConsentIds, IReadOnlyList<Consent> create, Sid actor, string reason, ConsentRevocationAuthority authority, IReadOnlyList<AuditLogEntry>? auditEntries = null, CancellationToken ct = default) => Task.CompletedTask;
     public Task<IReadOnlyList<TableMetadata>> GetAllTablesAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<TableMetadata>>([_ordersTable]);
     public Task<TableMetadata> UpsertTableMetadataAsync(TableMetadata table, CancellationToken ct = default) => Task.FromResult(table);
     public Task<bool> DeleteTableMetadataAsync(TableIdentifier table, CancellationToken ct = default) => Task.FromResult(false);
@@ -398,12 +393,12 @@ internal sealed class InMemoryConsentStore(
     public Task AssignTableOwnerAsync(TableIdentifier table, Guid ownerId, CancellationToken ct = default) => Task.CompletedTask;
     public Task RecordAuditEventAsync(AuditLogEntry entry, CancellationToken ct = default) => Task.CompletedTask;
     public Task RecordAuditEventAsync(AuditLogEntry entry, DbTransaction transaction, CancellationToken ct = default) => Task.CompletedTask;
-    public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, TenantId? tenantId = null, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>(Array.Empty<AuditLogEntry>());
-    public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(string? eventType = null, Sid? actorSid = null, DateTimeOffset? since = null, int limit = 1000, TenantId? tenantId = null, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>(Array.Empty<AuditLogEntry>());
+    public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>(Array.Empty<AuditLogEntry>());
+    public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(string? eventType = null, Sid? actorSid = null, DateTimeOffset? since = null, int limit = 1000, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>(Array.Empty<AuditLogEntry>());
     public Task<bool> VerifyAuditHashChainAsync(CancellationToken ct = default) => Task.FromResult(true);
-    public Task<(long LastSeq, string LastHash)> LockAndReadHeadAsync(DbTransaction transaction, string tenantId, CancellationToken ct = default) => Task.FromResult((0L, GrantRecordChain.GenesisHash));
+    public Task<(long LastSeq, string LastHash)> LockAndReadHeadAsync(DbTransaction transaction, CancellationToken ct = default) => Task.FromResult((0L, GrantRecordChain.GenesisHash));
     public Task AppendRecordAndAdvanceHeadAsync(DbTransaction transaction, GrantRecord record, CancellationToken ct = default) => Task.CompletedTask;
-    public Task UpdateConsentGrantRecordSeqAsync(DbTransaction transaction, string tenantId, Guid consentId, long seq, CancellationToken ct = default) => Task.CompletedTask;
+    public Task UpdateConsentGrantRecordSeqAsync(DbTransaction transaction, Guid consentId, long seq, CancellationToken ct = default) => Task.CompletedTask;
     public Task<IReadOnlyList<PendingConsentEventDelivery>> ClaimDeliveriesAsync(int limit, DateTimeOffset now, TimeSpan leaseDuration, string leaseOwner, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<PendingConsentEventDelivery>>(Array.Empty<PendingConsentEventDelivery>());
     public Task MarkDeliveredAsync(Guid eventId, Guid externalSystemId, string leaseOwner, DateTimeOffset deliveredAt, CancellationToken ct = default) => Task.CompletedTask;
     public Task RescheduleDeliveryAsync(Guid eventId, Guid externalSystemId, string leaseOwner, DateTimeOffset nextAttemptAt, CancellationToken ct = default) => Task.CompletedTask;
@@ -415,7 +410,7 @@ internal sealed class InMemoryConsentStore(
         var seq = GrantRecords.Count + 1L;
         var prevHash = GrantRecords.Count == 0 ? GrantRecordChain.GenesisHash : GrantRecords[^1].RecordHash;
         var unsigned = new GrantRecord(
-            consent.TenantId.Value, seq, Guid.NewGuid(), type, consent.Id, consent.ConsentRequestId,
+seq, Guid.NewGuid(), type, consent.Id, consent.ConsentRequestId,
             consent.GrantSource, consent.ProfileAssignmentId, consent.GranteeType.ToString(),
             consent.GranteeSid?.Value ?? string.Empty, consent.TableIdentifier.ToString(),
             "{\"allow\":true}", consent.ValidFrom, consent.ValidTo, actor, "{}", clock.GetUtcNow(), clock.GetUtcNow(), prevHash);
@@ -430,8 +425,7 @@ internal sealed class InMemoryConsentStore(
             Id = r.Id, TableId = r.TableId, TableIdentifier = r.TableIdentifier, RequesterSid = r.RequesterSid,
             RequestedGranteeType = r.RequestedGranteeType, RequestedGranteeRef = r.RequestedGranteeRef,
             BusinessJustification = r.BusinessJustification, Status = status, RequestedAt = r.RequestedAt,
-            RequestedValidFrom = r.RequestedValidFrom, RequestedValidTo = r.RequestedValidTo, UpdatedAt = r.UpdatedAt,
-            TenantId = r.TenantId, WorkflowMode = r.WorkflowMode, ExternalSystemId = r.ExternalSystemId,
+            RequestedValidFrom = r.RequestedValidFrom, RequestedValidTo = r.RequestedValidTo, UpdatedAt = r.UpdatedAt, WorkflowMode = r.WorkflowMode, ExternalSystemId = r.ExternalSystemId,
             ExternalReference = r.ExternalReference, Version = version, ApprovalSteps = steps
         };
 
@@ -441,6 +435,6 @@ internal sealed class InMemoryConsentStore(
             Id = c.Id, TableId = c.TableId, TableIdentifier = c.TableIdentifier, ConsentRequestId = c.ConsentRequestId,
             Effect = c.Effect, GranteeType = c.GranteeType, GranteeSid = c.GranteeSid,
             ValidFrom = c.ValidFrom, ValidTo = c.ValidTo, IsRevoked = true, RevokedAt = revokedAt,
-            RevokeReason = reason, TenantId = c.TenantId, GrantSource = c.GrantSource, GrantRecordSeq = c.GrantRecordSeq
+            RevokeReason = reason, GrantSource = c.GrantSource, GrantRecordSeq = c.GrantRecordSeq
         };
 }

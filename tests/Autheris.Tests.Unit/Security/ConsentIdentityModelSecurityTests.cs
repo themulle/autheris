@@ -88,7 +88,6 @@ public sealed class ConsentIdentityModelSecurityTests
         var sessionContext = new Autheris.Domain.Model.McpSessionContext(
             "sess-1",
             caller.PrincipalId,
-            caller.TenantId,
             now,
             now,
             caller.UserSid,

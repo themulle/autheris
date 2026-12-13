@@ -300,7 +300,6 @@ public sealed class RowFilterChannelParityTests : IClassFixture<RowFilterChannel
         protected virtual Task SeedExtraGovernanceAsync(IGovernanceRepository repo) => Task.CompletedTask;
 
         public const string DavidSid = "S-1-5-21-LWE-DAVID";
-        public const string Tenant = "tenant_parity";
 
         private static readonly TableIdentifier Air1 = new("default", "main", "air1");
         private static readonly TableIdentifier ClientTable = new("default", "main", "client");
@@ -518,7 +517,6 @@ WHERE EXISTS (SELECT 1 FROM client c JOIN crane k ON k.serial_number = c.crane_s
             await admin.SaveFilterAsync(UseSqlDefinition
                 ? new VirtualFilter
                 {
-                    TenantId = new TenantId(Tenant),
                     Name = "nicht_ausgelieferte_krane",
                     Source = "default",
                     Sql = """
@@ -529,7 +527,6 @@ WHERE EXISTS (SELECT 1 FROM client c JOIN crane k ON k.serial_number = c.crane_s
                 }
                 : new VirtualFilter
                 {
-                    TenantId = new TenantId(Tenant),
                     Name = "nicht_ausgelieferte_krane",
                     Source = "default",
                     KeyColumns = ["client.client_id"],
@@ -543,7 +540,6 @@ WHERE EXISTS (SELECT 1 FROM client c JOIN crane k ON k.serial_number = c.crane_s
                 }, actor);
             await admin.SaveProfileAsync(new VirtualFilterAccessProfile
             {
-                TenantId = new TenantId(Tenant),
                 Name = "david",
                 GranteeType = GranteeType.User,
                 GranteeSid = new Sid(DavidSid),
@@ -560,7 +556,6 @@ WHERE EXISTS (SELECT 1 FROM client c JOIN crane k ON k.serial_number = c.crane_s
             Id = consentId,
             TableId = meta.Table.Id,
             TableIdentifier = id,
-            TenantId = new TenantId(Tenant),
             Effect = effect,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid(DavidSid),

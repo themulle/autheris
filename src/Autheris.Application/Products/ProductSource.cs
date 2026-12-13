@@ -20,18 +20,18 @@ public static class ProductSource
     /// The catalog object a product is exposed as: <c>products.t_&lt;tenanthash&gt;.&lt;schema&gt;__&lt;name&gt;</c>. The tenant schema is the one
     /// the semantic virtual tables use, so the global catalog and ownership model stays tenant-scoped.
     /// </summary>
-    public static TableIdentifier ObjectOf(TenantId tenant, string schema, string name) =>
-        new(Name, SemanticVirtualTables.TenantSchema(tenant), schema + Separator + name);
+    public static TableIdentifier ObjectOf(string schema, string name) =>
+        new(Name, SemanticVirtualTables.TenantSchema(), schema + Separator + name);
 
     /// <summary>
     /// The product a catalog identifier names, for <paramref name="tenant"/> only: the domain is the reserved product source, the schema is the
     /// tenant schema of the tenant and the table name splits at the first separator. Anything else names no product (fail closed).
     /// </summary>
-    public static bool TryParse(TableIdentifier id, TenantId tenant, out string schema, out string name)
+    public static bool TryParse(TableIdentifier id, out string schema, out string name)
     {
         schema = name = string.Empty;
         if (!IsProductSource(id.Domain) || string.IsNullOrWhiteSpace(tenant.Value) ||
-            !string.Equals(id.Schema, SemanticVirtualTables.TenantSchema(tenant), StringComparison.OrdinalIgnoreCase))
+            !string.Equals(id.Schema, SemanticVirtualTables.TenantSchema(), StringComparison.OrdinalIgnoreCase))
         {
             return false;
         }
@@ -49,7 +49,7 @@ public static class ProductSource
     }
 
     /// <summary>Key of the stage-1 result in the table cache: the catalog identity itself, so the result is served for exactly that object and tenant.</summary>
-    public static TableIdentifier CacheKey(TenantId tenant, string schema, string name) => ObjectOf(tenant, schema, name);
+    public static TableIdentifier CacheKey(string schema, string name) => ObjectOf(schema, name);
 
     /// <summary>
     /// Guards the product-only catalog write: the object must be the product identity of <paramref name="tenant"/> (reserved product source,
@@ -57,11 +57,11 @@ public static class ProductSource
     /// must not be reserved system names. Anything else is refused before any write (fail closed).
     /// </summary>
     /// <exception cref="ArgumentException">The metadata is no product object of the tenant.</exception>
-    public static void EnsureProductObject(TenantId tenant, TableMetadata metadata)
+    public static void EnsureProductObject(TableMetadata metadata)
     {
         ArgumentNullException.ThrowIfNull(metadata);
         if (!string.Equals(metadata.OwnerTenantId, tenant.Value, StringComparison.Ordinal) ||
-            !TryParse(metadata.Identifier, tenant, out var schema, out var name) ||
+            !TryParse(metadata.Identifier, out var schema, out var name) ||
             !string.Equals(metadata.Identifier.Domain, Name, StringComparison.Ordinal) ||
             !string.Equals(metadata.Table.SourceName, metadata.Identifier.Domain, StringComparison.Ordinal) ||
             !string.Equals(metadata.Table.SchemaName, metadata.Identifier.Schema, StringComparison.Ordinal) ||

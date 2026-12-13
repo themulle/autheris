@@ -27,7 +27,6 @@ public abstract class WebhookOutboxContract : GovernanceContractBase
         string subscriptionId = "sub-1",
         string? eventId = null,
         WebhookSubscriptionSource source = WebhookSubscriptionSource.Configured,
-        string? ownerTenant = "default",
         DateTimeOffset? nextAttempt = null,
         int maxAttempts = 5)
     {
@@ -36,7 +35,6 @@ public abstract class WebhookOutboxContract : GovernanceContractBase
             Id: Guid.NewGuid().ToString("N"),
             Source: source,
             SubscriptionId: subscriptionId,
-            OwnerTenantId: owner,
             EventTenantId: owner,
             EventId: eventId ?? Guid.NewGuid().ToString("N"),
             EventType: "autheris.test.event",
@@ -219,7 +217,7 @@ public abstract class WebhookOutboxContract : GovernanceContractBase
         var purged = await Outbox.PurgeAsync(Now.AddHours(-24), Now.AddDays(-14));
 
         purged.ShouldBe(2);
-        (await Outbox.ListDeadLettersAsync(new WebhookOwnerScope(Store.TenantA.Value, false), 10)).ShouldBeEmpty();
+        (await Outbox.ListDeadLettersAsync(new WebhookOwnerScope(false), 10)).ShouldBeEmpty();
         (await Outbox.CountPendingAsync()).ShouldBe(1);
         (await Outbox.EnqueueAsync(Msg("s", "delivered-old"))).ShouldBeTrue();
         (await Outbox.EnqueueAsync(Msg("s", "delivered-new"))).ShouldBeFalse();
@@ -242,17 +240,17 @@ public abstract class WebhookOutboxContract : GovernanceContractBase
     public override async Task Reads_never_return_other_tenant_rows()
     {
         if (!Store.IsAvailable) return;
-        await Outbox.EnqueueAsync(Msg("sa", "ea", ownerTenant: Store.TenantA.Value));
-        await Outbox.EnqueueAsync(Msg("sb", "eb", ownerTenant: Store.TenantB.Value));
-        await Outbox.EnqueueAsync(Msg("sc", "ec", ownerTenant: null));
+        await Outbox.EnqueueAsync(Msg("sa", "ea"));
+        await Outbox.EnqueueAsync(Msg("sb", "eb"));
+        await Outbox.EnqueueAsync(Msg("sc", "ec"));
         foreach (var m in await Outbox.ClaimBatchAsync(10, Now, Lease, "w1"))
         {
             await Outbox.DeadLetterAsync(m.Id, "w1", 404, "http_status", Now);
         }
 
-        var a = await Outbox.ListDeadLettersAsync(new WebhookOwnerScope(Store.TenantA.Value, false), 10);
-        var b = await Outbox.ListDeadLettersAsync(new WebhookOwnerScope(Store.TenantB.Value, false), 10);
-        var cluster = await Outbox.ListDeadLettersAsync(new WebhookOwnerScope(null, true), 10);
+        var a = await Outbox.ListDeadLettersAsync(new WebhookOwnerScope(false), 10);
+        var b = await Outbox.ListDeadLettersAsync(new WebhookOwnerScope(false), 10);
+        var cluster = await Outbox.ListDeadLettersAsync(new WebhookOwnerScope(true), 10);
 
         a.ShouldHaveSingleItem().EventId.ShouldBe("ea");
         a[0].LastErrorCode.ShouldBe("http_status");
@@ -287,8 +285,8 @@ public abstract class WebhookOutboxContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
 
-        await Should.ThrowAsync<ArgumentException>(() => Outbox.ListDeadLettersAsync(new WebhookOwnerScope(null, false), 10));
-        await Should.ThrowAsync<ArgumentException>(() => Outbox.ListDeadLettersAsync(new WebhookOwnerScope("  ", false), 10));
+        await Should.ThrowAsync<ArgumentException>(() => Outbox.ListDeadLettersAsync(new WebhookOwnerScope(false), 10));
+        await Should.ThrowAsync<ArgumentException>(() => Outbox.ListDeadLettersAsync(new WebhookOwnerScope(false), 10));
         await Should.ThrowAsync<ArgumentException>(() => Outbox.ClaimBatchAsync(1, Now, Lease, " "));
         await Should.ThrowAsync<ArgumentException>(() => Outbox.DeferSubscriptionAsync(WebhookSubscriptionSource.Configured, " ", Now));
     }
@@ -351,7 +349,7 @@ public abstract class WebhookOutboxContract : GovernanceContractBase
             await Outbox.DeadLetterAsync(m.Id, "w3", 500, "http_status", Now);
         }
 
-        var scope = new WebhookOwnerScope(Store.TenantA.Value, false);
+        var scope = new WebhookOwnerScope(false);
         (await Outbox.ListDeadLettersAsync(scope, -5)).Count.ShouldBe(1);
         (await Outbox.ListDeadLettersAsync(scope, int.MaxValue)).Count.ShouldBe(3);
     }
@@ -370,10 +368,10 @@ public abstract class WebhookOutboxContract : GovernanceContractBase
         // Delivered and dead rows are never claimable or pending again; once purged they are not listed either.
         (await Outbox.CountPendingAsync()).ShouldBe(0);
         (await Outbox.ClaimBatchAsync(10, Now + TimeSpan.FromDays(1), Lease, "w2")).ShouldBeEmpty();
-        (await Outbox.ListDeadLettersAsync(new WebhookOwnerScope(Store.TenantA.Value, false), 10)).ShouldHaveSingleItem().EventId.ShouldBe("dead");
+        (await Outbox.ListDeadLettersAsync(new WebhookOwnerScope(false), 10)).ShouldHaveSingleItem().EventId.ShouldBe("dead");
 
         (await Outbox.PurgeAsync(Now.AddMinutes(1), Now.AddMinutes(1))).ShouldBe(2);
-        (await Outbox.ListDeadLettersAsync(new WebhookOwnerScope(Store.TenantA.Value, false), 10)).ShouldBeEmpty();
+        (await Outbox.ListDeadLettersAsync(new WebhookOwnerScope(false), 10)).ShouldBeEmpty();
     }
 }
 

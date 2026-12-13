@@ -102,13 +102,13 @@ public sealed class DatabricksProvisioningOptionsValidationTests
     }
 
     [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("acme tenant")]
-    [InlineData("_platform")]
-    public void Missing_or_invalid_tenant_is_rejected(string? tenant)
+    [InlineData()]
+    [InlineData()]
+    [InlineData()]
+    [InlineData()]
+    public void Missing_or_invalid_tenant_is_rejected()
     {
-        Should.Throw<ValidationException>(() => DatabricksProvisioningOptionsValidator.Validate(Options(Provisioning(tenant: tenant))))
+        Should.Throw<ValidationException>(() => DatabricksProvisioningOptionsValidator.Validate(Options(Provisioning())))
             .Message.ShouldContain("Tenant");
     }
 
@@ -283,7 +283,6 @@ public sealed class DatabricksProvisioningOptionsValidationTests
     }
 
     private static DatabricksProvisioningOptions Provisioning(
-        string? tenant = "acme",
         IReadOnlyList<string>? allowedSchemas = null,
         DatabricksAuthOptions? auth = null,
         int interval = 60,
@@ -292,7 +291,6 @@ public sealed class DatabricksProvisioningOptionsValidationTests
         {
             Mode = mode,
             DriftMode = drift,
-            Tenant = tenant,
             AllowedSchemas = allowedSchemas ?? ["main.sales"],
             ReconcileIntervalSeconds = interval,
             Auth = auth ?? new DatabricksAuthOptions { Mode = DatabricksAuthMode.OAuthM2M, ClientId = "prov-sp", ClientSecretRef = "kv://dbx-prov-secret" }

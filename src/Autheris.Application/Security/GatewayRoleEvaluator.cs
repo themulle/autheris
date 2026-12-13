@@ -15,14 +15,14 @@ using Autheris.Domain.Security;
 public sealed class GatewayRoleEvaluator(IIdentityRealmRegistry? realmRegistry = null) : IGatewayRoleEvaluator
 {
     private readonly IIdentityRealmRegistry? _realmRegistry = realmRegistry;
-    public bool HasRole(ClaimsPrincipal? principal, GatewayRole role, string? tenantId = null)
+    public bool HasRole(ClaimsPrincipal? principal, GatewayRole role)
     {
         if (principal?.Identity?.IsAuthenticated != true)
         {
             return false;
         }
 
-        var effectiveRoles = GetEffectiveRoles(principal, tenantId);
+        var effectiveRoles = GetEffectiveRoles(principal);
         foreach (var effective in effectiveRoles)
         {
             if (effective.Implies(role))
@@ -34,7 +34,7 @@ public sealed class GatewayRoleEvaluator(IIdentityRealmRegistry? realmRegistry =
         return false;
     }
 
-    public bool HasRole(ClaimsPrincipal? principal, string roleName, string? tenantId = null)
+    public bool HasRole(ClaimsPrincipal? principal, string roleName)
     {
         if (string.IsNullOrWhiteSpace(roleName) || principal?.Identity?.IsAuthenticated != true)
         {
@@ -43,13 +43,13 @@ public sealed class GatewayRoleEvaluator(IIdentityRealmRegistry? realmRegistry =
 
         if (GatewayRoleExtensions.TryParseGlobalRole(roleName, out var parsedRole))
         {
-            return HasRole(principal, parsedRole, tenantId);
+            return HasRole(principal, parsedRole);
         }
 
-        return HasExactRole(principal, roleName, tenantId);
+        return HasExactRole(principal, roleName);
     }
 
-    public bool HasAnyRole(ClaimsPrincipal? principal, IEnumerable<GatewayRole> roles, string? tenantId = null)
+    public bool HasAnyRole(ClaimsPrincipal? principal, IEnumerable<GatewayRole> roles)
     {
         ArgumentNullException.ThrowIfNull(roles);
 
@@ -58,7 +58,7 @@ public sealed class GatewayRoleEvaluator(IIdentityRealmRegistry? realmRegistry =
             return false;
         }
 
-        var effectiveRoles = GetEffectiveRoles(principal, tenantId);
+        var effectiveRoles = GetEffectiveRoles(principal);
         foreach (var required in roles)
         {
             foreach (var effective in effectiveRoles)
@@ -73,7 +73,7 @@ public sealed class GatewayRoleEvaluator(IIdentityRealmRegistry? realmRegistry =
         return false;
     }
 
-    public bool HasAnyRole(ClaimsPrincipal? principal, IEnumerable<string> roleNames, string? tenantId = null)
+    public bool HasAnyRole(ClaimsPrincipal? principal, IEnumerable<string> roleNames)
     {
         ArgumentNullException.ThrowIfNull(roleNames);
 
@@ -84,7 +84,7 @@ public sealed class GatewayRoleEvaluator(IIdentityRealmRegistry? realmRegistry =
 
         foreach (var name in roleNames)
         {
-            if (HasRole(principal, name, tenantId))
+            if (HasRole(principal, name))
             {
                 return true;
             }
@@ -93,14 +93,14 @@ public sealed class GatewayRoleEvaluator(IIdentityRealmRegistry? realmRegistry =
         return false;
     }
 
-    public bool HasExactRole(ClaimsPrincipal? principal, string roleName, string? tenantId = null)
+    public bool HasExactRole(ClaimsPrincipal? principal, string roleName)
     {
         if (string.IsNullOrWhiteSpace(roleName) || principal?.Identity?.IsAuthenticated != true)
         {
             return false;
         }
 
-        if (!TryValidateTenantScope(principal, tenantId, out var isCanonicalClusterAdmin, out var trimmedTenantId, out var hasCrossTenantMismatch))
+        if (!TryValidateTenantScope(principal, out var isCanonicalClusterAdmin, out var trimmedTenantId, out var hasCrossTenantMismatch))
         {
             return false;
         }
@@ -108,7 +108,7 @@ public sealed class GatewayRoleEvaluator(IIdentityRealmRegistry? realmRegistry =
         bool isForwardAuth = IsForwardAuthPrincipal(principal);
         bool hasAllowed = TryGetAllowedGatewayRoles(principal, _realmRegistry, out var allowedRoles);
 
-        if (GatewayRoleExtensions.TryParseGatewayRoleValue(roleName, out _, out var targetRole))
+        if (GatewayRoleExtensions.TryParseGatewayRoleValue(roleName, out var targetRole))
         {
             if (isForwardAuth && targetRole == GatewayRole.ClusterAdmin)
             {
@@ -147,7 +147,7 @@ public sealed class GatewayRoleEvaluator(IIdentityRealmRegistry? realmRegistry =
             }
 
             if (hasAllowed &&
-                GatewayRoleExtensions.TryParseGatewayRoleValue(raw, out _, out var rawGatewayRole) &&
+                GatewayRoleExtensions.TryParseGatewayRoleValue(raw, out var rawGatewayRole) &&
                 !allowedRoles.Contains(rawGatewayRole))
             {
                 continue;
@@ -161,8 +161,6 @@ public sealed class GatewayRoleEvaluator(IIdentityRealmRegistry? realmRegistry =
                 {
                     continue;
                 }
-
-                var roleTenant = raw[..firstColon].Trim();
                 var name = raw[(firstColon + 1)..].Trim();
                 if (roleTenant.Length == 0 || name.Length == 0 || roleTenant == "*")
                 {
@@ -200,7 +198,7 @@ public sealed class GatewayRoleEvaluator(IIdentityRealmRegistry? realmRegistry =
             && principal.IsInRole(roleName);
     }
 
-    public bool HasAnyExactRole(ClaimsPrincipal? principal, IEnumerable<string> roleNames, string? tenantId = null)
+    public bool HasAnyExactRole(ClaimsPrincipal? principal, IEnumerable<string> roleNames)
     {
         ArgumentNullException.ThrowIfNull(roleNames);
 
@@ -211,7 +209,7 @@ public sealed class GatewayRoleEvaluator(IIdentityRealmRegistry? realmRegistry =
 
         foreach (var name in roleNames)
         {
-            if (HasExactRole(principal, name, tenantId))
+            if (HasExactRole(principal, name))
             {
                 return true;
             }
@@ -220,14 +218,14 @@ public sealed class GatewayRoleEvaluator(IIdentityRealmRegistry? realmRegistry =
         return false;
     }
 
-    public IReadOnlySet<GatewayRole> GetEffectiveRoles(ClaimsPrincipal? principal, string? tenantId = null)
+    public IReadOnlySet<GatewayRole> GetEffectiveRoles(ClaimsPrincipal? principal)
     {
         if (principal?.Identity?.IsAuthenticated != true)
         {
             return new HashSet<GatewayRole>();
         }
 
-        if (!TryValidateTenantScope(principal, tenantId, out var isCanonicalClusterAdmin, out var trimmedTenantId, out var hasCrossTenantMismatch))
+        if (!TryValidateTenantScope(principal, out var isCanonicalClusterAdmin, out var trimmedTenantId, out var hasCrossTenantMismatch))
         {
             return new HashSet<GatewayRole>();
         }
@@ -248,7 +246,7 @@ public sealed class GatewayRoleEvaluator(IIdentityRealmRegistry? realmRegistry =
             {
                 // Strict tenant-scoped form "tenant1:Consumer": exactly one colon, non-empty parts, exact role name.
                 // Anything else containing ':' (":ClusterAdmin", "a:b:Consumer", "tenant:", "*:Consumer") grants nothing.
-                if (!GatewayRoleExtensions.TryParseTenantScopedRole(raw, out var roleTenant, out var parsedRole))
+                if (!GatewayRoleExtensions.TryParseTenantScopedRole(raw, out var parsedRole))
                 {
                     continue;
                 }
@@ -301,12 +299,11 @@ public sealed class GatewayRoleEvaluator(IIdentityRealmRegistry? realmRegistry =
         return result;
     }
 
-    public bool HasGovernanceAdminRole(ClaimsPrincipal? principal, string? tenantId = null) =>
-        HasTenantBoundRole(principal, nameof(GatewayRole.GovernanceAdmin), tenantId, _realmRegistry);
+    public bool HasGovernanceAdminRole(ClaimsPrincipal? principal) =>
+        HasTenantBoundRole(principal, nameof(GatewayRole.GovernanceAdmin), _realmRegistry);
 
     private static bool TryValidateTenantScope(
         ClaimsPrincipal principal,
-        string? tenantId,
         out bool isCanonicalClusterAdmin,
         out string? trimmedTenantId,
         out bool hasCrossTenantMismatch)
@@ -336,13 +333,12 @@ public sealed class GatewayRoleEvaluator(IIdentityRealmRegistry? realmRegistry =
     /// Evaluates whether the principal holds <paramref name="roleName"/> unprefixed or scoped to the
     /// effective tenant (never matching wildcard prefixes, and failing closed on invalid or mismatched tenant claims).
     /// </summary>
-    public static bool HasTenantBoundRole(ClaimsPrincipal? principal, string roleName, string? tenantId = null) =>
-        HasTenantBoundRole(principal, roleName, tenantId, null);
+    public static bool HasTenantBoundRole(ClaimsPrincipal? principal, string roleName) =>
+        HasTenantBoundRole(principal, roleName, null);
 
     public static bool HasTenantBoundRole(
         ClaimsPrincipal? principal,
         string roleName,
-        string? tenantId,
         IIdentityRealmRegistry? realmRegistry)
     {
         if (principal?.Identity?.IsAuthenticated != true || string.IsNullOrWhiteSpace(roleName))
@@ -352,7 +348,7 @@ public sealed class GatewayRoleEvaluator(IIdentityRealmRegistry? realmRegistry =
 
         bool isForwardAuth = IsForwardAuthPrincipal(principal);
         bool hasAllowed = TryGetAllowedGatewayRoles(principal, realmRegistry, out var allowedRoles);
-        if (GatewayRoleExtensions.TryParseGatewayRoleValue(roleName, out _, out var targetRole))
+        if (GatewayRoleExtensions.TryParseGatewayRoleValue(roleName, out var targetRole))
         {
             if (isForwardAuth && targetRole == GatewayRole.ClusterAdmin)
             {
@@ -374,8 +370,6 @@ public sealed class GatewayRoleEvaluator(IIdentityRealmRegistry? realmRegistry =
         {
             return false;
         }
-
-        string? effectiveTenant;
         if (claim.Kind == Autheris.Domain.Tenancy.ClaimTenantKind.Valid)
         {
             if (!string.IsNullOrWhiteSpace(tenantId) &&
@@ -383,12 +377,9 @@ public sealed class GatewayRoleEvaluator(IIdentityRealmRegistry? realmRegistry =
             {
                 return false;
             }
-
-            effectiveTenant = string.IsNullOrWhiteSpace(tenantId) ? claim.Tenant.Value : tenantId.Trim();
         }
         else
         {
-            effectiveTenant = string.IsNullOrWhiteSpace(tenantId) ? null : tenantId.Trim();
         }
 
         foreach (var raw in principal.GetUserRoles())
@@ -425,8 +416,6 @@ public sealed class GatewayRoleEvaluator(IIdentityRealmRegistry? realmRegistry =
             {
                 continue;
             }
-
-            var roleTenant = trimmed[..firstColon];
             var parsedRoleName = trimmed[(firstColon + 1)..];
             if (roleTenant != "*" &&
                 string.Equals(roleTenant, effectiveTenant, StringComparison.OrdinalIgnoreCase) &&

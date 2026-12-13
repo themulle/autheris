@@ -29,7 +29,6 @@ public sealed partial class HttpApiSyncTests
 {
     private const string ValidCommit = "0123456789abcdef";
     private const string NextCommit = "fedcba9876543210";
-    private static readonly TenantId TenantA = new("acme");
     private static readonly Sid SyncSid = new("S-1-5-21-1000-SYNC");
 
     private static readonly string SampleOpenApiJson = """
@@ -107,7 +106,7 @@ public sealed partial class HttpApiSyncTests
         """;
 
     private static HttpApiSyncCaller DefaultCaller(bool isClusterAdmin = false) =>
-        new(SyncSid, TenantA, isClusterAdmin, ViaSyncPath: true);
+        new(SyncSid, ViaSyncPath: true);
 
     private static (HttpApiSyncService Service, FakeTableMetadataRepository Repo, FakeAuditWriter Audit) CreateHarness(
         OutboundEgressOptions? egressOptions = null)
@@ -660,10 +659,8 @@ public sealed partial class HttpApiSyncTests
         context.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext
         {
             UserSid = SyncSid,
-            TenantId = TenantA,
             GroupSids = new HashSet<Sid>(),
             TenantRoles = hasSyncRole ? new HashSet<string>(["DataProductSync"]) : new HashSet<string>(),
-            ClusterRoles = new HashSet<string>(),
             AuthenticationScheme = "Test"
         };
         if (dryRun)

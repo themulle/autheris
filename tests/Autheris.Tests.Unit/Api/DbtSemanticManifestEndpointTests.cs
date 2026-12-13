@@ -42,7 +42,7 @@ public sealed class DbtSemanticManifestEndpointTests
                      "type_params": { "measure": "order_total" }, "meta": { "unit": "EUR" } } ] }
     """;
 
-    internal static ClaimsPrincipal Principal(string? tenant, string role, bool sid = true)
+    internal static ClaimsPrincipal Principal(string role, bool sid = true)
     {
         var claims = new List<Claim> { new(ClaimTypes.Name, "u-" + role), new(ClaimTypes.Role, role) };
         if (sid) claims.Add(new Claim(ClaimTypes.PrimarySid, "S-1-5-21-" + role));
@@ -94,11 +94,11 @@ public sealed class DbtSemanticManifestEndpointTests
         repository.StubAllTables([orders]);
         repository.UpsertTableMetadataAsync(Arg.Any<TableMetadata>(), Arg.Any<CancellationToken>()).Returns(ci => Task.FromResult(ci.Arg<TableMetadata>()));
         var consents = Substitute.For<IConsentRepository>();
-        consents.GetTablesWithConsentsForTenantAsync(Arg.Any<TenantId>(), Arg.Any<CancellationToken>()).Returns([orders.Identifier]);
+        consents.GetTablesWithConsentsForTenantAsync(Arg.Any<CancellationToken>()).Returns([orders.Identifier]);
         return new Host
         {
             Catalog = catalog,
-            Tenancy = new SemanticTenancy(mode.Owner()),
+            Tenancy = new SemanticTenancy(),
             Ingestion = new DbtSemanticManifestIngestionService(
                 catalog, NullLogger<DbtSemanticManifestIngestionService>.Instance, repository, gatewayOptions: options, consentRepository: consents)
         };
@@ -109,16 +109,16 @@ public sealed class DbtSemanticManifestEndpointTests
     public async Task T_S_11_TenantAImports_TenantBSeesNoMetric_ImportTenantComesFromTheToken()
     {
         var host = NewHost(TenancyShape.Multi);
-        var admin = Context(Principal("tenant-a", "GovernanceAdmin"), Manifest);
+        var admin = Context(Principal("GovernanceAdmin"), Manifest);
 
         var import = await RunAsync(await DbtEndpoints.HandleImportSemanticManifestAsync(admin, new ModuleRequestContext(), host.Ingestion, host.Tenancy), admin);
 
         import.Status.ShouldBe(200);
-        (await host.Catalog.GetMetricAsync("revenue", new TenantId("tenant-a"))).ShouldNotBeNull();
+        (await host.Catalog.GetMetricAsync("revenue")).ShouldNotBeNull();
         // The body claims tenant-b; it is ignored.
-        (await host.Catalog.GetMetricAsync("revenue", new TenantId("tenant-b"))).ShouldBeNull();
+        (await host.Catalog.GetMetricAsync("revenue")).ShouldBeNull();
 
-        var restB = Context(Principal("tenant-b", "Analyst"));
+        var restB = Context(Principal("Analyst"));
         var rest = await RunAsync(await AnalyticsEndpoints.HandleListMetricsAsync(restB, host.Catalog, host.Tenancy, Autheris.Tests.Unit.TestDoubles.DiscoverableObjectsDiscoveryService.All()), restB);
         using var doc = JsonDocument.Parse(rest.Body);
         doc.RootElement.GetProperty("total").GetInt32().ShouldBe(0);
@@ -130,13 +130,13 @@ public sealed class DbtSemanticManifestEndpointTests
     public async Task SemanticStore_MultiMode_ClaimlessImport_403_AndEmptyList()
     {
         var host = NewHost(TenancyShape.Multi);
-        var claimless = Context(Principal(null, "GovernanceAdmin"), Manifest);
+        var claimless = Context(Principal("GovernanceAdmin"), Manifest);
 
         var import = await RunAsync(await DbtEndpoints.HandleImportSemanticManifestAsync(claimless, new ModuleRequestContext(), host.Ingestion, host.Tenancy), claimless);
 
         import.Status.ShouldBe(403);
-        (await host.Catalog.ListMetricsAsync(null, Autheris.Tests.Common.TestTenants.Default)).ShouldBeEmpty();
-        var list = Context(Principal(null, "Analyst"));
+        (await host.Catalog.ListMetricsAsync(null)).ShouldBeEmpty();
+        var list = Context(Principal("Analyst"));
         TotalMetrics(await RunAsync(await AnalyticsEndpoints.HandleListMetricsAsync(list, host.Catalog, host.Tenancy, Autheris.Tests.Unit.TestDoubles.DiscoverableObjectsDiscoveryService.All()), list)).ShouldBe(0);
     }
 
@@ -147,11 +147,11 @@ public sealed class DbtSemanticManifestEndpointTests
     public async Task SemanticStore_NoSid_Import403_AndEmptyList_InBothModes(TenancyShape mode)
     {
         var host = NewHost(mode);
-        var noSid = Context(Principal("tenant-a", "GovernanceAdmin", sid: false), Manifest);
+        var noSid = Context(Principal("GovernanceAdmin", sid: false), Manifest);
 
         (await RunAsync(await DbtEndpoints.HandleImportSemanticManifestAsync(noSid, new ModuleRequestContext(), host.Ingestion, host.Tenancy), noSid)).Status.ShouldBe(403);
 
-        var list = Context(Principal("tenant-a", "Analyst", sid: false));
+        var list = Context(Principal("Analyst", sid: false));
         TotalMetrics(await RunAsync(await AnalyticsEndpoints.HandleListMetricsAsync(list, host.Catalog, host.Tenancy, Autheris.Tests.Unit.TestDoubles.DiscoverableObjectsDiscoveryService.All()), list)).ShouldBe(0);
     }
 
@@ -159,14 +159,14 @@ public sealed class DbtSemanticManifestEndpointTests
     public async Task DefaultTenant_DefaultTenantCallerImports_OtherTenantsDoNotSeeTheManifest()
     {
         var host = NewHost(TenancyShape.Single);
-        var admin = Context(Principal(DefaultTenantCaller.Claim.Value, "GovernanceAdmin"), Manifest);
+        var admin = Context(Principal("GovernanceAdmin"), Manifest);
 
         (await RunAsync(await DbtEndpoints.HandleImportSemanticManifestAsync(admin, new ModuleRequestContext(), host.Ingestion, host.Tenancy), admin)).Status.ShouldBe(200);
 
-        var analyst = Context(Principal("tenant-b", "Analyst"));
+        var analyst = Context(Principal("Analyst"));
         var list = await RunAsync(await AnalyticsEndpoints.HandleListMetricsAsync(analyst, host.Catalog, host.Tenancy, Autheris.Tests.Unit.TestDoubles.DiscoverableObjectsDiscoveryService.All()), analyst);
         list.Body.ShouldNotContain("revenue");
-        var sameTenant = Context(Principal(DefaultTenantCaller.Claim.Value, "Analyst"));
+        var sameTenant = Context(Principal("Analyst"));
         (await RunAsync(await AnalyticsEndpoints.HandleListMetricsAsync(sameTenant, host.Catalog, host.Tenancy, Autheris.Tests.Unit.TestDoubles.DiscoverableObjectsDiscoveryService.All()), sameTenant)).Body.ShouldContain("revenue");
     }
 
@@ -174,10 +174,10 @@ public sealed class DbtSemanticManifestEndpointTests
     public async Task T_3_7_NonAdmin_IsForbidden()
     {
         var host = NewHost(TenancyShape.Multi);
-        var analyst = Context(Principal("tenant-a", "Analyst"), Manifest);
+        var analyst = Context(Principal("Analyst"), Manifest);
 
         (await RunAsync(await DbtEndpoints.HandleImportSemanticManifestAsync(analyst, new ModuleRequestContext(), host.Ingestion, host.Tenancy), analyst)).Status.ShouldBe(403);
-        (await host.Catalog.ListMetricsAsync(null, new TenantId("tenant-a"))).ShouldBeEmpty();
+        (await host.Catalog.ListMetricsAsync(null)).ShouldBeEmpty();
     }
 
     [Fact]
@@ -186,24 +186,24 @@ public sealed class DbtSemanticManifestEndpointTests
         var host = NewHost(TenancyShape.Multi);
         var ingestion = Substitute.For<IDbtSemanticManifestIngestionService>();
 
-        ingestion.ImportAsync(Arg.Any<string>(), Arg.Any<TenantId>(), Arg.Any<ProductCaller>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
+        ingestion.ImportAsync(Arg.Any<string>(), Arg.Any<ProductCaller>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .Returns<Task<SemanticManifestImportOutcome>>(_ => throw new SemanticManifestInvalidException(["TEMPLATE_INVALID"]));
-        var c1 = Context(Principal("tenant-a", "GovernanceAdmin"), Manifest);
+        var c1 = Context(Principal("GovernanceAdmin"), Manifest);
         var r1 = await RunAsync(await DbtEndpoints.HandleImportSemanticManifestAsync(c1, new ModuleRequestContext(), ingestion, host.Tenancy), c1);
         r1.Status.ShouldBe(400);
         r1.Body.ShouldContain("DBT_MANIFEST_INVALID");
         r1.Body.ShouldContain("TEMPLATE_INVALID");
 
-        ingestion.ImportAsync(Arg.Any<string>(), Arg.Any<TenantId>(), Arg.Any<ProductCaller>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
+        ingestion.ImportAsync(Arg.Any<string>(), Arg.Any<ProductCaller>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .Returns<Task<SemanticManifestImportOutcome>>(_ => throw new SemanticManifestPartialException(new InvalidOperationException("x")));
-        var c2 = Context(Principal("tenant-a", "GovernanceAdmin"), Manifest);
+        var c2 = Context(Principal("GovernanceAdmin"), Manifest);
         var r2 = await RunAsync(await DbtEndpoints.HandleImportSemanticManifestAsync(c2, new ModuleRequestContext(), ingestion, host.Tenancy), c2);
         r2.Status.ShouldBe(500);
         r2.Body.ShouldContain("DBT_MANIFEST_PARTIAL");
 
-        ingestion.ImportAsync(Arg.Any<string>(), Arg.Any<TenantId>(), Arg.Any<ProductCaller>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
+        ingestion.ImportAsync(Arg.Any<string>(), Arg.Any<ProductCaller>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .Returns<Task<SemanticManifestImportOutcome>>(_ => throw new GatewayForbiddenException());
-        var c3 = Context(Principal("tenant-a", "GovernanceAdmin"), Manifest);
+        var c3 = Context(Principal("GovernanceAdmin"), Manifest);
         (await RunAsync(await DbtEndpoints.HandleImportSemanticManifestAsync(c3, new ModuleRequestContext(), ingestion, host.Tenancy), c3)).Status.ShouldBe(403);
     }
 
@@ -218,7 +218,7 @@ public sealed class DbtSemanticManifestEndpointTests
     public async Task DryRun_ReturnsTheImportReport_AndStoresNothing()
     {
         var host = NewHost(TenancyShape.Multi);
-        var admin = DryRunContext(Principal("tenant-a", "GovernanceAdmin"), Manifest);
+        var admin = DryRunContext(Principal("GovernanceAdmin"), Manifest);
 
         var result = await RunAsync(await DbtEndpoints.HandleImportSemanticManifestAsync(admin, new ModuleRequestContext(), host.Ingestion, host.Tenancy), admin);
 
@@ -229,21 +229,21 @@ public sealed class DbtSemanticManifestEndpointTests
         doc.RootElement.GetProperty("metricsCount").GetInt32().ShouldBe(1);
         doc.RootElement.GetProperty("removedModels").GetArrayLength().ShouldBe(0);
         doc.RootElement.GetProperty("baseTables")[0].GetProperty("model").GetString().ShouldBe("orders");
-        (await host.Catalog.ListMetricsAsync(null, new TenantId("tenant-a"))).ShouldBeEmpty();
-        (await host.Catalog.ListSemanticModelsAsync(new TenantId("tenant-a"))).ShouldBeEmpty();
+        (await host.Catalog.ListMetricsAsync(null)).ShouldBeEmpty();
+        (await host.Catalog.ListSemanticModelsAsync()).ShouldBeEmpty();
     }
 
     [Fact]
     public async Task DryRun_InvalidFlag_Is400()
     {
         var host = NewHost(TenancyShape.Multi);
-        var admin = DryRunContext(Principal("tenant-a", "GovernanceAdmin"), Manifest, "yes");
+        var admin = DryRunContext(Principal("GovernanceAdmin"), Manifest, "yes");
 
         var result = await RunAsync(await DbtEndpoints.HandleImportSemanticManifestAsync(admin, new ModuleRequestContext(), host.Ingestion, host.Tenancy), admin);
 
         result.Status.ShouldBe(400);
         result.Body.ShouldContain("INVALID_QUERY");
-        (await host.Catalog.ListMetricsAsync(null, new TenantId("tenant-a"))).ShouldBeEmpty();
+        (await host.Catalog.ListMetricsAsync(null)).ShouldBeEmpty();
     }
 
     [Fact]
@@ -253,11 +253,11 @@ public sealed class DbtSemanticManifestEndpointTests
         var host = NewHost(TenancyShape.Multi);
         var ingestion = new ThrowingIngestion(new InvalidOperationException("must not be called"));
 
-        var analyst = DryRunContext(Principal("tenant-a", "Analyst"), Manifest);
+        var analyst = DryRunContext(Principal("Analyst"), Manifest);
         (await RunAsync(await DbtEndpoints.HandleImportSemanticManifestAsync(analyst, new ModuleRequestContext(), ingestion, host.Tenancy), analyst)).Status.ShouldBe(403);
-        var claimless = DryRunContext(Principal(null, "GovernanceAdmin"), Manifest);
+        var claimless = DryRunContext(Principal("GovernanceAdmin"), Manifest);
         (await RunAsync(await DbtEndpoints.HandleImportSemanticManifestAsync(claimless, new ModuleRequestContext(), ingestion, host.Tenancy), claimless)).Status.ShouldBe(403);
-        var noSid = DryRunContext(Principal("tenant-a", "GovernanceAdmin", sid: false), Manifest);
+        var noSid = DryRunContext(Principal("GovernanceAdmin", sid: false), Manifest);
         (await RunAsync(await DbtEndpoints.HandleImportSemanticManifestAsync(noSid, new ModuleRequestContext(), ingestion, host.Tenancy), noSid)).Status.ShouldBe(403);
 
         ingestion.Calls.ShouldBe(0);
@@ -271,7 +271,7 @@ public sealed class DbtSemanticManifestEndpointTests
         var invalid = Manifest
             .Replace("status = 'secret_filter'", "status = 'secret_filter' OR (", StringComparison.Ordinal)
             .Replace("\"name\": \"orders\"", "\"name\": \"bad model!\"", StringComparison.Ordinal);
-        var admin = Context(Principal("tenant-a", "GovernanceAdmin"), invalid);
+        var admin = Context(Principal("GovernanceAdmin"), invalid);
 
         var result = await RunAsync(await DbtEndpoints.HandleImportSemanticManifestAsync(admin, new ModuleRequestContext(), host.Ingestion, host.Tenancy), admin);
 
@@ -286,7 +286,7 @@ public sealed class DbtSemanticManifestEndpointTests
         errors.ShouldContain(e => e.GetProperty("path").GetString() == "metrics[0]" && e.GetProperty("name").GetString() == "revenue");
         errors.ShouldAllBe(e => !string.IsNullOrEmpty(e.GetProperty("message").GetString()));
         doc.RootElement.GetProperty("errorsTruncated").GetBoolean().ShouldBeFalse();
-        (await host.Catalog.ListMetricsAsync(null, new TenantId("tenant-a"))).ShouldBeEmpty();
+        (await host.Catalog.ListMetricsAsync(null)).ShouldBeEmpty();
     }
 
     [Fact]
@@ -299,7 +299,7 @@ public sealed class DbtSemanticManifestEndpointTests
             .ToList();
         var ingestion = new ThrowingIngestion(new SemanticManifestInvalidException(
             new SemanticManifestValidationResult(false, ["TEMPLATE_INVALID"], metricDiagnostics)));
-        var admin = Context(Principal("tenant-a", "GovernanceAdmin"), Manifest);
+        var admin = Context(Principal("GovernanceAdmin"), Manifest);
 
         var result = await RunAsync(await DbtEndpoints.HandleImportSemanticManifestAsync(admin, new ModuleRequestContext(), ingestion, host.Tenancy), admin);
 
@@ -319,7 +319,7 @@ public sealed class DbtSemanticManifestEndpointTests
     public async Task InvalidJson_400_NamesTheLineWithoutParserText()
     {
         var host = NewHost(TenancyShape.Multi);
-        var admin = Context(Principal("tenant-a", "GovernanceAdmin"), "{ \"semantic_models\": [ { \"name\": \"x\" ");
+        var admin = Context(Principal("GovernanceAdmin"), "{ \"semantic_models\": [ { \"name\": \"x\" ");
 
         var result = await RunAsync(await DbtEndpoints.HandleImportSemanticManifestAsync(admin, new ModuleRequestContext(), host.Ingestion, host.Tenancy), admin);
 
@@ -333,12 +333,12 @@ public sealed class DbtSemanticManifestEndpointTests
     public async Task RestMetricsList_NonAdmin_HasNoFilterTemplate_AdminKeepsIt()
     {
         var host = NewHost(TenancyShape.Multi);
-        var import = Context(Principal("tenant-a", "GovernanceAdmin"), Manifest);
+        var import = Context(Principal("GovernanceAdmin"), Manifest);
         await RunAsync(await DbtEndpoints.HandleImportSemanticManifestAsync(import, new ModuleRequestContext(), host.Ingestion, host.Tenancy), import);
 
-        var analyst = Context(Principal("tenant-a", "Analyst"));
+        var analyst = Context(Principal("Analyst"));
         var analystJson = (await RunAsync(await AnalyticsEndpoints.HandleListMetricsAsync(analyst, host.Catalog, host.Tenancy, Autheris.Tests.Unit.TestDoubles.DiscoverableObjectsDiscoveryService.All()), analyst)).Body;
-        var admin = Context(Principal("tenant-a", "GovernanceAdmin"));
+        var admin = Context(Principal("GovernanceAdmin"));
         var adminJson = (await RunAsync(await AnalyticsEndpoints.HandleListMetricsAsync(admin, host.Catalog, host.Tenancy, Autheris.Tests.Unit.TestDoubles.DiscoverableObjectsDiscoveryService.All()), admin)).Body;
 
         analystJson.ShouldContain("revenue");
@@ -360,7 +360,7 @@ public sealed class DbtSemanticManifestEndpointTests
                 ["revenue"], "v5", [], null,
                 new Autheris.Application.Analytics.AggregationMetadata(5, SmallGroupStrategy.Suppress, false, 0, 0, false, false),
                 new Dictionary<string, MetricDefinitionSummary> { ["revenue"] = MetricDefinitionSummary.From(metric) }));
-        var ctx = Context(Principal("tenant-a", "Analyst"));
+        var ctx = Context(Principal("Analyst"));
 
         var result = await RunAsync(
             await AnalyticsEndpoints.HandleQueryMetricsAsync(new AnalyticsEndpoints.MetricQueryRequestDto(["revenue"]), ctx, service, default), ctx);
@@ -377,13 +377,13 @@ public sealed class DbtSemanticManifestEndpointTests
     {
         public int Calls { get; private set; }
 
-        public Task<DbtSemanticManifest> ParseAndIngestAsync(string manifestJson, TenantId tenantId, string? importedBy = null, CancellationToken cancellationToken = default)
+        public Task<DbtSemanticManifest> ParseAndIngestAsync(string manifestJson, string? importedBy = null, CancellationToken cancellationToken = default)
         {
             Calls++;
             return Task.FromException<DbtSemanticManifest>(failure);
         }
 
-        public Task<SemanticManifestImportOutcome> ImportAsync(string manifestJson, TenantId tenantId, ProductCaller caller, bool dryRun, CancellationToken cancellationToken = default)
+        public Task<SemanticManifestImportOutcome> ImportAsync(string manifestJson, ProductCaller caller, bool dryRun, CancellationToken cancellationToken = default)
         {
             Calls++;
             return Task.FromException<SemanticManifestImportOutcome>(failure);

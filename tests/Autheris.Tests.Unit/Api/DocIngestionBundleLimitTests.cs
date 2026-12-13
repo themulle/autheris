@@ -98,7 +98,7 @@ public sealed class DocIngestionBundleLimitTests
         var (status, body) = await InvokeBundleAsync(sp, routes, new MemoryStream(zipBytes), zipBytes.Length);
 
         status.ShouldBe(StatusCodes.Status200OK, $"Unexpected response: {body}");
-        (await store.ReadDocumentAsync(DocAccessScope.ForTenant("tenant-a"), "payments", DocCategory.Runbook, "large-guide")).ShouldNotBeNull();
+        (await store.ReadDocumentAsync(DocAccessScope.ForTenant(), "payments", DocCategory.Runbook, "large-guide")).ShouldNotBeNull();
     }
 
     [Theory]

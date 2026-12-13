@@ -28,7 +28,7 @@ public sealed class SubjectLifecycleEndpointsSecurityTests
         }
 
         var sp = new ServiceCollection().BuildServiceProvider();
-        var ctx = TenantOverrideTestSupport.Context(sp, "GovernanceAdmin", "tenant-a", header: "tenant-b");
+        var ctx = TenantOverrideTestSupport.Context(sp, "GovernanceAdmin", header: "tenant-b");
         Should.Throw<CrossTenantHeaderException>(() => SecurityContextFactory.CreateFromHttpContext(ctx));
     }
 
@@ -40,7 +40,7 @@ public sealed class SubjectLifecycleEndpointsSecurityTests
         var sp = new ServiceCollection().AddLogging().AddSingleton(store).BuildServiceProvider();
         var endpoint = TenantOverrideTestSupport.Find(
             TenantOverrideTestSupport.MapRoutes(app => app.MapSubjectLifecycleEndpoints(), sp), "GET", "/api/v1/lifecycle/locks/{realmId}/{userKey}");
-        var ctx = TenantOverrideTestSupport.Context(sp, "GovernanceAdmin", "tenant-a");
+        var ctx = TenantOverrideTestSupport.Context(sp, "GovernanceAdmin");
         TenantOverrideTestSupport.Resolve(ctx);
         ctx.Request.RouteValues["realmId"] = "tenant-evil";
         ctx.Request.RouteValues["userKey"] = "user-1";
@@ -61,7 +61,7 @@ public sealed class SubjectLifecycleEndpointsSecurityTests
     {
         var service = TenantOverrideTestSupport.RecordingProxy.Create<Autheris.Application.Identity.Services.IIdentityDeprovisioningService>(out var proxy);
         var sp = new ServiceCollection().AddLogging().BuildServiceProvider();
-        var ctx = TenantOverrideTestSupport.Context(sp, role, "tenant-a");
+        var ctx = TenantOverrideTestSupport.Context(sp, role);
         TenantOverrideTestSupport.Resolve(ctx);
 
         await SubjectLifecycleEndpoints.DeprovisionAsync(new SubjectLifecycleEndpoints.DeprovisionRequest("victim", "realm-x", "r"), ctx, service, CancellationToken.None);

@@ -5,7 +5,6 @@ namespace Autheris.Domain.Model;
 /// hash and the snapshot generation the pair was resolved from. Two pairs with the same identity enforce the same rule.
 /// </summary>
 public readonly record struct AppliedVirtualFilterBindingKey(
-    TenantId TenantId,
     Guid FilterId,
     string FilterDefinitionHash,
     string BindingHash,
@@ -25,7 +24,7 @@ public sealed record AppliedVirtualFilterBinding
         Filter = filter;
         Binding = binding;
         SnapshotGeneration = snapshotGeneration;
-        Key = new AppliedVirtualFilterBindingKey(filter.TenantId, filter.Id, filter.ComputeDefinitionHash(), binding.ComputeHash(), snapshotGeneration);
+        Key = new AppliedVirtualFilterBindingKey(filter.Id, filter.ComputeDefinitionHash(), binding.ComputeHash(), snapshotGeneration);
     }
 
     public VirtualFilter Filter { get; }

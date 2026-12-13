@@ -32,7 +32,6 @@ namespace Autheris.Tests.Unit.ConsentRequests;
 [Trait("Category", "Security")]
 public sealed class ExternalDecisionEngineTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly TableIdentifier OrdersTable = new("sales", "dbo", "orders");
     private static readonly Guid SystemId = Guid.Parse("11111111-2222-3333-4444-555555555555");
     private static readonly DateTimeOffset Now = DateTimeOffset.Parse("2026-11-22T12:00:00Z");
@@ -42,11 +41,9 @@ public sealed class ExternalDecisionEngineTests
     private static SecurityPrincipalContext Person(string sid, params string[] roles) => new()
     {
         UserSid = new Sid(sid),
-        TenantId = TenantA,
         GroupSids = new HashSet<Sid>(),
         GroupResolutionStatus = GroupResolutionStatus.Complete,
         TenantRoles = new HashSet<string>(roles, StringComparer.OrdinalIgnoreCase),
-        ClusterRoles = new HashSet<string>(),
         AuthenticationScheme = "ExternalWorkflow",
         Principal = new ClaimsPrincipal(new ClaimsIdentity(
             new[] { new Claim(ClaimTypes.PrimarySid, sid), new Claim("tenant_id", TenantA.Value) }
@@ -75,7 +72,6 @@ public sealed class ExternalDecisionEngineTests
             RequestedAt = Now.AddMinutes(-10),
             RequestedValidFrom = Now,
             RequestedValidTo = Now.AddDays(30),
-            TenantId = TenantA,
             Version = 1,
             RequestKind = ConsentRequestKind.Data,
             GrantKind = PermissionGrantKind.Data,
@@ -92,7 +88,7 @@ public sealed class ExternalDecisionEngineTests
             {
                 var c = (Consent)args![1]!;
                 consents.Add(c);
-                return Task.FromResult(new GrantRecord(c.TenantId.Value, consents.Count, Guid.NewGuid(), GrantRecordType.Issued, c.Id, c.ConsentRequestId,
+                return Task.FromResult(new GrantRecord(consents.Count, Guid.NewGuid(), GrantRecordType.Issued, c.Id, c.ConsentRequestId,
                     c.GrantSource, null, c.GranteeType.ToString(), c.GranteeSid!.Value.Value, OrdersTable.ToString(), "{}", c.ValidFrom, c.ValidTo, Requester, "{}", Now, Now, GrantRecordChain.GenesisHash));
             }
 
@@ -111,7 +107,7 @@ public sealed class ExternalDecisionEngineTests
             [new DataGrantApplier(grantWriter)],
             timeProvider: time);
 
-        var system = new ExternalWorkflowSystem(SystemId, TenantA.Value, "ServiceNow", "client-snow", "https://snow.local/cb", withSecret ? Secret : string.Empty, true, "admin", Now, null);
+        var system = new ExternalWorkflowSystem(SystemId, "ServiceNow", "client-snow", "https://snow.local/cb", withSecret ? Secret : string.Empty, true, "admin", Now, null);
         var config = NullFake.Create<IConsentWorkflowConfigRepository>((m, _) =>
             m.Name == nameof(IConsentWorkflowConfigRepository.GetExternalWorkflowSystemAsync)
                 ? Task.FromResult<ExternalWorkflowSystem?>(system)
@@ -129,7 +125,7 @@ public sealed class ExternalDecisionEngineTests
             new ClaimsPrincipal(new ClaimsIdentity([new Claim("azp", "client-snow")], "OAuth")));
 
     private static Task<PermissionDecisionResult> DecideAsync(Harness h, ExternalDecisionEnvelope e) =>
-        h.Service.DecideAsync(e, TenantA);
+        h.Service.DecideAsync(e);
 
     [Fact]
     public async Task Mapped_eligible_approver_decides_through_engine()
@@ -307,7 +303,7 @@ public sealed class ExternalDecisionEngineTests
 
         public Task<ConsentRequest> CreateConsentRequestAsync(ConsentRequest request, CancellationToken ct = default) => throw new NotImplementedException();
         public Task<ConsentRequest?> GetConsentRequestAsync(Guid requestId, CancellationToken ct = default) => Task.FromResult<ConsentRequest?>(Current);
-        public Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForApproverAsync(Sid approverSid, TenantId tenantId, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ConsentRequest>>([]);
+        public Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForApproverAsync(Sid approverSid, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ConsentRequest>>([]);
         public Task<ConsentRequest> RejectConsentRequestAsync(Guid requestId, Sid approverSid, string reason, CancellationToken ct = default) => throw new NotImplementedException();
         public Task ActivateConsentAsync(Guid requestId, CancellationToken ct = default) => Task.CompletedTask;
         public Task DeleteConsentRequestAsync(Guid requestId, CancellationToken ct = default) => Task.CompletedTask;
@@ -348,7 +344,6 @@ public sealed class ExternalDecisionEngineTests
                 RequestedValidFrom = Current.RequestedValidFrom,
                 RequestedValidTo = decision.ApprovedValidTo,
                 UpdatedAt = decision.DecidedAt,
-                TenantId = Current.TenantId,
                 Version = Current.Version + 1,
                 RequestKind = Current.RequestKind,
                 GrantKind = Current.GrantKind,
@@ -373,7 +368,7 @@ public sealed class ExternalDecisionEngineTests
 
     private sealed class MapResolver(Dictionary<string, SecurityPrincipalContext> map) : IExternalApproverResolver
     {
-        public Task<SecurityPrincipalContext?> ResolveAsync(TenantId tenant, AssertedApprover asserted, CancellationToken ct = default) =>
+        public Task<SecurityPrincipalContext?> ResolveAsync(AssertedApprover asserted, CancellationToken ct = default) =>
             Task.FromResult(map.GetValueOrDefault(asserted.Subject));
     }
 
@@ -398,10 +393,10 @@ public sealed class ExternalDecisionEngineTests
 
     private sealed class StubRouter(ConsentWorkflowRouteResolution resolution) : IConsentWorkflowRouter
     {
-        public Task<ConsentWorkflowRouteResolution> ResolveForTableAsync(TenantId tenantId, TableIdentifier table, CancellationToken ct = default) =>
+        public Task<ConsentWorkflowRouteResolution> ResolveForTableAsync(TableIdentifier table, CancellationToken ct = default) =>
             Task.FromResult(resolution);
 
-        public Task<ConsentWorkflowRouteResolution> ResolveForTablesAsync(TenantId tenantId, IReadOnlyList<TableIdentifier> tables, CancellationToken ct = default) =>
+        public Task<ConsentWorkflowRouteResolution> ResolveForTablesAsync(IReadOnlyList<TableIdentifier> tables, CancellationToken ct = default) =>
             Task.FromResult(resolution);
     }
 

@@ -21,10 +21,9 @@ public abstract class DeputyRelationContract : GovernanceContractBase
 
     private IDeputyRelationRepository Repo => Store.DeputyRelations;
 
-    private static DeputyRelation NewRelation(TenantId tenant, string externalId, string deputy = "alice", string principal = "bob", string source = "hr") => new()
+    private static DeputyRelation NewRelation(string externalId, string deputy = "alice", string principal = "bob", string source = "hr") => new()
     {
         Id = Guid.NewGuid(),
-        TenantId = tenant,
         Source = source,
         ExternalId = externalId,
         PrincipalRef = "corp|" + principal,
@@ -39,9 +38,8 @@ public abstract class DeputyRelationContract : GovernanceContractBase
         CreatedAt = Now
     };
 
-    private static AuditLogEntry Audit(TenantId tenant, string target, string? traceId = null) => new()
+    private static AuditLogEntry Audit(string target, string? traceId = null) => new()
     {
-        TenantId = tenant,
         OccurredAt = Now,
         EventType = AuditEventTypes.DeputyRelationCreated,
         ActorSid = new Sid("hr-sync"),
@@ -51,8 +49,8 @@ public abstract class DeputyRelationContract : GovernanceContractBase
         DetailsJson = "{}"
     };
 
-    private Task<bool> InsertAsync(TenantId tenant, params DeputyRelation[] rows) =>
-        Repo.ApplyAsync(tenant, new DeputyRelationChanges(rows, [], []), rows.Select(r => Audit(tenant, "deputy:" + r.ExternalId)).ToList());
+    private Task<bool> InsertAsync(params DeputyRelation[] rows) =>
+        Repo.ApplyAsync(new DeputyRelationChanges(rows, [], []), rows.Select(r => Audit("deputy:" + r.ExternalId)).ToList());
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
@@ -60,11 +58,11 @@ public abstract class DeputyRelationContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
 
-        var relation = NewRelation(Store.TenantA, "r-" + Guid.NewGuid().ToString("N"));
-        (await InsertAsync(Store.TenantA, relation)).ShouldBeTrue();
+        var relation = NewRelation("r-" + Guid.NewGuid().ToString("N"));
+        (await InsertAsync(relation)).ShouldBeTrue();
 
-        (await Repo.ListAsync(Store.TenantA, new DeputyRelationFilter(Source: "hr"), 100)).ShouldContain(r => r.Id == relation.Id);
-        (await Repo.ListAsync(Store.TenantB, new DeputyRelationFilter(Source: "hr"), 100)).ShouldNotContain(r => r.Id == relation.Id);
+        (await Repo.ListAsync(new DeputyRelationFilter(Source: "hr"), 100)).ShouldContain(r => r.Id == relation.Id);
+        (await Repo.ListAsync(new DeputyRelationFilter(Source: "hr"), 100)).ShouldNotContain(r => r.Id == relation.Id);
     }
 
     [RequiresContainerRuntimeFact]
@@ -73,13 +71,13 @@ public abstract class DeputyRelationContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
 
-        var relation = NewRelation(Store.TenantA, "w-" + Guid.NewGuid().ToString("N"));
-        await InsertAsync(Store.TenantA, relation);
-        var foreign = relation with { TenantId = Store.TenantB };
+        var relation = NewRelation("w-" + Guid.NewGuid().ToString("N"));
+        await InsertAsync(relation);
+        var foreign = relation with { };
 
-        (await Repo.ApplyAsync(Store.TenantB, new DeputyRelationChanges([], [], [foreign]), [])).ShouldBeFalse();
-        (await Repo.ListAsync(Store.TenantA, new DeputyRelationFilter(Source: "hr"), 100)).ShouldContain(r => r.Id == relation.Id);
-        await Should.ThrowAsync<ArgumentException>(() => Repo.ApplyAsync(Store.TenantA, new DeputyRelationChanges([foreign], [], []), []));
+        (await Repo.ApplyAsync(new DeputyRelationChanges([], [], [foreign]), [])).ShouldBeFalse();
+        (await Repo.ListAsync(new DeputyRelationFilter(Source: "hr"), 100)).ShouldContain(r => r.Id == relation.Id);
+        await Should.ThrowAsync<ArgumentException>(() => Repo.ApplyAsync(new DeputyRelationChanges([foreign], [], []), []));
     }
 
     [RequiresContainerRuntimeFact]
@@ -88,8 +86,8 @@ public abstract class DeputyRelationContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
 
-        await Should.ThrowAsync<ArgumentException>(() => Repo.ListAsync(default, new DeputyRelationFilter(), 10));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.ListAsync(TenantId.Platform, new DeputyRelationFilter(), 10));
+        await Should.ThrowAsync<ArgumentException>(() => Repo.ListAsync(new DeputyRelationFilter(), 10));
+        await Should.ThrowAsync<ArgumentException>(() => Repo.ListAsync(new DeputyRelationFilter(), 10));
     }
 
     [RequiresContainerRuntimeFact]
@@ -99,14 +97,14 @@ public abstract class DeputyRelationContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
 
         // Updates are compare-and-set on the "before" state: replaying a stale update changes nothing.
-        var before = NewRelation(Store.TenantA, "u-" + Guid.NewGuid().ToString("N"));
-        await InsertAsync(Store.TenantA, before);
-        var stored = (await Repo.ListAsync(Store.TenantA, new DeputyRelationFilter(Source: "hr"), 1000)).Single(r => r.Id == before.Id);
+        var before = NewRelation("u-" + Guid.NewGuid().ToString("N"));
+        await InsertAsync(before);
+        var stored = (await Repo.ListAsync(new DeputyRelationFilter(Source: "hr"), 1000)).Single(r => r.Id == before.Id);
         var after = stored with { ValidTo = Now.AddDays(9), UpdatedBy = new Sid("hr-sync"), UpdatedAt = Now };
 
-        (await Repo.ApplyAsync(Store.TenantA, new DeputyRelationChanges([], [(stored, after)], []), [Audit(Store.TenantA, "deputy:u")])).ShouldBeTrue();
-        (await Repo.ApplyAsync(Store.TenantA, new DeputyRelationChanges([], [(stored, after)], []), [Audit(Store.TenantA, "deputy:u")])).ShouldBeFalse();
-        (await Repo.ListAsync(Store.TenantA, new DeputyRelationFilter(Source: "hr"), 1000)).Single(r => r.Id == before.Id).ValidTo.ShouldBe(Now.AddDays(9));
+        (await Repo.ApplyAsync(new DeputyRelationChanges([], [(stored, after)], []), [Audit("deputy:u")])).ShouldBeTrue();
+        (await Repo.ApplyAsync(new DeputyRelationChanges([], [(stored, after)], []), [Audit("deputy:u")])).ShouldBeFalse();
+        (await Repo.ListAsync(new DeputyRelationFilter(Source: "hr"), 1000)).Single(r => r.Id == before.Id).ValidTo.ShouldBe(Now.AddDays(9));
     }
 
     [RequiresContainerRuntimeFact]
@@ -116,9 +114,9 @@ public abstract class DeputyRelationContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
 
         var externalId = "dup-" + Guid.NewGuid().ToString("N");
-        (await InsertAsync(Store.TenantA, NewRelation(Store.TenantA, externalId))).ShouldBeTrue();
-        (await InsertAsync(Store.TenantA, NewRelation(Store.TenantA, externalId, deputy: "carol"))).ShouldBeFalse();
-        (await InsertAsync(Store.TenantB, NewRelation(Store.TenantB, externalId))).ShouldBeTrue("the external id is unique per tenant and source");
+        (await InsertAsync(NewRelation(externalId))).ShouldBeTrue();
+        (await InsertAsync(NewRelation(externalId, deputy: "carol"))).ShouldBeFalse();
+        (await InsertAsync(NewRelation(externalId))).ShouldBeTrue("the external id is unique per tenant and source");
     }
 
     [RequiresContainerRuntimeFact]
@@ -127,10 +125,10 @@ public abstract class DeputyRelationContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
 
         var source = "order" + Guid.NewGuid().ToString("N")[..8];
-        await InsertAsync(Store.TenantA, NewRelation(Store.TenantA, "b", source: source), NewRelation(Store.TenantA, "a", source: source));
+        await InsertAsync(NewRelation("b", source: source), NewRelation("a", source: source));
 
-        (await Repo.ListAsync(Store.TenantA, new DeputyRelationFilter(Source: source), 10)).Select(r => r.ExternalId).ShouldBe(["a", "b"]);
-        (await Repo.ListAsync(Store.TenantA, new DeputyRelationFilter(Source: source), 1)).ShouldHaveSingleItem().ExternalId.ShouldBe("a");
+        (await Repo.ListAsync(new DeputyRelationFilter(Source: source), 10)).Select(r => r.ExternalId).ShouldBe(["a", "b"]);
+        (await Repo.ListAsync(new DeputyRelationFilter(Source: source), 1)).ShouldHaveSingleItem().ExternalId.ShouldBe("a");
     }
 
     [RequiresContainerRuntimeFact]
@@ -138,7 +136,7 @@ public abstract class DeputyRelationContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
 
-        await Should.ThrowAsync<ArgumentOutOfRangeException>(() => Repo.ListAsync(Store.TenantA, new DeputyRelationFilter(), 0));
+        await Should.ThrowAsync<ArgumentOutOfRangeException>(() => Repo.ListAsync(new DeputyRelationFilter(), 0));
     }
 
     [RequiresContainerRuntimeFact]
@@ -148,14 +146,14 @@ public abstract class DeputyRelationContract : GovernanceContractBase
 
         // An ended relation is deleted (its audit entry keeps the before state); expired rows are filtered by the active window.
         var source = "end" + Guid.NewGuid().ToString("N")[..8];
-        var ended = NewRelation(Store.TenantA, "ended", source: source);
-        var expired = NewRelation(Store.TenantA, "expired", source: source) with { ValidTo = Now.AddMinutes(-1) };
-        await InsertAsync(Store.TenantA, ended, expired);
-        var stored = (await Repo.ListAsync(Store.TenantA, new DeputyRelationFilter(Source: source), 10)).Single(r => r.ExternalId == "ended");
+        var ended = NewRelation("ended", source: source);
+        var expired = NewRelation("expired", source: source) with { ValidTo = Now.AddMinutes(-1) };
+        await InsertAsync(ended, expired);
+        var stored = (await Repo.ListAsync(new DeputyRelationFilter(Source: source), 10)).Single(r => r.ExternalId == "ended");
 
-        (await Repo.ApplyAsync(Store.TenantA, new DeputyRelationChanges([], [], [stored]), [Audit(Store.TenantA, "deputy:ended")])).ShouldBeTrue();
-        (await Repo.ListAsync(Store.TenantA, new DeputyRelationFilter(Source: source), 10)).ShouldHaveSingleItem().ExternalId.ShouldBe("expired");
-        (await Repo.ListAsync(Store.TenantA, new DeputyRelationFilter(Source: source, ActiveAt: Now), 10)).ShouldBeEmpty();
+        (await Repo.ApplyAsync(new DeputyRelationChanges([], [], [stored]), [Audit("deputy:ended")])).ShouldBeTrue();
+        (await Repo.ListAsync(new DeputyRelationFilter(Source: source), 10)).ShouldHaveSingleItem().ExternalId.ShouldBe("expired");
+        (await Repo.ListAsync(new DeputyRelationFilter(Source: source, ActiveAt: Now), 10)).ShouldBeEmpty();
     }
 
     [RequiresContainerRuntimeFact]
@@ -165,14 +163,14 @@ public abstract class DeputyRelationContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
 
         var source = "keys" + Guid.NewGuid().ToString("N")[..8];
-        var relation = NewRelation(Store.TenantA, "k", deputy: "dora", principal: "paul", source: source);
-        await InsertAsync(Store.TenantA, relation);
+        var relation = NewRelation("k", deputy: "dora", principal: "paul", source: source);
+        await InsertAsync(relation);
 
-        (await Repo.ListAsync(Store.TenantA, new DeputyRelationFilter(Source: source, DeputyKeys: [DeputyKey.Qualified("corp", "dora")], ActiveAt: Now), 10)).ShouldHaveSingleItem();
-        (await Repo.ListAsync(Store.TenantA, new DeputyRelationFilter(Source: source, DeputyKeys: [DeputyKey.Qualified("corp", "paul")]), 10)).ShouldBeEmpty();
-        (await Repo.ListAsync(Store.TenantA, new DeputyRelationFilter(Source: source, PrincipalKeys: [DeputyKey.Qualified("corp", "S-1-5-21-paul")]), 10)).ShouldHaveSingleItem();
-        (await Repo.ListAsync(Store.TenantA, new DeputyRelationFilter(Source: source, SubjectKeys: [DeputyKey.Qualified("corp", "paul")]), 10)).ShouldHaveSingleItem();
-        (await Repo.ListAsync(Store.TenantA, new DeputyRelationFilter(Source: source, ActiveAt: Now.AddDays(6)), 10)).ShouldBeEmpty();
+        (await Repo.ListAsync(new DeputyRelationFilter(Source: source, DeputyKeys: [DeputyKey.Qualified("corp", "dora")], ActiveAt: Now), 10)).ShouldHaveSingleItem();
+        (await Repo.ListAsync(new DeputyRelationFilter(Source: source, DeputyKeys: [DeputyKey.Qualified("corp", "paul")]), 10)).ShouldBeEmpty();
+        (await Repo.ListAsync(new DeputyRelationFilter(Source: source, PrincipalKeys: [DeputyKey.Qualified("corp", "S-1-5-21-paul")]), 10)).ShouldHaveSingleItem();
+        (await Repo.ListAsync(new DeputyRelationFilter(Source: source, SubjectKeys: [DeputyKey.Qualified("corp", "paul")]), 10)).ShouldHaveSingleItem();
+        (await Repo.ListAsync(new DeputyRelationFilter(Source: source, ActiveAt: Now.AddDays(6)), 10)).ShouldBeEmpty();
     }
 
     [RequiresContainerRuntimeFact]
@@ -182,16 +180,16 @@ public abstract class DeputyRelationContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
 
         var source = "atomic" + Guid.NewGuid().ToString("N")[..8];
-        var kept = NewRelation(Store.TenantA, "kept", source: source);
-        await InsertAsync(Store.TenantA, kept);
-        var stored = (await Repo.ListAsync(Store.TenantA, new DeputyRelationFilter(Source: source), 10)).Single();
+        var kept = NewRelation("kept", source: source);
+        await InsertAsync(kept);
+        var stored = (await Repo.ListAsync(new DeputyRelationFilter(Source: source), 10)).Single();
 
         // A NUL character (PostgreSQL) in an over-long trace id (SQL Server NVARCHAR(128)) makes the audit insert fail on both engines.
-        var broken = Audit(Store.TenantA, "deputy:broken", traceId: "\0" + new string('x', 300));
+        var broken = Audit("deputy:broken", traceId: "\0" + new string('x', 300));
         await Should.ThrowAsync<Exception>(() => Repo.ApplyAsync(
-            Store.TenantA, new DeputyRelationChanges([NewRelation(Store.TenantA, "new", source: source)], [], [stored]), [broken]));
+new DeputyRelationChanges([NewRelation("new", source: source)], [], [stored]), [broken]));
 
-        (await Repo.ListAsync(Store.TenantA, new DeputyRelationFilter(Source: source), 10)).ShouldHaveSingleItem().ExternalId.ShouldBe("kept");
+        (await Repo.ListAsync(new DeputyRelationFilter(Source: source), 10)).ShouldHaveSingleItem().ExternalId.ShouldBe("kept");
     }
 }
 

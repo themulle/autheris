@@ -45,7 +45,7 @@ public sealed class SqlTableReadExecutorOrderingTests
     private static SqlTableReadExecutor Executor()
     {
         var service = Substitute.For<IGovernedSqlExecutionService>();
-        service.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        service.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
             .Returns(new GovernedSqlResult("select", ["c"], new List<IReadOnlyDictionary<string, object?>>(), 0, 1));
         return new SqlTableReadExecutor(new GovernedTableReadPlanner(), () => service);
     }

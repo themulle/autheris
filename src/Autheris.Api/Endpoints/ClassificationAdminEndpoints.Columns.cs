@@ -266,7 +266,6 @@ public static partial class ClassificationAdminEndpoints
 
         var meta = address!.Meta;
         var security = EndpointSecurity.GetSecurityContext(http);
-        TenantId objectTenant;
         if (!string.IsNullOrWhiteSpace(meta.OwnerTenantId) && !ClassificationScopes.IsGlobal(meta.OwnerTenantId))
         {
             if (!TenantId.TryParse(meta.OwnerTenantId, out objectTenant))
@@ -281,18 +280,17 @@ public static partial class ClassificationAdminEndpoints
         }
         else if (security.ResolvedTenant is { } resolvedTenant && resolvedTenant.Value is not null)
         {
-            objectTenant = resolvedTenant;
         }
         else
         {
             return (ColumnNotFoundResult(http), null);
         }
 
-        var containerDefaults = await domainRepo.GetContainerForTableAsync(objectTenant, meta.Table.Id, ct).ConfigureAwait(false);
+        var containerDefaults = await domainRepo.GetContainerForTableAsync(meta.Table.Id, ct).ConfigureAwait(false);
         var containerRef = containerDefaults.IsValid ? containerDefaults.Container : ContainerDefaults.Unassigned.Container;
 
         // Every denial is the unknown-column answer: a guessable name must not confirm that a column exists.
-        return await capabilities.CanClassifyAsync(security, containerRef, objectTenant, ct).ConfigureAwait(false)
+        return await capabilities.CanClassifyAsync(security, containerRef, ct).ConfigureAwait(false)
             ? (null, address)
             : (ColumnNotFoundResult(http), null);
     }

@@ -53,15 +53,12 @@ public sealed class ResourceGroupMiddleware
             return;
         }
 
-        // Resolve Tenant and sanitize against CRLF log injection
-        var tenantId = ResolveTenantKey(context);
-
         // Long-lived connections (WebSocket upgrade, SSE) must not hold resource group slots.
         // They are limited per principal (SID) and per tenant instead.
         if (IsPersistentConnectionRequest(context, _options))
         {
             var principalKey = ResolvePrincipalKey(context);
-            var connectionLease = _connectionLimiter.TryAcquire(principalKey, tenantId);
+            var connectionLease = _connectionLimiter.TryAcquire(principalKey);
             if (connectionLease == null)
             {
                 _logger.LogWarning(
@@ -82,7 +79,7 @@ public sealed class ResourceGroupMiddleware
         var tier = ClassifyWorkloadTier(context, _options);
         RecordResolvedTierTelemetry(context, tier);
 
-        var leaseResult = await _resourceGroupManager.TryAcquireLeaseAsync(tier, tenantId, context.RequestAborted).ConfigureAwait(false);
+        var leaseResult = await _resourceGroupManager.TryAcquireLeaseAsync(tier, context.RequestAborted).ConfigureAwait(false);
 
         if (!leaseResult.Success)
         {
@@ -157,15 +154,8 @@ public sealed class ResourceGroupMiddleware
 
     internal static string ResolveTenantKey(HttpContext context)
     {
-        string? rawTenantId = null;
         if (context.Items.TryGetValue(SecurityPrincipalContext.TenantIdItemKey, out var tObj))
         {
-            rawTenantId = tObj switch
-            {
-                TenantId tid => tid.Value,
-                string tStr => tStr,
-                _ => null
-            };
         }
 
         if (string.IsNullOrWhiteSpace(rawTenantId))
@@ -179,9 +169,7 @@ public sealed class ResourceGroupMiddleware
                 _ => UnscopedTenantKey
             };
         }
-
-        var tenantId = rawTenantId.Replace("\r", string.Empty, StringComparison.Ordinal).Replace("\n", string.Empty, StringComparison.Ordinal).Trim();
-        if (tenantId.Length > 64) tenantId = tenantId[..64];
+        if (tenantId.Length > 64) {}
         return tenantId.Length == 0 ? UnscopedTenantKey : tenantId;
     }
 

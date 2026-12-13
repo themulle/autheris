@@ -29,12 +29,12 @@ public sealed class DiscoveryCallerGateTests
 
         var anonMcp = await Should.ThrowAsync<DiscoveryStatusException>(async () =>
             await DiscoveryCallerGate.EnsureAllowedAsync(
-                DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User(DiscoveryCallerGate.AnonymousMcpClientSid, "tenant-a")), dOpts, gOpts, rateLimiter: null));
+                DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User(DiscoveryCallerGate.AnonymousMcpClientSid)), dOpts, gOpts, rateLimiter: null));
         anonMcp.Kind.ShouldBe(DiscoveryFailureKind.Unauthenticated);
 
         var anonSid = await Should.ThrowAsync<DiscoveryStatusException>(async () =>
             await DiscoveryCallerGate.EnsureAllowedAsync(
-                DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User(DiscoveryCallerGate.AnonymousSidValue, "tenant-a")), dOpts, gOpts, rateLimiter: null));
+                DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User(DiscoveryCallerGate.AnonymousSidValue)), dOpts, gOpts, rateLimiter: null));
         anonSid.Kind.ShouldBe(DiscoveryFailureKind.Unauthenticated);
     }
 
@@ -56,23 +56,23 @@ public sealed class DiscoveryCallerGateTests
         };
         var gOpts = new GatewayOptions { Tenancy = TenancyShape.Multi.Options() };
 
-        var missingRole = DiscoveryTestBuilder.User("S-1", "tenant-a", roles: [], scopes: "Catalog.Read");
+        var missingRole = DiscoveryTestBuilder.User("S-1", roles: [], scopes: "Catalog.Read");
         var ex = await Should.ThrowAsync<DiscoveryStatusException>(async () =>
             await DiscoveryCallerGate.EnsureAllowedAsync(DiscoveryTestBuilder.Caller(missingRole), dOpts, gOpts, rateLimiter: null));
         ex.Kind.ShouldBe(DiscoveryFailureKind.Forbidden);
         ex.Code.ShouldBe("DISCOVERY_NOT_PERMITTED");
 
-        var validTenantA = DiscoveryTestBuilder.User("S-1", "tenant-a", roles: ["DataReader"], scopes: "Catalog.Read");
+        var validTenantA = DiscoveryTestBuilder.User("S-1", roles: ["DataReader"], scopes: "Catalog.Read");
         (await DiscoveryCallerGate.EnsureAllowedAsync(DiscoveryTestBuilder.Caller(validTenantA), dOpts, gOpts, rateLimiter: null)).Value.ShouldBe("S-1");
 
-        var overrideDenied = DiscoveryTestBuilder.User("S-2", "tenant-b", roles: ["DataReader"], scopes: "Catalog.Read");
+        var overrideDenied = DiscoveryTestBuilder.User("S-2", roles: ["DataReader"], scopes: "Catalog.Read");
         await Should.ThrowAsync<DiscoveryStatusException>(async () =>
             await DiscoveryCallerGate.EnsureAllowedAsync(
-                DiscoveryTestBuilder.Caller(overrideDenied, new TenantId("tenant-b")), dOpts, gOpts, rateLimiter: null));
+                DiscoveryTestBuilder.Caller(overrideDenied), dOpts, gOpts, rateLimiter: null));
 
-        var overrideAllowed = DiscoveryTestBuilder.User("S-2", "tenant-b", roles: ["TenantBAnalyst"], scopes: "Custom.Scope");
+        var overrideAllowed = DiscoveryTestBuilder.User("S-2", roles: ["TenantBAnalyst"], scopes: "Custom.Scope");
         (await DiscoveryCallerGate.EnsureAllowedAsync(
-            DiscoveryTestBuilder.Caller(overrideAllowed, new TenantId("tenant-b")), dOpts, gOpts, rateLimiter: null)).Value.ShouldBe("S-2");
+            DiscoveryTestBuilder.Caller(overrideAllowed), dOpts, gOpts, rateLimiter: null)).Value.ShouldBe("S-2");
     }
 
     [Fact]
@@ -84,7 +84,7 @@ public sealed class DiscoveryCallerGateTests
             Discovery = new CatalogDiscoverySettings { RequestsPerMinute = 2 }
         };
         var gOpts = new GatewayOptions { Tenancy = TenancyShape.Multi.Options() };
-        var caller = DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User("S-RL", "tenant-a"));
+        var caller = DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User("S-RL"));
 
         await DiscoveryCallerGate.EnsureAllowedAsync(caller, dOpts, gOpts, limiter);
         await DiscoveryCallerGate.EnsureAllowedAsync(caller, dOpts, gOpts, limiter);
@@ -122,7 +122,7 @@ public sealed class DiscoveryCallerGateTests
 
         // 30 RPM => 0.5 tokens/sec (1 token every 2 seconds).
         var opts30 = new CatalogDiscoveryOptions { Discovery = new CatalogDiscoverySettings { RequestsPerMinute = 30 } };
-        var caller30 = DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User("S-RL-30", "tenant-a"));
+        var caller30 = DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User("S-RL-30"));
         for (int i = 0; i < 30; i++)
         {
             await DiscoveryCallerGate.EnsureAllowedAsync(caller30, opts30, gOpts, limiter);
@@ -144,7 +144,7 @@ public sealed class DiscoveryCallerGateTests
 
         // 90 RPM => 1.5 tokens/sec (30 tokens over 20 seconds, not 20).
         var opts90 = new CatalogDiscoveryOptions { Discovery = new CatalogDiscoverySettings { RequestsPerMinute = 90 } };
-        var caller90 = DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User("S-RL-90", "tenant-a"));
+        var caller90 = DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User("S-RL-90"));
         for (int i = 0; i < 90; i++)
         {
             await DiscoveryCallerGate.EnsureAllowedAsync(caller90, opts90, gOpts, limiter);

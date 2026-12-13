@@ -214,13 +214,12 @@ public class Issue175SecurityConditionsTests
 
         var caller = CreatePrincipal("user-1");
         var consentRepo = Substitute.For<IConsentRepository>();
-        consentRepo.GetAllActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        consentRepo.GetAllActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
             .Returns([new Consent
             {
                 TableIdentifier = usersTable.Identifier,
                 Effect = ConsentEffect.Allow,
                 GranteeSid = new Sid("user-1"),
-                TenantId = caller.GetTenantId(),
                 ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
                 ValidTo = DateTimeOffset.UtcNow.AddDays(5)
             }]);
@@ -305,13 +304,12 @@ fragment FragB on User {
 
         var caller = CreatePrincipal("user-1");
         var consentRepo = Substitute.For<IConsentRepository>();
-        consentRepo.GetAllActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        consentRepo.GetAllActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
             .Returns([new Consent
             {
                 TableIdentifier = usersTable.Identifier,
                 Effect = ConsentEffect.Allow,
                 GranteeSid = new Sid("user-1"),
-                TenantId = caller.GetTenantId(),
                 ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
                 ValidTo = DateTimeOffset.UtcNow.AddDays(5)
             }]);
@@ -330,7 +328,7 @@ fragment FragB on User {
         // Verification: Only catalog metadata was loaded; zero data query executions or database connections occurred
         await metadataRepo.Received().QueryTablesAsync(Arg.Any<CatalogTableQuery>(), Arg.Any<CancellationToken>());
         await consentRepo.Received(1).GetAllActiveConsentsForSubjectsAsync(
-            Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>());
+            Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>());
     }
 
     // -------------------------------------------------------------------------------------------------
@@ -351,7 +349,7 @@ fragment FragB on User {
 
         var consentRepo = Substitute.For<IConsentRepository>();
         // Unprivileged caller has no consent on hiddenTable
-        consentRepo.GetAllActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        consentRepo.GetAllActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
             .Returns([]);
 
         var service = new QueryAnalysisService(metadataRepo, consentRepo, costAnalysisEngine: engine);

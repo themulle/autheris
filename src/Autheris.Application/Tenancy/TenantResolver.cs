@@ -37,43 +37,23 @@ public sealed class TenantResolver : ITenantResolver
         _state = DefaultState.From(tenancy());
     }
 
-    public TenantId? DefaultTenant => Current().Effective;
-
-    public TenantId? ConfiguredDefaultTenant => Current().Configured;
-
-    public bool IsDefaultTenant(TenantId tenantId) =>
+    public bool IsDefaultTenant() =>
         tenantId.Value is not null && Current().Effective is { } d && string.Equals(d.Value, tenantId.Value, StringComparison.Ordinal);
 
-    /// <summary>Pure decision over the claim statement and the default tenant (S1-S6 of the semantics table).</summary>
-    /// <summary>
-    /// The effective default tenant (the catalog owner, DT-A-7) of <paramref name="tenancy"/> for services that hold the options but no
-    /// resolver; <c>null</c> when none is configured or the configured value is unusable (fail closed). Same rule as <see cref="DefaultTenant"/>.
-    /// </summary>
-    // Allocation-free (called per request by services that hold only the options): no DefaultState is built.
-    public static TenantId? EffectiveDefaultOf(TenancyOptions? tenancy)
+    public static TenantResolution Decide(ClaimTenant claim) => claim.Kind switch
     {
-        if (tenancy is null)
-        {
-            return null;
-        }
-
-        return tenancy.DefaultTenantId is { } raw && TenantId.TryParse(raw, out var parsed) ? (TenantId?)parsed : null;
-    }
-
-    public static TenantResolution Decide(ClaimTenant claim, TenantId? defaultTenant) => claim.Kind switch
-    {
-        ClaimTenantKind.Valid => new TenantResolution(TenantResolutionOutcome.FromClaim, claim.Tenant),
-        ClaimTenantKind.Invalid => new TenantResolution(TenantResolutionOutcome.Invalid, null),
+        ClaimTenantKind.Valid => new TenantResolution(TenantResolutionOutcome.FromClaim),
+        ClaimTenantKind.Invalid => new TenantResolution(TenantResolutionOutcome.Invalid),
         _ => defaultTenant is { } d && d.Value is not null
-            ? new TenantResolution(TenantResolutionOutcome.DefaultAssigned, d)
-            : new TenantResolution(TenantResolutionOutcome.Unresolved, null)
+            ? new TenantResolution(TenantResolutionOutcome.DefaultAssigned)
+            : new TenantResolution(TenantResolutionOutcome.Unresolved)
     };
 
     public TenantResolution Resolve(ClaimsPrincipal? principal)
     {
         if (principal?.Identity is not { IsAuthenticated: true })
         {
-            return new TenantResolution(TenantResolutionOutcome.Unauthenticated, null);
+            return new TenantResolution(TenantResolutionOutcome.Unauthenticated);
         }
 
         var state = Current();
@@ -88,7 +68,7 @@ public sealed class TenantResolver : ITenantResolver
                 if (_realms.GetRealm(realmId) is not { } realm)
                 {
                     Record(TenantResolutionOutcome.Invalid);
-                    return new TenantResolution(TenantResolutionOutcome.Invalid, null);
+                    return new TenantResolution(TenantResolutionOutcome.Invalid);
                 }
 
                 claim = realm.TenantBinding.ResolveClaim(principal);
@@ -98,7 +78,7 @@ public sealed class TenantResolver : ITenantResolver
             {
                 // No registry cannot name the realm the claim refers to: Invalid (fail closed), never the claim chain.
                 Record(TenantResolutionOutcome.Invalid);
-                return new TenantResolution(TenantResolutionOutcome.Invalid, null);
+                return new TenantResolution(TenantResolutionOutcome.Invalid);
             }
         }
         else
@@ -107,8 +87,8 @@ public sealed class TenantResolver : ITenantResolver
         }
 
         var result = claim.Kind == ClaimTenantKind.Absent && state.Invalid
-            ? new TenantResolution(TenantResolutionOutcome.Invalid, null)
-            : Decide(claim, state.Effective);
+            ? new TenantResolution(TenantResolutionOutcome.Invalid)
+            : Decide(claim);
         if (fromRealm && result.Outcome == TenantResolutionOutcome.FromClaim)
         {
             result = result with { Outcome = TenantResolutionOutcome.FromRealm };
@@ -174,10 +154,6 @@ public sealed class TenantResolver : ITenantResolver
     {
         public required TenancyOptions Source { get; init; }
 
-        public TenantId? Configured { get; init; }
-
-        public TenantId? Effective { get; init; }
-
         /// <summary>A default is configured but unusable (empty, malformed, reserved): claim-less principals are Invalid.</summary>
         public bool Invalid { get; init; }
 
@@ -187,7 +163,7 @@ public sealed class TenantResolver : ITenantResolver
             {
                 if (TenantId.TryParse(raw, out var parsed))
                 {
-                    return new DefaultState { Source = tenancy, Configured = parsed, Effective = parsed };
+                    return new DefaultState { Source = tenancy};
                 }
 
                 return new DefaultState { Source = tenancy, Invalid = true };

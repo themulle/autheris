@@ -217,7 +217,7 @@ public sealed class UcProvisioningReconcilerTests
         _store.Consents.Add(consent);
         await RunAsync();
         _store.Consents.Remove(consent);
-        _options.CurrentValue = Options(tenant: "beta");
+        _options.CurrentValue = Options();
         _client.FailUpdates = UcErrorCodes.Unavailable;
 
         await RunAsync();
@@ -381,7 +381,6 @@ public sealed class UcProvisioningReconcilerTests
             ObjectPattern = Source + ".sales.*",
             DataSource = Source,
             Effect = ConsentEffect.Deny,
-            TenantId = Tenant,
             GranteeType = GranteeType.User,
             GranteeSid = new Autheris.Domain.Common.Sid(OtherOid),
             ValidFrom = Now.AddDays(-1),
@@ -497,7 +496,6 @@ public sealed class UcProvisioningReconcilerTests
         {
             TableIdentifier = TableId(),
             Effect = ConsentEffect.Allow,
-            TenantId = new Autheris.Domain.Common.TenantId("beta"),
             GranteeType = GranteeType.Group,
             GranteeSid = new Autheris.Domain.Common.Sid(GroupOid),
             ValidFrom = Now.AddDays(-1),
@@ -636,7 +634,7 @@ public sealed class UcProvisioningReconcilerTests
         _store.FeedbackOf(consent).State.ShouldBe(UcGrantState.Provisioned);
 
         // The data source now provisions another tenant: acme's privileges are revoked and its feedback retired.
-        _options.CurrentValue = Options(tenant: "beta");
+        _options.CurrentValue = Options();
         await RunAsync();
 
         _client.Holds(UcSecurableType.Table, Table, "analysts", UcPrivileges.Select).ShouldBeFalse();

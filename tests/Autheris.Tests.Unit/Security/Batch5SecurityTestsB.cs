@@ -289,7 +289,6 @@ public sealed class Batch5SecurityTestsB : IDisposable
         var existingTable = new TableMetadata
         {
             Identifier = tableId,
-            OwnerTenantId = "tenant-a",
             Table = new Table { TableName = "orders", SourceType = "PostgreSQL" }
         };
         var metadataRepo = new InMemoryTableMetadataRepository(existingTable);
@@ -345,7 +344,6 @@ public sealed class Batch5SecurityTestsB : IDisposable
         var existingMeta = new TableMetadata
         {
             Identifier = tableId,
-            OwnerTenantId = "tenant-a",
             Table = new Table { TableName = "invoices", IsActive = true }
         };
         var metadataRepo = new InMemoryTableMetadataRepository(existingMeta);
@@ -453,8 +451,6 @@ public sealed class Batch5SecurityTestsB : IDisposable
 
         var caller = new DbtGovernanceImportCaller(
             new VirtualFilterActor(callerSid, IsSync: false, null),
-            new TenantId("postgres"),
-            IsClusterAdmin: false,
             IsGovernanceAdmin: false,
             IsDataOwner: true); // Has DataOwner role, but lacks table owner standing
 
@@ -508,7 +504,7 @@ public sealed class Batch5SecurityTestsB : IDisposable
         var realm = new IdentityRealm(
             "realm-entra",
             IdentityRealmKind.EntraWorkforce,
-            new TenantBindingSpecification(TenantBindingKind.Fixed, FixedTenantId: new TenantId("tenant-a")),
+            new TenantBindingSpecification(TenantBindingKind.Fixed),
             groupSource: RealmGroupSource.Resolver,
             allowedClientIds: ["authorized-client-1", "authorized-client-2"]);
 
@@ -601,7 +597,7 @@ public sealed class Batch5SecurityTestsB : IDisposable
         var nonDefaultRealm = new IdentityRealm(
             "corp-realm",
             IdentityRealmKind.EntraWorkforce,
-            new TenantBindingSpecification(TenantBindingKind.Fixed, FixedTenantId: new TenantId("tenant-a")));
+            new TenantBindingSpecification(TenantBindingKind.Fixed));
         realmRegistry.GetAllRealms().Returns([nonDefaultRealm]);
 
         var identityStore = Substitute.For<IIdentityStoreRepository>();
@@ -623,7 +619,7 @@ public sealed class Batch5SecurityTestsB : IDisposable
 
         const string creatorSid = "S-1-5-21-LOCKED-CREATOR";
         var subscription = new CloudEventWebhookSubscription(
-            "sub-1", "tenant-a", "https://example.test/webhook", "*", [], "enc:v1:secret",
+            "sub-1", "https://example.test/webhook", "*", [], "enc:v1:secret",
             CreatedBySid: creatorSid,
             CreatedByGroupSids: ["G-1"],
             CreatedByRoles: ["Analyst"],
@@ -631,26 +627,26 @@ public sealed class Batch5SecurityTestsB : IDisposable
         await store.RegisterSubscriptionAsync(subscription);
 
         var cdcEvent = new CdcEvent(
-            "evt-1", new TableIdentifier("sales", "public", "orders"), CdcOperation.Insert, "tenant-a", null,
+            "evt-1", new TableIdentifier("sales", "public", "orders"), CdcOperation.Insert, null,
             new Dictionary<string, object?> { ["id"] = 42, ["amount"] = 100 }, now);
 
         // Case 1: Subject is locked in non-default realm ('corp-realm')
-        identityStore.IsSubjectLockedAsync(new TenantId("tenant-a"), "default", creatorSid, Arg.Any<CancellationToken>()).Returns(false);
-        identityStore.IsSubjectLockedAsync(new TenantId("tenant-a"), "corp-realm", creatorSid, Arg.Any<CancellationToken>()).Returns(true);
+        identityStore.IsSubjectLockedAsync("default", creatorSid, Arg.Any<CancellationToken>()).Returns(false);
+        identityStore.IsSubjectLockedAsync("corp-realm", creatorSid, Arg.Any<CancellationToken>()).Returns(true);
 
         await deliveryService.ProcessEventAsync(cdcEvent, CancellationToken.None);
         outbox.Rows.ShouldBeEmpty();
 
         // Case 2: Subject is inactive in non-default realm ('corp-realm')
-        identityStore.IsSubjectLockedAsync(new TenantId("tenant-a"), "corp-realm", creatorSid, Arg.Any<CancellationToken>()).Returns(false);
-        identityStore.GetUserAsync(new TenantId("tenant-a"), "corp-realm", creatorSid, Arg.Any<CancellationToken>())
+        identityStore.IsSubjectLockedAsync("corp-realm", creatorSid, Arg.Any<CancellationToken>()).Returns(false);
+        identityStore.GetUserAsync("corp-realm", creatorSid, Arg.Any<CancellationToken>())
             .Returns(new ScimUser(creatorSid, null, "user-1", "User 1", null, Active: false, null, null, null));
 
         await deliveryService.ProcessEventAsync(cdcEvent, CancellationToken.None);
         outbox.Rows.ShouldBeEmpty();
 
         // Case 3: Subject is active and not locked -> Event is delivered
-        identityStore.GetUserAsync(new TenantId("tenant-a"), "corp-realm", creatorSid, Arg.Any<CancellationToken>())
+        identityStore.GetUserAsync("corp-realm", creatorSid, Arg.Any<CancellationToken>())
             .Returns(new ScimUser(creatorSid, null, "user-1", "User 1", null, Active: true, null, null, null));
 
         await deliveryService.ProcessEventAsync(cdcEvent, CancellationToken.None);
@@ -685,7 +681,7 @@ public sealed class Batch5SecurityTestsB : IDisposable
         var store = Substitute.For<ICloudEventSubscriptionStore>();
         var protector = Substitute.For<IWebhookSecretProtector>();
         protector.IsAvailable.Returns(true);
-        protector.Protect(default!, default!, default!).ReturnsForAnyArgs("enc:v1:test");
+        protector.Protect(default!, default!).ReturnsForAnyArgs("enc:v1:test");
 
         var services = new ServiceCollection();
         services.AddLogging();
@@ -698,7 +694,7 @@ public sealed class Batch5SecurityTestsB : IDisposable
         var context = new DefaultHttpContext { RequestServices = services.BuildServiceProvider() };
         context.User = restrictedPrincipal;
 
-        var sub = new CloudEventWebhookSubscription("sub-2", "tenant-a", "https://93.184.216.34/hook", "public.orders", [], new string('s', 40));
+        var sub = new CloudEventWebhookSubscription("sub-2", "https://93.184.216.34/hook", "public.orders", [], new string('s', 40));
         var result = await StreamingCdcEndpoints.CreateSubscriptionAsync(context, sub);
 
         var problem = result.ShouldBeOfType<ProblemHttpResult>();

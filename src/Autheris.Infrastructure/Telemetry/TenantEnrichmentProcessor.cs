@@ -23,8 +23,6 @@ public sealed class TenantEnrichmentProcessor : BaseProcessor<Activity>
         {
             return;
         }
-
-        var tenantId = TelemetryTenantContext.CurrentTenantId;
         if (!string.IsNullOrWhiteSpace(tenantId))
         {
             activity.SetTag(TelemetryAttributes.AutherisTenantId, tenantId);

@@ -48,13 +48,11 @@ public sealed class ConsentReviewerRoleTests
     private static ClaimsPrincipal BuildPerson(
         Sid userSid,
         TokenMode mode,
-        string tenantId = TenantA,
         bool includeRole = true,
         GatewayRole[]? allowedGatewayRoles = null)
     {
         var principal = ConsentApiTestHarness.BuildPrincipal(
             mode: "user",
-            tenantId: tenantId,
             subjectOrClient: userSid.Value,
             roles: includeRole ? [nameof(GatewayRole.ConsentReviewer)] : null,
             scopes: mode == TokenMode.ConsentOnly ? ["data.access.review"] : mode == TokenMode.ReadOnly ? ["Agent.Read"] : ["Data.ReadWrite"]);
@@ -77,7 +75,7 @@ public sealed class ConsentReviewerRoleTests
         return principal;
     }
 
-    private static ConsentRequest SeedUserRequest(ConsentApiTestHarness harness, Sid requesterSid, string tenantId = TenantA)
+    private static ConsentRequest SeedUserRequest(ConsentApiTestHarness harness, Sid requesterSid)
     {
         var req = new ConsentRequest
         {
@@ -93,7 +91,6 @@ public sealed class ConsentReviewerRoleTests
             RequestedValidFrom = ConsentApiTestHarness.FixedNow,
             RequestedValidTo = ConsentApiTestHarness.FixedNow.AddDays(30),
             UpdatedAt = ConsentApiTestHarness.FixedNow,
-            TenantId = new TenantId(tenantId),
             WorkflowMode = ConsentWorkflowMode.Internal,
             Version = 1,
             RequestKind = ConsentRequestKind.Data,
@@ -103,7 +100,7 @@ public sealed class ConsentReviewerRoleTests
         return req;
     }
 
-    private static Consent SeedUserGrant(ConsentApiTestHarness harness, Sid granteeSid, string tenantId = TenantA)
+    private static Consent SeedUserGrant(ConsentApiTestHarness harness, Sid granteeSid)
     {
         var consent = new Consent
         {
@@ -116,7 +113,6 @@ public sealed class ConsentReviewerRoleTests
             ValidFrom = ConsentApiTestHarness.FixedNow.AddDays(-1),
             ValidTo = ConsentApiTestHarness.FixedNow.AddDays(30),
             IsRevoked = false,
-            TenantId = new TenantId(tenantId),
             GrantKind = PermissionGrantKind.Data
         };
         harness.Store.Consents.Add(consent);
@@ -137,13 +133,13 @@ public sealed class ConsentReviewerRoleTests
     public async Task ConsentOnlyToken_WithConsentReviewer_ReadsAllTenantRequestsAndGrants_AndRespectsTenantIsolation()
     {
         await using var harness = ConsentApiTestHarness.Create();
-        var aliceReq = SeedUserRequest(harness, AliceSid, TenantA);
-        var bobReq = SeedUserRequest(harness, BobSid, TenantA);
-        var foreignReq = SeedUserRequest(harness, BobSid, TenantB);
+        var aliceReq = SeedUserRequest(harness, AliceSid);
+        var bobReq = SeedUserRequest(harness, BobSid);
+        var foreignReq = SeedUserRequest(harness, BobSid);
 
-        var aliceGrant = SeedUserGrant(harness, AliceSid, TenantA);
-        var bobGrant = SeedUserGrant(harness, BobSid, TenantA);
-        var foreignGrant = SeedUserGrant(harness, BobSid, TenantB);
+        var aliceGrant = SeedUserGrant(harness, AliceSid);
+        var bobGrant = SeedUserGrant(harness, BobSid);
+        var foreignGrant = SeedUserGrant(harness, BobSid);
 
         var reviewer = BuildPerson(AliceSid, TokenMode.ConsentOnly);
 
@@ -166,8 +162,8 @@ public sealed class ConsentReviewerRoleTests
     public async Task ConsentOnlyToken_WithConsentReviewer_CannotDecideRevokeAdminAuditMcpOrReadOtherContainers()
     {
         await using var harness = ConsentApiTestHarness.Create();
-        var bobReq = SeedUserRequest(harness, BobSid, TenantA);
-        var bobGrant = SeedUserGrant(harness, BobSid, TenantA);
+        var bobReq = SeedUserRequest(harness, BobSid);
+        var bobGrant = SeedUserGrant(harness, BobSid);
         var reviewer = BuildPerson(AliceSid, TokenMode.ConsentOnly);
 
         (await harness.AuthorizeAsync(reviewer, GatewayPolicies.AdminOnly)).Succeeded.ShouldBeFalse();
@@ -176,7 +172,7 @@ public sealed class ConsentReviewerRoleTests
         (await harness.AuthorizeAsync(reviewer, GatewayPolicies.McpCaller)).Succeeded.ShouldBeFalse();
 
         var caps = new GovernanceCapabilities();
-        caps.IsGovernance(reviewer, new TenantId(TenantA)).ShouldBeFalse();
+        caps.IsGovernance(reviewer).ShouldBeFalse();
 
         // Non-owner ConsentReviewer cannot decide Bob's request or revoke Bob's grant.
         var decideResp = await harness.DecideAsync(reviewer, bobReq.Id, "APPROVE", "idem-rev-1", ifMatch: "\"r1\"", expectedVersion: 1);
@@ -190,7 +186,7 @@ public sealed class ConsentReviewerRoleTests
         var ownerGroup = new Sid("group:S-1-5-21-SALES-OWNERS");
         var domains = NullFake.Create<IGovernanceDomainRepository>((m, _) =>
             m.Name == nameof(IGovernanceDomainRepository.GetAsync)
-                ? Task.FromResult<GovernanceDomain?>(new GovernanceDomain(domainId, new TenantId(TenantA), "Sales", null, null, ownerGroup, ProtectionClass.Confidential, CatalogVisibilityMode.Open, false, 1, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch))
+                ? Task.FromResult<GovernanceDomain?>(new GovernanceDomain(domainId, "Sales", null, null, ownerGroup, ProtectionClass.Confidential, CatalogVisibilityMode.Open, false, 1, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch))
                 : NullFake.UseDefault);
         var containerCaps = new GovernanceCapabilities(domainRepository: domains);
         var approvals = NullFake.Create<IConsentApprovalRepository>((m, _) =>
@@ -219,10 +215,10 @@ public sealed class ConsentReviewerRoleTests
     public async Task NonConsentOnlyToken_WithConsentReviewer_RemainsScopedToOwnRequestsAndGrants_WithNoMcpOrAuditAccess(TokenMode mode)
     {
         await using var harness = ConsentApiTestHarness.Create();
-        var aliceReq = SeedUserRequest(harness, AliceSid, TenantA);
-        var bobReq = SeedUserRequest(harness, BobSid, TenantA);
-        var aliceGrant = SeedUserGrant(harness, AliceSid, TenantA);
-        var bobGrant = SeedUserGrant(harness, BobSid, TenantA);
+        var aliceReq = SeedUserRequest(harness, AliceSid);
+        var bobReq = SeedUserRequest(harness, BobSid);
+        var aliceGrant = SeedUserGrant(harness, AliceSid);
+        var bobGrant = SeedUserGrant(harness, BobSid);
 
         var caller = BuildPerson(AliceSid, mode);
 
@@ -239,7 +235,7 @@ public sealed class ConsentReviewerRoleTests
     [Fact]
     public void ServicePrincipal_WithConsentReviewerAndConsentOnlyClaim_IsNotPrivilegedConsentReader()
     {
-        var spPrincipal = ConsentApiTestHarness.BuildAppPrincipal(TenantA, "observer-client", ExternalApiPermissions.ConsentRead, nameof(GatewayRole.ConsentReviewer));
+        var spPrincipal = ConsentApiTestHarness.BuildAppPrincipal("observer-client", ExternalApiPermissions.ConsentRead, nameof(GatewayRole.ConsentReviewer));
         TokenAccessScope.MarkConsentOnly((ClaimsIdentity)spPrincipal.Identity!);
 
         var ctx = new DefaultHttpContext { User = spPrincipal };
@@ -253,8 +249,8 @@ public sealed class ConsentReviewerRoleTests
     public async Task ConsentOnlyToken_WithConsentReviewerOutsideRealmAllowedGatewayRoles_IsIgnored()
     {
         await using var harness = ConsentApiTestHarness.Create();
-        var aliceReq = SeedUserRequest(harness, AliceSid, TenantA);
-        var bobReq = SeedUserRequest(harness, BobSid, TenantA);
+        var aliceReq = SeedUserRequest(harness, AliceSid);
+        var bobReq = SeedUserRequest(harness, BobSid);
 
         var reviewer = BuildPerson(AliceSid, TokenMode.ConsentOnly, allowedGatewayRoles: [GatewayRole.Consumer]);
 

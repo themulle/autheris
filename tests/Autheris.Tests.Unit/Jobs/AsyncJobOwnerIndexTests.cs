@@ -23,7 +23,6 @@ public sealed class AsyncJobOwnerIndexTests : IDisposable
     private readonly string _root = Path.Combine(Path.GetTempPath(), "autheris-jobindex-" + Guid.NewGuid().ToString("N"));
     private readonly FakeTimeProvider _time = new(DateTimeOffset.Parse("2026-12-01T10:00:00Z"));
     private readonly InMemoryClusterStateProvider _state;
-    private readonly TenantId _tenant = new("t");
 
     public AsyncJobOwnerIndexTests()
     {
@@ -53,14 +52,14 @@ public sealed class AsyncJobOwnerIndexTests : IDisposable
     {
         var a = Node("a");
         var b = Node("b");
-        var job = await a.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1"), User("alice"), _tenant);
+        var job = await a.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1"), User("alice"));
 
-        var listed = await b.ListOwnJobsAsync(_tenant, "alice");
+        var listed = await b.ListOwnJobsAsync("alice");
 
         listed.Select(j => j.JobId).ShouldBe([job.JobId]);
         listed[0].Query.ShouldBeEmpty();
-        (await b.ListOwnJobsAsync(_tenant, "bob")).ShouldBeEmpty();
-        (await b.ListOwnJobsAsync(new TenantId("other"), "alice")).ShouldBeEmpty();
+        (await b.ListOwnJobsAsync("bob")).ShouldBeEmpty();
+        (await b.ListOwnJobsAsync("alice")).ShouldBeEmpty();
     }
 
     [Fact]
@@ -68,34 +67,34 @@ public sealed class AsyncJobOwnerIndexTests : IDisposable
     public async Task ForeignRecordInIndex_IsNeverListed()
     {
         var a = Node("a");
-        var bobJob = await a.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1"), User("bob"), _tenant);
+        var bobJob = await a.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1"), User("bob"));
 
         // A planted or stale entry: alice's index names bob's job. The record check refuses it.
-        await _state.SetAsync(AsyncQueryJobManager.OwnerIndexKey("t", "alice"), new AsyncJobOwnerIndex([bobJob.JobId, "not-a-guid"]), TimeSpan.FromHours(1));
+        await _state.SetAsync(AsyncQueryJobManager.OwnerIndexKey("alice"), new AsyncJobOwnerIndex([bobJob.JobId, "not-a-guid"]), TimeSpan.FromHours(1));
 
-        (await Node("b").ListOwnJobsAsync(_tenant, "alice")).ShouldBeEmpty();
+        (await Node("b").ListOwnJobsAsync("alice")).ShouldBeEmpty();
     }
 
     [Fact]
     [Trait("Category", "Security")]
     public void IndexKey_HoldsNoRawOwnerAndIsTenantScoped()
     {
-        var key = AsyncQueryJobManager.OwnerIndexKey("t", "S-1-5-21-1000-1000-1000-1001");
+        var key = AsyncQueryJobManager.OwnerIndexKey("S-1-5-21-1000-1000-1000-1001");
 
         key.ShouldNotContain("S-1-5-21");
         key.ShouldStartWith("asyncjobowner:t:");
-        AsyncQueryJobManager.OwnerIndexKey("t", "s-1-5-21-1000-1000-1000-1001").ShouldBe(key);
-        AsyncQueryJobManager.OwnerIndexKey("u", "S-1-5-21-1000-1000-1000-1001").ShouldNotBe(key);
+        AsyncQueryJobManager.OwnerIndexKey("s-1-5-21-1000-1000-1000-1001").ShouldBe(key);
+        AsyncQueryJobManager.OwnerIndexKey("S-1-5-21-1000-1000-1000-1001").ShouldNotBe(key);
     }
 
     [Fact]
     public async Task Index_KeepsTheNewestEntriesOnly()
     {
         var old = Enumerable.Range(0, AsyncQueryJobManager.MaxOwnerIndexEntries).Select(_ => Guid.NewGuid().ToString("D")).ToArray();
-        var key = AsyncQueryJobManager.OwnerIndexKey("t", "alice");
+        var key = AsyncQueryJobManager.OwnerIndexKey("alice");
         await _state.SetAsync(key, new AsyncJobOwnerIndex(old), TimeSpan.FromHours(1));
 
-        var job = await Node("a").SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1"), User("alice"), _tenant);
+        var job = await Node("a").SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1"), User("alice"));
 
         var index = await _state.GetAsync<AsyncJobOwnerIndex>(key);
         index.ShouldNotBeNull();
@@ -109,11 +108,11 @@ public sealed class AsyncJobOwnerIndexTests : IDisposable
     {
         var a = Node("a");
         var b = Node("b");
-        var job = await a.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1"), User("alice"), _tenant);
+        var job = await a.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1"), User("alice"));
 
-        (await b.CancelJobAsync(job.JobId, _tenant, "alice")).ShouldBeTrue();
+        (await b.CancelJobAsync(job.JobId, "alice")).ShouldBeTrue();
 
-        var listed = await Node("c").ListOwnJobsAsync(_tenant, "alice");
+        var listed = await Node("c").ListOwnJobsAsync("alice");
         listed.ShouldHaveSingleItem().State.ShouldBe(AsyncJobState.Cancelled);
     }
 }

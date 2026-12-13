@@ -23,7 +23,6 @@ public sealed partial class DbtSemanticManifestIngestionService
     /// </summary>
     private async Task<Dictionary<string, TableMetadata>?> ResolveModelBaseTablesAsync(
         DbtSemanticManifest manifest,
-        TenantId tenantId,
         CancellationToken ct)
     {
         if (_tableRepository is null)
@@ -32,7 +31,7 @@ public sealed partial class DbtSemanticManifestIngestionService
         }
 
         var result = new Dictionary<string, TableMetadata>(StringComparer.OrdinalIgnoreCase);
-        var isVisible = await BuildOriginVisibilityAsync(tenantId, ct).ConfigureAwait(false);
+        var isVisible = await BuildOriginVisibilityAsync(ct).ConfigureAwait(false);
         var resolver = new SemanticBaseTableResolver(_tableRepository, _databaseMappings);
         foreach (var model in manifest.SemanticModels)
         {
@@ -123,7 +122,7 @@ public sealed partial class DbtSemanticManifestIngestionService
     /// The importing tenant's active virtual tables whose model is not in <paramref name="manifest"/>, ordered by name. Only the tenant's
     /// own semantic schema is read; another tenant's virtual tables are never candidates.
     /// </summary>
-    private async Task<IReadOnlyList<TableMetadata>> FindRemovedModelsAsync(DbtSemanticManifest manifest, TenantId tenantId, CancellationToken ct)
+    private async Task<IReadOnlyList<TableMetadata>> FindRemovedModelsAsync(DbtSemanticManifest manifest, CancellationToken ct)
     {
         if (_tableRepository is null)
         {
@@ -141,7 +140,7 @@ public sealed partial class DbtSemanticManifestIngestionService
 
         // Same paging as the metric-view check of this import: a repository without catalog pages has no virtual tables to remove.
         var removed = new List<TableMetadata>();
-        var schema = SemanticVirtualTables.SchemaFor(tenantId);
+        var schema = SemanticVirtualTables.SchemaFor();
         string? after = null;
         for (int page = 0; page < CatalogTablePageReader.DefaultMaxPages; page++)
         {
@@ -152,7 +151,7 @@ public sealed partial class DbtSemanticManifestIngestionService
             {
                 foreach (var table in items)
                 {
-                    if (IsRemovedModelTable(table, tenantId, names))
+                    if (IsRemovedModelTable(table, names))
                     {
                         removed.Add(table);
                     }
@@ -173,9 +172,9 @@ public sealed partial class DbtSemanticManifestIngestionService
         return [.. removed.DistinctBy(static t => t.Identifier).OrderBy(static t => t.Identifier.TableName, StringComparer.OrdinalIgnoreCase)];
     }
 
-    private static bool IsRemovedModelTable(TableMetadata table, TenantId tenantId, IReadOnlySet<string> manifestModels) =>
+    private static bool IsRemovedModelTable(TableMetadata table, IReadOnlySet<string> manifestModels) =>
         table.Table.IsActive &&
-        SemanticVirtualTables.BelongsToTenant(table, tenantId) &&
+        SemanticVirtualTables.BelongsToTenant(table) &&
         !manifestModels.Contains(table.Identifier.TableName);
 
     /// <summary>
@@ -183,7 +182,7 @@ public sealed partial class DbtSemanticManifestIngestionService
     /// so grants and tags stay and a later import that contains the model again restores it. The catalog upsert bumps the catalog version,
     /// which drops the entries from search and caches.
     /// </summary>
-    private async Task DeactivateRemovedModelsAsync(IReadOnlyList<TableMetadata> removed, TenantId tenantId, CancellationToken ct)
+    private async Task DeactivateRemovedModelsAsync(IReadOnlyList<TableMetadata> removed, CancellationToken ct)
     {
         if (_tableRepository is null || removed.Count == 0)
         {
@@ -194,7 +193,7 @@ public sealed partial class DbtSemanticManifestIngestionService
         foreach (var candidate in removed)
         {
             var current = await _tableRepository.GetTableMetadataAsync(candidate.Identifier, ct).ConfigureAwait(false);
-            if (current is { Table.IsActive: true } && SemanticVirtualTables.BelongsToTenant(current, tenantId))
+            if (current is { Table.IsActive: true } && SemanticVirtualTables.BelongsToTenant(current))
             {
                 deactivated.Add(current with { Table = current.Table with { IsActive = false } });
             }
@@ -213,7 +212,7 @@ public sealed partial class DbtSemanticManifestIngestionService
             foreach (var table in deactivated)
             {
                 var product = await _productRepository.GetProductAsync(
-                    tenantId, SemanticVirtualTables.Domain, table.Identifier.TableName.Trim().ToLowerInvariant(), ct).ConfigureAwait(false);
+SemanticVirtualTables.Domain, table.Identifier.TableName.Trim().ToLowerInvariant(), ct).ConfigureAwait(false);
                 if (product is { Kind: DataProductKind.SemanticModel, Status: DataProductStatus.Active or DataProductStatus.Stale } && product.Tenant == tenantId)
                 {
                     await _productRepository.ReplaceProductAsync(
@@ -228,7 +227,7 @@ public sealed partial class DbtSemanticManifestIngestionService
 
         if (anyProductChanged && _writeInvalidator is not null)
         {
-            await _writeInvalidator.InvalidateWideAsync(tenantId, ct: ct).ConfigureAwait(false);
+            await _writeInvalidator.InvalidateWideAsync(ct: ct).ConfigureAwait(false);
         }
 
         _logger.LogInformation(

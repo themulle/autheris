@@ -349,7 +349,6 @@ public static class ArtifactProvenanceExtensions
 
 public sealed record DiscoveryArtifacts(
     Guid TableId,
-    string TenantId,
     string? SamplesJson,
     string? StatisticsJson,
     string ContentSha256,

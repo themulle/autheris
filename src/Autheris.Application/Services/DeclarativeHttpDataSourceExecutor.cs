@@ -167,7 +167,7 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
                         SetGatewayArg(cursorParam, currentCursor);
                     }
                 }
-                url = BuildUrl(descriptor, pageArgs, ResolveContextTenant(context, descriptor), gatewayArgs);
+                url = BuildUrl(descriptor, pageArgs, gatewayArgs);
             }
 
             await ValidateDestinationUrl(url, ct);
@@ -410,7 +410,7 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
         }
         var effectiveCt = timeoutCts?.Token ?? ct;
 
-        var url = BuildUrl(descriptor, arguments, ResolveContextTenant(context, descriptor));
+        var url = BuildUrl(descriptor, arguments);
         await ValidateDestinationUrl(url, effectiveCt);
         var method = new HttpMethod(descriptor.Method ?? "GET");
 
@@ -446,7 +446,7 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
         }
         var effectiveCt = timeoutCts?.Token ?? ct;
 
-        var url = BuildUrl(descriptor, context.Arguments, ResolveContextTenant(context, descriptor));
+        var url = BuildUrl(descriptor, context.Arguments);
         await ValidateDestinationUrl(url, effectiveCt);
         var jsonBody = JsonSerializer.Serialize(keys);
 
@@ -607,35 +607,11 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
         return allRows.ToList();
     }
 
-    /// <summary>
-    /// MISC-13: the tenant to push down is <see cref="DataSourceExecutionContext.Tenant"/>, never a raw token claim. Returns null when the
-    /// descriptor pushes no tenant; throws (fail closed) when it does and the context has none. A conflicting raw claim is audited.
-    /// </summary>
-    private TenantId? ResolveContextTenant(DataSourceExecutionContext context, HttpEndpointDescriptor descriptor)
-    {
-        if (string.IsNullOrWhiteSpace(descriptor.TenantIdQueryParam) && string.IsNullOrWhiteSpace(descriptor.TenantIdHeaderName))
-        {
-            return context.Tenant;
-        }
-
-        var tenant = TenantPushdown.Require(context.Tenant, descriptor.TenantIdQueryParam ?? descriptor.TenantIdHeaderName ?? "tenant");
-        if (TenantPushdown.HasConflictingRawClaim(context.Principal, tenant))
-        {
-            _logger.LogWarning(
-                "Security audit (MISC-13): the token carries a tenant claim that differs from the resolved tenant; the resolved tenant '{Tenant}' is pushed to data source '{Source}'.",
-                tenant,
-                context.SourceName);
-        }
-
-        return context.Tenant;
-    }
-
     internal string BuildUrl(
         HttpEndpointDescriptor descriptor,
         IReadOnlyDictionary<string, object?> arguments,
-        TenantId? tenant,
         IReadOnlySet<string>? gatewayQueryArguments = null) =>
-        BuildValidatedUrl(descriptor, arguments, tenant, gatewayQueryArguments);
+        BuildValidatedUrl(descriptor, arguments, gatewayQueryArguments);
 
     /// <summary>Parameter names the gateway sets itself; shared with the Virtual Filter pushdown capability so the two cannot drift.</summary>
     internal static readonly string[] StaticReservedParameterNames = ["tenant_id", "tid", "tenant", "tenantid", "isAdmin", "role", "roles"];
@@ -756,8 +732,6 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
         if (!string.IsNullOrWhiteSpace(descriptor.TenantIdHeaderName))
         {
             request.Headers.Remove(descriptor.TenantIdHeaderName);
-            // SEC M-26: fail-closed - never call a tenant-scoped API without the caller's tenant.
-            var resolvedTenant = TenantPushdown.Require(ResolveContextTenant(context, descriptor), descriptor.TenantIdHeaderName);
             request.Headers.TryAddWithoutValidation(descriptor.TenantIdHeaderName, resolvedTenant);
         }
 
@@ -822,9 +796,7 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
                 {
                     throw new InvalidOperationException("OAuth2 token provider is not configured for declarative HTTP data sources.");
                 }
-
-                var tenantForCache = ResolveContextTenant(context, descriptor);
-                var accessToken = await _oauth2TokenProvider.GetAccessTokenAsync(descriptor, tenantForCache, forceRefresh, requiredDomain, ct);
+                var accessToken = await _oauth2TokenProvider.GetAccessTokenAsync(descriptor, forceRefresh, requiredDomain, ct);
                 request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
                 break;
 

@@ -80,11 +80,8 @@ public sealed record CallerSecurityContext(
     Sid UserSid,
     IReadOnlyCollection<Sid> GroupSids,
     IReadOnlyCollection<string> Roles,
-    TenantId Tenant,
     bool IsGovernanceAdmin,
-    bool IsClusterAdmin,
     Autheris.Domain.Model.SubjectIdentity? Subject = null
 )
 {
-    public TenantId TenantId => Tenant;
 }

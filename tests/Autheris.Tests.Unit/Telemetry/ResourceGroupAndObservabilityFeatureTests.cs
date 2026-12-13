@@ -46,7 +46,7 @@ public sealed class ResourceGroupAndObservabilityFeatureTests
 
         using var manager = new ResourceGroupManager(options, NullLogger<ResourceGroupManager>.Instance);
 
-        var result = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "tenant-a");
+        var result = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive);
         Assert.True(result.Success);
         Assert.NotNull(result.Lease);
         Assert.Null(result.RejectionReason);
@@ -78,12 +78,12 @@ public sealed class ResourceGroupAndObservabilityFeatureTests
         using var manager = new ResourceGroupManager(options, NullLogger<ResourceGroupManager>.Instance);
 
         // 1. Take slot
-        var lease1 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.AutonomousAgents, "tenant-1");
+        var lease1 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.AutonomousAgents);
         Assert.True(lease1.Success);
 
         // 2. Put 1 in queue (MaxQueueDepth is 1)
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        var queuedTask = Task.Run(async () => await manager.TryAcquireLeaseAsync(ResourceGroupTier.AutonomousAgents, "tenant-2", cts.Token));
+        var queuedTask = Task.Run(async () => await manager.TryAcquireLeaseAsync(ResourceGroupTier.AutonomousAgents, cts.Token));
 
         // Allow task to hit the queue
         await WaitHelper.WaitUntil(
@@ -92,7 +92,7 @@ public sealed class ResourceGroupAndObservabilityFeatureTests
             "the second request never reached the queue");
 
         // 3. Next request exceeds queue depth -> immediate QueueFull rejection
-        var rejectedResult = await manager.TryAcquireLeaseAsync(ResourceGroupTier.AutonomousAgents, "tenant-3");
+        var rejectedResult = await manager.TryAcquireLeaseAsync(ResourceGroupTier.AutonomousAgents);
         Assert.False(rejectedResult.Success);
         Assert.Equal("QueueFull", rejectedResult.RejectionReason);
 
@@ -119,11 +119,11 @@ public sealed class ResourceGroupAndObservabilityFeatureTests
         using var manager = new ResourceGroupManager(options, NullLogger<ResourceGroupManager>.Instance);
 
         // Occupy the only slot
-        var lease1 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.BulkAnalytics, "tenant-bulk");
+        var lease1 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.BulkAnalytics);
         Assert.True(lease1.Success);
 
         // Attempt second lease with short timeout (1s)
-        var timedOut = await manager.TryAcquireLeaseAsync(ResourceGroupTier.BulkAnalytics, "tenant-bulk-2");
+        var timedOut = await manager.TryAcquireLeaseAsync(ResourceGroupTier.BulkAnalytics);
         Assert.False(timedOut.Success);
         Assert.Equal("Timeout", timedOut.RejectionReason);
 
@@ -183,7 +183,7 @@ public sealed class ResourceGroupAndObservabilityFeatureTests
         using var manager = new ResourceGroupManager(options, NullLogger<ResourceGroupManager>.Instance);
 
         // Saturate concurrency
-        var lease = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "t1");
+        var lease = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive);
         Assert.True(lease.Success);
 
         var middleware = new ResourceGroupMiddleware(
@@ -246,7 +246,7 @@ public sealed class ResourceGroupAndObservabilityFeatureTests
         var options = Options.Create(new GatewayOptions());
         var service = new GoldenQueryService(options, NullLogger<GoldenQueryService>.Instance);
 
-        var ctx = Autheris.Application.Mcp.Interfaces.GoldenQueryReadContext.AllVisible(null);
+        var ctx = Autheris.Application.Mcp.Interfaces.GoldenQueryReadContext.AllVisible();
         var allQueries = await service.GetGoldenQueriesAsync(ctx, null, null, CancellationToken.None);
         Assert.True(allQueries.Count >= 2);
 
@@ -339,7 +339,7 @@ public sealed class ResourceGroupAndObservabilityFeatureTests
             NullLogger<AiDataGuardrailService>.Instance,
             global::Autheris.Tests.Unit.TestDoubles.NullAuditLogRepository.Instance, goldenQueryService: goldenService, decisionPoint: Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll(), tableMetadataRepository: Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AnyTable());
 
-        var sessionContext = new McpSessionContext("sess-1", "agent-1", "tenant-alpha", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+        var sessionContext = new McpSessionContext("sess-1", "agent-1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
         var request = new McpToolCallRequest(
             ToolName: "get_golden_queries",
             ArgumentsJson: """{ "domain": "finance", "tableName": "customers" }""",
@@ -504,12 +504,12 @@ public sealed class ResourceGroupAndObservabilityFeatureTests
         using var manager = new ResourceGroupManager(options, NullLogger<ResourceGroupManager>.Instance);
 
         // 1. Acquire the only slot
-        var lease1 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "t1");
+        var lease1 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive);
         Assert.True(lease1.Success);
 
         // 2. Put request 2 into queue
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-        var queued2Task = Task.Run(async () => await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "t2", cts.Token));
+        var queued2Task = Task.Run(async () => await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, cts.Token));
         await WaitHelper.WaitUntil(
             () => manager.GetMetrics().Tiers.Single(t => t.Tier == ResourceGroupTier.Interactive).QueuedRequests == 1,
             WaitHelper.HangGuard,
@@ -541,9 +541,9 @@ public sealed class ResourceGroupAndObservabilityFeatureTests
         using var manager = new ResourceGroupManager(options, NullLogger<ResourceGroupManager>.Instance);
 
         // Fill slot and queue
-        var lease1 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "t1");
+        var lease1 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive);
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var queuedTask = Task.Run(async () => await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "t2", cts.Token));
+        var queuedTask = Task.Run(async () => await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, cts.Token));
         // Wait for the second request to be queued instead of a fixed delay (flaky on loaded CI runners).
         Assert.True(await Eventually.WaitAsync(
             () => manager.GetMetrics().Tiers.Any(t => t.QueuedRequests >= 1), TimeSpan.FromSeconds(10)), "the second request was never queued");

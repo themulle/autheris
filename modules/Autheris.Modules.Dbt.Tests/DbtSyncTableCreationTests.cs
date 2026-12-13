@@ -549,7 +549,7 @@ public sealed class DbtSyncTableCreationTests
     {
         var h = new Harness(Options(connections: [("warehouse", "PostgreSql"), ("tenantb", "PostgreSql")]));
         var caller = new DbtGovernanceImportCaller(
-            new VirtualFilterActor(new Sid("S-1-5-21-1"), IsSync: false, null), new TenantId("tenanta"), IsClusterAdmin: false);
+            new VirtualFilterActor(new Sid("S-1-5-21-1"), IsSync: false, null));
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(Manifest(Model(db: "tenantb"), Model("mine", db: "tenanta"))));
 
         var result = await h.Service.IngestManifestStreamAsync(stream, caller);
@@ -673,7 +673,7 @@ public sealed class DbtSyncTableCreationTests
     public async Task Sync_NonClusterAdminCaller_CannotSetKindOnNewOrExistingTables()
     {
         var h = new Harness(Options());
-        var caller = new DbtGovernanceImportCaller(new VirtualFilterActor(new Sid("user:bob"), IsSync: false, null), new TenantId("warehouse"));
+        var caller = new DbtGovernanceImportCaller(new VirtualFilterActor(new Sid("user:bob"), IsSync: false, null));
         var manifest = Manifest(
             Model("v1") with { Materialized = "view" },
             new Item("warehouse", "raw", "v_src", "source", "source", null, null, "view"));

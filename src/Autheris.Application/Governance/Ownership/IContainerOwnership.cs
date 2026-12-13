@@ -126,40 +126,40 @@ public interface IContainerOwnership
 /// </summary>
 public interface ITenantScopedContainerOwnership
 {
-    Task<IReadOnlyList<ContainerOwnerEntry>> GetDataOwnersForTableAsync(TableIdentifier table, TenantId tenant, CancellationToken ct = default);
+    Task<IReadOnlyList<ContainerOwnerEntry>> GetDataOwnersForTableAsync(TableIdentifier table, CancellationToken ct = default);
 
     Task<IReadOnlyDictionary<TableIdentifier, IReadOnlyList<ContainerOwnerEntry>>> GetDataOwnersForTablesAsync(
-        IReadOnlyCollection<TableIdentifier> tables, TenantId tenant, CancellationToken ct = default);
+        IReadOnlyCollection<TableIdentifier> tables, CancellationToken ct = default);
 
     Task<IReadOnlyDictionary<TableIdentifier, IReadOnlyList<ContainerOwnerEntry>>> GetDataOwnersForTableMetadataAsync(
-        IReadOnlyCollection<TableMetadata> tables, TenantId tenant, CancellationToken ct = default);
+        IReadOnlyCollection<TableMetadata> tables, CancellationToken ct = default);
 
-    Task<bool> IsAuthorizedApproverForTableAsync(TableIdentifier table, Sid approverSid, TenantId tenant, CancellationToken ct = default);
+    Task<bool> IsAuthorizedApproverForTableAsync(TableIdentifier table, Sid approverSid, CancellationToken ct = default);
 }
 
 public static class ContainerOwnershipExtensions
 {
     public static Task<IReadOnlyList<ContainerOwnerEntry>> GetDataOwnersForTableInTenantAsync(
-        this IContainerOwnership ownership, TableIdentifier table, TenantId tenant, CancellationToken ct = default) =>
+        this IContainerOwnership ownership, TableIdentifier table, CancellationToken ct = default) =>
         ownership is ITenantScopedContainerOwnership scoped
-            ? scoped.GetDataOwnersForTableAsync(table, tenant, ct)
+            ? scoped.GetDataOwnersForTableAsync(table, ct)
             : ownership.GetDataOwnersForTableAsync(table, ct);
 
     public static Task<IReadOnlyDictionary<TableIdentifier, IReadOnlyList<ContainerOwnerEntry>>> GetDataOwnersForTablesInTenantAsync(
-        this IContainerOwnership ownership, IReadOnlyCollection<TableIdentifier> tables, TenantId tenant, CancellationToken ct = default) =>
+        this IContainerOwnership ownership, IReadOnlyCollection<TableIdentifier> tables, CancellationToken ct = default) =>
         ownership is ITenantScopedContainerOwnership scoped
-            ? scoped.GetDataOwnersForTablesAsync(tables, tenant, ct)
+            ? scoped.GetDataOwnersForTablesAsync(tables, ct)
             : ownership.GetDataOwnersForTablesAsync(tables, ct);
 
     public static Task<IReadOnlyDictionary<TableIdentifier, IReadOnlyList<ContainerOwnerEntry>>> GetDataOwnersForTableMetadataInTenantAsync(
-        this IContainerOwnership ownership, IReadOnlyCollection<TableMetadata> tables, TenantId tenant, CancellationToken ct = default) =>
+        this IContainerOwnership ownership, IReadOnlyCollection<TableMetadata> tables, CancellationToken ct = default) =>
         ownership is ITenantScopedContainerOwnership scoped
-            ? scoped.GetDataOwnersForTableMetadataAsync(tables, tenant, ct)
+            ? scoped.GetDataOwnersForTableMetadataAsync(tables, ct)
             : ownership.GetDataOwnersForTableMetadataAsync(tables, ct);
 
     public static Task<bool> IsAuthorizedApproverForTableInTenantAsync(
-        this IContainerOwnership ownership, TableIdentifier table, Sid approverSid, TenantId tenant, CancellationToken ct = default) =>
+        this IContainerOwnership ownership, TableIdentifier table, Sid approverSid, CancellationToken ct = default) =>
         ownership is ITenantScopedContainerOwnership scoped
-            ? scoped.IsAuthorizedApproverForTableAsync(table, approverSid, tenant, ct)
+            ? scoped.IsAuthorizedApproverForTableAsync(table, approverSid, ct)
             : ownership.IsAuthorizedApproverForTableAsync(table, approverSid, ct);
 }

@@ -27,14 +27,13 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class ConsentAdminWriteConditionTests
 {
-    private const string Tenant = "tenant-admin";
     private const string OtherTenant = "tenant-other";
     private static readonly DateTimeOffset FixedNow = new(2026, 12, 9, 12, 0, 0, TimeSpan.Zero);
     private static readonly Guid ForeignSystemId = Guid.Parse("cccccccc-0000-0000-0000-000000001619");
     private static readonly Guid UnknownSystemId = Guid.Parse("dddddddd-0000-0000-0000-000000001619");
 
     private static readonly ConsentWorkflowRoute StoredRoute = new(
-        Tenant, WorkflowRouteScopeKind.Tenant, "*", ConsentWorkflowMode.Internal, null, 30, 14, true, "S-1-5-21-1001", FixedNow);
+WorkflowRouteScopeKind.Tenant, "*", ConsentWorkflowMode.Internal, null, 30, 14, true, "S-1-5-21-1001", FixedNow);
 
     private static IConsentWorkflowAdminRepository AdminRepo(List<string> calls, ConsentWorkflowRoute? stored) =>
         NullFake.Create<IConsentWorkflowAdminRepository>((method, args) =>
@@ -55,7 +54,7 @@ public sealed class ConsentAdminWriteConditionTests
             method.Name == nameof(IConsentWorkflowConfigRepository.GetExternalWorkflowSystemAsync)
                 ? Task.FromResult<ExternalWorkflowSystem?>(
                     ((Autheris.Domain.Common.TenantId)args![0]!).Value == OtherTenant && (Guid)args[1]! == ForeignSystemId
-                        ? new ExternalWorkflowSystem(ForeignSystemId, OtherTenant, "Foreign", "foreign-client", string.Empty, string.Empty, true, "x", FixedNow, null, ExternalWorkflowSystemRole.Observer)
+                        ? new ExternalWorkflowSystem(ForeignSystemId, "Foreign", "foreign-client", string.Empty, string.Empty, true, "x", FixedNow, null, ExternalWorkflowSystemRole.Observer)
                         : null)
                 : NullFake.UseDefault);
 
@@ -230,7 +229,7 @@ public sealed class ConsentAdminWriteConditionTests
     [Fact]
     public void External_system_etag_holds_no_secret_in_clear()
     {
-        var system = new ExternalWorkflowSystem(UnknownSystemId, Tenant, "Cockpit", "cockpit-client", "https://cockpit.example.com/e", "protected-secret-value",
+        var system = new ExternalWorkflowSystem(UnknownSystemId, "Cockpit", "cockpit-client", "https://cockpit.example.com/e", "protected-secret-value",
             true, "admin", FixedNow, null, ExternalWorkflowSystemRole.Workflow);
 
         var etag = ConsentWorkflowAdminEndpoints.ExternalSystemETag(system);

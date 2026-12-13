@@ -52,7 +52,7 @@ public sealed class SrH03DatasourceSecretRefTests
             Microsoft.Extensions.Options.Options.Create(new Autheris.Domain.Options.GatewayOptions()), null,
             provider, ingestion, Substitute.For<ICatalogSearchEngine>(), NullLogger<CatalogDiscoveryService>.Instance);
 
-    private static RequestContext Ctx() => new(new TenantId("tenant-a"), new Sid("admin"), Roles: ["GovernanceAdmin"]);
+    private static RequestContext Ctx() => new(new Sid("admin"), Roles: ["GovernanceAdmin"]);
 
     [Fact]
     public async Task SR_H_03_Register_WellKnownSecretRefWithValue_IsRejected_AndSecretUnchanged()

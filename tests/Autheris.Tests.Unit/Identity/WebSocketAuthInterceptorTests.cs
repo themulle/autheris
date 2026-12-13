@@ -300,7 +300,6 @@ public sealed class WebSocketAuthInterceptorTests
         public ValueTask<GroupResolution> ResolveAsync(
             ClaimsPrincipal normalized,
             IdentityRealm realm,
-            TenantId tenant,
             string scheme,
             CancellationToken ct)
         {
@@ -326,7 +325,7 @@ public sealed class WebSocketAuthInterceptorTests
         registry.RegisterRealm(new IdentityRealm(
             realmId,
             IdentityRealmKind.EntraWorkforce,
-            TenantBindingSpecification.Fixed(new TenantId("tenant-a")),
+            TenantBindingSpecification.Fixed(),
             groupSource: groupSource,
             provisioning: RealmProvisioningMode.Scim,
             issuers: ["https://sts.example.com/"]));

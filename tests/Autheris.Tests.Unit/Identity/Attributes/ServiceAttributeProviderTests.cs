@@ -26,10 +26,10 @@ public sealed class ServiceAttributeProviderTests
     }
 
     private static ServiceAttributeSet Set(string app, FilterApprovalStatus status = FilterApprovalStatus.Active, params string[] values) =>
-        new(Guid.NewGuid(), Tenant, app, "cost_center", values, status);
+        new(Guid.NewGuid(), app, "cost_center", values, status);
 
     private static CallerSubject AppSubject(params (string Type, string Value)[] claims) =>
-        CallerSubjectFactory.Create(Principal(Bearer, new[] { ("idtyp", "app") }.Concat(claims)), Tenant, Options());
+        CallerSubjectFactory.Create(Principal(Bearer, new[] { ("idtyp", "app") }.Concat(claims)), Options());
 
     [Fact]
     public async Task ApplicationSubject_GetsItsOwnSet_AsRawStrings()
@@ -53,7 +53,7 @@ public sealed class ServiceAttributeProviderTests
         var provider = Provider(Set(AppX, values: ["100"]));
         (await provider.ResolveAsync(AppSubject(("appid", AppX.ToUpperInvariant())), Definition(providerKind: "service-set"), default)).Outcome.ShouldBe(CallerAttributeOutcome.Resolved);
 
-        var withSpace = new CallerSubject(Tenant, CallerSubjectKind.Application, " " + AppX, [], null, Bearer);
+        var withSpace = new CallerSubject(CallerSubjectKind.Application, " " + AppX, [], null, Bearer);
         (await provider.ResolveAsync(withSpace, Definition(providerKind: "service-set"), default)).Outcome.ShouldBe(CallerAttributeOutcome.Missing);
     }
 
@@ -83,7 +83,7 @@ public sealed class ServiceAttributeProviderTests
     [Fact]
     public async Task OtherTenant_IsNotServed()
     {
-        var otherTenantSet = new ServiceAttributeSet(Guid.NewGuid(), new Autheris.Domain.Common.TenantId("tenant_b"), AppX, "cost_center", ["1"], FilterApprovalStatus.Active);
+        var otherTenantSet = new ServiceAttributeSet(Guid.NewGuid(), AppX, "cost_center", ["1"], FilterApprovalStatus.Active);
         var result = await Provider(otherTenantSet).ResolveAsync(AppSubject(("appid", AppX)), Definition(providerKind: "service-set"), default);
         result.Outcome.ShouldBe(CallerAttributeOutcome.Missing);
     }

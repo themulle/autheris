@@ -66,11 +66,11 @@ public sealed class SecurityReviewRemediationCoverageTests
         var env = CustomTenantEnv();
 
         Should.Throw<SecurityException>(() => env.Compile(
-            "INSERT INTO accounts (id, balance, \"TenantId\") VALUES (1, 100, 'tenant-hacked')", tenant: "tenant-safe", statements: Dml));
-        Should.Throw<SecurityException>(() => env.Compile("INSERT INTO accounts (id, balance) VALUES (1, 100)", tenant: "tenant-safe", statements: Dml));
+            "INSERT INTO accounts (id, balance, \"TenantId\") VALUES (1, 100, 'tenant-hacked')", statements: Dml));
+        Should.Throw<SecurityException>(() => env.Compile("INSERT INTO accounts (id, balance) VALUES (1, 100)", statements: Dml));
         Should.Throw<SecurityException>(() => env.Compile(
-            "INSERT INTO organizations (id, name, org_id) VALUES (42, 'Rogue', 'rogue_tenant')", tenant: "tenant-safe", statements: Dml));
-        Should.Throw<SecurityException>(() => env.Compile("INSERT INTO organizations (id, name) VALUES (42, 'Rogue')", tenant: "tenant-safe", statements: Dml));
+            "INSERT INTO organizations (id, name, org_id) VALUES (42, 'Rogue', 'rogue_tenant')", statements: Dml));
+        Should.Throw<SecurityException>(() => env.Compile("INSERT INTO organizations (id, name) VALUES (42, 'Rogue')", statements: Dml));
     }
 
     [Fact]
@@ -87,8 +87,8 @@ public sealed class SecurityReviewRemediationCoverageTests
     {
         var env = CustomTenantEnv();
 
-        env.Compile("UPDATE accounts SET balance = 500 WHERE id = 1", tenant: "tenant-safe", statements: Dml).Sql.ShouldNotBeNullOrWhiteSpace();
-        env.Compile("INSERT INTO accounts (id, balance, \"TenantId\") VALUES (1, 500, 'tenant-safe')", tenant: "tenant-safe", statements: Dml)
+        env.Compile("UPDATE accounts SET balance = 500 WHERE id = 1", statements: Dml).Sql.ShouldNotBeNullOrWhiteSpace();
+        env.Compile("INSERT INTO accounts (id, balance, \"TenantId\") VALUES (1, 500, 'tenant-safe')", statements: Dml)
             .Sql.ShouldNotBeNullOrWhiteSpace();
     }
 
@@ -122,19 +122,19 @@ public sealed class SecurityReviewRemediationCoverageTests
             HmacKeyId = "master_key"
         };
 
-        var tenantARule = MaskingRule.CreateTenantScopedHmacRule(baseRule, "tenant-alpha");
-        var tenantBRule = MaskingRule.CreateTenantScopedHmacRule(baseRule, "tenant-beta");
+        var tenantARule = MaskingRule.CreateTenantScopedHmacRule(baseRule);
+        var tenantBRule = MaskingRule.CreateTenantScopedHmacRule(baseRule);
 
         tenantARule.HmacKeyId.ShouldBe("master_key|tenant:tenant-alpha");
         tenantBRule.HmacKeyId.ShouldBe("master_key|tenant:tenant-beta");
 
         // Idempotent for same tenant
-        var idempotentRule = MaskingRule.CreateTenantScopedHmacRule(tenantARule, "tenant-alpha");
+        var idempotentRule = MaskingRule.CreateTenantScopedHmacRule(tenantARule);
         idempotentRule.HmacKeyId.ShouldBe("master_key|tenant:tenant-alpha");
 
         // Reject cross-tenant correlation attempt
         Should.Throw<InvalidOperationException>(() =>
-            MaskingRule.CreateTenantScopedHmacRule(tenantARule, "tenant-beta"));
+            MaskingRule.CreateTenantScopedHmacRule(tenantARule));
     }
 
     // =========================================================================
@@ -177,7 +177,6 @@ public sealed class SecurityReviewRemediationCoverageTests
             initializer.InitializeSessionAsync(
                 testConn,
                 DatabaseDialect.PostgreSql,
-                new TenantId("tenant-test"),
                 requireTransaction: true));
 
         // Original exception must be preserved, not masked by the rollback failure

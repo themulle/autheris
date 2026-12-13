@@ -10,11 +10,11 @@ using Autheris.Domain.Security;
 /// </summary>
 public interface IGatewayRoleEvaluator
 {
-    bool HasRole(ClaimsPrincipal? principal, GatewayRole role, string? tenantId = null);
-    bool HasRole(ClaimsPrincipal? principal, string roleName, string? tenantId = null);
-    bool HasAnyRole(ClaimsPrincipal? principal, IEnumerable<GatewayRole> roles, string? tenantId = null);
-    bool HasAnyRole(ClaimsPrincipal? principal, IEnumerable<string> roleNames, string? tenantId = null);
-    bool HasExactRole(ClaimsPrincipal? principal, string roleName, string? tenantId = null);
-    bool HasAnyExactRole(ClaimsPrincipal? principal, IEnumerable<string> roleNames, string? tenantId = null);
-    IReadOnlySet<GatewayRole> GetEffectiveRoles(ClaimsPrincipal? principal, string? tenantId = null);
+    bool HasRole(ClaimsPrincipal? principal, GatewayRole role);
+    bool HasRole(ClaimsPrincipal? principal, string roleName);
+    bool HasAnyRole(ClaimsPrincipal? principal, IEnumerable<GatewayRole> roles);
+    bool HasAnyRole(ClaimsPrincipal? principal, IEnumerable<string> roleNames);
+    bool HasExactRole(ClaimsPrincipal? principal, string roleName);
+    bool HasAnyExactRole(ClaimsPrincipal? principal, IEnumerable<string> roleNames);
+    IReadOnlySet<GatewayRole> GetEffectiveRoles(ClaimsPrincipal? principal);
 }

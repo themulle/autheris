@@ -35,8 +35,7 @@ public abstract partial class ConsentWorkflowEventsContract
         {
             expected.Add(await Store.Consents.CreateConsentAsync(new Consent
             {
-                TableId = tableId, TableIdentifier = table, TenantId = days % 2 == 0 ? Store.TenantA : Store.TenantB,
-                GranteeType = GranteeType.User, GranteeSid = new Sid("S-1-5-21-SWEEP-" + days), Effect = ConsentEffect.Allow,
+                TableId = tableId, TableIdentifier = table,                 GranteeType = GranteeType.User, GranteeSid = new Sid("S-1-5-21-SWEEP-" + days), Effect = ConsentEffect.Allow,
                 ValidFrom = DateTimeOffset.UtcNow.AddDays(-1), ValidTo = SweepNow.AddDays(days)
             }));
         }
@@ -69,10 +68,10 @@ public abstract partial class ConsentWorkflowEventsContract
         var due = new List<Guid>();
         foreach (var minutes in new[] { 3, 0, 1, 1, 2 })
         {
-            due.Add(await CreateSweepRequestAsync(table, tableId, minutes % 2 == 0 ? Store.TenantA : Store.TenantB, oldBase.AddMinutes(minutes)));
+            due.Add(await CreateSweepRequestAsync(table, tableId, oldBase.AddMinutes(minutes)));
         }
 
-        var notDue = await CreateSweepRequestAsync(table, tableId, Store.TenantA, oldBase.AddDays(2));
+        var notDue = await CreateSweepRequestAsync(table, tableId, oldBase.AddDays(2));
 
         var seen = new List<ConsentRequest>();
         GrantExpirySweepCursor? cursor = null;
@@ -124,7 +123,7 @@ public abstract partial class ConsentWorkflowEventsContract
         (await Store.GrantExpiry.RecordGrantExpiryAsync(new ExpiringGrantCandidate(active, ConsentWorkflowMode.Internal, null), expiredAt))
             .Should().BeFalse();
 
-        var feed = await Store.ConsentEventOutbox.ReadFeedAsync(Store.TenantA, 0, 500);
+        var feed = await Store.ConsentEventOutbox.ReadFeedAsync(0, 500);
         feed.Events.Should().NotContain(e => e.Type == ConsentEventTypes.GrantExpired && e.SubjectId == revoked.Id.ToString("D"));
         feed.Events.Where(e => e.Type == ConsentEventTypes.GrantExpired && e.SubjectId == active.Id.ToString("D")).Should().ContainSingle();
     }
@@ -135,13 +134,12 @@ public abstract partial class ConsentWorkflowEventsContract
         var meta = await Store.Repository.UpsertTableMetadataAsync(new TableMetadata
         {
             Identifier = table,
-            OwnerTenantId = Store.TenantA.Value,
             Table = new Table { Id = Guid.NewGuid(), SourceName = table.Domain, SchemaName = table.Schema, TableName = table.TableName, IsActive = true }
         });
         return (table, meta.Table.Id);
     }
 
-    private async Task<Guid> CreateSweepRequestAsync(TableIdentifier table, Guid tableId, TenantId tenant, DateTimeOffset requestedAt)
+    private async Task<Guid> CreateSweepRequestAsync(TableIdentifier table, Guid tableId, DateTimeOffset requestedAt)
     {
         var request = await Store.Repository.CreateConsentRequestAsync(new ConsentRequest
         {
@@ -154,9 +152,7 @@ public abstract partial class ConsentWorkflowEventsContract
             RequestedAt = requestedAt,
             RequestedValidTo = requestedAt.AddDays(14),
             Status = "PENDING",
-            WorkflowMode = ConsentWorkflowMode.Internal,
-            TenantId = tenant
-        });
+            WorkflowMode = ConsentWorkflowMode.Internal        });
         return request.Id;
     }
 }

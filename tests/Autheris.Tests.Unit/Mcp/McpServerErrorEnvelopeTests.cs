@@ -19,7 +19,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class McpServerErrorEnvelopeTests
 {
-    private const string Tenant = "00000000-0000-0000-0000-000000000001";
 
     private sealed class FakeGuardrail(Func<McpToolCallRequest, CancellationToken, McpToolCallResult> respond) : IAiDataGuardrailService
     {

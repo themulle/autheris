@@ -23,7 +23,7 @@ public sealed class GovernanceRepositoryBoundsTests
     [InlineData(1000, 500)] // Clamped to MaxPageSize = 500
     public void Page_size_and_batch_caps_unchanged(int requestedSize, int expectedClamped)
     {
-        var query = new ConsentPageQuery(Tenant: new TenantId("tenant-alpha"), PageSize: requestedSize);
+        var query = new ConsentPageQuery(PageSize: requestedSize);
         query.EffectivePageSize.ShouldBe(expectedClamped);
     }
 
@@ -35,7 +35,7 @@ public sealed class GovernanceRepositoryBoundsTests
     [InlineData(10000, 500)] // Clamped to MaxPageSize = 500
     public void Audit_page_size_is_strictly_bounded_within_allowed_limits(int requestedSize, int expectedClamped)
     {
-        var query = new AuditLogPageQuery(Tenant: new TenantId("tenant-alpha"), PageSize: requestedSize);
+        var query = new AuditLogPageQuery(PageSize: requestedSize);
         query.EffectivePageSize.ShouldBe(expectedClamped);
     }
 

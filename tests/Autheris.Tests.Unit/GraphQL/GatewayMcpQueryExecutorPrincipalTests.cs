@@ -73,7 +73,6 @@ public sealed class GatewayMcpQueryExecutorPrincipalTests
         var adminSession = new McpSessionContext(
             "sess-admin",
             "agent-client-1",
-            "tenant-a",
             DateTimeOffset.UtcNow,
             DateTimeOffset.UtcNow.AddMinutes(5),
             UserSid: "S-1-5-21-GOV-USER",
@@ -113,20 +112,19 @@ public sealed class GatewayMcpQueryExecutorPrincipalTests
         var prefixedSession = new McpSessionContext(
             "sess-prefixed",
             "agent-client-2",
-            "tenant-a",
             DateTimeOffset.UtcNow,
             DateTimeOffset.UtcNow.AddMinutes(5),
             UserSid: "S-1-5-21-SCOPED-USER",
             Roles: ["tenant-a:ClusterAdmin", "tenant-a:GovernanceAdmin"],
             GroupSids: []);
         var prefixedPrincipal = GraphQlCallerPrincipal.BuildMcpSessionPrincipal(prefixedSession);
-        var prefixedContext = GraphQlCallerPrincipal.ResolveCallerSecurityContext(prefixedPrincipal, new TenantId("tenant-a"));
+        var prefixedContext = GraphQlCallerPrincipal.ResolveCallerSecurityContext(prefixedPrincipal);
         prefixedContext.IsClusterAdmin.ShouldBeFalse();
         prefixedContext.IsGovernanceAdmin.ShouldBeTrue();
 
         var crossTenantPrefixedSession = prefixedSession with { Roles = ["tenant-b:GovernanceAdmin"] };
         var crossTenantPrincipal = GraphQlCallerPrincipal.BuildMcpSessionPrincipal(crossTenantPrefixedSession);
-        var crossTenantContext = GraphQlCallerPrincipal.ResolveCallerSecurityContext(crossTenantPrincipal, new TenantId("tenant-a"));
+        var crossTenantContext = GraphQlCallerPrincipal.ResolveCallerSecurityContext(crossTenantPrincipal);
         crossTenantContext.IsClusterAdmin.ShouldBeFalse();
         crossTenantContext.IsGovernanceAdmin.ShouldBeFalse();
 
@@ -134,7 +132,6 @@ public sealed class GatewayMcpQueryExecutorPrincipalTests
         var appSession = new McpSessionContext(
             "sess-app",
             "app-spn-42",
-            "tenant-a",
             DateTimeOffset.UtcNow,
             DateTimeOffset.UtcNow.AddMinutes(5),
             UserSid: null,
@@ -172,7 +169,6 @@ public sealed class GatewayMcpQueryExecutorPrincipalTests
         var session = new McpSessionContext(
             "sess-once",
             "spn-once",
-            "tenant-a",
             DateTimeOffset.UtcNow,
             DateTimeOffset.UtcNow.AddMinutes(5),
             UserSid: "S-1-5-21-ONCE",
@@ -267,18 +263,16 @@ public sealed class GatewayMcpQueryExecutorPrincipalTests
     private sealed class RecordingConsentApprovalRepository : IConsentApprovalRepository
     {
         public Sid? LastRequesterSid { get; private set; }
-        public TenantId? LastTenantId { get; private set; }
 
         public Task<ConsentRequestPage> QueryTenantConsentRequestsAsync(ConsentRequestPageQuery query, CancellationToken ct = default)
         {
             LastRequesterSid = new Sid(query.RequesterSid!);
-            LastTenantId = query.TenantId;
             return Task.FromResult(new ConsentRequestPage([], null));
         }
 
         public Task<ConsentRequest> CreateConsentRequestAsync(ConsentRequest request, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ConsentRequest?> GetConsentRequestAsync(Guid requestId, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForApproverAsync(Sid approverSid, TenantId tenantId, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForApproverAsync(Sid approverSid, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ConsentRequest> RejectConsentRequestAsync(Guid requestId, Sid approverSid, string reason, CancellationToken ct = default) => throw new NotSupportedException();
         public Task ActivateConsentAsync(Guid requestId, CancellationToken ct = default) => throw new NotSupportedException();
         public Task DeleteConsentRequestAsync(Guid requestId, CancellationToken ct = default) => throw new NotSupportedException();

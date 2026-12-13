@@ -20,7 +20,6 @@ namespace Autheris.Tests.Unit.Governance.Declarative;
 [Trait("Category", "Security")]
 public sealed class ManifestProposalDecisionEndpointTests
 {
-    private const string Tenant = "tenant-a";
     private static readonly DateTimeOffset ValidUntil = new(DateTimeOffset.UtcNow.AddDays(30).UtcDateTime.Date, TimeSpan.Zero);
 
     private readonly FakeConsentRepository _consents = new();
@@ -48,7 +47,7 @@ public sealed class ManifestProposalDecisionEndpointTests
         context.Response.Body = new MemoryStream();
         context.Features.Set(new AuditContext());
         context.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId(Tenant);
-        context.Items[SecurityPrincipalContext.ItemKey] = SecurityPrincipalContext.FromPrincipal(principal, overrideTenant: new TenantId(Tenant));
+        context.Items[SecurityPrincipalContext.ItemKey] = SecurityPrincipalContext.FromPrincipal(principal);
         return context;
     }
 
@@ -195,10 +194,10 @@ public sealed class ManifestProposalDecisionEndpointTests
         ], "Bearer"));
         var foreign = Context(foreignPrincipal, """{"action":"REJECT"}""");
         foreign.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId("tenant-b");
-        foreign.Items[SecurityPrincipalContext.ItemKey] = SecurityPrincipalContext.FromPrincipal(foreignPrincipal, overrideTenant: new TenantId("tenant-b"));
+        foreign.Items[SecurityPrincipalContext.ItemKey] = SecurityPrincipalContext.FromPrincipal(foreignPrincipal);
         var unknown = Context(foreignPrincipal, """{"action":"REJECT"}""");
         unknown.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId("tenant-b");
-        unknown.Items[SecurityPrincipalContext.ItemKey] = SecurityPrincipalContext.FromPrincipal(foreignPrincipal, overrideTenant: new TenantId("tenant-b"));
+        unknown.Items[SecurityPrincipalContext.ItemKey] = SecurityPrincipalContext.FromPrincipal(foreignPrincipal);
 
         var a = await ExecuteAsync(await GovernanceEndpoints.DecideManifestProposalAsync(foreign, id, proposals, CancellationToken.None), foreign);
         var b = await ExecuteAsync(await GovernanceEndpoints.DecideManifestProposalAsync(unknown, Guid.NewGuid(), proposals, CancellationToken.None), unknown);

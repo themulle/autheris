@@ -411,7 +411,6 @@ public sealed class WebSqlResultCacheEndpointTests
         public async Task ExecuteGovernedQueryAsync(
             GovernedSqlQueryRequest request,
             ClaimsPrincipal user,
-            TenantId tenantId,
             Func<DbDataReader, GovernedResultInfo, CancellationToken, Task> rowWriter,
             CancellationToken ct = default)
         {
@@ -429,10 +428,10 @@ public sealed class WebSqlResultCacheEndpointTests
             }
         }
 
-        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default)
+        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, CancellationToken ct = default)
             => throw new NotSupportedException();
 
-        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default)
+        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, CancellationToken ct = default)
             => throw new NotSupportedException();
     }
 
@@ -441,7 +440,7 @@ public sealed class WebSqlResultCacheEndpointTests
         public GovernedSqlQueryRequest? Submitted { get; private set; }
 
         public Task<StatementExecutionStatus> SubmitOrWaitAsync(
-            GovernedSqlQueryRequest request, ClaimsPrincipal user, Sid owner, TenantId tenantId, TimeSpan waitTimeout,
+            GovernedSqlQueryRequest request, ClaimsPrincipal user, Sid owner, TimeSpan waitTimeout,
             Autheris.Domain.Options.DataSources.DataSourceTransportFlags ingress = Autheris.Domain.Options.DataSources.DataSourceTransportFlags.None,
             CancellationToken ct = default)
         {
@@ -450,11 +449,11 @@ public sealed class WebSqlResultCacheEndpointTests
         }
 
         public Task<StatementExecutionStatus> GetStatusOrWaitAsync(
-            string statementId, ClaimsPrincipal user, Sid owner, TenantId tenantId, TimeSpan waitTimeout,
+            string statementId, ClaimsPrincipal user, Sid owner, TimeSpan waitTimeout,
             Autheris.Domain.Options.DataSources.DataSourceTransportFlags ingress = Autheris.Domain.Options.DataSources.DataSourceTransportFlags.None,
             CancellationToken ct = default) => throw new NotSupportedException();
 
-        public Task<bool> CancelStatementAsync(string statementId, ClaimsPrincipal user, Sid owner, TenantId tenantId, CancellationToken ct = default)
+        public Task<bool> CancelStatementAsync(string statementId, ClaimsPrincipal user, Sid owner, CancellationToken ct = default)
             => throw new NotSupportedException();
     }
 

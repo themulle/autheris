@@ -26,8 +26,8 @@ public interface IWebhookSecretProtector
     bool IsAvailable { get; }
 
     /// <exception cref="WebhookSecretUnavailableException">No usable key.</exception>
-    string Protect(string tenantId, string subscriptionId, string secret);
+    string Protect(string subscriptionId, string secret);
 
     /// <exception cref="WebhookSecretUnavailableException">No usable key, wrong key or tenant/subscription, or malformed value.</exception>
-    string Unprotect(string tenantId, string subscriptionId, string protectedValue);
+    string Unprotect(string subscriptionId, string protectedValue);
 }

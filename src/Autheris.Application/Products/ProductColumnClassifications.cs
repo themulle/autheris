@@ -19,7 +19,7 @@ internal static class ProductColumnClassifications
     public static async Task SyncAsync(IColumnClassificationService columns, DataProduct product, TableMetadata stored, CancellationToken ct)
     {
         var byName = stored.Columns.ToDictionary(c => c.ColumnName, StringComparer.OrdinalIgnoreCase);
-        var caller = ColumnClassificationCaller.Product(product.Tenant, product.OwnerGroupSid ?? product.CreatedBy);
+        var caller = ColumnClassificationCaller.Product(product.OwnerGroupSid ?? product.CreatedBy);
         foreach (var column in product.Columns)
         {
             if (!byName.TryGetValue(column.Name, out var row))

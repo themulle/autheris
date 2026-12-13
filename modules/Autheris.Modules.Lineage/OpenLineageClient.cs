@@ -68,7 +68,7 @@ public sealed class OpenLineageClient : IOpenLineageClient
         _endpoint = ValidateAndResolveEndpoint(rawEndpoint, _options.Value.OpenLineageApiKey, _isDevelopment, _logger);
     }
 
-    public async Task<bool> PushLineageGraphAsync(TenantId tenant, CancellationToken ct = default)
+    public async Task<bool> PushLineageGraphAsync(CancellationToken ct = default)
     {
         if (_endpoint is null)
         {
@@ -87,8 +87,7 @@ public sealed class OpenLineageClient : IOpenLineageClient
         // SEC SR-L-19: only this tenant's nodes are pushed. Nodes without a tenant are legacy (single-tenant) data and are
         // pushed only for the default tenant (fail-closed; none without a default tenant).
         var tenancy = _gatewayOptions?.Value.Tenancy ?? new TenancyOptions();
-        var defaultTenant = Autheris.Application.Tenancy.TenantResolver.EffectiveDefaultOf(tenancy);
-        var tenantNodes = _graphStore.GetAllNodes().Where(node => BelongsToTenant(node, tenant, defaultTenant)).ToList();
+        var tenantNodes = _graphStore.GetAllNodes().Where(node => BelongsToTenant(node)).ToList();
         var tenantNodeIds = new HashSet<string>(tenantNodes.Select(n => n.Id), StringComparer.Ordinal);
 
         foreach (var node in tenantNodes)
@@ -132,9 +131,9 @@ public sealed class OpenLineageClient : IOpenLineageClient
     }
 
     // DT-A-7: a node without tenant belongs to the default tenant (when one is configured), in every deployment shape.
-    private static bool BelongsToTenant(LineageNode node, TenantId tenant, TenantId? defaultTenant)
+    private static bool BelongsToTenant(LineageNode node)
         => string.IsNullOrWhiteSpace(node.TenantId)
-            ? Autheris.Application.Catalog.Services.CallerScopeResolver.IsOwner(tenant, defaultTenant)
+            ? Autheris.Application.Catalog.Services.CallerScopeResolver.IsOwner()
             : string.Equals(node.TenantId, tenant.Value, StringComparison.OrdinalIgnoreCase);
 
     public async Task<bool> PushLineageEventAsync(OpenLineageRunEvent runEvent, CancellationToken ct = default)

@@ -47,7 +47,7 @@ public sealed class CallerAttributeSingleApprovalTests
     public async Task Requires_CallerAttributeApprover()
     {
         var ex = await Should.ThrowAsync<CallerAttributeAdminException>(() =>
-            Service().SaveServiceSetAsync(Tenant, "app-1", "cost_center", ["a"], Actor(false)));
+            Service().SaveServiceSetAsync("app-1", "cost_center", ["a"], Actor(false)));
         ex.Code.ShouldBe("ApproverRoleRequired");
         _repository.ServiceSetSaves.ShouldBe(0);
     }
@@ -58,7 +58,7 @@ public sealed class CallerAttributeSingleApprovalTests
         var actor = new CallerAttributeActor("oid-alice", holdsApproverRole: true, ownIdentifiers: ["app-own"], ownGroups: ["grp-1"]);
 
         var ex = await Should.ThrowAsync<CallerAttributeAdminException>(() =>
-            Service().SaveServiceSetAsync(Tenant, "APP-OWN", "cost_center", ["a"], actor));
+            Service().SaveServiceSetAsync("APP-OWN", "cost_center", ["a"], actor));
         ex.Code.ShouldBe("SelfWidening");
         _repository.ServiceSetSaves.ShouldBe(0);
     }
@@ -89,7 +89,7 @@ public sealed class CallerAttributeSingleApprovalTests
         _repository.DeleteResult = CallerAttributeChangeResult.NotFound;
         _repository.Snapshot = new CallerAttributeStoreSnapshot(1, [new CallerAttributeRecord(ClaimsDefinition(), "oid-bob", "oid-bob", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch)], []);
 
-        var ex = await Should.ThrowAsync<CallerAttributeAdminException>(() => Service().DeleteDefinitionAsync(Tenant, "cost_center", Actor(true)));
+        var ex = await Should.ThrowAsync<CallerAttributeAdminException>(() => Service().DeleteDefinitionAsync("cost_center", Actor(true)));
 
         ex.Code.ShouldBe("NotFound");
         _repository.Audits.ShouldBeEmpty("an entry is written only together with an applied write");
@@ -122,7 +122,7 @@ public sealed class CallerAttributeSingleApprovalTests
     public async Task Self_edit_through_the_subject_key_is_refused_even_without_listed_identifiers()
     {
         var ex = await Should.ThrowAsync<CallerAttributeAdminException>(() =>
-            Service().SaveServiceSetAsync(Tenant, "oid-alice", "cost_center", ["a"], new CallerAttributeActor("oid-alice", true, [], [])));
+            Service().SaveServiceSetAsync("oid-alice", "cost_center", ["a"], new CallerAttributeActor("oid-alice", true, [], [])));
 
         ex.Code.ShouldBe("SelfWidening");
         _repository.ServiceSetSaves.ShouldBe(0);
@@ -132,7 +132,7 @@ public sealed class CallerAttributeSingleApprovalTests
     public async Task Delete_of_unknown_attribute_is_not_found()
     {
         var ex = await Should.ThrowAsync<CallerAttributeAdminException>(() =>
-            Service().DeleteDefinitionAsync(Tenant, "missing", Actor(true)));
+            Service().DeleteDefinitionAsync("missing", Actor(true)));
         ex.Code.ShouldBe("NotFound");
     }
 
@@ -143,7 +143,7 @@ public sealed class CallerAttributeSingleApprovalTests
         var actorLower = new CallerAttributeActor(lowerGuid, true, [], []);
 
         var ex = await Should.ThrowAsync<CallerAttributeAdminException>(() =>
-            Service().SaveServiceSetAsync(Tenant, lowerGuid.ToUpperInvariant(), "cost_center", ["a"], actorLower));
+            Service().SaveServiceSetAsync(lowerGuid.ToUpperInvariant(), "cost_center", ["a"], actorLower));
         ex.Code.ShouldBe("SelfWidening");
         _repository.ServiceSetSaves.ShouldBe(0);
     }
@@ -169,10 +169,10 @@ public sealed class CallerAttributeSingleApprovalTests
         public Task<CallerAttributeChangeResult> SaveDefinitionAsync(CallerAttributeDefinition definition, string actor, DateTimeOffset at, AuditLogEntry? audit = null, IReadOnlyList<string>? expectedHashes = null, CancellationToken ct = default) =>
             Commit(CallerAttributeChangeResult.Applied, audit, () => DefinitionSaves.Add(actor));
 
-        public Task<CallerAttributeChangeResult> DeleteDefinitionAsync(TenantId tenant, string name, AuditLogEntry? audit = null, CancellationToken ct = default) =>
+        public Task<CallerAttributeChangeResult> DeleteDefinitionAsync(string name, AuditLogEntry? audit = null, CancellationToken ct = default) =>
             Commit(DeleteResult, audit, () => { });
 
-        public Task<CallerAttributeChangeResult> SaveServiceSetAsync(TenantId tenant, string applicationId, string attributeName, IReadOnlyList<string> values, string actor, DateTimeOffset at, AuditLogEntry? audit = null, IReadOnlyList<string>? expectedHashes = null, CancellationToken ct = default) =>
+        public Task<CallerAttributeChangeResult> SaveServiceSetAsync(string applicationId, string attributeName, IReadOnlyList<string> values, string actor, DateTimeOffset at, AuditLogEntry? audit = null, IReadOnlyList<string>? expectedHashes = null, CancellationToken ct = default) =>
             Commit(CallerAttributeChangeResult.Applied, audit, () => ServiceSetSaves++);
 
         /// <summary>Models the store transaction: the write and its audit entry commit together or not at all.</summary>
@@ -212,10 +212,10 @@ public sealed class CallerAttributeSingleApprovalTests
     {
         public List<string> Attributes { get; } = [];
 
-        public void InvalidateSubject(TenantId tenant, string subjectKey)
+        public void InvalidateSubject(string subjectKey)
         {
         }
 
-        public void InvalidateAttribute(TenantId tenant, string attributeName) => Attributes.Add(attributeName);
+        public void InvalidateAttribute(string attributeName) => Attributes.Add(attributeName);
     }
 }

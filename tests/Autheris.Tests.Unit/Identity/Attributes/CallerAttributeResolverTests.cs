@@ -74,7 +74,7 @@ public sealed class CallerAttributeResolverTests : IDisposable
     }
 
     private static CallerSubject User(string oid = "11111111-1111-1111-1111-111111111111") =>
-        CallerSubjectFactory.Create(Principal(Bearer, [("oid", oid)]), Tenant, Options());
+        CallerSubjectFactory.Create(Principal(Bearer, [("oid", oid)]), Options());
 
     private static CallerAttributeDefinition Def(string kind = "claims", int ttl = 60, CallerAttributeType type = CallerAttributeType.Text, CallerAttributeCardinality card = CallerAttributeCardinality.List, int max = 50) =>
         Definition("cost_center", kind, type, card, max, ttl);
@@ -133,7 +133,7 @@ public sealed class CallerAttributeResolverTests : IDisposable
     public async Task UnknownAttribute_AndAnAttributeOfAnotherTenant_AreUnknown()
     {
         var provider = new FakeProvider();
-        var otherTenant = Def() with { Tenant = new TenantId("tenant_b") };
+        var otherTenant = Def() with { };
         var resolver = Create(null, Registry(otherTenant), provider);
         (await Resolve(resolver, User())).Outcome.ShouldBe(CallerAttributeOutcome.UnknownAttribute);
         (await Resolve(resolver, User(), "does_not_exist")).Outcome.ShouldBe(CallerAttributeOutcome.UnknownAttribute);
@@ -144,7 +144,7 @@ public sealed class CallerAttributeResolverTests : IDisposable
     public async Task NoSubject_IsNoSubject()
     {
         var provider = new FakeProvider();
-        var result = await Resolve(Create(null, Registry(Def()), provider), CallerSubject.NoSubject(Tenant));
+        var result = await Resolve(Create(null, Registry(Def()), provider), CallerSubject.NoSubject());
         result.Outcome.ShouldBe(CallerAttributeOutcome.NoSubject);
         provider.Calls.ShouldBe(0);
     }
@@ -155,7 +155,7 @@ public sealed class CallerAttributeResolverTests : IDisposable
         var claims = new FakeProvider("claims") { Behavior = (_, _, _) => Task.FromResult(Raw("user-value")) };
         var sets = new FakeProvider("service-set") { Behavior = (_, _, _) => Task.FromResult(Raw("app-value")) };
         var resolver = Create(null, Registry(Def("claims")), claims, sets);
-        var app = CallerSubjectFactory.Create(Principal(Bearer, [("idtyp", "app"), ("appid", "aaaaaaaa-0000-0000-0000-000000000001")]), Tenant, Options());
+        var app = CallerSubjectFactory.Create(Principal(Bearer, [("idtyp", "app"), ("appid", "aaaaaaaa-0000-0000-0000-000000000001")]), Options());
 
         (await Resolve(resolver, app)).Value![0].ShouldBe("app-value");
         claims.Calls.ShouldBe(0);
@@ -295,7 +295,7 @@ public sealed class CallerAttributeResolverTests : IDisposable
         var resolver = Create(null, Registry(Def("claims")), claims, sets);
         var guid = "aaaaaaaa-0000-0000-0000-000000000001";
         var person = User(guid);
-        var app = CallerSubjectFactory.Create(Principal(Bearer, [("idtyp", "app"), ("appid", guid)]), Tenant, Options());
+        var app = CallerSubjectFactory.Create(Principal(Bearer, [("idtyp", "app"), ("appid", guid)]), Options());
 
         (await Resolve(resolver, person)).Value![0].ShouldBe("person");
         (await Resolve(resolver, app)).Value![0].ShouldBe("application");
@@ -307,10 +307,10 @@ public sealed class CallerAttributeResolverTests : IDisposable
     {
         var provider = new FakeProvider { Behavior = (s, _, _) => Task.FromResult(Raw(s.Tenant.Value)) };
         var defA = Def();
-        var defB = defA with { Tenant = new TenantId("tenant_b") };
+        var defB = defA with { };
         var resolver = Create(null, Registry(defA, defB), provider);
-        var a = CallerSubjectFactory.Create(Principal(Bearer, [("oid", UserOid)]), Tenant, Options());
-        var b = CallerSubjectFactory.Create(Principal(Bearer, [("oid", UserOid)]), new TenantId("tenant_b"), Options());
+        var a = CallerSubjectFactory.Create(Principal(Bearer, [("oid", UserOid)]), Options());
+        var b = CallerSubjectFactory.Create(Principal(Bearer, [("oid", UserOid)]), Options());
 
         (await Resolve(resolver, a)).Value![0].ShouldBe("tenant_a");
         (await Resolve(resolver, b)).Value![0].ShouldBe("tenant_b");
@@ -337,11 +337,11 @@ public sealed class CallerAttributeResolverTests : IDisposable
         var provider = new FakeProvider();
         var resolver = Create(null, Registry(Def()), provider);
         await Resolve(resolver, User());
-        resolver.InvalidateAttribute(Tenant, "cost_center");
+        resolver.InvalidateAttribute("cost_center");
         await Resolve(resolver, User());
         provider.Calls.ShouldBe(2);
 
-        resolver.InvalidateSubject(Tenant, UserOid);
+        resolver.InvalidateSubject(UserOid);
         await Resolve(resolver, User());
         provider.Calls.ShouldBe(3);
     }
@@ -457,8 +457,8 @@ public sealed class CallerAttributeResolverTests : IDisposable
         var resolver = Create(null, Registry(Def()), provider);
         var principal = Principal(Bearer, [("oid", UserOid)]);
 
-        var s1 = resolver.CreateSubject(principal, Tenant);
-        var s2 = resolver.CreateSubject(principal, Tenant);   // a nested read of the same request
+        var s1 = resolver.CreateSubject(principal);
+        var s2 = resolver.CreateSubject(principal);   // a nested read of the same request
         var first = await Resolve(resolver, s1);
         var second = await Resolve(resolver, s2);
 
@@ -471,8 +471,8 @@ public sealed class CallerAttributeResolverTests : IDisposable
     {
         var provider = new NonCachingProvider();
         var resolver = Create(null, Registry(Def()), provider);
-        var a = await Resolve(resolver, resolver.CreateSubject(Principal(Bearer, [("oid", UserOid)]), Tenant));
-        var b = await Resolve(resolver, resolver.CreateSubject(Principal(Bearer, [("oid", UserOid)]), Tenant));
+        var a = await Resolve(resolver, resolver.CreateSubject(Principal(Bearer, [("oid", UserOid)])));
+        var b = await Resolve(resolver, resolver.CreateSubject(Principal(Bearer, [("oid", UserOid)])));
         b.Value![0].ShouldNotBe(a.Value![0]);
     }
 
@@ -482,9 +482,9 @@ public sealed class CallerAttributeResolverTests : IDisposable
         var provider = new NonCachingProvider();
         var resolver = Create(null, Registry(Def()), provider);
         var principal = Principal(Bearer, [("oid", UserOid)]);
-        var first = await Resolve(resolver, resolver.CreateSubject(principal, Tenant));
+        var first = await Resolve(resolver, resolver.CreateSubject(principal));
         _time.Advance(TimeSpan.FromSeconds(31));
-        var second = await Resolve(resolver, resolver.CreateSubject(principal, Tenant));
+        var second = await Resolve(resolver, resolver.CreateSubject(principal));
         second.Value![0].ShouldNotBe(first.Value![0]);
     }
 
@@ -494,9 +494,9 @@ public sealed class CallerAttributeResolverTests : IDisposable
         var provider = new NonCachingProvider();
         var resolver = Create(null, Registry(Def(ttl: 5)), provider);
         var principal = Principal(Bearer, [("oid", UserOid)]);
-        await Resolve(resolver, resolver.CreateSubject(principal, Tenant));
+        await Resolve(resolver, resolver.CreateSubject(principal));
         _time.Advance(TimeSpan.FromSeconds(6));
-        await Resolve(resolver, resolver.CreateSubject(principal, Tenant));
+        await Resolve(resolver, resolver.CreateSubject(principal));
         provider.Calls.ShouldBe(2);
     }
 
@@ -506,8 +506,8 @@ public sealed class CallerAttributeResolverTests : IDisposable
         var provider = new NonCachingProvider();
         var resolver = Create(null, Registry(Def()), provider);
         var principal = Principal(Bearer, [("oid", UserOid)]);
-        var a = await Resolve(resolver, resolver.CreateSubject(principal, Tenant, longLived: true));
-        var b = await Resolve(resolver, resolver.CreateSubject(principal, Tenant, longLived: true));
+        var a = await Resolve(resolver, resolver.CreateSubject(principal, longLived: true));
+        var b = await Resolve(resolver, resolver.CreateSubject(principal, longLived: true));
         b.Value![0].ShouldNotBe(a.Value![0]);
     }
 
@@ -520,8 +520,8 @@ public sealed class CallerAttributeResolverTests : IDisposable
         registry.GetAsync(Arg.Any<CancellationToken>()).Returns(new CallerAttributeSnapshot(1, [v1], []), new CallerAttributeSnapshot(2, [v1 with { Description = "x" }], []));
         var resolver = Create(null, registry, provider);
         var principal = Principal(Bearer, [("oid", UserOid)]);
-        await Resolve(resolver, resolver.CreateSubject(principal, Tenant));
-        await Resolve(resolver, resolver.CreateSubject(principal, Tenant));
+        await Resolve(resolver, resolver.CreateSubject(principal));
+        await Resolve(resolver, resolver.CreateSubject(principal));
         provider.Calls.ShouldBe(2);
     }
 
@@ -530,19 +530,19 @@ public sealed class CallerAttributeResolverTests : IDisposable
     {
         var resolver = Create(null, Registry(Def()), new FakeProvider());
         var principal = Principal(Bearer, [("oid", UserOid)]);
-        var a = resolver.CreateSubject(principal, Tenant);
-        var b = resolver.CreateSubject(principal, Tenant);
+        var a = resolver.CreateSubject(principal);
+        var b = resolver.CreateSubject(principal);
         a.TryReserveBinds(300, 400).ShouldBeTrue();
         b.TryReserveBinds(100, 400).ShouldBeTrue();
         b.TryReserveBinds(1, 400).ShouldBeFalse();
-        resolver.CreateSubject(Principal(Bearer, [("oid", UserOid)]), Tenant).TryReserveBinds(400, 400).ShouldBeTrue();   // another request
+        resolver.CreateSubject(Principal(Bearer, [("oid", UserOid)])).TryReserveBinds(400, 400).ShouldBeTrue();   // another request
     }
 
     [Fact]
     public async Task ST_129_15_BindReservation_IsReleased_WithTheMemoWindow()
     {
         var resolver = Create(null, Registry(Def()), new FakeProvider());
-        var subject = resolver.CreateSubject(Principal(Bearer, [("oid", UserOid)]), Tenant);
+        var subject = resolver.CreateSubject(Principal(Bearer, [("oid", UserOid)]));
         subject.TryReserveBinds(400, 400).ShouldBeTrue();
         subject.TryReserveBinds(1, 400).ShouldBeFalse();
         _time.Advance(TimeSpan.FromSeconds(Options().RequestMemoSeconds + 1));
@@ -553,7 +553,7 @@ public sealed class CallerAttributeResolverTests : IDisposable
     public void ST_129_15_LongLivedSubject_HasThePerDecisionCap()
     {
         var resolver = Create(null, Registry(Def()), new FakeProvider());
-        var subject = resolver.CreateSubject(Principal(Bearer, [("oid", UserOid)]), Tenant, longLived: true);
+        var subject = resolver.CreateSubject(Principal(Bearer, [("oid", UserOid)]), longLived: true);
         subject.TryReserveBinds(400, 400).ShouldBeTrue();
         subject.TryReserveBinds(400, 400).ShouldBeTrue();   // another decision: nothing accumulates
         subject.TryReserveBinds(401, 400).ShouldBeFalse();
@@ -567,8 +567,8 @@ public sealed class CallerAttributeResolverTests : IDisposable
         var resolver = Create(null, Registry(Def()), provider);
         var principal = Principal(Bearer, [("oid", UserOid)]);
         using var cancelA = new CancellationTokenSource();
-        var a = Resolve(resolver, resolver.CreateSubject(principal, Tenant), ct: cancelA.Token);
-        var b = Resolve(resolver, resolver.CreateSubject(principal, Tenant));
+        var a = Resolve(resolver, resolver.CreateSubject(principal), ct: cancelA.Token);
+        var b = Resolve(resolver, resolver.CreateSubject(principal));
         await WaitHelper.WaitUntil(() => Volatile.Read(ref provider.Calls) >= 1, WaitHelper.HangGuard, "the provider was never invoked");
         cancelA.Cancel();
         await Should.ThrowAsync<OperationCanceledException>(() => a);

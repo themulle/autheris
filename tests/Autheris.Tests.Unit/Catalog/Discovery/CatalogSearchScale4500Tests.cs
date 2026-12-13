@@ -36,7 +36,6 @@ using Xunit;
 
 public sealed class CatalogSearchScale4500Tests
 {
-    private static readonly TenantId Tenant = new("tenant-a");
     private const string UserSid = "S-1-5-21-1411-1001";
     private const string GroupSid = "S-1-5-21-1411-2001";
 
@@ -55,7 +54,6 @@ public sealed class CatalogSearchScale4500Tests
         // Warm the #1044 access view cache with an initial granted search.
         var warmupResult = await harness.Reader.ListObjectsAsync(
             caller,
-            Tenant,
             new ExternalCatalogListQuery(Q: "tdsls400", AccessStatus: "granted", PageSize: 50));
         warmupResult.IsSuccess.ShouldBeTrue();
         warmupResult.Value!.TotalCount.ShouldBe(6);
@@ -68,7 +66,6 @@ public sealed class CatalogSearchScale4500Tests
         var swDirect = Stopwatch.StartNew();
         var directResult = await harness.Reader.ListObjectsAsync(
             caller,
-            Tenant,
             new ExternalCatalogListQuery(Q: "tdsls400", AccessStatus: "granted", PageSize: 50));
         swDirect.Stop();
 
@@ -83,7 +80,6 @@ public sealed class CatalogSearchScale4500Tests
         var swSourceOnly = Stopwatch.StartNew();
         var sourceOnlyResult = await harness.Reader.ListObjectsAsync(
             caller,
-            Tenant,
             new ExternalCatalogListQuery(Q: "company_shared_narrative", AccessStatus: "granted", PageSize: 50));
         swSourceOnly.Stop();
 
@@ -97,7 +93,6 @@ public sealed class CatalogSearchScale4500Tests
         // Security: a hidden/denied column ("secret_salary") on a granted column-restricted table must NOT match.
         var restrictedResult = await harness.Reader.ListObjectsAsync(
             caller,
-            Tenant,
             new ExternalCatalogListQuery(Q: "secret_salary", AccessStatus: "granted", PageSize: 50));
         restrictedResult.IsSuccess.ShouldBeTrue();
         restrictedResult.Value!.TotalCount.ShouldBe(0);
@@ -106,7 +101,6 @@ public sealed class CatalogSearchScale4500Tests
         // Security: ungranted table ("isolated_ungranted_xyz") must NOT appear under accessStatus=granted.
         var ungrantedResult = await harness.Reader.ListObjectsAsync(
             caller,
-            Tenant,
             new ExternalCatalogListQuery(Q: "isolated_ungranted_xyz", AccessStatus: "granted", PageSize: 50));
         ungrantedResult.IsSuccess.ShouldBeTrue();
         ungrantedResult.Value!.TotalCount.ShouldBe(0);
@@ -134,7 +128,6 @@ public sealed class CatalogSearchScale4500Tests
         {
             Id = Guid.NewGuid(),
             GranteeSid = new Sid(GroupSid),
-            TenantId = Tenant,
             TableIdentifier = new TableIdentifier("erp", "dbo", "t9999"),
             GrantKind = PermissionGrantKind.Data,
             Effect = ConsentEffect.Deny,
@@ -153,7 +146,7 @@ public sealed class CatalogSearchScale4500Tests
             logger: logger);
 
         var caller = BuildCallerPrincipal();
-        var snapshot = await provider.GetAsync(Tenant, caller);
+        var snapshot = await provider.GetAsync(caller);
         snapshot.DataGrantedTables.Count.ShouldBe(1000);
         logger.Warnings.ShouldBeEmpty();
 
@@ -161,14 +154,14 @@ public sealed class CatalogSearchScale4500Tests
         consents.Active.Add(AllowConsent(new TableIdentifier("erp", "dbo", "t1000"), GroupSid, now));
         provider.InvalidateAll();
 
-        var boundedSnapshot = await provider.GetAsync(Tenant, caller);
+        var boundedSnapshot = await provider.GetAsync(caller);
         boundedSnapshot.DataGrantedTables.Count.ShouldBe(1000);
         logger.Warnings.Count.ShouldBe(1);
     }
 
     internal static ClaimsPrincipal BuildCallerPrincipal()
     {
-        var principal = DiscoveryTestBuilder.User(UserSid, Tenant.Value, scopes: "Autheris.Catalog.Read");
+        var principal = DiscoveryTestBuilder.User(UserSid, scopes: "Autheris.Catalog.Read");
         ((ClaimsIdentity)principal.Identity!).AddClaim(new Claim(ClaimTypes.GroupSid, GroupSid, ClaimValueTypes.String, IdentityClaimIssuers.Pipeline));
         return principal;
     }
@@ -177,7 +170,6 @@ public sealed class CatalogSearchScale4500Tests
     {
         Id = Guid.NewGuid(),
         GranteeSid = new Sid(granteeSid),
-        TenantId = Tenant,
         TableIdentifier = id,
         GrantKind = PermissionGrantKind.Data,
         Effect = ConsentEffect.Allow,
@@ -240,7 +232,6 @@ public sealed class CatalogSearchScale4500Tests
                 var meta = new TableMetadata
                 {
                     Identifier = id,
-                    OwnerTenantId = Tenant.Value,
                     Table = new Table
                     {
                         Id = Guid.NewGuid(),

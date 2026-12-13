@@ -69,7 +69,7 @@ public sealed class SqlServerTrustedDocumentAdminApiTests : IAsyncLifetime
         (await service.RetireAsync("shop", "1.0", actor)).ShouldBe(TrustedDocumentRetireOutcome.Retired);
         (await registry.GetAsync(default)).IsDocumentTrusted(app, H1).ShouldBeFalse();
 
-        var page = await repository.QueryAuditLogPageAsync(new Autheris.Application.Governance.Paging.AuditLogPageQuery(null, PageSize: 50));
+        var page = await repository.QueryAuditLogPageAsync(new Autheris.Application.Governance.Paging.AuditLogPageQuery(PageSize: 50));
         var replaced = page.Items.Single(e => e.EventType == AuditEventTypes.TrustedDocumentsReplaced && e.TargetTable == "trusted-documents:shop/1.0");
         replaced.ActorSid.Value.ShouldBe("S-1-5-21-281");
         replaced.DetailsJson.ShouldNotContain("query");

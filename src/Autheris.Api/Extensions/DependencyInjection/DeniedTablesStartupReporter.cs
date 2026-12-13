@@ -62,15 +62,9 @@ public sealed class DeniedTablesStartupReporter(
             var accessProfiles = new List<AccessProfile>();
             if (profiles is not null)
             {
-                var tenants = TenantCollisionGuard.ConfiguredTenantIds(options.Value)
-                    .Select(static id => id is not null && TenantId.TryParse(id, out var tenant) ? tenant : (TenantId?)null)
-                    .OfType<TenantId>()
-                    .Concat(Autheris.Application.Tenancy.TenantResolver.EffectiveDefaultOf(options.Value.Tenancy) is { } defaultTenant ? [defaultTenant] : [])
-                    .Distinct()
-                    .ToList();
                 foreach (var tenant in tenants)
                 {
-                    accessProfiles.AddRange(await profiles.GetAllProfilesAsync(tenant, stoppingToken).ConfigureAwait(false));
+                    accessProfiles.AddRange(await profiles.GetAllProfilesAsync(stoppingToken).ConfigureAwait(false));
                 }
             }
 

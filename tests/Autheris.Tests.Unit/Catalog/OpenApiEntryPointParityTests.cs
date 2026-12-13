@@ -167,7 +167,7 @@ public sealed class OpenApiEntryPointParityTests
     }
     """;
 
-    private static ClaimsPrincipal TenantAdminUser(string tenant = "acme", string role = "GovernanceAdmin") =>
+    private static ClaimsPrincipal TenantAdminUser(string role = "GovernanceAdmin") =>
         new(new ClaimsIdentity(
             [
                 new Claim("user_sid", "S-1-5-21-ADMIN"),
@@ -178,9 +178,9 @@ public sealed class OpenApiEntryPointParityTests
             ClaimTypes.Name,
             ClaimTypes.Role));
 
-    private static DefaultHttpContext CreateHttpContext(string body, string tenant = "acme", string role = "GovernanceAdmin")
+    private static DefaultHttpContext CreateHttpContext(string body, string role = "GovernanceAdmin")
     {
-        var context = new DefaultHttpContext { User = TenantAdminUser(tenant, role) };
+        var context = new DefaultHttpContext { User = TenantAdminUser(role) };
         context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(body));
         context.Request.ContentType = "application/json";
         return context;
@@ -260,7 +260,7 @@ public sealed class OpenApiEntryPointParityTests
             baseUrl: https://devices.example.com
             """;
         var syncResult = await syncService.ApplyAsync(new HttpApiSyncRequest(
-            new HttpApiSyncCaller(new Sid("S-1-5-21-SYNC"), new TenantId("acme"), IsClusterAdmin: false, ViaSyncPath: true),
+            new HttpApiSyncCaller(new Sid("S-1-5-21-SYNC"), ViaSyncPath: true),
             ValidCommit,
             [
                 new HttpApiSyncFile("apis/devices.api.yaml", apiYaml),
@@ -289,7 +289,6 @@ public sealed class OpenApiEntryPointParityTests
         repo.Add(new TableMetadata
         {
             Identifier = existingNestedId,
-            OwnerTenantId = "acme",
             Table = new Table
             {
                 SourceName = "acme",
@@ -316,7 +315,7 @@ public sealed class OpenApiEntryPointParityTests
             """;
 
         var plan = await syncService.PlanAsync(new HttpApiSyncRequest(
-            new HttpApiSyncCaller(new Sid("S-1-5-21-SYNC"), new TenantId("acme"), IsClusterAdmin: false, ViaSyncPath: true),
+            new HttpApiSyncCaller(new Sid("S-1-5-21-SYNC"), ViaSyncPath: true),
             NextCommit,
             [
                 new HttpApiSyncFile("apis/devices.api.yaml", apiYaml),
@@ -324,7 +323,7 @@ public sealed class OpenApiEntryPointParityTests
             ]));
 
         var result = await syncService.ApplyAsync(new HttpApiSyncRequest(
-            new HttpApiSyncCaller(new Sid("S-1-5-21-SYNC"), new TenantId("acme"), IsClusterAdmin: false, ViaSyncPath: true),
+            new HttpApiSyncCaller(new Sid("S-1-5-21-SYNC"), ViaSyncPath: true),
             NextCommit,
             [
                 new HttpApiSyncFile("apis/devices.api.yaml", apiYaml),
@@ -455,7 +454,7 @@ public sealed class OpenApiEntryPointParityTests
             logger: NullLogger<CatalogDiscoveryService>.Instance);
         var res2 = await discovery.RegisterDatasourceAsync(
             new DatasourceRegistrationRequest("ds", "acme", SpecContent: badOverrideSpec),
-            new RequestContext(new TenantId("acme"), new Sid("S-1-5-21-ADMIN"), ["GovernanceAdmin"]));
+            new RequestContext(new Sid("S-1-5-21-ADMIN"), ["GovernanceAdmin"]));
         res2.CreatedDatasetsCount.ShouldBe(0);
         res2.SkippedDatasets.ShouldContain("devicedto");
         res2.Warnings.ShouldContain(w => w.Contains("x-autheris-path", StringComparison.Ordinal));
@@ -463,7 +462,7 @@ public sealed class OpenApiEntryPointParityTests
         var repo3 = new InMemoryTableMetadataRepository();
         var syncService = new HttpApiSyncService(repo3, AuditWriterTestServices.Over(new InMemoryAuditLogRepository()));
         var res3 = await syncService.PlanAsync(new HttpApiSyncRequest(
-            new HttpApiSyncCaller(new Sid("S-1-5-21-SYNC"), new TenantId("acme"), ViaSyncPath: true),
+            new HttpApiSyncCaller(new Sid("S-1-5-21-SYNC"), ViaSyncPath: true),
             ValidCommit,
             [
                 new HttpApiSyncFile("apis/devices.api.yaml", "sourceName: devices\nbaseUrl: https://devices.example.com\n"),
@@ -515,7 +514,7 @@ public sealed class OpenApiEntryPointParityTests
         var repo = new InMemoryTableMetadataRepository();
         var syncService = new HttpApiSyncService(repo, AuditWriterTestServices.Over(new InMemoryAuditLogRepository()));
         var result = await syncService.ApplyAsync(new HttpApiSyncRequest(
-            new HttpApiSyncCaller(new Sid("S-1-5-21-SYNC"), new TenantId("acme"), ViaSyncPath: true),
+            new HttpApiSyncCaller(new Sid("S-1-5-21-SYNC"), ViaSyncPath: true),
             ValidCommit,
             [
                 new HttpApiSyncFile("apis/fleet.api.yaml", "sourceName: fleet\nbaseUrl: https://fleet.example.com\n"),

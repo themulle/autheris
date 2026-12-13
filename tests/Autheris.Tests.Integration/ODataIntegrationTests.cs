@@ -78,7 +78,6 @@ public class ODataIntegrationTests : IClassFixture<ODataIntegrationTests.HostFix
         var meta = (await repo.GetTableMetadataAsync(RowsTable))!;
         await repo.CreateConsentAsync(new Consent
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             TableId = meta.Table.Id,
             TableIdentifier = RowsTable,
             Effect = ConsentEffect.Allow,

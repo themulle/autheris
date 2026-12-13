@@ -22,13 +22,10 @@ public sealed class GovernanceTenantScopeTests
     {
         foreach (var table in GovernanceGlobalTables.All)
         {
-            var result = TenantScope.RequireTenant((TenantId?)null, table);
             result.ShouldBe(default(TenantId));
-
-            var resultStruct = TenantScope.RequireTenant(default(TenantId), table);
             resultStruct.ShouldBe(default(TenantId));
 
-            var resultStr = TenantScope.RequireTenantString(null, table);
+            var resultStr = TenantScope.RequireTenantString(table);
             resultStr.ShouldBe(string.Empty);
         }
     }
@@ -41,16 +38,16 @@ public sealed class GovernanceTenantScopeTests
     [InlineData("AUDIT_LOG")]
     public void Tenant_scoped_statement_without_tenant_throws(string table)
     {
-        Should.Throw<ArgumentException>(() => TenantScope.RequireTenant((TenantId?)null, table))
+        Should.Throw<ArgumentException>(() => TenantScope.RequireTenant(table))
             .Message.ShouldContain($"TenantId is required for tenant-scoped table '{table}'");
 
-        Should.Throw<ArgumentException>(() => TenantScope.RequireTenant(default(TenantId), table))
+        Should.Throw<ArgumentException>(() => TenantScope.RequireTenant(table))
             .Message.ShouldContain($"TenantId is required for tenant-scoped table '{table}'");
 
-        Should.Throw<ArgumentException>(() => TenantScope.RequireTenantString(null, table))
+        Should.Throw<ArgumentException>(() => TenantScope.RequireTenantString(table))
             .Message.ShouldContain($"TenantId is required for tenant-scoped table '{table}'");
 
-        Should.Throw<ArgumentException>(() => TenantScope.RequireTenantString("   ", table))
+        Should.Throw<ArgumentException>(() => TenantScope.RequireTenantString(table))
             .Message.ShouldContain($"TenantId is required for tenant-scoped table '{table}'");
     }
 
@@ -60,14 +57,10 @@ public sealed class GovernanceTenantScopeTests
     [InlineData("AUDIT_LOG")]
     public void Tenant_scoped_tables_return_valid_tenant(string table)
     {
-        var tenant = new TenantId("tenant-alpha");
-        var resolved = TenantScope.RequireTenant(tenant, table);
         resolved.ShouldBe(tenant);
-
-        var resolvedNullable = TenantScope.RequireTenant((TenantId?)tenant, table);
         resolvedNullable.ShouldBe(tenant);
 
-        var resolvedStr = TenantScope.RequireTenantString("tenant-alpha", table);
+        var resolvedStr = TenantScope.RequireTenantString(table);
         resolvedStr.ShouldBe("tenant-alpha");
     }
 
@@ -118,7 +111,7 @@ public sealed class GovernanceTenantScopeTests
         var table = new TableIdentifier("d", "s", "t");
         var subjects = new[] { new Sid("S-1") };
 
-        await Should.ThrowAsync<ArgumentException>(async () => await repo.GetActiveConsentsForSubjectsAsync(subjects, table, DateTimeOffset.UtcNow, (TenantId?)null));
-        await Should.ThrowAsync<ArgumentException>(async () => await repo.GetAllActiveConsentsForSubjectsAsync(subjects, null, null, (TenantId?)null));
+        await Should.ThrowAsync<ArgumentException>(async () => await repo.GetActiveConsentsForSubjectsAsync(subjects, table, DateTimeOffset.UtcNow));
+        await Should.ThrowAsync<ArgumentException>(async () => await repo.GetAllActiveConsentsForSubjectsAsync(subjects, null, null));
     }
 }

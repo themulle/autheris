@@ -27,8 +27,6 @@ public sealed partial class WebSqlStatementManagerTests : IDisposable
     private readonly IServiceProvider _serviceProvider;
     private readonly IGovernedSqlExecutionService _sqlExecutionService;
     private readonly WebSqlStatementManager _manager;
-
-    private static readonly TenantId TestTenant = new("tenant-123");
     private static readonly Sid TestOwner = new("user-abc");
     private static readonly ClaimsPrincipal TestUser = new(new ClaimsIdentity(new[]
     { DefaultTenantCaller.Claim,
@@ -74,11 +72,11 @@ public sealed partial class WebSqlStatementManagerTests : IDisposable
             RowCount: 2,
             ElapsedMilliseconds: 15);
 
-        _sqlExecutionService.ExecuteQueryBufferedAsync(request, TestUser, TestTenant, Arg.Any<CancellationToken>())
+        _sqlExecutionService.ExecuteQueryBufferedAsync(request, TestUser, Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(result));
 
         // Act
-        var status = await _manager.SubmitOrWaitAsync(request, TestUser, TestOwner, TestTenant, TimeSpan.FromSeconds(2));
+        var status = await _manager.SubmitOrWaitAsync(request, TestUser, TestOwner, TimeSpan.FromSeconds(2));
 
         // Assert
         status.ShouldNotBeNull();
@@ -100,11 +98,11 @@ public sealed partial class WebSqlStatementManagerTests : IDisposable
         var request = new GovernedSqlQueryRequest("SELECT * FROM default.dbo.big_table");
         var tcs = new TaskCompletionSource<GovernedSqlResult>();
 
-        _sqlExecutionService.ExecuteQueryBufferedAsync(request, TestUser, TestTenant, Arg.Any<CancellationToken>())
+        _sqlExecutionService.ExecuteQueryBufferedAsync(request, TestUser, Arg.Any<CancellationToken>())
             .Returns(tcs.Task);
 
         // Act: wait timeout of 50ms while query is still running
-        var status = await _manager.SubmitOrWaitAsync(request, TestUser, TestOwner, TestTenant, TimeSpan.FromMilliseconds(50));
+        var status = await _manager.SubmitOrWaitAsync(request, TestUser, TestOwner, TimeSpan.FromMilliseconds(50));
 
         // Assert
         status.ShouldNotBeNull();
@@ -121,7 +119,7 @@ public sealed partial class WebSqlStatementManagerTests : IDisposable
             ElapsedMilliseconds: 120);
         tcs.SetResult(result);
 
-        var polledStatus = await _manager.GetStatusOrWaitAsync(status.StatementId, TestUser, TestOwner, TestTenant, TimeSpan.FromSeconds(2));
+        var polledStatus = await _manager.GetStatusOrWaitAsync(status.StatementId, TestUser, TestOwner, TimeSpan.FromSeconds(2));
         polledStatus.ShouldNotBeNull();
         polledStatus.State.ShouldBe("FINISHED");
         polledStatus.Columns.ShouldBe(new[] { "val" });
@@ -134,10 +132,10 @@ public sealed partial class WebSqlStatementManagerTests : IDisposable
     {
         // Arrange
         var request = new GovernedSqlQueryRequest("SELECT 1");
-        _sqlExecutionService.ExecuteQueryBufferedAsync(request, TestUser, TestTenant, Arg.Any<CancellationToken>())
+        _sqlExecutionService.ExecuteQueryBufferedAsync(request, TestUser, Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(new GovernedSqlResult("SELECT 1", new[] { "1" }, Array.Empty<IReadOnlyDictionary<string, object?>>(), 0, 5)));
 
-        var status = await _manager.SubmitOrWaitAsync(request, TestUser, TestOwner, TestTenant, TimeSpan.FromMilliseconds(10));
+        var status = await _manager.SubmitOrWaitAsync(request, TestUser, TestOwner, TimeSpan.FromMilliseconds(10));
 
         var attacker = new ClaimsPrincipal(new ClaimsIdentity(new[]
         { DefaultTenantCaller.Claim,
@@ -147,11 +145,9 @@ public sealed partial class WebSqlStatementManagerTests : IDisposable
 
         // Act & Assert
         await Should.ThrowAsync<SecurityException>(() =>
-            _manager.GetStatusOrWaitAsync(status.StatementId, attacker, attackerOwner, TestTenant, TimeSpan.FromSeconds(1)));
-
-        var otherTenant = new TenantId("tenant-other");
+            _manager.GetStatusOrWaitAsync(status.StatementId, attacker, attackerOwner, TimeSpan.FromSeconds(1)));
         await Should.ThrowAsync<SecurityException>(() =>
-            _manager.GetStatusOrWaitAsync(status.StatementId, TestUser, TestOwner, otherTenant, TimeSpan.FromSeconds(1)));
+            _manager.GetStatusOrWaitAsync(status.StatementId, TestUser, TestOwner, TimeSpan.FromSeconds(1)));
     }
 
     [Fact]
@@ -161,18 +157,18 @@ public sealed partial class WebSqlStatementManagerTests : IDisposable
         var request = new GovernedSqlQueryRequest("SELECT * FROM default.dbo.infinite_loop");
         var tcs = new TaskCompletionSource<GovernedSqlResult>();
 
-        _sqlExecutionService.ExecuteQueryBufferedAsync(request, TestUser, TestTenant, Arg.Any<CancellationToken>())
+        _sqlExecutionService.ExecuteQueryBufferedAsync(request, TestUser, Arg.Any<CancellationToken>())
             .Returns(tcs.Task);
 
-        var status = await _manager.SubmitOrWaitAsync(request, TestUser, TestOwner, TestTenant, TimeSpan.FromMilliseconds(30));
+        var status = await _manager.SubmitOrWaitAsync(request, TestUser, TestOwner, TimeSpan.FromMilliseconds(30));
         status.State.ShouldBe("RUNNING");
 
         // Act
-        bool canceled = await _manager.CancelStatementAsync(status.StatementId, TestUser, TestOwner, TestTenant);
+        bool canceled = await _manager.CancelStatementAsync(status.StatementId, TestUser, TestOwner);
         canceled.ShouldBeTrue();
 
         // Assert
-        var polled = await _manager.GetStatusOrWaitAsync(status.StatementId, TestUser, TestOwner, TestTenant, TimeSpan.FromMilliseconds(10));
+        var polled = await _manager.GetStatusOrWaitAsync(status.StatementId, TestUser, TestOwner, TimeSpan.FromMilliseconds(10));
         polled.State.ShouldBe("CANCELED");
     }
 
@@ -180,10 +176,10 @@ public sealed partial class WebSqlStatementManagerTests : IDisposable
     public async Task SubmitOrWaitAsync_WhenStatementDoesNotParse_IsFailedWithTheSyntaxMessage_NotCanceled()
     {
         var request = new GovernedSqlQueryRequest("SELEC 1");
-        _sqlExecutionService.ExecuteQueryBufferedAsync(request, TestUser, TestTenant, Arg.Any<CancellationToken>())
+        _sqlExecutionService.ExecuteQueryBufferedAsync(request, TestUser, Arg.Any<CancellationToken>())
             .Returns(Task.FromException<GovernedSqlResult>(new Antlr4.Runtime.Misc.ParseCanceledException("line 1:0: mismatched input 'SELEC'")));
 
-        var status = await _manager.SubmitOrWaitAsync(request, TestUser, TestOwner, TestTenant, TimeSpan.FromSeconds(2));
+        var status = await _manager.SubmitOrWaitAsync(request, TestUser, TestOwner, TimeSpan.FromSeconds(2));
 
         status.State.ShouldBe("FAILED");
         status.Failure.ShouldNotBeNull();
@@ -195,11 +191,11 @@ public sealed partial class WebSqlStatementManagerTests : IDisposable
     public async Task SubmitOrWaitAsync_WhenParserTimesOut_IsFailedWithTheLimitMessage_NotCanceled()
     {
         var request = new GovernedSqlQueryRequest("SELECT 1");
-        _sqlExecutionService.ExecuteQueryBufferedAsync(request, TestUser, TestTenant, Arg.Any<CancellationToken>())
+        _sqlExecutionService.ExecuteQueryBufferedAsync(request, TestUser, Arg.Any<CancellationToken>())
             .Returns(Task.FromException<GovernedSqlResult>(
                 new Antlr4.Runtime.Misc.ParseCanceledException("SQL parsing exceeded the time budget.", new TimeoutException("budget"))));
 
-        var status = await _manager.SubmitOrWaitAsync(request, TestUser, TestOwner, TestTenant, TimeSpan.FromSeconds(2));
+        var status = await _manager.SubmitOrWaitAsync(request, TestUser, TestOwner, TimeSpan.FromSeconds(2));
 
         status.State.ShouldBe("FAILED");
         status.Failure.ShouldNotBeNull();
@@ -210,10 +206,10 @@ public sealed partial class WebSqlStatementManagerTests : IDisposable
     public async Task SubmitOrWaitAsync_WhenExecutionIsCanceledWithoutAGovernedError_StaysCanceled()
     {
         var request = new GovernedSqlQueryRequest("SELECT 1");
-        _sqlExecutionService.ExecuteQueryBufferedAsync(request, TestUser, TestTenant, Arg.Any<CancellationToken>())
+        _sqlExecutionService.ExecuteQueryBufferedAsync(request, TestUser, Arg.Any<CancellationToken>())
             .Returns(Task.FromException<GovernedSqlResult>(new OperationCanceledException()));
 
-        var status = await _manager.SubmitOrWaitAsync(request, TestUser, TestOwner, TestTenant, TimeSpan.FromSeconds(2));
+        var status = await _manager.SubmitOrWaitAsync(request, TestUser, TestOwner, TimeSpan.FromSeconds(2));
 
         status.State.ShouldBe("CANCELED");
     }
@@ -226,11 +222,11 @@ public sealed partial class WebSqlStatementManagerTests : IDisposable
         var tcs = new TaskCompletionSource<GovernedSqlResult>();
         tcs.SetException(new InvalidOperationException("Conversion failed when converting the varchar value 'SECRET_IBAN_99999' to data type int"));
 
-        _sqlExecutionService.ExecuteQueryBufferedAsync(request, TestUser, TestTenant, Arg.Any<CancellationToken>())
+        _sqlExecutionService.ExecuteQueryBufferedAsync(request, TestUser, Arg.Any<CancellationToken>())
             .Returns(tcs.Task);
 
         // Act
-        var status = await _manager.SubmitOrWaitAsync(request, TestUser, TestOwner, TestTenant, TimeSpan.FromSeconds(2));
+        var status = await _manager.SubmitOrWaitAsync(request, TestUser, TestOwner, TimeSpan.FromSeconds(2));
 
         // Assert
         status.ShouldNotBeNull();
@@ -255,17 +251,17 @@ public sealed partial class WebSqlStatementManagerTests : IDisposable
         var tcs2 = new TaskCompletionSource<GovernedSqlResult>();
         var tcs3 = new TaskCompletionSource<GovernedSqlResult>();
 
-        _sqlExecutionService.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), TestUser, TestTenant, Arg.Any<CancellationToken>())
+        _sqlExecutionService.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), TestUser, Arg.Any<CancellationToken>())
             .Returns(tcs1.Task, tcs2.Task, tcs3.Task);
 
-        var s1 = await smallManager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 1"), TestUser, TestOwner, TestTenant, TimeSpan.FromMilliseconds(5));
-        var s2 = await smallManager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 2"), TestUser, TestOwner, TestTenant, TimeSpan.FromMilliseconds(5));
+        var s1 = await smallManager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 1"), TestUser, TestOwner, TimeSpan.FromMilliseconds(5));
+        var s2 = await smallManager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 2"), TestUser, TestOwner, TimeSpan.FromMilliseconds(5));
 
         s1.State.ShouldBe("RUNNING");
         s2.State.ShouldBe("RUNNING");
 
         var ex = await Should.ThrowAsync<Autheris.Domain.Exceptions.GatewayThrottledException>(() =>
-            smallManager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 3"), TestUser, TestOwner, TestTenant, TimeSpan.FromMilliseconds(5)));
+            smallManager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 3"), TestUser, TestOwner, TimeSpan.FromMilliseconds(5)));
 
         ex.Message.ShouldContain("limit of 2 concurrent active statements");
         ex.RetryAfterSeconds.ShouldBe(5);
@@ -283,22 +279,22 @@ public sealed partial class WebSqlStatementManagerTests : IDisposable
             maxTotalSessions: 10);
 
         var fastResult = new GovernedSqlResult("SELECT 1", ["id"], [new Dictionary<string, object?> { ["id"] = 1 }], 1, 5);
-        _sqlExecutionService.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), TestUser, TestTenant, Arg.Any<CancellationToken>())
+        _sqlExecutionService.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), TestUser, Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(fastResult));
 
-        var s1 = await smallManager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 1"), TestUser, TestOwner, TestTenant, TimeSpan.FromSeconds(1));
-        var s2 = await smallManager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 2"), TestUser, TestOwner, TestTenant, TimeSpan.FromSeconds(1));
+        var s1 = await smallManager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 1"), TestUser, TestOwner, TimeSpan.FromSeconds(1));
+        var s2 = await smallManager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 2"), TestUser, TestOwner, TimeSpan.FromSeconds(1));
 
         s1.State.ShouldBe("FINISHED");
         s2.State.ShouldBe("FINISHED");
 
-        var s3 = await smallManager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 3"), TestUser, TestOwner, TestTenant, TimeSpan.FromSeconds(1));
+        var s3 = await smallManager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 3"), TestUser, TestOwner, TimeSpan.FromSeconds(1));
         s3.State.ShouldBe("FINISHED");
 
         await Should.ThrowAsync<KeyNotFoundException>(() =>
-            smallManager.GetStatusOrWaitAsync(s1.StatementId, TestUser, TestOwner, TestTenant, TimeSpan.FromSeconds(1)));
+            smallManager.GetStatusOrWaitAsync(s1.StatementId, TestUser, TestOwner, TimeSpan.FromSeconds(1)));
 
-        var p2 = await smallManager.GetStatusOrWaitAsync(s2.StatementId, TestUser, TestOwner, TestTenant, TimeSpan.FromSeconds(1));
+        var p2 = await smallManager.GetStatusOrWaitAsync(s2.StatementId, TestUser, TestOwner, TimeSpan.FromSeconds(1));
         p2.State.ShouldBe("FINISHED");
     }
 
@@ -311,13 +307,13 @@ public sealed partial class WebSqlStatementManagerTests : IDisposable
         var owner2 = new Sid("oidc-user-2");
 
         var tcs = new TaskCompletionSource<GovernedSqlResult>();
-        _sqlExecutionService.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        _sqlExecutionService.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
             .Returns(tcs.Task);
 
-        var status = await _manager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 1"), u1, owner1, TestTenant, TimeSpan.FromMilliseconds(10));
+        var status = await _manager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 1"), u1, owner1, TimeSpan.FromMilliseconds(10));
 
         await Should.ThrowAsync<SecurityException>(() =>
-            _manager.GetStatusOrWaitAsync(status.StatementId, u2, owner2, TestTenant, TimeSpan.FromSeconds(1)));
+            _manager.GetStatusOrWaitAsync(status.StatementId, u2, owner2, TimeSpan.FromSeconds(1)));
     }
 
     [Fact]
@@ -339,14 +335,14 @@ public sealed partial class WebSqlStatementManagerTests : IDisposable
         var tcs1 = new TaskCompletionSource<GovernedSqlResult>();
         var tcs2 = new TaskCompletionSource<GovernedSqlResult>();
 
-        _sqlExecutionService.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        _sqlExecutionService.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
             .Returns(tcs1.Task, tcs2.Task);
 
-        var s1 = await smallManager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 1"), u1, owner1, TestTenant, TimeSpan.FromMilliseconds(5));
+        var s1 = await smallManager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 1"), u1, owner1, TimeSpan.FromMilliseconds(5));
         s1.State.ShouldBe("RUNNING");
 
         // u2 must not be blocked by u1's active statement limit
-        var s2 = await smallManager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 2"), u2, owner2, TestTenant, TimeSpan.FromMilliseconds(5));
+        var s2 = await smallManager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 2"), u2, owner2, TimeSpan.FromMilliseconds(5));
         s2.State.ShouldBe("RUNNING");
     }
 
@@ -359,23 +355,23 @@ public sealed partial class WebSqlStatementManagerTests : IDisposable
         var owner2 = new Sid("user-2");
 
         var tcs = new TaskCompletionSource<GovernedSqlResult>();
-        _sqlExecutionService.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        _sqlExecutionService.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
             .Returns(tcs.Task);
 
-        var status = await _manager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 1"), u1, owner1, TestTenant, TimeSpan.FromMilliseconds(10));
+        var status = await _manager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 1"), u1, owner1, TimeSpan.FromMilliseconds(10));
 
         await Should.ThrowAsync<SecurityException>(() =>
-            _manager.CancelStatementAsync(status.StatementId, u2, owner2, TestTenant));
+            _manager.CancelStatementAsync(status.StatementId, u2, owner2));
     }
 
     [Fact]
     public async Task StatementId_Has128BitRandomSuffix()
     {
         var fastResult = new GovernedSqlResult("SELECT 1", ["id"], [new Dictionary<string, object?> { ["id"] = 1 }], 1, 5);
-        _sqlExecutionService.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        _sqlExecutionService.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(fastResult));
 
-        var status = await _manager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 1"), TestUser, TestOwner, TestTenant, TimeSpan.FromSeconds(1));
+        var status = await _manager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 1"), TestUser, TestOwner, TimeSpan.FromSeconds(1));
         var parts = status.StatementId.Split('_');
         parts.Length.ShouldBe(4);
         // Suffix must be 32 hex chars (128 bits)
@@ -408,16 +404,16 @@ public sealed partial class WebSqlStatementManagerTests : IDisposable
             .Returns(visibility.DecisionPoint);
 
         var trinoRequest = new GovernedSqlQueryRequest("SHOW CATALOGS", Transport: SqlTransports.Trino);
-        var statusTrino = await _manager.SubmitOrWaitAsync(trinoRequest, TestUser, TestOwner, TestTenant, TimeSpan.FromSeconds(2));
+        var statusTrino = await _manager.SubmitOrWaitAsync(trinoRequest, TestUser, TestOwner, TimeSpan.FromSeconds(2));
 
         statusTrino.State.ShouldBe("FINISHED");
         statusTrino.Columns.ShouldBe(new[] { "Catalog" });
 
         var webSqlRequest = new GovernedSqlQueryRequest("SHOW CATALOGS", Transport: SqlTransports.WebSql);
-        _sqlExecutionService.ExecuteQueryBufferedAsync(webSqlRequest, TestUser, TestTenant, Arg.Any<CancellationToken>())
+        _sqlExecutionService.ExecuteQueryBufferedAsync(webSqlRequest, TestUser, Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(new GovernedSqlResult("SHOW CATALOGS", ["col"], [], 0, 5)));
 
-        var statusWebSql = await _manager.SubmitOrWaitAsync(webSqlRequest, TestUser, TestOwner, TestTenant, TimeSpan.FromSeconds(2));
+        var statusWebSql = await _manager.SubmitOrWaitAsync(webSqlRequest, TestUser, TestOwner, TimeSpan.FromSeconds(2));
         statusWebSql.State.ShouldBe("FINISHED");
         statusWebSql.Columns.ShouldBe(new[] { "col" });
     }
@@ -427,17 +423,17 @@ public sealed partial class WebSqlStatementManagerTests : IDisposable
     {
         var request = new GovernedSqlQueryRequest("SELECT 1");
         var truncatedResult = new GovernedSqlResult("SELECT 1", ["id"], [], 0, 5, Truncated: true);
-        _sqlExecutionService.ExecuteQueryBufferedAsync(request, TestUser, TestTenant, Arg.Any<CancellationToken>())
+        _sqlExecutionService.ExecuteQueryBufferedAsync(request, TestUser, Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(truncatedResult));
 
-        var status = await _manager.SubmitOrWaitAsync(request, TestUser, TestOwner, TestTenant, TimeSpan.FromSeconds(2));
+        var status = await _manager.SubmitOrWaitAsync(request, TestUser, TestOwner, TimeSpan.FromSeconds(2));
         status.Truncated.ShouldBeTrue();
 
         var nonTruncatedResult = new GovernedSqlResult("SELECT 1", ["id"], [], 0, 5, Truncated: false);
-        _sqlExecutionService.ExecuteQueryBufferedAsync(request, TestUser, TestTenant, Arg.Any<CancellationToken>())
+        _sqlExecutionService.ExecuteQueryBufferedAsync(request, TestUser, Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(nonTruncatedResult));
 
-        var statusNonTruncated = await _manager.SubmitOrWaitAsync(request, TestUser, TestOwner, TestTenant, TimeSpan.FromSeconds(2));
+        var statusNonTruncated = await _manager.SubmitOrWaitAsync(request, TestUser, TestOwner, TimeSpan.FromSeconds(2));
         statusNonTruncated.Truncated.ShouldBeFalse();
     }
 
@@ -449,7 +445,7 @@ public sealed partial class WebSqlStatementManagerTests : IDisposable
             .Returns(new FakeTableMetadataRepository());
 
         var trinoRequest = new GovernedSqlQueryRequest("SHOW CATALOGS", Transport: SqlTransports.Trino);
-        var status = await _manager.SubmitOrWaitAsync(trinoRequest, TestUser, TestOwner, TestTenant, TimeSpan.FromSeconds(2));
+        var status = await _manager.SubmitOrWaitAsync(trinoRequest, TestUser, TestOwner, TimeSpan.FromSeconds(2));
 
         status.State.ShouldBe("FAILED");
         status.Data.ShouldBeNull();
@@ -477,7 +473,7 @@ public sealed partial class WebSqlStatementManagerTests : IDisposable
             "SELECT TABLE_NAME FROM system.jdbc.tables",
             RowLimit: new SqlRowLimit(2, 2),
             Transport: SqlTransports.Trino);
-        var status = await _manager.SubmitOrWaitAsync(request, TestUser, TestOwner, TestTenant, TimeSpan.FromSeconds(2));
+        var status = await _manager.SubmitOrWaitAsync(request, TestUser, TestOwner, TimeSpan.FromSeconds(2));
 
         status.State.ShouldBe("FINISHED");
         status.Data.ShouldNotBeNull();
@@ -520,8 +516,8 @@ public sealed partial class WebSqlStatementManagerTests : IDisposable
         Task<StatementExecutionStatus>? t2 = null;
         try
         {
-            t1 = Task.Run(() => smallManager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 1"), TestUser, TestOwner, TestTenant, TimeSpan.FromSeconds(5), ct: testCts.Token));
-            t2 = Task.Run(() => smallManager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 2"), TestUser, TestOwner, TestTenant, TimeSpan.FromSeconds(5), ct: testCts.Token));
+            t1 = Task.Run(() => smallManager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 1"), TestUser, TestOwner, TimeSpan.FromSeconds(5), ct: testCts.Token));
+            t2 = Task.Run(() => smallManager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 2"), TestUser, TestOwner, TimeSpan.FromSeconds(5), ct: testCts.Token));
 
             await allSlotsEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
@@ -530,7 +526,7 @@ public sealed partial class WebSqlStatementManagerTests : IDisposable
                 {
                     try
                     {
-                        await smallManager.SubmitOrWaitAsync(new GovernedSqlQueryRequest($"SELECT {i}"), TestUser, TestOwner, TestTenant, TimeSpan.FromSeconds(5), ct: testCts.Token);
+                        await smallManager.SubmitOrWaitAsync(new GovernedSqlQueryRequest($"SELECT {i}"), TestUser, TestOwner, TimeSpan.FromSeconds(5), ct: testCts.Token);
                         return true;
                     }
                     catch (Autheris.Domain.Exceptions.GatewayThrottledException)
@@ -592,7 +588,7 @@ public sealed partial class WebSqlStatementManagerTests : IDisposable
                 {
                     var u = new ClaimsPrincipal(new ClaimsIdentity([DefaultTenantCaller.Claim, new Claim(ClaimTypes.PrimarySid, $"user-{i}")], "TestAuth"));
                     var sid = new Sid($"user-{i}");
-                    return Task.Run(() => smallManager.SubmitOrWaitAsync(new GovernedSqlQueryRequest($"SELECT {i}"), u, sid, TestTenant, TimeSpan.FromSeconds(5), ct: testCts.Token));
+                    return Task.Run(() => smallManager.SubmitOrWaitAsync(new GovernedSqlQueryRequest($"SELECT {i}"), u, sid, TimeSpan.FromSeconds(5), ct: testCts.Token));
                 })
                 .ToArray();
 
@@ -600,7 +596,7 @@ public sealed partial class WebSqlStatementManagerTests : IDisposable
 
             var extraUser = new ClaimsPrincipal(new ClaimsIdentity([DefaultTenantCaller.Claim, new Claim(ClaimTypes.PrimarySid, "user-extra")], "TestAuth"));
             await Should.ThrowAsync<Autheris.Domain.Exceptions.GatewayThrottledException>(() =>
-                smallManager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 99"), extraUser, new Sid("user-extra"), TestTenant, TimeSpan.FromSeconds(5), ct: testCts.Token)
+                smallManager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 99"), extraUser, new Sid("user-extra"), TimeSpan.FromSeconds(5), ct: testCts.Token)
                     .WaitAsync(TimeSpan.FromSeconds(5)));
 
             Volatile.Read(ref enteredAdmission).ShouldBe(3);
@@ -645,20 +641,20 @@ public sealed partial class WebSqlStatementManagerTests : IDisposable
             maxTotalSessions: 1);
 
         await Should.ThrowAsync<TrinoSqlEngine.Ast.Emit.SqlCostExceededException>(() =>
-            smallManager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 1"), TestUser, TestOwner, TestTenant, TimeSpan.FromSeconds(1)));
+            smallManager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 1"), TestUser, TestOwner, TimeSpan.FromSeconds(1)));
 
         await Should.ThrowAsync<TrinoSqlEngine.Ast.Emit.SqlQuotaExhaustedException>(() =>
-            smallManager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 1"), TestUser, TestOwner, TestTenant, TimeSpan.FromSeconds(1)));
+            smallManager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 1"), TestUser, TestOwner, TimeSpan.FromSeconds(1)));
 
         await Should.ThrowAsync<InvalidOperationException>(() =>
-            smallManager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 1"), TestUser, TestOwner, TestTenant, TimeSpan.FromSeconds(1)));
+            smallManager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 1"), TestUser, TestOwner, TimeSpan.FromSeconds(1)));
 
         using var cts = new CancellationTokenSource();
         cts.Cancel();
         await Should.ThrowAsync<OperationCanceledException>(() =>
-            smallManager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 1"), TestUser, TestOwner, TestTenant, TimeSpan.FromSeconds(1), ct: cts.Token));
+            smallManager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 1"), TestUser, TestOwner, TimeSpan.FromSeconds(1), ct: cts.Token));
 
-        var ok = await smallManager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 1"), TestUser, TestOwner, TestTenant, TimeSpan.FromSeconds(2));
+        var ok = await smallManager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 1"), TestUser, TestOwner, TimeSpan.FromSeconds(2));
         ok.State.ShouldBe("FINISHED");
     }
 
@@ -672,11 +668,11 @@ public sealed partial class WebSqlStatementManagerTests : IDisposable
             .ToList();
         var oversizedResult = new GovernedSqlResult("SELECT wide FROM t", ["wide"], rows, rows.Count, 10);
 
-        _sqlExecutionService.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), TestUser, TestTenant, Arg.Any<CancellationToken>())
+        _sqlExecutionService.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), TestUser, Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(oversizedResult));
 
         var request = new GovernedSqlQueryRequest("SELECT wide FROM t");
-        var status = await _manager.SubmitOrWaitAsync(request, TestUser, TestOwner, TestTenant, TimeSpan.FromSeconds(2));
+        var status = await _manager.SubmitOrWaitAsync(request, TestUser, TestOwner, TimeSpan.FromSeconds(2));
 
         status.State.ShouldBe("FAILED");
         status.Data.ShouldBeNull();
@@ -684,7 +680,7 @@ public sealed partial class WebSqlStatementManagerTests : IDisposable
         status.ErrorCode.ShouldBe(TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.LimitExceeded);
         status.ErrorMessage.ShouldBe(TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.FixedMessage(TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.LimitExceeded));
 
-        var polled = await _manager.GetStatusOrWaitAsync(status.StatementId, TestUser, TestOwner, TestTenant, TimeSpan.FromSeconds(1));
+        var polled = await _manager.GetStatusOrWaitAsync(status.StatementId, TestUser, TestOwner, TimeSpan.FromSeconds(1));
         polled.State.ShouldBe("FAILED");
         polled.Data.ShouldBeNull();
         polled.ErrorCode.ShouldBe(TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.LimitExceeded);
@@ -730,10 +726,10 @@ public sealed partial class WebSqlStatementManagerTests : IDisposable
 
     private sealed class StubSqlExecutor : IGovernedSqlExecutionService
     {
-        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) =>
+        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, CancellationToken ct = default) =>
             Task.FromResult(new GovernedSqlResult(request.Sql, ["col"], [new Dictionary<string, object?> { ["col"] = 1 }], 1, 1));
 
-        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) =>
+        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, CancellationToken ct = default) =>
             Task.CompletedTask;
     }
 

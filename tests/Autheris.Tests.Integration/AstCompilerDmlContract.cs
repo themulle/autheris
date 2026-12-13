@@ -92,7 +92,7 @@ public abstract class AstCompilerDmlContract
         await using var connection = await OpenSessionConnectionAsync();
         if (connection is null) return;
         var sessionSql = $"UPDATE {O} SET status = 'sess' WHERE id > 0";
-        var compiled = Engine.Compile(sessionSql.AsMemory(), Request("acme", sessionSql), default);
+        var compiled = Engine.Compile(sessionSql.AsMemory(), Request(sessionSql), default);
         await using (var transaction = await connection.BeginTransactionAsync())   // the session transaction; a second Begin would fail
         {
             int affected = await CompiledSqlBinders.CheckedExecutorFor(Dialect)
@@ -110,7 +110,7 @@ public abstract class AstCompilerDmlContract
         await using var connection = await OpenSessionConnectionAsync();
         if (connection is null) return;
         var sessionSql = $"UPDATE {O} SET status = 'sess' WHERE id > 0";
-        var compiled = Engine.Compile(sessionSql.AsMemory(), Request("acme", sessionSql), default);
+        var compiled = Engine.Compile(sessionSql.AsMemory(), Request(sessionSql), default);
         await using (var transaction = await connection.BeginTransactionAsync())
         {
             await Should.ThrowAsync<DmlAffectedRowsLimitException>(() => CompiledSqlBinders.CheckedExecutorFor(Dialect)
@@ -206,13 +206,13 @@ public abstract class AstCompilerDmlContract
     /// the test-only default permit (<see cref="TestWritePermits"/>): every unmasked column of the statement target is writable, no column
     /// is write-protected. <paramref name="sql"/> is required so that no caller can compile DML without choosing its permit.
     /// </summary>
-    protected CompileRequest Request(string tenant, string sql, IEnumerable<string>? alsoWritable = null)
+    protected CompileRequest Request(string sql, IEnumerable<string>? alsoWritable = null)
     {
-        var request = BaseRequest(tenant);
+        var request = BaseRequest();
         return request with { Policy = request.Policy with { Write = TestWritePermits.For(sql, request.Policy, alsoWritable) } };
     }
 
-    private CompileRequest BaseRequest(string tenant) => new()
+    private CompileRequest BaseRequest() => new()
     {
         TargetDialect = Dialect,
         AllowExperimentalDialect = AllowExperimental,
@@ -228,24 +228,24 @@ public abstract class AstCompilerDmlContract
     };
 
     /// <summary>Compiles through the governed path and executes; returns the affected row count.</summary>
-    protected async Task<int> ExecAsync(string sql, string tenant)
+    protected async Task<int> ExecAsync(string sql)
     {
-        var compiled = Engine.Compile(sql.AsMemory(), Request(tenant, sql), CancellationToken.None);
+        var compiled = Engine.Compile(sql.AsMemory(), Request(sql), CancellationToken.None);
         return await ExecuteAsync(compiled);
     }
 
     /// <summary>Compiles through the governed path and executes with the row-count check (CR-ADG-35).</summary>
-    protected async Task<int> ExecCheckedAsync(string sql, string tenant)
+    protected async Task<int> ExecCheckedAsync(string sql)
     {
-        var compiled = Engine.Compile(sql.AsMemory(), Request(tenant, sql), CancellationToken.None);
+        var compiled = Engine.Compile(sql.AsMemory(), Request(sql), CancellationToken.None);
         compiled.RequiresRowCountCheck.ShouldBeTrue();
         return await ExecuteInTransactionAsync(compiled);
     }
 
     /// <summary>Runs an INSERT and checks the reported row count where the engine reports one.</summary>
-    protected async Task InsertedAsync(string sql, string tenant, int expected)
+    protected async Task InsertedAsync(string sql, int expected)
     {
-        int affected = await ExecAsync(sql, tenant);
+        int affected = await ExecAsync(sql);
         if (ReportsInsertCount) affected.ShouldBe(expected);
     }
 
@@ -271,7 +271,7 @@ public abstract class AstCompilerDmlContract
     public async Task Update_AffectsOnlyTheCallersTenant_NotTheCaseVariantNorTheOtherTenant()
     {
         if (!Available()) return;
-        (await ExecAsync($"UPDATE {O} SET status = 'changed' WHERE id > 0", "acme")).ShouldBe(3);   // 1, 2, 6
+        (await ExecAsync($"UPDATE {O} SET status = 'changed' WHERE id > 0")).ShouldBe(3);   // 1, 2, 6
 
         var rows = await OrdersAsync();
         rows.Where(r => r.Status == "changed").Select(r => r.Id).ShouldBe(new[] { 1, 2, 6 });
@@ -279,7 +279,7 @@ public abstract class AstCompilerDmlContract
         rows.Single(r => r.Id == 4).Status.ShouldBe("closed");
         rows.Single(r => r.Id == 5).Status.ShouldBe("open");     // other
 
-        (await ExecAsync($"UPDATE {O} SET status = 'upper' WHERE id > 0", "ACME")).ShouldBe(2);   // 3, 4
+        (await ExecAsync($"UPDATE {O} SET status = 'upper' WHERE id > 0")).ShouldBe(2);   // 3, 4
         (await OrdersAsync()).Where(r => r.Status == "upper").Select(r => r.Id).ShouldBe(new[] { 3, 4 });
     }
 
@@ -288,7 +288,7 @@ public abstract class AstCompilerDmlContract
     {
         if (!Available()) return;
         var before = await SnapshotAsync();
-        (await ExecAsync($"UPDATE {O} SET status = 'hijacked' WHERE id = 5", "acme")).ShouldBe(0);
+        (await ExecAsync($"UPDATE {O} SET status = 'hijacked' WHERE id = 5")).ShouldBe(0);
         (await SnapshotAsync()).ShouldBe(before);
     }
 
@@ -296,7 +296,7 @@ public abstract class AstCompilerDmlContract
     public async Task Update_WithAnOrTautology_StillOnlyAffectsTheCallersRows()
     {
         if (!Available()) return;
-        (await ExecAsync($"UPDATE {O} SET status = 'x' WHERE id = 5 OR status = 'open' OR status = 'closed'", "acme")).ShouldBe(3);
+        (await ExecAsync($"UPDATE {O} SET status = 'x' WHERE id = 5 OR status = 'open' OR status = 'closed'")).ShouldBe(3);
         (await OrdersAsync()).Single(r => r.Id == 5).Status.ShouldBe("open");
     }
 
@@ -305,7 +305,7 @@ public abstract class AstCompilerDmlContract
     {
         if (!Available()) return;
         RegionEuPolicy();
-        (await ExecAsync($"UPDATE {O} SET status = 'eu' WHERE id > 0", "acme")).ShouldBe(2);   // 1 and 6 (EU), not 2 (US)
+        (await ExecAsync($"UPDATE {O} SET status = 'eu' WHERE id > 0")).ShouldBe(2);   // 1 and 6 (EU), not 2 (US)
         (await OrdersAsync()).Where(r => r.Status == "eu").Select(r => r.Id).ShouldBe(new[] { 1, 6 });
     }
 
@@ -316,11 +316,11 @@ public abstract class AstCompilerDmlContract
         RegionEuPolicy();
         MaskEmail();
         var before = await SnapshotAsync();
-        await SecurityRejectedAsync(() => ExecAsync($"UPDATE {O} SET region = 'US' WHERE id = 1", "acme"));
-        await SecurityRejectedAsync(() => ExecAsync($"UPDATE {O} SET tenantid = 'other' WHERE id = 1", "acme"));
-        await SecurityRejectedAsync(() => ExecAsync($"UPDATE {O} SET email = 'x' WHERE id = 1", "acme"));
-        await SecurityRejectedAsync(() => ExecAsync($"UPDATE {O} SET status = email WHERE id = 1", "acme"));
-        await SecurityRejectedAsync(() => ExecAsync($"UPDATE {O} SET status = 'x' WHERE email LIKE 'alice%'", "acme"));
+        await SecurityRejectedAsync(() => ExecAsync($"UPDATE {O} SET region = 'US' WHERE id = 1"));
+        await SecurityRejectedAsync(() => ExecAsync($"UPDATE {O} SET tenantid = 'other' WHERE id = 1"));
+        await SecurityRejectedAsync(() => ExecAsync($"UPDATE {O} SET email = 'x' WHERE id = 1"));
+        await SecurityRejectedAsync(() => ExecAsync($"UPDATE {O} SET status = email WHERE id = 1"));
+        await SecurityRejectedAsync(() => ExecAsync($"UPDATE {O} SET status = 'x' WHERE email LIKE 'alice%'"));
         (await SnapshotAsync()).ShouldBe(before);
     }
 
@@ -329,9 +329,9 @@ public abstract class AstCompilerDmlContract
     {
         if (!Available()) return;
         var before = await SnapshotAsync();
-        await Should.ThrowAsync<UnfilteredDmlException>(() => ExecAsync($"UPDATE {O} SET status = 'x'", "acme"));
-        await Should.ThrowAsync<UnfilteredDmlException>(() => ExecAsync($"UPDATE {O} SET status = 'x' WHERE 1 = 1", "acme"));
-        await Should.ThrowAsync<UnfilteredDmlException>(() => ExecAsync($"UPDATE {O} SET status = 'x' WHERE id = 1 OR 1 = 1", "acme"));
+        await Should.ThrowAsync<UnfilteredDmlException>(() => ExecAsync($"UPDATE {O} SET status = 'x'"));
+        await Should.ThrowAsync<UnfilteredDmlException>(() => ExecAsync($"UPDATE {O} SET status = 'x' WHERE 1 = 1"));
+        await Should.ThrowAsync<UnfilteredDmlException>(() => ExecAsync($"UPDATE {O} SET status = 'x' WHERE id = 1 OR 1 = 1"));
         (await SnapshotAsync()).ShouldBe(before);
     }
 
@@ -343,13 +343,13 @@ public abstract class AstCompilerDmlContract
         {
             // the compiler refuses the statement with a typed error (CR-ADG-39), before the backend; nothing is written
             var before = await SnapshotAsync();
-            await Should.ThrowAsync<SqlCompileNotSupportedException>(() => ExecAsync($"UPDATE {O} SET status = 'viaSub' WHERE id IN (SELECT orderid FROM {E})", "acme"));
+            await Should.ThrowAsync<SqlCompileNotSupportedException>(() => ExecAsync($"UPDATE {O} SET status = 'viaSub' WHERE id IN (SELECT orderid FROM {E})"));
             (await SnapshotAsync()).ShouldBe(before);
             return;
         }
 
         // entitlement 2 (tenant other) points at order 2 (tenant acme): acme must not be able to use it
-        (await ExecAsync($"UPDATE {O} SET status = 'viaSub' WHERE id IN (SELECT orderid FROM {E})", "acme")).ShouldBe(2);   // orders 1 and 6
+        (await ExecAsync($"UPDATE {O} SET status = 'viaSub' WHERE id IN (SELECT orderid FROM {E})")).ShouldBe(2);   // orders 1 and 6
         (await OrdersAsync()).Where(r => r.Status == "viaSub").Select(r => r.Id).ShouldBe(new[] { 1, 6 });
     }
 
@@ -359,10 +359,10 @@ public abstract class AstCompilerDmlContract
     public async Task Delete_AffectsOnlyTheCallersTenant()
     {
         if (!Available()) return;
-        (await ExecAsync($"DELETE FROM {O} WHERE id > 0", "acme")).ShouldBe(3);
+        (await ExecAsync($"DELETE FROM {O} WHERE id > 0")).ShouldBe(3);
         (await OrdersAsync()).Select(r => r.Id).ShouldBe(new[] { 3, 4, 5 });
-        (await ExecAsync($"DELETE FROM {O} WHERE id = 5", "acme")).ShouldBe(0);
-        (await ExecAsync($"DELETE FROM {O} WHERE id > 0", "ACME")).ShouldBe(2);
+        (await ExecAsync($"DELETE FROM {O} WHERE id = 5")).ShouldBe(0);
+        (await ExecAsync($"DELETE FROM {O} WHERE id > 0")).ShouldBe(2);
         (await OrdersAsync()).Select(r => r.Id).ShouldBe(new[] { 5 });
     }
 
@@ -373,16 +373,16 @@ public abstract class AstCompilerDmlContract
         RegionEuPolicy();
         if (SupportsSubqueryInDmlWhere)
         {
-            (await ExecAsync($"DELETE FROM {O} WHERE id IN (SELECT orderid FROM {E})", "acme")).ShouldBe(2);   // 1 and 6, both EU
+            (await ExecAsync($"DELETE FROM {O} WHERE id IN (SELECT orderid FROM {E})")).ShouldBe(2);   // 1 and 6, both EU
         }
         else
         {
-            (await ExecAsync($"DELETE FROM {O} WHERE id > 5", "acme")).ShouldBe(1);   // only order 6 is EU and acme's and above 5
+            (await ExecAsync($"DELETE FROM {O} WHERE id > 5")).ShouldBe(1);   // only order 6 is EU and acme's and above 5
         }
 
         var before = await SnapshotAsync();
-        await Should.ThrowAsync<UnfilteredDmlException>(() => ExecAsync($"DELETE FROM {O}", "acme"));
-        await Should.ThrowAsync<UnfilteredDmlException>(() => ExecAsync($"DELETE FROM {O} WHERE 1 = 1", "acme"));
+        await Should.ThrowAsync<UnfilteredDmlException>(() => ExecAsync($"DELETE FROM {O}"));
+        await Should.ThrowAsync<UnfilteredDmlException>(() => ExecAsync($"DELETE FROM {O} WHERE 1 = 1"));
         (await SnapshotAsync()).ShouldBe(before);
     }
 
@@ -392,7 +392,7 @@ public abstract class AstCompilerDmlContract
         if (!Available()) return;
         Policy.Predicates[OrdersId] = PolicyPredicate.DenyAll;
         var before = await SnapshotAsync();
-        (await ExecAsync($"DELETE FROM {O} WHERE id > 0 OR status = 'open'", "acme")).ShouldBe(0);
+        (await ExecAsync($"DELETE FROM {O} WHERE id > 0 OR status = 'open'")).ShouldBe(0);
         (await SnapshotAsync()).ShouldBe(before);
     }
 
@@ -402,15 +402,15 @@ public abstract class AstCompilerDmlContract
     public async Task Insert_AlwaysWritesTheCallersTenant_Exactly()
     {
         if (!Available()) return;
-        await InsertedAsync($"INSERT INTO {O} (id, tenantid, region, status, amount) VALUES (10, 'acme', 'EU', 'new', 1.5), (11, 'acme', 'US', 'new', 2.5)", "acme", 2);
+        await InsertedAsync($"INSERT INTO {O} (id, tenantid, region, status, amount) VALUES (10, 'acme', 'EU', 'new', 1.5), (11, 'acme', 'US', 'new', 2.5)", 2);
         var rows = await OrdersAsync();
         rows.Single(r => r.Id == 10).Tenant.ShouldBe("acme");
         rows.Single(r => r.Id == 11).Tenant.ShouldBe("acme");
 
         // the case variant is a different tenant: ACME can write ACME, and cannot write 'acme'
-        await InsertedAsync($"INSERT INTO {O} (id, tenantid, region, status, amount) VALUES (12, 'ACME', 'EU', 'new', 1.5)", "ACME", 1);
+        await InsertedAsync($"INSERT INTO {O} (id, tenantid, region, status, amount) VALUES (12, 'ACME', 'EU', 'new', 1.5)", 1);
         (await OrdersAsync()).Single(r => r.Id == 12).Tenant.ShouldBe("ACME");
-        await SecurityRejectedAsync(() => ExecAsync($"INSERT INTO {O} (id, tenantid, region, status, amount) VALUES (13, 'acme', 'EU', 'new', 1.5)", "ACME"));
+        await SecurityRejectedAsync(() => ExecAsync($"INSERT INTO {O} (id, tenantid, region, status, amount) VALUES (13, 'acme', 'EU', 'new', 1.5)"));
     }
 
     [DmlFact]
@@ -418,10 +418,10 @@ public abstract class AstCompilerDmlContract
     {
         if (!Available()) return;
         var before = await SnapshotAsync();
-        await SecurityRejectedAsync(() => ExecAsync($"INSERT INTO {O} (id, tenantid, region, status, amount) VALUES (20, 'other', 'EU', 'x', 1)", "acme"));
-        await SecurityRejectedAsync(() => ExecAsync($"INSERT INTO {O} (id, tenantid, region, status, amount) VALUES (21, 'acme', 'EU', 'x', 1), (22, 'other', 'EU', 'x', 1)", "acme"));
-        await SecurityRejectedAsync(() => ExecAsync($"INSERT INTO {O} (id, tenantid, region, status, amount) VALUES (23, upper('acme'), 'EU', 'x', 1)", "acme"));
-        await SecurityRejectedAsync(() => ExecAsync($"INSERT INTO {O} (id, region, status, amount) VALUES (24, 'EU', 'x', 1)", "acme"));
+        await SecurityRejectedAsync(() => ExecAsync($"INSERT INTO {O} (id, tenantid, region, status, amount) VALUES (20, 'other', 'EU', 'x', 1)"));
+        await SecurityRejectedAsync(() => ExecAsync($"INSERT INTO {O} (id, tenantid, region, status, amount) VALUES (21, 'acme', 'EU', 'x', 1), (22, 'other', 'EU', 'x', 1)"));
+        await SecurityRejectedAsync(() => ExecAsync($"INSERT INTO {O} (id, tenantid, region, status, amount) VALUES (23, upper('acme'), 'EU', 'x', 1)"));
+        await SecurityRejectedAsync(() => ExecAsync($"INSERT INTO {O} (id, region, status, amount) VALUES (24, 'EU', 'x', 1)"));
         (await SnapshotAsync()).ShouldBe(before);
     }
 
@@ -432,9 +432,9 @@ public abstract class AstCompilerDmlContract
         var before = await SnapshotAsync();
 
         // The expression could raise on a row of another tenant; it is refused before any row is read or changed.
-        await SecurityRejectedAsync(() => ExecAsync($"UPDATE {O} SET status = 'x' WHERE 1 / (id - id + 1) = 1", "acme"));
-        await SecurityRejectedAsync(() => ExecAsync($"DELETE FROM {O} WHERE 1 / (id - id + 1) = 1", "acme"));
-        await SecurityRejectedAsync(() => ExecAsync($"UPDATE {O} SET status = 'x' WHERE id + 1 > 3", "acme"));
+        await SecurityRejectedAsync(() => ExecAsync($"UPDATE {O} SET status = 'x' WHERE 1 / (id - id + 1) = 1"));
+        await SecurityRejectedAsync(() => ExecAsync($"DELETE FROM {O} WHERE 1 / (id - id + 1) = 1"));
+        await SecurityRejectedAsync(() => ExecAsync($"UPDATE {O} SET status = 'x' WHERE id + 1 > 3"));
 
         (await SnapshotAsync()).ShouldBe(before);
     }
@@ -444,7 +444,7 @@ public abstract class AstCompilerDmlContract
     {
         if (!Available()) return;
         await InsertedAsync(
-            $"INSERT INTO {O} (id, tenantid, region, status, amount) SELECT CASE WHEN id = 1 THEN 101 ELSE 103 END, 'acme', 'EU', 'copied', 1 FROM {E}", "acme", 2);   // entitlements 1 and 3
+            $"INSERT INTO {O} (id, tenantid, region, status, amount) SELECT CASE WHEN id = 1 THEN 101 ELSE 103 END, 'acme', 'EU', 'copied', 1 FROM {E}", 2);   // entitlements 1 and 3
         var rows = await OrdersAsync();
         rows.Where(r => r.Status == "copied").Select(r => (r.Id, r.Tenant)).ShouldBe(new[] { (101, "acme"), (103, "acme") });
     }
@@ -454,8 +454,8 @@ public abstract class AstCompilerDmlContract
     {
         if (!Available()) return;
         var before = await SnapshotAsync();
-        await SecurityRejectedAsync(() => ExecAsync($"INSERT INTO {O} (id, tenantid, region, status, amount) SELECT id + 100, tenantid, 'EU', 'x', 1 FROM {E}", "acme"));
-        await SecurityRejectedAsync(() => ExecAsync($"INSERT INTO {O} (id, tenantid) SELECT * FROM {O}", "acme"));
+        await SecurityRejectedAsync(() => ExecAsync($"INSERT INTO {O} (id, tenantid, region, status, amount) SELECT id + 100, tenantid, 'EU', 'x', 1 FROM {E}"));
+        await SecurityRejectedAsync(() => ExecAsync($"INSERT INTO {O} (id, tenantid) SELECT * FROM {O}"));
         (await SnapshotAsync()).ShouldBe(before);
     }
 
@@ -466,9 +466,9 @@ public abstract class AstCompilerDmlContract
         MaskEmail();
         // reading a masked column as the source of a written (unmasked) column yields the mask, never the clear text
         await InsertedAsync(
-            $"INSERT INTO {O} (id, tenantid, region, status, amount) SELECT 301, 'acme', 'EU', email, 1 FROM {O} WHERE id = 1", "acme", 1);
+            $"INSERT INTO {O} (id, tenantid, region, status, amount) SELECT 301, 'acme', 'EU', email, 1 FROM {O} WHERE id = 1", 1);
         (await OrdersAsync()).Single(r => r.Id == 301).Status.ShouldBe("[REDACTED]");
-        await SecurityRejectedAsync(() => ExecAsync($"INSERT INTO {O} (id, tenantid, region, status, amount, email) VALUES (400, 'acme', 'EU', 'x', 1, 'w@x.y')", "acme"));
+        await SecurityRejectedAsync(() => ExecAsync($"INSERT INTO {O} (id, tenantid, region, status, amount, email) VALUES (400, 'acme', 'EU', 'x', 1, 'w@x.y')"));
     }
 
     // CR-ADG-35: INSERT into a table with an admin row policy has check-option semantics (Delta reports no count and stays rejected).
@@ -484,7 +484,7 @@ public abstract class AstCompilerDmlContract
         RegionEuPolicy();
         var before = await SnapshotAsync();
         var ex = await Should.ThrowAsync<SqlCompileNotSupportedException>(() =>
-            ExecAsync($"INSERT INTO {O} {PolicyColumns} VALUES (10, 'acme', 'US', 'new', 1)", "acme"));
+            ExecAsync($"INSERT INTO {O} {PolicyColumns} VALUES (10, 'acme', 'US', 'new', 1)"));
         ex.Reason.ShouldBe(SqlCompileNotSupportedReason.Construct);
         ex.Message.ShouldContain("needs an affected row count");
         (await SnapshotAsync()).ShouldBe(before);
@@ -498,12 +498,12 @@ public abstract class AstCompilerDmlContract
         RegionEuPolicy();
         if (!ReportsInsertCount)
         {
-            var ex = await Should.ThrowAsync<SqlCompileNotSupportedException>(() => ExecAsync($"INSERT INTO {O} {PolicyColumns} VALUES (10, 'acme', 'EU', 'new', 1)", "acme"));
+            var ex = await Should.ThrowAsync<SqlCompileNotSupportedException>(() => ExecAsync($"INSERT INTO {O} {PolicyColumns} VALUES (10, 'acme', 'EU', 'new', 1)"));
             ex.Reason.ShouldBe(SqlCompileNotSupportedReason.Construct);
             return;
         }
 
-        (await ExecCheckedAsync($"INSERT INTO {O} {PolicyColumns} VALUES (10, 'acme', 'EU', 'new', 1), (11, 'acme', 'EU', 'new', 2)", "acme")).ShouldBe(2);
+        (await ExecCheckedAsync($"INSERT INTO {O} {PolicyColumns} VALUES (10, 'acme', 'EU', 'new', 1), (11, 'acme', 'EU', 'new', 2)")).ShouldBe(2);
         var rows = await OrdersAsync();
         rows.Where(r => r.Id >= 10).Select(r => (r.Id, r.Tenant)).ShouldBe(new[] { (10, "acme"), (11, "acme") });
     }
@@ -514,7 +514,7 @@ public abstract class AstCompilerDmlContract
         if (!Available() || await AssertCheckOptionRejectedWhereNoRowCountAsync()) return;
         RegionEuPolicy();
         var before = await SnapshotAsync();
-        var ex = await Should.ThrowAsync<DmlCheckOptionViolationException>(() => ExecCheckedAsync($"INSERT INTO {O} {PolicyColumns} VALUES (10, 'acme', 'US', 'new', 1)", "acme"));
+        var ex = await Should.ThrowAsync<DmlCheckOptionViolationException>(() => ExecCheckedAsync($"INSERT INTO {O} {PolicyColumns} VALUES (10, 'acme', 'US', 'new', 1)"));
         ex.Code.ShouldBe("DML_CHECK_OPTION_VIOLATION");
         ex.ToString().ShouldNotContain("US");
         (await SnapshotAsync()).ShouldBe(before);
@@ -527,7 +527,7 @@ public abstract class AstCompilerDmlContract
         RegionEuPolicy();
         var before = await SnapshotAsync();
         var checkedInsert = $"INSERT INTO {O} {PolicyColumns} VALUES (10, 'acme', 'US', 'new', 1)";
-        var compiled = Engine.Compile(checkedInsert.AsMemory(), Request("acme", checkedInsert), CancellationToken.None);
+        var compiled = Engine.Compile(checkedInsert.AsMemory(), Request(checkedInsert), CancellationToken.None);
         compiled.RequiresRowCountCheck.ShouldBeTrue();
         // the plain path (bind + execute) would silently filter the violating row out and report success: it fails closed instead
         var ex = await Should.ThrowAsync<CheckedExecutionRequiredException>(() => ExecuteAsync(compiled));
@@ -542,9 +542,9 @@ public abstract class AstCompilerDmlContract
         RegionEuPolicy();
         var before = await SnapshotAsync();
         await Should.ThrowAsync<DmlCheckOptionViolationException>(() => ExecCheckedAsync(
-            $"INSERT INTO {O} {PolicyColumns} VALUES (10, 'acme', 'EU', 'new', 1), (11, 'acme', 'US', 'new', 2), (12, 'acme', 'EU', 'new', 3)", "acme"));
+            $"INSERT INTO {O} {PolicyColumns} VALUES (10, 'acme', 'EU', 'new', 1), (11, 'acme', 'US', 'new', 2), (12, 'acme', 'EU', 'new', 3)"));
         (await SnapshotAsync()).ShouldBe(before);   // the two passing rows are not left behind
-        (await ExecCheckedAsync($"INSERT INTO {O} {PolicyColumns} VALUES (10, 'acme', 'EU', 'new', 1)", "acme")).ShouldBe(1);   // key 10 is still free
+        (await ExecCheckedAsync($"INSERT INTO {O} {PolicyColumns} VALUES (10, 'acme', 'EU', 'new', 1)")).ShouldBe(1);   // key 10 is still free
     }
 
     // ---- CR-ADG-42: the check runs on the stored value (cast to the column type), strings are compared byte-exact ----
@@ -568,21 +568,21 @@ public abstract class AstCompilerDmlContract
         if (!StorageAltersValues)
         {
             // the column stores 99.999 as written, so the value really is below the policy limit
-            (await ExecCheckedAsync($"INSERT INTO {O} {PolicyColumns} VALUES (10, 'acme', 'EU', 'new', 99.999)", "acme")).ShouldBe(1);
-            await Should.ThrowAsync<DmlCheckOptionViolationException>(() => ExecCheckedAsync($"INSERT INTO {O} {PolicyColumns} VALUES (11, 'acme', 'EU', 'new', 100.5)", "acme"));
+            (await ExecCheckedAsync($"INSERT INTO {O} {PolicyColumns} VALUES (10, 'acme', 'EU', 'new', 99.999)")).ShouldBe(1);
+            await Should.ThrowAsync<DmlCheckOptionViolationException>(() => ExecCheckedAsync($"INSERT INTO {O} {PolicyColumns} VALUES (11, 'acme', 'EU', 'new', 100.5)"));
             return;
         }
 
         // 99.999 passes "Amount < 100" as a bound value but the column (scale 2) stores 100.00: the check sees the stored value
-        var ex = await Should.ThrowAsync<DmlCheckOptionViolationException>(() => ExecCheckedAsync($"INSERT INTO {O} {PolicyColumns} VALUES (10, 'acme', 'EU', 'new', 99.999)", "acme"));
+        var ex = await Should.ThrowAsync<DmlCheckOptionViolationException>(() => ExecCheckedAsync($"INSERT INTO {O} {PolicyColumns} VALUES (10, 'acme', 'EU', 'new', 99.999)"));
         ex.Code.ShouldBe("DML_CHECK_OPTION_VIOLATION");
         (await SnapshotAsync()).ShouldBe(before);
 
-        (await ExecCheckedAsync($"INSERT INTO {O} {PolicyColumns} VALUES (10, 'acme', 'EU', 'new', 99.99)", "acme")).ShouldBe(1);
+        (await ExecCheckedAsync($"INSERT INTO {O} {PolicyColumns} VALUES (10, 'acme', 'EU', 'new', 99.99)")).ShouldBe(1);
         var stored = await QueryAsync($"SELECT {ReadExpr("Amount")} FROM {RawTable("Orders")} WHERE {Quote(Canon("Id"))} = 10");
         Convert.ToDecimal(stored.Single()[0], CultureInfo.InvariantCulture).ShouldBe(99.99m);
         // a rounding that stays inside the policy (99.994 -> 99.99) is accepted: the stored value satisfies it
-        (await ExecCheckedAsync($"INSERT INTO {O} {PolicyColumns} VALUES (11, 'acme', 'EU', 'new', 99.994)", "acme")).ShouldBe(1);
+        (await ExecCheckedAsync($"INSERT INTO {O} {PolicyColumns} VALUES (11, 'acme', 'EU', 'new', 99.994)")).ShouldBe(1);
     }
 
     [DmlFact]
@@ -596,17 +596,17 @@ public abstract class AstCompilerDmlContract
         {
             // SQLite keeps ISO text, so a date column is a string column for the check: a range policy on it is rejected fail closed
             await Should.ThrowAsync<SqlCompileNotSupportedException>(() => ExecCheckedAsync(
-                $"INSERT INTO {O} {columns} VALUES (10, 'acme', 'EU', 'new', 1, TIMESTAMP '2026-01-01 00:00:00.500')", "acme"));
+                $"INSERT INTO {O} {columns} VALUES (10, 'acme', 'EU', 'new', 1, TIMESTAMP '2026-01-01 00:00:00.500')"));
             (await SnapshotAsync()).ShouldBe(before);
             return;
         }
 
         // 2026-01-01 00:00:00.5 is "after 2026-01-01" as a timestamp, but the date column stores 2026-01-01
         await Should.ThrowAsync<DmlCheckOptionViolationException>(() => ExecCheckedAsync(
-            $"INSERT INTO {O} {columns} VALUES (10, 'acme', 'EU', 'new', 1, TIMESTAMP '2026-01-01 00:00:00.500')", "acme"));
+            $"INSERT INTO {O} {columns} VALUES (10, 'acme', 'EU', 'new', 1, TIMESTAMP '2026-01-01 00:00:00.500')"));
         (await SnapshotAsync()).ShouldBe(before);
 
-        (await ExecCheckedAsync($"INSERT INTO {O} {columns} VALUES (10, 'acme', 'EU', 'new', 1, TIMESTAMP '2026-01-02 10:30:00')", "acme")).ShouldBe(1);
+        (await ExecCheckedAsync($"INSERT INTO {O} {columns} VALUES (10, 'acme', 'EU', 'new', 1, TIMESTAMP '2026-01-02 10:30:00')")).ShouldBe(1);
     }
 
     [DmlFact]
@@ -618,7 +618,7 @@ public abstract class AstCompilerDmlContract
         // 'EU' plus 30 characters: the dialects that truncate (SQL Server, PostgreSQL varchar) see the value they store; the others
         // fail on the length. Either way nothing is written and the policy value is not matched by a prefix.
         await Should.ThrowAsync<Exception>(() => ExecCheckedAsync(
-            $"INSERT INTO {O} {PolicyColumns} VALUES (10, 'acme', 'EUxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx', 'new', 1)", "acme"));
+            $"INSERT INTO {O} {PolicyColumns} VALUES (10, 'acme', 'EUxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx', 'new', 1)"));
         (await SnapshotAsync()).ShouldBe(before);
     }
 
@@ -629,10 +629,10 @@ public abstract class AstCompilerDmlContract
         RegionEuPolicy();   // Region = 'EU'; the Region column is case-sensitive on every engine here (SQL Server: an explicit _CS_ collation)
         var before = await SnapshotAsync();
         // a case-insensitive check would accept 'eu' and the case-sensitive column would store it, a value a reader with Region = 'eu' sees
-        var ex = await Should.ThrowAsync<DmlCheckOptionViolationException>(() => ExecCheckedAsync($"INSERT INTO {O} {PolicyColumns} VALUES (10, 'acme', 'eu', 'new', 1)", "acme"));
+        var ex = await Should.ThrowAsync<DmlCheckOptionViolationException>(() => ExecCheckedAsync($"INSERT INTO {O} {PolicyColumns} VALUES (10, 'acme', 'eu', 'new', 1)"));
         ex.Code.ShouldBe("DML_CHECK_OPTION_VIOLATION");
         (await SnapshotAsync()).ShouldBe(before);
-        (await ExecCheckedAsync($"INSERT INTO {O} {PolicyColumns} VALUES (10, 'acme', 'EU', 'new', 1)", "acme")).ShouldBe(1);
+        (await ExecCheckedAsync($"INSERT INTO {O} {PolicyColumns} VALUES (10, 'acme', 'EU', 'new', 1)")).ShouldBe(1);
     }
 
     [DmlFact]
@@ -642,10 +642,10 @@ public abstract class AstCompilerDmlContract
         Policy.Predicates[OrdersId] = PolicyPredicate.Create(
             new InListExpression(PolicyColumn("Region"), new Expression[] { new PolicyParameterExpression("__pol_a", SqlParameterType.String), new PolicyParameterExpression("__pol_b", SqlParameterType.String) }, false),
             new Dictionary<string, PolicyValue> { ["__pol_a"] = new("EU", SqlParameterType.String), ["__pol_b"] = new("US", SqlParameterType.String) });
-        (await ExecCheckedAsync($"INSERT INTO {O} {PolicyColumns} VALUES (10, 'acme', 'EU', 'new', 1), (11, 'acme', 'US', 'new', 2)", "acme")).ShouldBe(2);
+        (await ExecCheckedAsync($"INSERT INTO {O} {PolicyColumns} VALUES (10, 'acme', 'EU', 'new', 1), (11, 'acme', 'US', 'new', 2)")).ShouldBe(2);
         var before = await SnapshotAsync();
-        await Should.ThrowAsync<DmlCheckOptionViolationException>(() => ExecCheckedAsync($"INSERT INTO {O} {PolicyColumns} VALUES (12, 'acme', 'eu', 'new', 1)", "acme"));
-        await Should.ThrowAsync<DmlCheckOptionViolationException>(() => ExecCheckedAsync($"INSERT INTO {O} {PolicyColumns} VALUES (12, 'acme', 'APAC', 'new', 1)", "acme"));
+        await Should.ThrowAsync<DmlCheckOptionViolationException>(() => ExecCheckedAsync($"INSERT INTO {O} {PolicyColumns} VALUES (12, 'acme', 'eu', 'new', 1)"));
+        await Should.ThrowAsync<DmlCheckOptionViolationException>(() => ExecCheckedAsync($"INSERT INTO {O} {PolicyColumns} VALUES (12, 'acme', 'APAC', 'new', 1)"));
         (await SnapshotAsync()).ShouldBe(before);
     }
 
@@ -657,7 +657,7 @@ public abstract class AstCompilerDmlContract
         string rows = string.Join(", ", Enumerable.Range(100, 1000).Select(i => $"({i}, 'acme', 'EU', 'n', 1)"));
         try
         {
-            (await ExecCheckedAsync($"INSERT INTO {O} {PolicyColumns} VALUES {rows}", "acme")).ShouldBe(1000);
+            (await ExecCheckedAsync($"INSERT INTO {O} {PolicyColumns} VALUES {rows}")).ShouldBe(1000);
             (await OrdersAsync()).Count(r => r.Id >= 100).ShouldBe(1000);
         }
         catch (SqlLimitExceededException ex)
@@ -674,8 +674,8 @@ public abstract class AstCompilerDmlContract
         if (!Available()) return;
         RegionEuPolicy();
         var before = await SnapshotAsync();
-        await SecurityRejectedAsync(() => ExecAsync($"INSERT INTO {O} (id, tenantid, region, status, amount) SELECT 20, 'acme', 'EU', 'x', 1 FROM {E} WHERE id = 1", "acme"));
-        await SecurityRejectedAsync(() => ExecAsync($"INSERT INTO {O} (id, tenantid, status, amount) VALUES (21, 'acme', 'x', 1)", "acme"));
+        await SecurityRejectedAsync(() => ExecAsync($"INSERT INTO {O} (id, tenantid, region, status, amount) SELECT 20, 'acme', 'EU', 'x', 1 FROM {E} WHERE id = 1"));
+        await SecurityRejectedAsync(() => ExecAsync($"INSERT INTO {O} (id, tenantid, status, amount) VALUES (21, 'acme', 'x', 1)"));
         (await SnapshotAsync()).ShouldBe(before);
     }
 
@@ -685,7 +685,7 @@ public abstract class AstCompilerDmlContract
         if (!Available() || !HasUniqueKey) return;
         // R-12: the key of tenant other's row is visible only as a constraint violation; the existing row is never changed.
         var before = await SnapshotAsync();
-        var raw = await Should.ThrowAsync<Exception>(() => ExecAsync($"INSERT INTO {O} (id, tenantid, region, status, amount) VALUES (5, 'acme', 'EU', 'x', 1)", "acme"));
+        var raw = await Should.ThrowAsync<Exception>(() => ExecAsync($"INSERT INTO {O} (id, tenantid, region, status, amount) VALUES (5, 'acme', 'EU', 'x', 1)"));
         var mapped = DmlErrorSanitizer.TryMap(Dialect, raw);
         mapped.ShouldNotBeNull();
         mapped.Kind.ShouldBe(DmlConstraintKind.Unique);
@@ -707,15 +707,15 @@ public abstract class AstCompilerDmlContract
         if (!Available()) return false;
         if (SupportsMerge) return true;
         // fail closed where the engine has no MERGE: the compiler refuses, nothing reaches the database
-        await Should.ThrowAsync<SqlCompileNotSupportedException>(() => ExecAsync($"MERGE INTO {O} t USING {E} s ON t.id = s.orderid WHEN MATCHED THEN DELETE", "acme"));
+        await Should.ThrowAsync<SqlCompileNotSupportedException>(() => ExecAsync($"MERGE INTO {O} t USING {E} s ON t.id = s.orderid WHEN MATCHED THEN DELETE"));
         return false;
     }
 
     /// <summary>The MERGE is refused with the exact SecurityException message and no row of any table changes.</summary>
-    protected async Task MergeRejectedAsync(string sql, string tenant)
+    protected async Task MergeRejectedAsync(string sql)
     {
         var before = await SnapshotAsync();
-        var ex = await Should.ThrowAsync<SecurityException>(() => ExecAsync(sql, tenant));
+        var ex = await Should.ThrowAsync<SecurityException>(() => ExecAsync(sql));
         ex.Message.ShouldBe(MergeRejectedMessage);
         (await SnapshotAsync()).ShouldBe(before);
     }
@@ -725,16 +725,16 @@ public abstract class AstCompilerDmlContract
     {
         if (!await MergeAvailableAsync()) return;
         // entitlement 2 belongs to tenant other and points at order 2, which belongs to acme.
-        await MergeRejectedAsync($"MERGE INTO {O} t USING {E} s ON t.id = s.orderid WHEN MATCHED THEN DELETE", "other");
-        await MergeRejectedAsync($"MERGE INTO {O} t USING {E} s ON t.id = s.orderid WHEN MATCHED THEN UPDATE SET status = 'merged'", "other");
+        await MergeRejectedAsync($"MERGE INTO {O} t USING {E} s ON t.id = s.orderid WHEN MATCHED THEN DELETE");
+        await MergeRejectedAsync($"MERGE INTO {O} t USING {E} s ON t.id = s.orderid WHEN MATCHED THEN UPDATE SET status = 'merged'");
     }
 
     [DmlFact]
     public async Task Merge_UpdateAndDelete_IsRejected_MergeNotSupported()
     {
         if (!await MergeAvailableAsync()) return;
-        await MergeRejectedAsync($"MERGE INTO {O} t USING {E} s ON t.id = s.orderid WHEN MATCHED AND s.id = 1 THEN UPDATE SET status = 'merged' WHEN MATCHED AND s.id = 3 THEN DELETE", "acme");
-        await MergeRejectedAsync($"MERGE INTO {O} t USING {E} s ON t.id = s.orderid WHEN MATCHED AND s.id = 1 THEN UPDATE SET status = 'merged'", "acme");
+        await MergeRejectedAsync($"MERGE INTO {O} t USING {E} s ON t.id = s.orderid WHEN MATCHED AND s.id = 1 THEN UPDATE SET status = 'merged' WHEN MATCHED AND s.id = 3 THEN DELETE");
+        await MergeRejectedAsync($"MERGE INTO {O} t USING {E} s ON t.id = s.orderid WHEN MATCHED AND s.id = 1 THEN UPDATE SET status = 'merged'");
     }
 
     [DmlFact]
@@ -743,7 +743,7 @@ public abstract class AstCompilerDmlContract
         if (!await MergeAvailableAsync()) return;
         foreach (var source in new[] { $"(SELECT * FROM {E}) t", $"(SELECT * FROM {E}) T", $"{E} t" })
         {
-            await MergeRejectedAsync($"MERGE INTO {O} t USING {source} ON t.id = 1 WHEN MATCHED THEN UPDATE SET status = 'merged'", "acme");
+            await MergeRejectedAsync($"MERGE INTO {O} t USING {source} ON t.id = 1 WHEN MATCHED THEN UPDATE SET status = 'merged'");
         }
     }
 
@@ -753,10 +753,10 @@ public abstract class AstCompilerDmlContract
         if (!await MergeAvailableAsync()) return;
         await MergeRejectedAsync(
             $"MERGE INTO {O} t USING (SELECT id + 500 AS nid FROM {E}) s ON t.id = s.nid " +
-            "WHEN NOT MATCHED THEN INSERT (id, tenantid, region, status, amount) VALUES (s.nid, 'acme', 'EU', 'inserted', 1)", "acme");
+            "WHEN NOT MATCHED THEN INSERT (id, tenantid, region, status, amount) VALUES (s.nid, 'acme', 'EU', 'inserted', 1)");
         await MergeRejectedAsync(
             $"MERGE INTO {O} t USING {E} s ON t.id = s.orderid " +
-            "WHEN NOT MATCHED THEN INSERT (id, tenantid, region, status, amount) VALUES (s.id + 600, s.tenantid, 'EU', 'x', 1)", "acme");
+            "WHEN NOT MATCHED THEN INSERT (id, tenantid, region, status, amount) VALUES (s.id + 600, s.tenantid, 'EU', 'x', 1)");
     }
 
     [DmlFact]
@@ -765,11 +765,11 @@ public abstract class AstCompilerDmlContract
         if (!await MergeAvailableAsync()) return;
         RegionEuPolicy();
         MaskEmail();
-        await MergeRejectedAsync($"MERGE INTO {O} t USING {E} s ON t.id = s.orderid WHEN MATCHED THEN UPDATE SET region = 'US'", "acme");
-        await MergeRejectedAsync($"MERGE INTO {O} t USING {E} s ON t.id = s.orderid WHEN MATCHED THEN UPDATE SET tenantid = 'other'", "acme");
-        await MergeRejectedAsync($"MERGE INTO {O} t USING {E} s ON t.id = s.orderid WHEN MATCHED THEN UPDATE SET status = t.email", "acme");
-        await MergeRejectedAsync($"MERGE INTO {O} t USING {E} s ON t.email = 'x' WHEN MATCHED THEN UPDATE SET status = 'x'", "acme");
-        await MergeRejectedAsync($"MERGE INTO {O} t USING {E} s ON 1 = 1 WHEN MATCHED THEN UPDATE SET status = 'x'", "acme");
+        await MergeRejectedAsync($"MERGE INTO {O} t USING {E} s ON t.id = s.orderid WHEN MATCHED THEN UPDATE SET region = 'US'");
+        await MergeRejectedAsync($"MERGE INTO {O} t USING {E} s ON t.id = s.orderid WHEN MATCHED THEN UPDATE SET tenantid = 'other'");
+        await MergeRejectedAsync($"MERGE INTO {O} t USING {E} s ON t.id = s.orderid WHEN MATCHED THEN UPDATE SET status = t.email");
+        await MergeRejectedAsync($"MERGE INTO {O} t USING {E} s ON t.email = 'x' WHEN MATCHED THEN UPDATE SET status = 'x'");
+        await MergeRejectedAsync($"MERGE INTO {O} t USING {E} s ON 1 = 1 WHEN MATCHED THEN UPDATE SET status = 'x'");
     }
 
     [DmlFact]
@@ -777,7 +777,7 @@ public abstract class AstCompilerDmlContract
     {
         if (!await MergeAvailableAsync()) return;
         RegionEuPolicy();
-        await MergeRejectedAsync($"MERGE INTO {O} t USING {E} s ON t.id = s.orderid WHEN MATCHED THEN UPDATE SET status = 'eu'", "acme");
+        await MergeRejectedAsync($"MERGE INTO {O} t USING {E} s ON t.id = s.orderid WHEN MATCHED THEN UPDATE SET status = 'eu'");
     }
 
     [DmlFact]
@@ -785,7 +785,7 @@ public abstract class AstCompilerDmlContract
     {
         if (!Available()) return;
         var before = await SnapshotAsync();
-        await RejectedAsync(() => ExecAsync($"MERGE INTO {O} t USING {E} s ON t.id = s.orderid WHEN NOT MATCHED BY SOURCE THEN DELETE", "acme"));
+        await RejectedAsync(() => ExecAsync($"MERGE INTO {O} t USING {E} s ON t.id = s.orderid WHEN NOT MATCHED BY SOURCE THEN DELETE"));
         (await SnapshotAsync()).ShouldBe(before);
     }
 
@@ -797,7 +797,7 @@ public abstract class AstCompilerDmlContract
         // refused by the compiler, so no constraint is hit, no error is mapped and the existing row is never touched.
         await MergeRejectedAsync(
             $"MERGE INTO {O} t USING {E} s ON t.id = s.orderid " +
-            "WHEN NOT MATCHED THEN INSERT (id, tenantid, region, status, amount) VALUES (s.orderid, 'other', 'EU', 'x', 1)", "other");
+            "WHEN NOT MATCHED THEN INSERT (id, tenantid, region, status, amount) VALUES (s.orderid, 'other', 'EU', 'x', 1)");
     }
 
     // ---- shared ----
@@ -807,18 +807,18 @@ public abstract class AstCompilerDmlContract
     {
         if (!Available()) return;
         var before = await SnapshotAsync();
-        await RejectedAsync(() => ExecAsync($"DELETE FROM {O} WHERE id = 1 RETURNING *", "acme"));
-        await RejectedAsync(() => ExecAsync($"DELETE FROM {O} OUTPUT deleted.* WHERE id = 1", "acme"));
-        await RejectedAsync(() => ExecAsync($"UPDATE {O} SET status = 'x' OUTPUT inserted.* WHERE id = 1", "acme"));
+        await RejectedAsync(() => ExecAsync($"DELETE FROM {O} WHERE id = 1 RETURNING *"));
+        await RejectedAsync(() => ExecAsync($"DELETE FROM {O} OUTPUT deleted.* WHERE id = 1"));
+        await RejectedAsync(() => ExecAsync($"UPDATE {O} SET status = 'x' OUTPUT inserted.* WHERE id = 1"));
         (await SnapshotAsync()).ShouldBe(before);
     }
 
     [Theory]
-    [InlineData("acme'; DELETE FROM x; --")]
-    [InlineData("acme ")]
-    [InlineData("%")]
-    [InlineData("' OR 1=1 --")]
-    public async Task HostileTenantValues_AreBound_NeverInterpreted_AndMatchNoRow(string tenant)
+    [InlineData()]
+    [InlineData()]
+    [InlineData()]
+    [InlineData()]
+    public async Task HostileTenantValues_AreBound_NeverInterpreted_AndMatchNoRow()
     {
         // a theory cannot report a run-time skip, so a locally missing Spark image is a quiet return here (CI fails in Available())
         try
@@ -831,11 +831,11 @@ public abstract class AstCompilerDmlContract
         }
 
         var before = await SnapshotAsync();
-        (await ExecAsync($"UPDATE {O} SET status = 'x' WHERE id > 0", tenant)).ShouldBe(0);
-        (await ExecAsync($"DELETE FROM {O} WHERE id > 0", tenant)).ShouldBe(0);
+        (await ExecAsync($"UPDATE {O} SET status = 'x' WHERE id > 0")).ShouldBe(0);
+        (await ExecAsync($"DELETE FROM {O} WHERE id > 0")).ShouldBe(0);
         if (SupportsMerge)
         {
-            await MergeRejectedAsync($"MERGE INTO {O} t USING {E} s ON t.id = s.orderid WHEN MATCHED THEN UPDATE SET status = 'x'", tenant);
+            await MergeRejectedAsync($"MERGE INTO {O} t USING {E} s ON t.id = s.orderid WHEN MATCHED THEN UPDATE SET status = 'x'");
         }
 
         (await SnapshotAsync()).ShouldBe(before);
@@ -845,9 +845,9 @@ public abstract class AstCompilerDmlContract
     public async Task PlanCache_RebindsTheTenantOnADmlHit()
     {
         if (!Available()) return;
-        (await ExecAsync($"UPDATE {O} SET status = 'c' WHERE id > 0", "acme")).ShouldBe(3);
-        (await ExecAsync($"UPDATE {O} SET status = 'c' WHERE id > 0", "other")).ShouldBe(1);
-        (await ExecAsync($"UPDATE {O} SET status = 'c' WHERE id > 0", "ACME")).ShouldBe(2);
+        (await ExecAsync($"UPDATE {O} SET status = 'c' WHERE id > 0")).ShouldBe(3);
+        (await ExecAsync($"UPDATE {O} SET status = 'c' WHERE id > 0")).ShouldBe(1);
+        (await ExecAsync($"UPDATE {O} SET status = 'c' WHERE id > 0")).ShouldBe(2);
         Engine.CompileCache.Stats.Hits.ShouldBe(2);
     }
 

@@ -79,7 +79,6 @@ public sealed class Issue443SetBasedTreeCompileTests
         bool childIndexed = false,
         bool parentWithPk = true,
         bool childWithPk = true,
-        string? tenant = "tenant1",
         IRowPolicy? childRowFilter = null)
     {
         var parentDecision = TypedTreeRowPolicy.Allowed(Parents, new Dictionary<string, ColumnAccessLevel>(), null);
@@ -91,8 +90,8 @@ public sealed class Issue443SetBasedTreeCompileTests
 
         return new Dictionary<TableIdentifier, TreeTableAccess>
         {
-            [Parents] = new(ParentsMeta(parentWithPk), parentDecision, "tenant_id", tenant),
-            [Children] = new(ChildrenMeta(childIndexed, childWithPk), childDecision, "tenant_id", tenant),
+            [Parents] = new(ParentsMeta(parentWithPk), parentDecision, "tenant_id"),
+            [Children] = new(ChildrenMeta(childIndexed, childWithPk), childDecision, "tenant_id"),
             [Grandchildren] = new(GrandchildrenMeta(), grandDecision)
         };
     }
@@ -235,7 +234,7 @@ public sealed class Issue443SetBasedTreeCompileTests
     public void NoMatch_RowFilterAndTenantInRankingLevel_BeforeRowNumber()
     {
         var childRowFilter = TypedTreeRowPolicy.Int("value", BinaryOperator.Equal, 42);
-        var access = CreateAccess(childIndexed: false, tenant: "t_tenant", childRowFilter: childRowFilter);
+        var access = CreateAccess(childIndexed: false, childRowFilter: childRowFilter);
 
         var childNode = new TreeQueryNode(Children, ["id", "value"])
         {
@@ -265,7 +264,6 @@ public sealed class Issue443SetBasedTreeCompileTests
         access[Children] = new TreeTableAccess(
             originalChildAccess.Metadata,
             originalChildAccess.Decision,
-            null,
             null,
             new TreeSecuredSource("SELECT id, parent_id, ts, value, tenant_id, secret FROM secured_children",
                 System.Collections.Immutable.ImmutableArray<TrinoSqlEngine.Ast.Emit.BoundParameter>.Empty,

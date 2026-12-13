@@ -44,7 +44,7 @@ public sealed class ConsentMaterializationGuardTests
         var guard = Guard(SnapshotWithSource);
 
         await Should.ThrowAsync<ConsentOnAttributeSourceException>(async () =>
-            await guard.EnsureMayMaterializeAsync(new TenantId("tenant_b"), Source, []));
+            await guard.EnsureMayMaterializeAsync(Source, []));
     }
 
     [Fact]
@@ -53,7 +53,7 @@ public sealed class ConsentMaterializationGuardTests
         var guard = Guard(SnapshotWithSource);
 
         var ex = await Should.ThrowAsync<ConsentOnAttributeSourceException>(async () =>
-            await guard.EnsureMayMaterializeAsync(Tenant, Source, []));
+            await guard.EnsureMayMaterializeAsync(Source, []));
         ex.Code.ShouldBe("CONSENT_ON_ATTRIBUTE_SOURCE");
     }
 
@@ -62,7 +62,7 @@ public sealed class ConsentMaterializationGuardTests
     {
         var guard = Guard(SnapshotWithSource, new CallerAttributeOptions { Enabled = true, AllowAttributeSourceInCatalog = ["main.person_attributes"] });
 
-        await guard.EnsureMayMaterializeAsync(new TenantId("tenant_b"), Source, []);
+        await guard.EnsureMayMaterializeAsync(Source, []);
     }
 
     [Fact]
@@ -70,7 +70,7 @@ public sealed class ConsentMaterializationGuardTests
     {
         var guard = Guard(SnapshotWithSource);
 
-        await guard.EnsureMayMaterializeAsync(Tenant, new TableIdentifier("hr_db", "main", "orders"), []);
+        await guard.EnsureMayMaterializeAsync(new TableIdentifier("hr_db", "main", "orders"), []);
     }
 
     [Fact]
@@ -79,6 +79,6 @@ public sealed class ConsentMaterializationGuardTests
         var guard = Guard(() => throw new InvalidOperationException("registry unavailable"));
 
         await Should.ThrowAsync<InvalidOperationException>(async () =>
-            await guard.EnsureMayMaterializeAsync(Tenant, new TableIdentifier("hr_db", "main", "orders"), []));
+            await guard.EnsureMayMaterializeAsync(new TableIdentifier("hr_db", "main", "orders"), []));
     }
 }

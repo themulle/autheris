@@ -18,7 +18,6 @@ public static partial class UsageTariffValidation
     public static partial Regex UnitLabelRegex();
 
     public static void ValidateRatesAndMetadata(
-        string? tenantId,
         string? dataSource,
         decimal basePerQuery,
         decimal perRow,

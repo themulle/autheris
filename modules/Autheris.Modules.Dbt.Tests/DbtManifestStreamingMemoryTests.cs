@@ -254,9 +254,7 @@ public sealed class DbtManifestStreamingMemoryTests
             NullLogger<DbtMetadataIngestionService>.Instance);
 
         var caller = new DbtGovernanceImportCaller(
-            new VirtualFilterActor(new Sid("S-1-ADMIN"), IsSync: false),
-            new TenantId("default"),
-            IsClusterAdmin: true);
+            new VirtualFilterActor(new Sid("S-1-ADMIN"), IsSync: false));
 
         await using var throwingStream = new ThrowingReadStream(CreateSimulatedOom("Simulated OOM during manifest read."));
         await Should.ThrowAsync<OutOfMemoryException>(() => service.IngestManifestStreamAsync(throwingStream, caller, dryRun: true));
@@ -305,9 +303,7 @@ public sealed class DbtManifestStreamingMemoryTests
             testTargetMap: testTargetMap);
 
         var caller = new DbtGovernanceImportCaller(
-            new VirtualFilterActor(new Sid("S-1-ADMIN"), IsSync: false),
-            new TenantId("default"),
-            IsClusterAdmin: true);
+            new VirtualFilterActor(new Sid("S-1-ADMIN"), IsSync: false));
 
         const string manifest = """
         {
@@ -491,30 +487,30 @@ public sealed class DbtManifestStreamingMemoryTests
     {
         public int ReplaceCalls { get; private set; }
 
-        public void Replace(TenantId tenant, IReadOnlyDictionary<string, TableIdentifier> modelToTable, IReadOnlyDictionary<string, IReadOnlyList<string>> testToModels)
+        public void Replace(IReadOnlyDictionary<string, TableIdentifier> modelToTable, IReadOnlyDictionary<string, IReadOnlyList<string>> testToModels)
         {
             ReplaceCalls++;
         }
 
-        public bool TryResolveTest(TenantId tenant, string testUniqueId, out IReadOnlyList<TableIdentifier> tables)
+        public bool TryResolveTest(string testUniqueId, out IReadOnlyList<TableIdentifier> tables)
         {
             tables = Array.Empty<TableIdentifier>();
             return false;
         }
 
-        public bool TryResolveModel(TenantId tenant, string modelUniqueId, out TableIdentifier table)
+        public bool TryResolveModel(string modelUniqueId, out TableIdentifier table)
         {
             table = default;
             return false;
         }
 
-        public IReadOnlyDictionary<string, TableIdentifier> GetKnownModels(TenantId tenant) =>
+        public IReadOnlyDictionary<string, TableIdentifier> GetKnownModels() =>
             new Dictionary<string, TableIdentifier>();
     }
 
     private sealed class OomThrowingIngestionService : IDbtMetadataIngestionService
     {
-        public Task<DbtSyncResult> IngestManifestStreamAsync(Stream manifestStream, bool dryRun = false, TenantId? tenant = null, CancellationToken ct = default) =>
+        public Task<DbtSyncResult> IngestManifestStreamAsync(Stream manifestStream, bool dryRun = false, CancellationToken ct = default) =>
             throw CreateSimulatedOom("Simulated OOM.");
 
         public Task<DbtSyncResult> IngestManifestStreamAsync(Stream manifestStream, DbtGovernanceImportCaller caller, bool dryRun = false, CancellationToken ct = default) =>

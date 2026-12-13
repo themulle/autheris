@@ -47,12 +47,12 @@ public sealed class CatalogSurfaceDispositionTests
     public void SurfaceDispositionList_OpenApi_NonAdminCallers_AreNotAuthorised(string role)
     {
         // Known gap (follow-up F-138-FU2, plan changelog): a GovernanceAdmin with a tenant claim passes this gate (SEC M-11 treats the role as global).
-        ODataEndpoints.IsOpenApiAdmin(Wp0.User("S-X", "tenant-a", [role])).ShouldBeFalse();
+        ODataEndpoints.IsOpenApiAdmin(Wp0.User("S-X", [role])).ShouldBeFalse();
     }
 
     [Fact]
     public void SurfaceDispositionList_OpenApi_ClusterAdminIsAuthorised()
-        => ODataEndpoints.IsOpenApiAdmin(Wp0.User("S-ROOT", "tenant-a", ["ClusterAdmin"])).ShouldBeTrue();
+        => ODataEndpoints.IsOpenApiAdmin(Wp0.User("S-ROOT", ["ClusterAdmin"])).ShouldBeTrue();
 
     [Fact]
     public void SurfaceDispositionList_OpenApi_EveryRouteChecksTheAdminGate()

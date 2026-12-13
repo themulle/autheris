@@ -27,10 +27,8 @@ public sealed class EffectiveFilterInspectorTests
     private static SecurityPrincipalContext Caller(params string[] roles) => new()
     {
         UserSid = new Sid("S-1-5-21-AUDITOR"),
-        TenantId = MandatoryRowFilterResolverTests.Tenant,
         GroupSids = new HashSet<Sid>(),
         TenantRoles = new HashSet<string>(roles.Where(r => r != "ClusterAdmin")),
-        ClusterRoles = new HashSet<string>(roles.Where(r => r == "ClusterAdmin")),
         AuthenticationScheme = "Test"
     };
 

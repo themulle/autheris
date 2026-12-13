@@ -38,8 +38,7 @@ public sealed class TreeSqlCompilerCountTests
                     ]
                 },
                 TableAccessDecision.Allowed(Logs, levels, null, hasUnconstrainedColumnAllow: true),
-                tenantColumn,
-                tenantColumn == null ? null : "tenant-1")
+                tenantColumn)
         };
     }
 

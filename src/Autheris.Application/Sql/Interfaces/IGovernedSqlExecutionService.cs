@@ -218,23 +218,20 @@ public interface IGovernedSqlExecutionService
     Task ExecuteGovernedQueryAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
-        TenantId tenantId,
         Func<DbDataReader, GovernedResultInfo, CancellationToken, Task> rowWriter,
         CancellationToken ct = default) =>
-        ExecuteGovernedQueryAsync(request, user, tenantId, (reader, token) => rowWriter(reader, new GovernedResultInfo(SqlResultColumns.Describe(reader), ImmutableArray<bool>.Empty), token), ct);
+        ExecuteGovernedQueryAsync(request, user, (reader, token) => rowWriter(reader, new GovernedResultInfo(SqlResultColumns.Describe(reader), ImmutableArray<bool>.Empty), token), ct);
 
     Task ExecuteGovernedQueryAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
-        TenantId tenantId,
         Func<DbDataReader, CancellationToken, Task> rowWriter,
         CancellationToken ct = default) =>
-        ExecuteGovernedQueryAsync(request, user, tenantId, (reader, _, token) => rowWriter(reader, token), ct);
+        ExecuteGovernedQueryAsync(request, user, (reader, _, token) => rowWriter(reader, token), ct);
 
     Task<GovernedSqlResult> ExecuteQueryBufferedAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
-        TenantId tenantId,
         CancellationToken ct = default);
 
     /// <summary>
@@ -244,10 +241,9 @@ public interface IGovernedSqlExecutionService
     async IAsyncEnumerable<IReadOnlyDictionary<string, object?>> StreamRowsAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
-        TenantId tenantId,
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
     {
-        var buffered = await ExecuteQueryBufferedAsync(request, user, tenantId, ct).ConfigureAwait(false);
+        var buffered = await ExecuteQueryBufferedAsync(request, user, ct).ConfigureAwait(false);
         foreach (var row in buffered.Rows)
         {
             ct.ThrowIfCancellationRequested();
@@ -259,7 +255,6 @@ public interface IGovernedSqlExecutionService
     Task ValidateAsync(
         string rawSql,
         ClaimsPrincipal user,
-        TenantId tenantId,
         CancellationToken ct = default);
 
     /// <summary>
@@ -269,11 +264,10 @@ public interface IGovernedSqlExecutionService
     Task ValidateAsync(
         string rawSql,
         ClaimsPrincipal user,
-        TenantId tenantId,
         string? dataSourceName,
         CancellationToken ct = default) =>
         dataSourceName is null
-            ? ValidateAsync(rawSql, user, tenantId, ct)
+            ? ValidateAsync(rawSql, user, ct)
             : throw new NotSupportedException("This SQL execution service cannot validate a statement for a named data source.");
 
     /// <summary>
@@ -283,12 +277,11 @@ public interface IGovernedSqlExecutionService
     async Task<IReadOnlyList<Autheris.Domain.Model.WebSqlIndexHint>> ValidateWithHintsAsync(
         string rawSql,
         ClaimsPrincipal user,
-        TenantId tenantId,
         string? dataSourceName,
         bool readOnlyRequired = false,
         CancellationToken ct = default)
     {
-        await ValidateAsync(rawSql, user, tenantId, dataSourceName, ct).ConfigureAwait(false);
+        await ValidateAsync(rawSql, user, dataSourceName, ct).ConfigureAwait(false);
         return Array.Empty<Autheris.Domain.Model.WebSqlIndexHint>();
     }
 
@@ -298,11 +291,10 @@ public interface IGovernedSqlExecutionService
     Task ValidateAsync(
         string rawSql,
         ClaimsPrincipal user,
-        TenantId tenantId,
         string? dataSourceName,
         IReadOnlyDictionary<string, object?>? parameters,
         string? transport = SqlTransports.WebSql,
         bool readOnlyRequired = false,
         CancellationToken ct = default) =>
-        ValidateAsync(rawSql, user, tenantId, dataSourceName, ct);
+        ValidateAsync(rawSql, user, dataSourceName, ct);
 }

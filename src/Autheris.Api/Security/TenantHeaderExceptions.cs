@@ -15,11 +15,10 @@ public static class TenantHeaderDenialReason
 }
 
 /// <summary>A caller that is not a canonical ClusterAdmin sent a tenant header that is not its own tenant (answered 403, audited in the home bucket).</summary>
-public sealed class CrossTenantHeaderException(string reason, TenantId? homeTenant, Sid userSid)
+public sealed class CrossTenantHeaderException(string reason, Sid userSid)
     : SecurityException("Cross-tenant access forbidden.")
 {
     public string Reason { get; } = reason;
-    public TenantId? HomeTenant { get; } = homeTenant;
     public Sid UserSid { get; } = userSid;
 }
 

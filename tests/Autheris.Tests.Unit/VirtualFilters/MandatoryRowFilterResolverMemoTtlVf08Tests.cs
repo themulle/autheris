@@ -40,7 +40,6 @@ public sealed class MandatoryRowFilterResolverMemoTtlVf08Tests
             MandatoryRowFilterResolverTests.David,
             new HashSet<Sid>(),
             new HashSet<string>(),
-            MandatoryRowFilterResolverTests.Tenant,
             MandatoryRowFilterResolverTests.Table("dbo", "orders", "client_id"));
         return (resolver, predicates, query);
     }

@@ -37,11 +37,9 @@ public sealed class OpenLineageSyncTenantTests
     public async Task Sync_UsesRealmBoundTenant_NotTenantIdClaim()
     {
         var client = Substitute.For<IOpenLineageClient>();
-        client.PushLineageGraphAsync(Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        client.PushLineageGraphAsync(Arg.Any<CancellationToken>())
             .Returns(true);
-
-        const string boundTenant = "tenant-from-realm";
-        var realm = new IdentityRealm("realm-1", IdentityRealmKind.EntraWorkforce, TenantBindingSpecification.Fixed(new TenantId(boundTenant)));
+        var realm = new IdentityRealm("realm-1", IdentityRealmKind.EntraWorkforce, TenantBindingSpecification.Fixed());
 
         var context = new DefaultHttpContext();
         context.User = DefaultTenantCaller.StampRealm(realm, new ClaimsIdentity([
@@ -57,7 +55,6 @@ public sealed class OpenLineageSyncTenantTests
         status.ShouldBe(StatusCodes.Status200OK);
 
         await client.Received(1).PushLineageGraphAsync(
-            Arg.Is<TenantId>(t => t.Value == boundTenant),
             Arg.Any<CancellationToken>());
     }
 
@@ -65,7 +62,7 @@ public sealed class OpenLineageSyncTenantTests
     public async Task Sync_EntraTidCaller_PushesTidTenant()
     {
         var client = Substitute.For<IOpenLineageClient>();
-        client.PushLineageGraphAsync(Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        client.PushLineageGraphAsync(Arg.Any<CancellationToken>())
             .Returns(true);
 
         var context = new DefaultHttpContext();
@@ -81,7 +78,6 @@ public sealed class OpenLineageSyncTenantTests
         status.ShouldBe(StatusCodes.Status200OK);
 
         await client.Received(1).PushLineageGraphAsync(
-            Arg.Is<TenantId>(t => t.Value == "tenant-entra-guid"),
             Arg.Any<CancellationToken>());
     }
 
@@ -102,7 +98,7 @@ public sealed class OpenLineageSyncTenantTests
         var status = await GetStatusCodeAsync(result, context);
 
         status.ShouldBe(StatusCodes.Status403Forbidden);
-        await client.DidNotReceiveWithAnyArgs().PushLineageGraphAsync(default, default);
+        await client.DidNotReceiveWithAnyArgs().PushLineageGraphAsync(default);
     }
 
     [Fact]
@@ -123,6 +119,6 @@ public sealed class OpenLineageSyncTenantTests
         // TENANT_CLAIM_INVALID (never 500); nothing is pushed.
         await Should.ThrowAsync<Autheris.Domain.Exceptions.TenantClaimInvalidException>(
             () => LineageEndpoints.SyncOpenLineageAsync(client, requestContext, context, CancellationToken.None));
-        await client.DidNotReceiveWithAnyArgs().PushLineageGraphAsync(default, default);
+        await client.DidNotReceiveWithAnyArgs().PushLineageGraphAsync(default);
     }
 }

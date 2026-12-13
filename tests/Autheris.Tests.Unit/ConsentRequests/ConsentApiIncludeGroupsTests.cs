@@ -13,7 +13,6 @@ using Xunit;
 
 public sealed class ConsentApiIncludeGroupsTests
 {
-    private const string Tenant = "tenant-a";
     private static readonly Sid AliceSid = new("S-1-5-21-500-1001");
     private static readonly Sid BobSid = new("S-1-5-21-500-1002");
     private static readonly Sid AnalystsGroupSid = new("S-1-5-21-500-2001");
@@ -31,9 +30,7 @@ public sealed class ConsentApiIncludeGroupsTests
             GranteeSid = granteeSid,
             ValidFrom = ConsentApiTestHarness.FixedNow.AddDays(-1),
             ValidTo = ConsentApiTestHarness.FixedNow.AddDays(30),
-            IsRevoked = false,
-            TenantId = new TenantId(Tenant)
-        };
+            IsRevoked = false        };
         harness.Store.Consents.Add(consent);
         return consent;
     }
@@ -41,7 +38,6 @@ public sealed class ConsentApiIncludeGroupsTests
     private static ClaimsPrincipal BuildPerson(Sid userSid, params Sid[] groups) =>
         ConsentApiTestHarness.BuildPrincipal(
             mode: "user",
-            tenantId: Tenant,
             subjectOrClient: userSid.Value,
             roles: ["reader"],
             groupSids: groups.Select(static g => g.Value).ToArray());

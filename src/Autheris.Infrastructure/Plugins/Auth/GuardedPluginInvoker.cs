@@ -42,8 +42,7 @@ public sealed class GuardedPluginInvoker : IDisposable
         TimeSpan timeout,
         Func<CancellationToken, ValueTask<TResult>> invocation,
         Func<string, string, TResult> failureFactory,
-        CancellationToken callerCt,
-        string? tenant = null)
+        CancellationToken callerCt)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(pluginName);
         ArgumentException.ThrowIfNullOrWhiteSpace(extensionPoint);
@@ -80,7 +79,7 @@ public sealed class GuardedPluginInvoker : IDisposable
             }
 
             var elapsed = _timeProvider.GetElapsedTime(startTimestamp);
-            AuthPluginDiagnostics.RecordInvocation(pluginName, extensionPoint, outcome, elapsed.TotalSeconds, tenant);
+            AuthPluginDiagnostics.RecordInvocation(pluginName, extensionPoint, outcome, elapsed.TotalSeconds);
             activity?.SetTag("auth.outcome", outcome);
             return failureFactory(
                 "AUTH_PLUGIN_FAILED",
@@ -124,7 +123,7 @@ public sealed class GuardedPluginInvoker : IDisposable
         finally
         {
             var elapsed = _timeProvider.GetElapsedTime(startTimestamp);
-            AuthPluginDiagnostics.RecordInvocation(pluginName, extensionPoint, outcome, elapsed.TotalSeconds, tenant);
+            AuthPluginDiagnostics.RecordInvocation(pluginName, extensionPoint, outcome, elapsed.TotalSeconds);
             activity?.SetTag("auth.outcome", outcome);
         }
     }

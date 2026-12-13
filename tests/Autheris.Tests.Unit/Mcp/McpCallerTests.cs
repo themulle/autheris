@@ -79,7 +79,7 @@ public sealed class McpCallerTests
     public void Merged_scopes_reach_session_principal_token_scopes()
     {
         var caller = Resolve(new Claim("scp", "Agent.Read"), new Claim("scp", "Other.Scope"));
-        var session = new McpSessionContext("s1", "client", "tenant_a", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
+        var session = new McpSessionContext("s1", "client", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
             UserSid: caller.UserSid, AdditionalClaims: caller.AdditionalClaims);
 
         var principal = McpProtocolHandler.BuildPrincipalFromSession(session);

@@ -66,7 +66,7 @@ public sealed class FederatedSubtreeColumnDecisionTests
     }
 
     private static CrossSourcePlan Plan(Scenario s) =>
-        new CrossSourcePlanner(Engine).Plan(s.Sql, s.Analysis, s.Tables, s.Decisions, new CrossSourceOptions { Enabled = true }, PlannerTestIdentity.User, PlannerTestIdentity.Tenant);
+        new CrossSourcePlanner(Engine).Plan(s.Sql, s.Analysis, s.Tables, s.Decisions, new CrossSourceOptions { Enabled = true }, PlannerTestIdentity.User);
 
     private static IEnumerable<TableIdentifier> Pushed(CrossSourcePlan p) =>
         p.StagingRequests.Where(r => r.Subtree != null).SelectMany(r => r.Subtree!.MemberTables).Select(t => t.Metadata.Identifier);
@@ -173,7 +173,7 @@ public sealed class FederatedSubtreeColumnDecisionTests
         var subtree = SubtreeGraphPartitioner.Partition(new SqlAstBuilder(options).BuildStatement(tree), s.Tables, 5).Subtrees.Single();
 
         var ex = Should.Throw<GatewaySecurityException>(() => SubtreeCompiler.Compile(
-            subtree, s.Decisions, new CrossSourceOptions { Enabled = true }, Engine, PlannerTestIdentity.User, PlannerTestIdentity.Tenant));
+            subtree, s.Decisions, new CrossSourceOptions { Enabled = true }, Engine, PlannerTestIdentity.User));
         ex.Message.ShouldNotContain("secret");
         rootMeta.ShouldNotBeNull();
         otherMeta.ShouldNotBeNull();
@@ -216,8 +216,7 @@ public sealed class FederatedSubtreeColumnDecisionTests
         masking.MaskValue(Arg.Any<string>(), Arg.Any<object?>(), Arg.Any<MaskingRule>()).Returns(x => "M:" + x.ArgAt<MaskingRule>(2).RuleType);
 
         var staging = new FederatedStagingService(registry, masking, audit, Options.Create(new GatewayOptions { DataSources = new SqlDataSourceOptions { Allowlist = ["pg", "ms"] } }), NullLogger<FederatedStagingService>.Instance);
-        var staged = await staging.StageAsync(plan.StagingRequests.Where(r => r.Subtree == null).ToList(), PlannerTestIdentity.User, PlannerTestIdentity.Tenant,
-            new FederationBudget(5, 1000, 5000, 32 * 1024 * 1024, 128 * 1024 * 1024, 30, 4));
+        var staged = await staging.StageAsync(plan.StagingRequests.Where(r => r.Subtree == null).ToList(), PlannerTestIdentity.User,             new FederationBudget(5, 1000, 5000, 32 * 1024 * 1024, 128 * 1024 * 1024, 30, 4));
         return staged.ToDictionary(t => t.Table);
     }
 

@@ -85,7 +85,7 @@ public sealed class DbtLineagePersistenceTests
         public Task<IReadOnlyList<LineageNode>> LoadAllAsync(CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<LineageNode>>(_graphs.Values.SelectMany(g => g).ToList());
 
-        public Task ReplaceTenantGraphAsync(string? tenantId, IReadOnlyCollection<LineageNode> nodes, CancellationToken ct = default)
+        public Task ReplaceTenantGraphAsync(IReadOnlyCollection<LineageNode> nodes, CancellationToken ct = default)
         {
             if (FailWrites)
             {

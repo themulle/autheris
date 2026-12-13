@@ -42,7 +42,7 @@ public sealed class ProductSyncWebhookService(
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
 
     /// <summary>The secret reference of a tenant (the secret store holds one secret per tenant).</summary>
-    public static string SecretRef(TenantId tenant) => SecretRefPrefix + tenant.Value;
+    public static string SecretRef() => SecretRefPrefix + tenant.Value;
 
     /// <summary>Computes the signature header value a sender must present.</summary>
     public static string Sign(ReadOnlySpan<byte> secret, string timestamp, ReadOnlySpan<byte> body)
@@ -55,16 +55,16 @@ public sealed class ProductSyncWebhookService(
     }
 
     public async Task<ProductSyncWebhookStatus> HandleAsync(
-        TenantId tenant, ReadOnlyMemory<byte> body, ProductSyncWebhookDelivery delivery, CancellationToken ct = default)
+ReadOnlyMemory<byte> body, ProductSyncWebhookDelivery delivery, CancellationToken ct = default)
     {
         if (body.Length > MaxBodyBytes)
         {
-            return await RejectAsync(tenant, ProductSyncWebhookStatus.TooLarge, "TOO_LARGE", ct).ConfigureAwait(false);
+            return await RejectAsync(ProductSyncWebhookStatus.TooLarge, "TOO_LARGE", ct).ConfigureAwait(false);
         }
 
-        if (!TryVerify(tenant, body.Span, delivery, out var reason))
+        if (!TryVerify(body.Span, delivery, out var reason))
         {
-            return await RejectAsync(tenant, ProductSyncWebhookStatus.Unauthorized, reason, ct).ConfigureAwait(false);
+            return await RejectAsync(ProductSyncWebhookStatus.Unauthorized, reason, ct).ConfigureAwait(false);
         }
 
         // Only a verified body is parsed.
@@ -95,13 +95,12 @@ public sealed class ProductSyncWebhookService(
 
         if (seen > 1)
         {
-            return await RejectAsync(tenant, ProductSyncWebhookStatus.Duplicate, "REPLAY", ct).ConfigureAwait(false);
+            return await RejectAsync(ProductSyncWebhookStatus.Duplicate, "REPLAY", ct).ConfigureAwait(false);
         }
 
         await audit.RecordRequiredAsync(new AuditLogEntry
         {
             EventType = AuditEventTypes.ProductSyncWebhookReceived,
-            TenantId = tenant,
             ActorSid = WebhookActorSid,
             TargetTable = "products.sync",
             Decision = "ALLOW",
@@ -111,7 +110,7 @@ public sealed class ProductSyncWebhookService(
         return ProductSyncWebhookStatus.Accepted;
     }
 
-    private bool TryVerify(TenantId tenant, ReadOnlySpan<byte> body, ProductSyncWebhookDelivery delivery, out string reason)
+    private bool TryVerify(ReadOnlySpan<byte> body, ProductSyncWebhookDelivery delivery, out string reason)
     {
         reason = "SIGNATURE";
         if (string.IsNullOrWhiteSpace(delivery.DeliveryId) || delivery.DeliveryId.Length > MaxDeliveryIdLength ||
@@ -131,7 +130,7 @@ public sealed class ProductSyncWebhookService(
         byte[] secret;
         try
         {
-            secret = secrets?.GetSecretBytes(SecretRef(tenant)) ?? [];
+            secret = secrets?.GetSecretBytes(SecretRef()) ?? [];
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -203,12 +202,12 @@ public sealed class ProductSyncWebhookService(
     }
 
     /// <summary>True when the tenant has a webhook secret configured (only such a tenant is a real one).</summary>
-    private bool HasSecret(TenantId tenant)
+    private bool HasSecret()
     {
         byte[] secret = [];
         try
         {
-            secret = secrets?.GetSecretBytes(SecretRef(tenant)) ?? [];
+            secret = secrets?.GetSecretBytes(SecretRef()) ?? [];
             return secret.Length > 0;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -226,7 +225,7 @@ public sealed class ProductSyncWebhookService(
     /// carries the number of rejections the previous minute suppressed. The route tenant is attacker-chosen, so only a tenant with a configured
     /// secret gets its own bucket; every other tenant string shares one bucket. Without a reachable counter every rejection is audited (never silent).
     /// </summary>
-    private async Task<(bool Audit, long Suppressed)> ShouldAuditRejectionAsync(TenantId tenant, bool known, CancellationToken ct)
+    private async Task<(bool Audit, long Suppressed)> ShouldAuditRejectionAsync(bool known, CancellationToken ct)
     {
         if (state is null)
         {
@@ -258,12 +257,12 @@ public sealed class ProductSyncWebhookService(
         }
     }
 
-    private async Task<ProductSyncWebhookStatus> RejectAsync(TenantId tenant, ProductSyncWebhookStatus status, string reason, CancellationToken ct)
+    private async Task<ProductSyncWebhookStatus> RejectAsync(ProductSyncWebhookStatus status, string reason, CancellationToken ct)
     {
         try
         {
-            var known = HasSecret(tenant);
-            var (write, suppressed) = await ShouldAuditRejectionAsync(tenant, known, ct).ConfigureAwait(false);
+            var known = HasSecret();
+            var (write, suppressed) = await ShouldAuditRejectionAsync(known, ct).ConfigureAwait(false);
             if (!write)
             {
                 return status;
@@ -272,7 +271,6 @@ public sealed class ProductSyncWebhookService(
             await audit.RecordBestEffortAsync(new AuditLogEntry
             {
                 EventType = AuditEventTypes.ProductSyncWebhookRejected,
-                TenantId = known ? tenant : TenantId.Platform,
                 ActorSid = WebhookActorSid,
                 TargetTable = "products.sync",
                 Decision = "DENY",

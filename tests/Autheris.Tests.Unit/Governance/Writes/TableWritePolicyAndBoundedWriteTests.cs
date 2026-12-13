@@ -40,7 +40,6 @@ using Xunit;
 
 public sealed partial class TableWritePolicyAndBoundedWriteTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly TableIdentifier ParamsTable = new("analytics", "main", "report_params");
     private static readonly Guid ParamsTableId = Guid.Parse("11111111-2222-3333-4444-555555555555");
     private const string AliceSid = "S-1-5-21-ALICE";
@@ -75,7 +74,6 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
     private static TableWritePolicy BuildBoundedPolicy(
         bool requireRowFilter = true,
         IReadOnlyDictionary<string, string>? stamped = null) => new(
-        Tenant: TenantA,
         TableId: ParamsTableId,
         Mode: TableWriteMode.BoundedSingleTable,
         AllowedOperations: [WriteOperation.Insert, WriteOperation.Update, WriteOperation.Delete],
@@ -218,13 +216,13 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
             ServerStampedColumns: new Dictionary<string, string> { ["updated_by_sid"] = TableWriteServerStampKinds.CallerSid });
 
         // Reader cannot set policy
-        var readerCtx = SecurityPrincipalContext.FromPrincipal(CreateUserPrincipal(), TenantA);
-        var forbidden = await service.UpsertAsync(readerCtx, TenantA, input);
+        var readerCtx = SecurityPrincipalContext.FromPrincipal(CreateUserPrincipal());
+        var forbidden = await service.UpsertAsync(readerCtx, input);
         forbidden.Status.ShouldBe(TableWritePolicyStatus.Forbidden);
 
         // GovernanceAdmin succeeds and audits
-        var adminCtx = SecurityPrincipalContext.FromPrincipal(CreateUserPrincipal(roles: "GovernanceAdmin"), TenantA);
-        var saved = await service.UpsertAsync(adminCtx, TenantA, input);
+        var adminCtx = SecurityPrincipalContext.FromPrincipal(CreateUserPrincipal(roles: "GovernanceAdmin"));
+        var saved = await service.UpsertAsync(adminCtx, input);
         saved.Status.ShouldBe(TableWritePolicyStatus.Ok);
         saved.Value.ShouldNotBeNull();
         saved.Value!.Mode.ShouldBe(TableWriteMode.BoundedSingleTable);
@@ -232,7 +230,7 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
 
         // Table referenced by a row policy subquery cannot be enabled for writes
         depIndex.DependentTables.Add(ParamsTable);
-        var depRejected = await service.UpsertAsync(adminCtx, TenantA, input);
+        var depRejected = await service.UpsertAsync(adminCtx, input);
         depRejected.Status.ShouldBe(TableWritePolicyStatus.Invalid);
         depRejected.ErrorCode.ShouldBe("WRITE_POLICY_DEPENDENCY_TABLE");
     }
@@ -246,7 +244,6 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
             new Consent
             {
                 Id = Guid.NewGuid(),
-                TenantId = TenantA,
                 TableId = ParamsTableId,
                 TableIdentifier = ParamsTable,
                 Effect = ConsentEffect.Allow,
@@ -271,7 +268,7 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
 
         // Update on param_value succeeds, capped to policy MaxRowsPerStatement (10 < 500), excludes server-stamped updated_by_sid
         var updateDecision = await evaluator.EvaluateAsync(new Autheris.Application.Policy.WriteGrants.WriteGrantQuery(
-            user, TenantA, meta, WriteOperation.Update, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "param_value" }));
+            user, meta, WriteOperation.Update, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "param_value" }));
         updateDecision.IsAllowed.ShouldBeTrue();
         updateDecision.MaxRowsPerStatement.ShouldBe(10);
         updateDecision.WritableColumns.ShouldNotContain("updated_by_sid");
@@ -279,17 +276,16 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
 
         // Update targeting server-stamped column is denied
         var stampedUpdate = await evaluator.EvaluateAsync(new Autheris.Application.Policy.WriteGrants.WriteGrantQuery(
-            user, TenantA, meta, WriteOperation.Update, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "updated_by_sid" }));
+            user, meta, WriteOperation.Update, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "updated_by_sid" }));
         stampedUpdate.IsAllowed.ShouldBeFalse();
 
         // ReadOnly policy blocks all writes even with an active consent write rule
         await policyRepo.UpsertAsync(new TableWritePolicy(
-            Tenant: TenantA,
             TableId: ParamsTableId,
             Mode: TableWriteMode.ReadOnly,
             AllowedOperations: []));
         var blocked = await evaluator.EvaluateAsync(new Autheris.Application.Policy.WriteGrants.WriteGrantQuery(
-            user, TenantA, meta, WriteOperation.Insert, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "param_value" }));
+            user, meta, WriteOperation.Insert, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "param_value" }));
         blocked.IsAllowed.ShouldBeFalse();
     }
 
@@ -312,7 +308,7 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
         // Databricks Delta MERGE INTO
         var dbxRls = BuildDepartmentSelectRls("FINANCE", TargetSqlDialect.Databricks).Predicate;
         var dbx = BoundedWriteSqlBuilder.BuildUpsert(
-            TargetSqlDialect.Databricks, meta, row, ["param_id"], protectedCols, "tenant_id", TenantA, dbxRls);
+            TargetSqlDialect.Databricks, meta, row, ["param_id"], protectedCols, "tenant_id", dbxRls);
         dbx.Sql.ShouldContain("MERGE INTO `prod`.`main`.`report_params` AS `t`");
         dbx.Sql.ShouldContain("WHEN MATCHED AND (");
         dbx.Sql.ShouldContain("`t`.`department_id`");
@@ -325,7 +321,7 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
         // PostgreSQL INSERT ... ON CONFLICT DO UPDATE ... WHERE <SELECT RLS>
         var pgRls = BuildAdGroupSelectRls(TargetSqlDialect.PostgreSql, FinanceGroupSid).Predicate;
         var pg = BoundedWriteSqlBuilder.BuildUpsert(
-            TargetSqlDialect.PostgreSql, meta, row, ["param_id"], protectedCols, "tenant_id", TenantA, pgRls);
+            TargetSqlDialect.PostgreSql, meta, row, ["param_id"], protectedCols, "tenant_id", pgRls);
         pg.Sql.ShouldContain("INSERT INTO");
         pg.Sql.ShouldContain("ON CONFLICT (\"param_id\") DO UPDATE SET");
         pg.Sql.ShouldContain("WHERE");
@@ -336,7 +332,7 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
         // SQL Server MERGE INTO ... WITH (HOLDLOCK)
         var mssqlRls = BuildDepartmentSelectRls("FINANCE", TargetSqlDialect.SqlServer).Predicate;
         var mssql = BoundedWriteSqlBuilder.BuildUpsert(
-            TargetSqlDialect.SqlServer, meta, row, ["param_id"], protectedCols, "tenant_id", TenantA, mssqlRls);
+            TargetSqlDialect.SqlServer, meta, row, ["param_id"], protectedCols, "tenant_id", mssqlRls);
         mssql.Sql.ShouldContain("MERGE INTO [prod].[main].[report_params] WITH (HOLDLOCK) AS [t]");
         mssql.Sql.ShouldContain("WHEN MATCHED AND (");
         mssql.Sql.ShouldEndWith(";");
@@ -390,7 +386,7 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
             ["owner_group_sid"] = FinanceGroupSid,
             ["param_value"] = "0.19"
         };
-        var upsertRes = await service.UpsertRowAsync(alice, TenantA, ParamsTable, okRow, "idem-1");
+        var upsertRes = await service.UpsertRowAsync(alice, ParamsTable, okRow, "idem-1");
         upsertRes.AffectedRows.ShouldBe(1);
         upsertRes.Replayed.ShouldBeFalse();
         conn.LastConnectionString.ShouldBe("Host=write.sql.example");
@@ -399,38 +395,38 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
         conn.ExecutedCommands[0].Parameters.ShouldContain(AliceSid);
 
         // 2. Idempotent replay with same key & payload returns cached result without executing DB again
-        var replay = await service.UpsertRowAsync(alice, TenantA, ParamsTable, okRow, "idem-1");
+        var replay = await service.UpsertRowAsync(alice, ParamsTable, okRow, "idem-1");
         replay.Replayed.ShouldBeTrue();
         conn.ExecutedCommands.Count.ShouldBe(1);
 
         // 3. Reusing same idempotency key with different payload throws IDEMPOTENCY_CONFLICT
         var diffRow = new Dictionary<string, object?>(okRow) { ["param_value"] = "0.21" };
         var conflict = await Should.ThrowAsync<BoundedRowWriteException>(() =>
-            service.UpsertRowAsync(alice, TenantA, ParamsTable, diffRow, "idem-1"));
+            service.UpsertRowAsync(alice, ParamsTable, diffRow, "idem-1"));
         conflict.Code.ShouldBe("IDEMPOTENCY_CONFLICT");
 
         // 4. Cross-department upsert ('HR') is rejected BEFORE touching the database!
         var hrRow = new Dictionary<string, object?>(okRow) { ["department_id"] = "HR" };
         var rlsFail = await Should.ThrowAsync<BoundedRowWriteException>(() =>
-            service.UpsertRowAsync(alice, TenantA, ParamsTable, hrRow, "idem-hr"));
+            service.UpsertRowAsync(alice, ParamsTable, hrRow, "idem-hr"));
         rlsFail.Code.ShouldBe("ROW_CHECK_VIOLATION");
         conn.ExecutedCommands.Count.ShouldBe(1);
 
         // 5. Client attempting to spoof server-stamped column is rejected!
         var spoofRow = new Dictionary<string, object?>(okRow) { ["updated_by_sid"] = "S-1-5-21-SPOOF" };
         var spoofFail = await Should.ThrowAsync<BoundedRowWriteException>(() =>
-            service.InsertRowAsync(alice, TenantA, ParamsTable, spoofRow, "idem-spoof"));
+            service.InsertRowAsync(alice, ParamsTable, spoofRow, "idem-spoof"));
         spoofFail.Code.ShouldBe("SERVER_STAMPED_COLUMN_REJECTED");
 
         // 6. Degraded group resolution fails closed!
         var degradedUser = CreateUserPrincipal(degradedGroups: true);
         var degradedFail = await Should.ThrowAsync<BoundedRowWriteException>(() =>
-            service.UpsertRowAsync(degradedUser, TenantA, ParamsTable, okRow, "idem-degraded"));
+            service.UpsertRowAsync(degradedUser, ParamsTable, okRow, "idem-degraded"));
         degradedFail.Code.ShouldBe("ACCESS_DENIED");
 
         // 7. UpdateByPk and DeleteByPk include PK + tenant + SELECT RLS predicate in WHERE
         var updRes = await service.UpdateRowByPkAsync(
-            alice, TenantA, ParamsTable,
+            alice, ParamsTable,
             new Dictionary<string, object?> { ["param_id"] = "tax_rate" },
             new Dictionary<string, object?> { ["param_value"] = "0.20" },
             "idem-upd");
@@ -439,7 +435,7 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
         conn.ExecutedCommands[^1].Sql.ShouldContain("department_id");
 
         var delRes = await service.DeleteRowByPkAsync(
-            alice, TenantA, ParamsTable,
+            alice, ParamsTable,
             new Dictionary<string, object?> { ["param_id"] = "tax_rate" },
             "idem-del");
         delRes.AffectedRows.ShouldBe(1);
@@ -477,7 +473,6 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
         var ex = await Should.ThrowAsync<BoundedRowWriteException>(() =>
             service.InsertRowAsync(
                 CreateUserPrincipal(),
-                TenantA,
                 ParamsTable,
                 new Dictionary<string, object?> { ["param_id"] = "1", ["param_value"] = "x" },
                 "idem-no-write-conn"));
@@ -566,28 +561,28 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
 
     private sealed class FakeGovernanceCapabilities : IGovernanceCapabilities
     {
-        public bool IsGovernance(ClaimsPrincipal? principal, TenantId tenant) =>
+        public bool IsGovernance(ClaimsPrincipal? principal) =>
             principal?.IsInRole("GovernanceAdmin") == true;
-        public bool IsItAdmin(ClaimsPrincipal? principal, TenantId tenant) => false;
+        public bool IsItAdmin(ClaimsPrincipal? principal) => false;
         public ValueTask<bool> IsOwnerMemberAsync(SecurityPrincipalContext principal, ContainerRef container, CancellationToken ct) =>
             ValueTask.FromResult(false);
-        public ValueTask<bool> CanClassifyAsync(SecurityPrincipalContext principal, ContainerRef container, TenantId objectTenant, CancellationToken ct) =>
+        public ValueTask<bool> CanClassifyAsync(SecurityPrincipalContext principal, ContainerRef container, CancellationToken ct) =>
             ValueTask.FromResult(false);
-        public bool CanEditPolicy(ClaimsPrincipal? principal, TenantId objectTenant) =>
+        public bool CanEditPolicy(ClaimsPrincipal? principal) =>
             principal?.IsInRole("GovernanceAdmin") == true;
     }
 
     private sealed class FakeRowPolicyDependencyIndex : IRowPolicyDependencyIndex
     {
         public HashSet<TableIdentifier> DependentTables { get; } = [];
-        public bool IsPolicyDependency(TenantId tenant, TableIdentifier table) => DependentTables.Contains(table);
+        public bool IsPolicyDependency(TableIdentifier table) => DependentTables.Contains(table);
     }
 
     private sealed class FakeConsentRepository(IReadOnlyList<Consent> consents) : IConsentRepository
     {
-        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, TenantId? tenantId, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default) =>
             Task.FromResult(consents);
-        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, TenantId? tenantId, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, CancellationToken ct = default) =>
             Task.FromResult(consents);
         public Task<Consent> CreateConsentAsync(Consent consent, CancellationToken ct = default) => Task.FromResult(consent);
         public Task<Consent?> GetConsentByIdAsync(Guid consentId, CancellationToken ct = default) => Task.FromResult<Consent?>(null);
@@ -626,18 +621,15 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
     private sealed class NoOpSessionInitializer : IDbSessionContextInitializer
     {
         public Task<DbTransaction?> InitializeSessionAsync(
-            DbConnection connection, DatabaseDialect dialect, TenantId tenantId,
-            string? userSid = null, string? purpose = null, bool requireTransaction = true, CancellationToken ct = default) =>
+            DbConnection connection, DatabaseDialect dialect,             string? userSid = null, string? purpose = null, bool requireTransaction = true, CancellationToken ct = default) =>
             Task.FromResult<DbTransaction?>(null);
 
         public Task<DbTransaction?> InitializeSessionAsync(
-            DbConnection connection, string? provider, TenantId tenantId,
-            string? userSid = null, string? purpose = null, bool requireTransaction = true, CancellationToken ct = default) =>
+            DbConnection connection, string? provider,             string? userSid = null, string? purpose = null, bool requireTransaction = true, CancellationToken ct = default) =>
             Task.FromResult<DbTransaction?>(null);
 
         public Task InitializeSessionAsync(
-            DbConnection connection, DbTransaction? tx, DatabaseDialect dialect, TenantId tenantId,
-            string? userSid = null, string? purpose = null, CancellationToken ct = default) =>
+            DbConnection connection, DbTransaction? tx, DatabaseDialect dialect,             string? userSid = null, string? purpose = null, CancellationToken ct = default) =>
             Task.CompletedTask;
     }
 
@@ -656,13 +648,13 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
             return Task.FromResult(new BoundedRowWriteResult(table.ToString(), operation, 1, false, idempotencyKey));
         }
 
-        public Task<BoundedRowWriteResult> InsertRowAsync(ClaimsPrincipal principal, TenantId tenantId, TableIdentifier table, IReadOnlyDictionary<string, object?> row, string idempotencyKey, AccessTransport transport = AccessTransport.GraphQl, CancellationToken ct = default) =>
+        public Task<BoundedRowWriteResult> InsertRowAsync(ClaimsPrincipal principal, TableIdentifier table, IReadOnlyDictionary<string, object?> row, string idempotencyKey, AccessTransport transport = AccessTransport.GraphQl, CancellationToken ct = default) =>
             Record(table, "Insert", idempotencyKey, transport);
-        public Task<BoundedRowWriteResult> UpsertRowAsync(ClaimsPrincipal principal, TenantId tenantId, TableIdentifier table, IReadOnlyDictionary<string, object?> row, string idempotencyKey, AccessTransport transport = AccessTransport.GraphQl, CancellationToken ct = default) =>
+        public Task<BoundedRowWriteResult> UpsertRowAsync(ClaimsPrincipal principal, TableIdentifier table, IReadOnlyDictionary<string, object?> row, string idempotencyKey, AccessTransport transport = AccessTransport.GraphQl, CancellationToken ct = default) =>
             Record(table, "Upsert", idempotencyKey, transport);
-        public Task<BoundedRowWriteResult> UpdateRowByPkAsync(ClaimsPrincipal principal, TenantId tenantId, TableIdentifier table, IReadOnlyDictionary<string, object?> key, IReadOnlyDictionary<string, object?> patch, string idempotencyKey, AccessTransport transport = AccessTransport.GraphQl, CancellationToken ct = default) =>
+        public Task<BoundedRowWriteResult> UpdateRowByPkAsync(ClaimsPrincipal principal, TableIdentifier table, IReadOnlyDictionary<string, object?> key, IReadOnlyDictionary<string, object?> patch, string idempotencyKey, AccessTransport transport = AccessTransport.GraphQl, CancellationToken ct = default) =>
             Record(table, "UpdateByPk", idempotencyKey, transport);
-        public Task<BoundedRowWriteResult> DeleteRowByPkAsync(ClaimsPrincipal principal, TenantId tenantId, TableIdentifier table, IReadOnlyDictionary<string, object?> key, string idempotencyKey, AccessTransport transport = AccessTransport.GraphQl, CancellationToken ct = default) =>
+        public Task<BoundedRowWriteResult> DeleteRowByPkAsync(ClaimsPrincipal principal, TableIdentifier table, IReadOnlyDictionary<string, object?> key, string idempotencyKey, AccessTransport transport = AccessTransport.GraphQl, CancellationToken ct = default) =>
             Record(table, "DeleteByPk", idempotencyKey, transport);
     }
 
@@ -670,10 +662,10 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
     {
         private readonly ConcurrentDictionary<(string Tenant, Guid TableId), TableWritePolicy> _store = new();
 
-        public Task<TableWritePolicy?> GetAsync(TenantId tenant, Guid tableId, CancellationToken ct = default) =>
+        public Task<TableWritePolicy?> GetAsync(Guid tableId, CancellationToken ct = default) =>
             Task.FromResult(_store.TryGetValue((tenant.Value, tableId), out var p) ? p : null);
 
-        public Task<IReadOnlyList<TableWritePolicy>> ListAsync(TenantId tenant, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<TableWritePolicy>> ListAsync(CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<TableWritePolicy>>(_store.Values.Where(v => v.Tenant == tenant).ToList());
 
         public Task<TableWritePolicy> UpsertAsync(TableWritePolicy policy, CancellationToken ct = default)
@@ -682,7 +674,7 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
             return Task.FromResult(policy);
         }
 
-        public Task<bool> DeleteAsync(TenantId tenant, Guid tableId, CancellationToken ct = default) =>
+        public Task<bool> DeleteAsync(Guid tableId, CancellationToken ct = default) =>
             Task.FromResult(_store.TryRemove((tenant.Value, tableId), out _));
     }
 

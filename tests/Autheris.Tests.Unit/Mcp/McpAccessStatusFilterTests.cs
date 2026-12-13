@@ -34,7 +34,6 @@ public sealed class McpAccessStatusFilterTests
     private static readonly McpSessionContext Session = new(
         "s1",
         "agent",
-        "tenant-a",
         DateTimeOffset.UtcNow,
         DateTimeOffset.UtcNow,
         UserSid: "S-1-USER");
@@ -200,7 +199,6 @@ public sealed class McpAccessStatusFilterTests
                 Effect = ConsentEffect.Allow,
                 GranteeType = GranteeType.User,
                 GranteeSid = new Sid("S-A"),
-                TenantId = new TenantId("tenant-a"),
                 ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
                 ValidTo = DateTimeOffset.UtcNow.AddDays(30)
             });
@@ -218,7 +216,7 @@ public sealed class McpAccessStatusFilterTests
     public async Task ListDatasets_Granted_TotalAndNextOffsetReferToTheFilteredSet()
     {
         var catalog = DiscoveryCatalog(12, 3, 7, 11);
-        var principal = DiscoveryTestBuilder.User("S-A", "tenant-a");
+        var principal = DiscoveryTestBuilder.User("S-A");
 
         var first = await catalog.ListDatasetsAsync(principal, null, null, offset: 0, limit: 2, null, null, null, null, accessStatus: "GRANTED");
         var last = await catalog.ListDatasetsAsync(principal, null, null, offset: 2, limit: 2, null, null, null, null, accessStatus: "GRANTED");
@@ -235,7 +233,7 @@ public sealed class McpAccessStatusFilterTests
     public async Task ListDatasets_RequestAccess_ReturnsTheRest_WithTheSameStatusAsTheUnfilteredList()
     {
         var catalog = DiscoveryCatalog(5, 0);
-        var principal = DiscoveryTestBuilder.User("S-A", "tenant-a");
+        var principal = DiscoveryTestBuilder.User("S-A");
 
         var all = await catalog.ListDatasetsAsync(principal, null, null, 0, 50, null, null, null, null, accessStatus: null);
         var rest = await catalog.ListDatasetsAsync(principal, null, null, 0, 50, null, null, null, null, accessStatus: "REQUEST_ACCESS");
@@ -248,7 +246,7 @@ public sealed class McpAccessStatusFilterTests
     public async Task ListDatasets_Overview_CountsTheFilteredSet()
     {
         var catalog = DiscoveryCatalog(6, 1, 2);
-        var principal = DiscoveryTestBuilder.User("S-A", "tenant-a");
+        var principal = DiscoveryTestBuilder.User("S-A");
 
         var overview = await catalog.ListDatasetsAsync(principal, null, null, null, null, null, null, overview: true, null, accessStatus: "GRANTED");
 
@@ -261,7 +259,7 @@ public sealed class McpAccessStatusFilterTests
         var catalog = DiscoveryCatalog(2, 0);
 
         var ex = await Should.ThrowAsync<ArgumentException>(() =>
-            catalog.ListDatasetsAsync(DiscoveryTestBuilder.User("S-A", "tenant-a"), null, null, 0, 10, null, null, null, null, accessStatus: "MINE"));
+            catalog.ListDatasetsAsync(DiscoveryTestBuilder.User("S-A"), null, null, 0, 10, null, null, null, null, accessStatus: "MINE"));
         ex.Message.ShouldStartWith(CatalogAccessStatus.InvalidFilterMessage);
     }
 
@@ -273,7 +271,7 @@ public sealed class McpAccessStatusFilterTests
         repo.Tables.Add(DiscoveryTestBuilder.MakeTable("sales", "b"));
         var options = Options.Create(new GatewayOptions { Insecure = new InsecureGettingStartedOptions { danger_bypass_mcp_auth = true } });
         var catalog = new McpDatasetCatalog(repo, new FakeDiscoveryConsentRepository(), Substitute.For<IGatewayExecutionService>(), options: options);
-        var principal = DiscoveryTestBuilder.User("S-A", "tenant-a");
+        var principal = DiscoveryTestBuilder.User("S-A");
 
         var granted = await catalog.ListDatasetsAsync(principal, null, null, 0, 1, null, null, null, null, accessStatus: "GRANTED");
         var requestable = await catalog.ListDatasetsAsync(principal, null, null, 0, 10, null, null, null, null, accessStatus: "REQUEST_ACCESS");

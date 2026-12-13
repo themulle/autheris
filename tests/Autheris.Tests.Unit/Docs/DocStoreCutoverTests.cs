@@ -159,7 +159,7 @@ public sealed class DocStoreCutoverTests
         return (ctx.Response.StatusCode, ctx.Response.Headers.ETag.ToString(), body);
     }
 
-    private static ClaimsPrincipal Principal(string? tenant, params string[] roles)
+    private static ClaimsPrincipal Principal(params string[] roles)
     {
         var claims = new List<Claim> { new(ClaimTypes.PrimarySid, "S-1-5-21-USER"), new("sub", "S-1-5-21-USER") };
         if (tenant is not null)
@@ -185,9 +185,9 @@ public sealed class DocStoreCutoverTests
     {
         var (sp, routes, _, _, store) = BuildRestHarness(new DocsOptions { MaxDocumentBytes = 256 });
         await using var _ = sp;
-        await store.CreateAsync(new DocWriter(null, "S-ADMIN"), new DepositDocRequest("payments", DocCategory.Runbook, "Official", "# Official", DocId: "official-doc"));
+        await store.CreateAsync(new DocWriter("S-ADMIN"), new DepositDocRequest("payments", DocCategory.Runbook, "Official", "# Official", DocId: "official-doc"));
 
-        var tenantUser = Principal("tenant-a", "GovernanceAdmin");
+        var tenantUser = Principal("GovernanceAdmin");
         const string route = "/api/v1/docs/apps/{appId}/documents/{category}/{docId}";
 
         var created = await InvokeEndpointAsync(sp, routes, "PUT", route,
@@ -237,23 +237,23 @@ public sealed class DocStoreCutoverTests
     {
         var (sp, routes, _, search, store) = BuildRestHarness();
         await using var _ = sp;
-        await store.CreateAsync(new DocWriter("tenant-a", "S-A"), new DepositDocRequest("payments", DocCategory.Runbook, "Mine", "# SecretTokenA", DocId: "mine"));
+        await store.CreateAsync(new DocWriter("S-A"), new DepositDocRequest("payments", DocCategory.Runbook, "Mine", "# SecretTokenA", DocId: "mine"));
 
         const string route = "/api/v1/docs/apps/{appId}/documents/{category}/{docId}";
         var rv = new Dictionary<string, string> { ["appId"] = "payments", ["category"] = "Runbook", ["docId"] = "mine" };
 
-        var crossTenant = await InvokeEndpointAsync(sp, routes, "DELETE", route, rv, Principal("tenant-b", "GovernanceAdmin"));
+        var crossTenant = await InvokeEndpointAsync(sp, routes, "DELETE", route, rv, Principal("GovernanceAdmin"));
         var absent = await InvokeEndpointAsync(sp, routes, "DELETE", route,
             new() { ["appId"] = "payments", ["category"] = "Runbook", ["docId"] = "never-existed" },
-            Principal("tenant-b", "GovernanceAdmin"));
+            Principal("GovernanceAdmin"));
 
         crossTenant.Status.ShouldBe(StatusCodes.Status404NotFound);
         absent.Status.ShouldBe(StatusCodes.Status404NotFound);
         crossTenant.Body.ShouldBe(absent.Body);
 
-        var ownedDelete = await InvokeEndpointAsync(sp, routes, "DELETE", route, rv, Principal("tenant-a", "GovernanceAdmin"));
+        var ownedDelete = await InvokeEndpointAsync(sp, routes, "DELETE", route, rv, Principal("GovernanceAdmin"));
         ownedDelete.Status.ShouldBe(StatusCodes.Status204NoContent);
-        (await search.SearchAsync("SecretTokenA", DocAccessScope.ForTenant("tenant-a"))).ShouldBeEmpty();
+        (await search.SearchAsync("SecretTokenA", DocAccessScope.ForTenant())).ShouldBeEmpty();
     }
 
     [Fact]
@@ -261,8 +261,8 @@ public sealed class DocStoreCutoverTests
     {
         var (sp, routes, repo, search, store) = BuildRestHarness();
         await using var _ = sp;
-        await store.CreateAsync(new DocWriter("tenant-a", "S-A"), new DepositDocRequest("app", DocCategory.Guide, "A", "# AlphaPurge", DocId: "a"));
-        await store.CreateAsync(new DocWriter("tenant-b", "S-B"), new DepositDocRequest("app", DocCategory.Guide, "B", "# BetaKeep", DocId: "b"));
+        await store.CreateAsync(new DocWriter("S-A"), new DepositDocRequest("app", DocCategory.Guide, "A", "# AlphaPurge", DocId: "a"));
+        await store.CreateAsync(new DocWriter("S-B"), new DepositDocRequest("app", DocCategory.Guide, "B", "# BetaKeep", DocId: "b"));
 
         var spoofedAdmin = new ClaimsPrincipal(new ClaimsIdentity(
         [
@@ -278,17 +278,17 @@ public sealed class DocStoreCutoverTests
         var deniedSync = await InvokeEndpointAsync(sp, routes, "POST", "/api/v1/docs/sync", new(), spoofedAdmin);
         deniedSync.Status.ShouldBe(StatusCodes.Status403Forbidden);
 
-        var canonical = Principal("system", "ClusterAdmin");
+        var canonical = Principal("ClusterAdmin");
         var purged = await InvokeEndpointAsync(sp, routes, "DELETE", "/api/v1/docs/tenants/{tenantId}",
             new() { ["tenantId"] = "tenant-a" }, canonical);
         purged.Status.ShouldBe(StatusCodes.Status200OK);
         purged.Body.ShouldContain("\"deletedCount\":1");
-        (await repo.GetAsync(new DocKey("tenant-b", "app", DocCategory.Guide, "b"))).ShouldNotBeNull();
-        (await search.SearchAsync("AlphaPurge", DocAccessScope.ForTenant("tenant-a"))).ShouldBeEmpty();
+        (await repo.GetAsync(new DocKey("app", DocCategory.Guide, "b"))).ShouldNotBeNull();
+        (await search.SearchAsync("AlphaPurge", DocAccessScope.ForTenant())).ShouldBeEmpty();
 
         var synced = await InvokeEndpointAsync(sp, routes, "POST", "/api/v1/docs/sync", new(), canonical);
         synced.Status.ShouldBe(StatusCodes.Status200OK);
-        (await search.SearchAsync("BetaKeep", DocAccessScope.ForTenant("tenant-b"))).Count.ShouldBe(1);
+        (await search.SearchAsync("BetaKeep", DocAccessScope.ForTenant())).Count.ShouldBe(1);
     }
 
     [Fact]
@@ -311,7 +311,7 @@ public sealed class DocStoreCutoverTests
         notReadyJson.ShouldContain("NOT_AVAILABLE");
 
         await repo.CreateAsync(new DocRecord(
-            null, "payments", DocCategory.Runbook, "initial", "Initial Doc", "# InitialMarker", "sha", 14, [], null, "S-1", 1, clock.GetUtcNow()),
+"payments", DocCategory.Runbook, "initial", "Initial Doc", "# InitialMarker", "sha", 14, [], null, "S-1", 1, clock.GetUtcNow()),
             new DocQuota(100, 1024 * 1024));
 
         (await refresh.RunRefreshTickAsync()).ShouldBeTrue();
@@ -321,16 +321,16 @@ public sealed class DocStoreCutoverTests
         // Incremental watermark update + soft-delete propagation
         clock.Advance(TimeSpan.FromMinutes(1));
         await repo.CreateAsync(new DocRecord(
-            "tenant-a", "payments", DocCategory.Runbook, "delta", "Delta", "# DeltaMarker", "sha", 12, [], null, "S-1", 1, clock.GetUtcNow()),
+"payments", DocCategory.Runbook, "delta", "Delta", "# DeltaMarker", "sha", 12, [], null, "S-1", 1, clock.GetUtcNow()),
             new DocQuota(100, 1024 * 1024));
         (await refresh.RunRefreshTickAsync()).ShouldBeTrue();
         repo.ReadWatermarks.Last().ShouldBe(clock.GetUtcNow() - TimeSpan.FromMinutes(1) - TimeSpan.FromSeconds(5));
-        (await search.SearchAsync("DeltaMarker", DocAccessScope.ForTenant("tenant-a"))).Count.ShouldBe(1);
+        (await search.SearchAsync("DeltaMarker", DocAccessScope.ForTenant())).Count.ShouldBe(1);
 
         clock.Advance(TimeSpan.FromSeconds(30));
-        await repo.DeleteAsync(new DocKey("tenant-a", "payments", DocCategory.Runbook, "delta"), null, clock.GetUtcNow());
+        await repo.DeleteAsync(new DocKey("payments", DocCategory.Runbook, "delta"), null, clock.GetUtcNow());
         (await refresh.RunRefreshTickAsync()).ShouldBeTrue();
-        (await search.SearchAsync("DeltaMarker", DocAccessScope.ForTenant("tenant-a"))).ShouldBeEmpty();
+        (await search.SearchAsync("DeltaMarker", DocAccessScope.ForTenant())).ShouldBeEmpty();
 
         // Hourly tombstone purge
         clock.Advance(TimeSpan.FromMinutes(60));
@@ -358,14 +358,14 @@ public sealed class DocStoreCutoverTests
         var chunkId = new DocChunkIdentifier("app", "Runbook", "huge", "large-runbook");
         await search.IndexChunkAsync(new DocChunk(
             chunkId, "app", DocCategory.Runbook, "Large Runbook", bigBuilder.ToString(), "Large summary",
-            ["runbook"], [], "app/runbook/huge.md", "large-runbook", DateTimeOffset.UtcNow, TenantId: "tenant-a"));
+            ["runbook"], [], "app/runbook/huge.md", "large-runbook", DateTimeOffset.UtcNow));
 
         var procJson = await McpDocTools.ExecuteDocToolAsync(
             McpDocTools.GetProcedure,
             JsonSerializer.Serialize(new { identifier = chunkId.ToString() }),
             search,
             null,
-            new McpSessionContext("s1", "client", "tenant-a", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, Roles: ["DataConsumer"]));
+            new McpSessionContext("s1", "client", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, Roles: ["DataConsumer"]));
 
         using var doc = JsonDocument.Parse(procJson);
         doc.RootElement.GetProperty("truncated").GetBoolean().ShouldBeTrue();
@@ -378,7 +378,7 @@ public sealed class DocStoreCutoverTests
         var repo = new InMemoryDocumentRepository();
         var store = new GovernanceDocStore(repo, search, new MarkdownDocIngestor(), NullLogger<GovernanceDocStore>.Instance);
         var audit = new CapturingAuditWriter();
-        var session = new McpSessionContext("s1", "c1", "tenant-a", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-5-21-A", Roles: ["GovernanceAdmin"]);
+        var session = new McpSessionContext("s1", "c1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-5-21-A", Roles: ["GovernanceAdmin"]);
 
         var ok = await McpDocTools.ExecuteDocToolAsync(
             McpDocTools.DepositDocumentation,

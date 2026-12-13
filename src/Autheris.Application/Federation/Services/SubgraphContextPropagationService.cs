@@ -35,7 +35,6 @@ public sealed class SubgraphContextPropagationService : ISubgraphContextPropagat
         HttpRequestMessage request,
         string subgraphName,
         ClaimsPrincipal? principal,
-        string? tenantId,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -81,8 +80,6 @@ public sealed class SubgraphContextPropagationService : ISubgraphContextPropagat
         // DT-A-3: the tenant comes from the resolved request tenant or the stamped claim; no sentinel. Without one no tenant header is
         // forwarded (the subgraph then rejects the call fail-closed).
         var claimTenant = Autheris.Domain.Tenancy.TenantClaimReader.Read(principal);
-        var effectiveTenant = tenantId
-            ?? (claimTenant.Kind == Autheris.Domain.Tenancy.ClaimTenantKind.Valid ? claimTenant.Tenant.Value : null);
 
         if (!string.IsNullOrWhiteSpace(effectiveTenant))
         {
@@ -153,7 +150,7 @@ public sealed class SubgraphContextPropagationService : ISubgraphContextPropagat
             }
 
             var payload = FederationContextSignature.BuildCanonicalV2(
-                effectiveTenant ?? string.Empty, userSid, timestamp, nonce, subgraphName, rolesStr, methodStr, pathStr, bodyHash);
+userSid, timestamp, nonce, subgraphName, rolesStr, methodStr, pathStr, bodyHash);
             var signature = FederationContextSignature.Sign(payload, signingKey);
 
             request.Headers.Remove(FederationContextSignature.VersionHeader);

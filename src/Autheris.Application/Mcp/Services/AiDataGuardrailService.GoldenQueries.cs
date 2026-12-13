@@ -19,7 +19,6 @@ public sealed partial class AiDataGuardrailService
     /// </summary>
     private async Task<IReadOnlyList<GoldenQuery>> ReadVisibleGoldenQueriesAsync(
         McpSessionContext sessionContext,
-        TenantId? callerTenant,
         string? domain,
         string? tableName,
         GoldenQueryCandidateSet candidateSet,
@@ -71,7 +70,7 @@ public sealed partial class AiDataGuardrailService
 
         var decisions = new GoldenQueryDecisions(
             _decisionPoint,
-            Autheris.Domain.Security.SecurityPrincipalContext.FromPrincipal(callerPrincipal, sessionContext.TenantId, timeProvider: _timeProvider),
+            Autheris.Domain.Security.SecurityPrincipalContext.FromPrincipal(callerPrincipal, timeProvider: _timeProvider),
             _discoveryOptions?.Value.Discovery?.HideMaskedColumnCatalogTextForRestrictedScopes == true);
         if (!await decisions.TryResolveAsync(seedTables, cancellationToken).ConfigureAwait(false))
         {
@@ -112,7 +111,7 @@ public sealed partial class AiDataGuardrailService
             return Array.Empty<GoldenQuery>();
         }
 
-        return await _goldenQueryService!.GetGoldenQueriesAsync(view.ToContext(callerTenant), domain, tableName, cancellationToken).ConfigureAwait(false);
+        return await _goldenQueryService!.GetGoldenQueriesAsync(view.ToContext(), domain, tableName, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

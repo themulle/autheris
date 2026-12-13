@@ -34,7 +34,7 @@ public sealed class StreamRlsTenantBindingTests : IDisposable
     public StreamRlsTenantBindingTests()
     {
         _consentRepo.GetActiveConsentsForSubjectsAsync(
-                Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+                Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>(Array.Empty<Consent>()));
 
         var meta = new TableMetadata
@@ -73,11 +73,10 @@ public sealed class StreamRlsTenantBindingTests : IDisposable
     [Fact]
     public async Task FixedRealmBinding_IdpTenantClaimForOtherTenant_EventDenied()
     {
-        var boundTenant = new TenantId("tenant-corp-bound");
         var realm = new IdentityRealm(
             "corp-realm",
             IdentityRealmKind.Customer,
-            tenantBinding: TenantBindingSpecification.Fixed(boundTenant));
+            tenantBinding: TenantBindingSpecification.Fixed());
 
 
         // Subscriber token has conflicting raw tenant_id claim "other-tenant" but autheris:realm "corp-realm"
@@ -92,7 +91,6 @@ public sealed class StreamRlsTenantBindingTests : IDisposable
             Guid.NewGuid().ToString(),
             TestTable,
             CdcOperation.Insert,
-            boundTenant.Value,
             null,
             new Dictionary<string, object?> { ["id"] = 1, ["name"] = "Alice" },
             DateTimeOffset.UtcNow);
@@ -106,11 +104,10 @@ public sealed class StreamRlsTenantBindingTests : IDisposable
     [Fact]
     public async Task FixedRealmBinding_EventOfBoundTenant_Allowed()
     {
-        var boundTenant = new TenantId("tenant-corp-bound");
         var realm = new IdentityRealm(
             "corp-realm",
             IdentityRealmKind.Customer,
-            tenantBinding: TenantBindingSpecification.Fixed(boundTenant));
+            tenantBinding: TenantBindingSpecification.Fixed());
 
 
         var principal = DefaultTenantCaller.StampRealm(realm, new ClaimsIdentity(
@@ -123,7 +120,6 @@ public sealed class StreamRlsTenantBindingTests : IDisposable
             Guid.NewGuid().ToString(),
             TestTable,
             CdcOperation.Insert,
-            boundTenant.Value,
             null,
             new Dictionary<string, object?> { ["id"] = 1, ["name"] = "Alice" },
             DateTimeOffset.UtcNow);
@@ -136,7 +132,6 @@ public sealed class StreamRlsTenantBindingTests : IDisposable
     [Fact]
     public async Task ClaimMappedBinding_TidGuid_ResolvesBoundTenant()
     {
-        var mappedTenant = new TenantId("tenant-mapped-finance");
         var realm = new IdentityRealm(
             "finance-realm",
             IdentityRealmKind.Customer,
@@ -156,7 +151,6 @@ public sealed class StreamRlsTenantBindingTests : IDisposable
             Guid.NewGuid().ToString(),
             TestTable,
             CdcOperation.Insert,
-            mappedTenant.Value,
             null,
             new Dictionary<string, object?> { ["id"] = 1, ["name"] = "Alice" },
             DateTimeOffset.UtcNow);
@@ -169,11 +163,10 @@ public sealed class StreamRlsTenantBindingTests : IDisposable
     [Fact]
     public async Task RawTenantClaimConflictsWithBinding_Denied()
     {
-        var boundTenant = new TenantId("tenant-corp-bound");
         var realm = new IdentityRealm(
             "corp-realm",
             IdentityRealmKind.Customer,
-            tenantBinding: TenantBindingSpecification.Fixed(boundTenant));
+            tenantBinding: TenantBindingSpecification.Fixed());
 
 
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
@@ -187,7 +180,6 @@ public sealed class StreamRlsTenantBindingTests : IDisposable
             Guid.NewGuid().ToString(),
             TestTable,
             CdcOperation.Insert,
-            boundTenant.Value,
             null,
             new Dictionary<string, object?> { ["id"] = 1, ["name"] = "Alice" },
             DateTimeOffset.UtcNow);

@@ -13,30 +13,26 @@ public interface IFederatedQueryExecutionService
     Task ExecuteGovernedQueryAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
-        TenantId tenantId,
         Func<DbDataReader, GovernedResultInfo, CancellationToken, Task> rowWriter,
         CancellationToken ct = default) =>
-        ExecuteGovernedQueryAsync(request, user, tenantId, (reader, token) => rowWriter(reader, new GovernedResultInfo(SqlResultColumns.Describe(reader), ImmutableArray<bool>.Empty), token), ct);
+        ExecuteGovernedQueryAsync(request, user, (reader, token) => rowWriter(reader, new GovernedResultInfo(SqlResultColumns.Describe(reader), ImmutableArray<bool>.Empty), token), ct);
 
     Task ExecuteGovernedQueryAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
-        TenantId tenantId,
         Func<DbDataReader, CancellationToken, Task> rowWriter,
         CancellationToken ct = default) =>
-        ExecuteGovernedQueryAsync(request, user, tenantId, (reader, _, token) => rowWriter(reader, token), ct);
+        ExecuteGovernedQueryAsync(request, user, (reader, _, token) => rowWriter(reader, token), ct);
 
     Task<GovernedSqlResult> ExecuteQueryBufferedAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
-        TenantId tenantId,
         CancellationToken ct = default);
 
     /// <summary>G-6: plans a cross-source statement without executing it and without returning SQL text.</summary>
     Task ValidateAsync(
         string rawSql,
         ClaimsPrincipal user,
-        TenantId tenantId,
         CancellationToken ct = default);
 
     /// <summary>
@@ -45,13 +41,12 @@ public interface IFederatedQueryExecutionService
     Task ValidateAsync(
         string rawSql,
         ClaimsPrincipal user,
-        TenantId tenantId,
         string? dataSourceName,
         System.Collections.Generic.IReadOnlyDictionary<string, object?>? parameters,
         string? transport = SqlTransports.WebSql,
         bool readOnlyRequired = false,
         CancellationToken ct = default) =>
         dataSourceName is null && (parameters is null || parameters.Count == 0)
-            ? ValidateAsync(rawSql, user, tenantId, ct)
+            ? ValidateAsync(rawSql, user, ct)
             : throw new NotSupportedException("This federated SQL execution service cannot validate a statement for a named data source or parameters.");
 }

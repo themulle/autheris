@@ -118,8 +118,8 @@ public sealed class DuckDbCoreSecurityTests
                 AllowOlapTransportGate.Instance);
 
             // 1. Tenant A stages and queries its own rows through OlapStagingService + DuckDbOlapEngine.
-            var userA = CreatePrincipal("tenant-a", "S-1-5-21-A");
-            var callerA = CreateCaller("tenant-a", "S-1-5-21-A");
+            var userA = CreatePrincipal("S-1-5-21-A");
+            var callerA = CreateCaller("S-1-5-21-A");
             var outcomeA = await stagingService.ExecuteAsync(
                 userA,
                 callerA,
@@ -134,8 +134,8 @@ public sealed class DuckDbCoreSecurityTests
             outcomeA.Result.Rows[0][1]?.ToString().ShouldBe("TENANT_A_SECRET");
 
             // 2. Tenant B sees only its own row (cannot read Tenant A's staged session), and Tenant C is denied (403).
-            var userB = CreatePrincipal("tenant-b", "S-1-5-21-B");
-            var callerB = CreateCaller("tenant-b", "S-1-5-21-B");
+            var userB = CreatePrincipal("S-1-5-21-B");
+            var callerB = CreateCaller("S-1-5-21-B");
             var outcomeB = await stagingService.ExecuteAsync(
                 userB,
                 callerB,
@@ -149,8 +149,8 @@ public sealed class DuckDbCoreSecurityTests
             outcomeB.Result.Rows.Count.ShouldBe(1);
             outcomeB.Result.Rows[0][1]?.ToString().ShouldBe("TENANT_B_ROW");
 
-            var userC = CreatePrincipal("tenant-c", "S-1-5-21-C");
-            var callerC = CreateCaller("tenant-c", "S-1-5-21-C");
+            var userC = CreatePrincipal("S-1-5-21-C");
+            var callerC = CreateCaller("S-1-5-21-C");
             var outcomeC = await stagingService.ExecuteAsync(
                 userC,
                 callerC,
@@ -249,20 +249,18 @@ public sealed class DuckDbCoreSecurityTests
         }
     }
 
-    private static ClaimsPrincipal CreatePrincipal(string tenantId, string userSid) =>
+    private static ClaimsPrincipal CreatePrincipal(string userSid) =>
         new(new ClaimsIdentity(
         [
             new Claim("tenant_id", tenantId),
             new Claim("user_sid", userSid)
         ], "Bearer"));
 
-    private static SecurityPrincipalContext CreateCaller(string tenantId, string userSid) => new()
+    private static SecurityPrincipalContext CreateCaller(string userSid) => new()
     {
         UserSid = new Sid(userSid),
-        TenantId = new TenantId(tenantId),
         GroupSids = new HashSet<Sid>(),
         TenantRoles = new HashSet<string>(),
-        ClusterRoles = new HashSet<string>(),
         AuthenticationScheme = "Bearer"
     };
 
@@ -292,7 +290,6 @@ public sealed class DuckDbCoreSecurityTests
             ClaimsPrincipal principal,
             TableIdentifier table,
             TableMetadata metadata,
-            TenantId? tenant,
             CancellationToken ct = default)
         {
             if (tenant is not { } tenantId || string.IsNullOrWhiteSpace(tenantId.Value))

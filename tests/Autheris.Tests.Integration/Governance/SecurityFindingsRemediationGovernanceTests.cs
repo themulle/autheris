@@ -80,22 +80,20 @@ public sealed class SecurityFindingsRemediationGovernanceTests
             GranteeType = GranteeType.User,
             GranteeSid = userSid,
             ValidFrom = DateTimeOffset.UtcNow.AddMinutes(-5),
-            ValidTo = DateTimeOffset.UtcNow.AddDays(1),
-            TenantId = new TenantId("tenant-alpha")
-        };
+            ValidTo = DateTimeOffset.UtcNow.AddDays(1)        };
         await repo.CreateConsentAsync(consent);
 
         // Act & Assert 1: Querying with tenant-alpha returns the consent
-        var alphaConsents = await repo.GetActiveConsentsForSubjectsAsync([userSid], tableId, DateTimeOffset.UtcNow, new TenantId("tenant-alpha"));
+        var alphaConsents = await repo.GetActiveConsentsForSubjectsAsync([userSid], tableId, DateTimeOffset.UtcNow);
         alphaConsents.Count.ShouldBe(1);
         alphaConsents[0].TenantId.ShouldBe(new TenantId("tenant-alpha"));
 
         // Act & Assert 2: Querying with tenant-beta MUST NOT return the consent
-        var betaConsents = await repo.GetActiveConsentsForSubjectsAsync([userSid], tableId, DateTimeOffset.UtcNow, new TenantId("tenant-beta"));
+        var betaConsents = await repo.GetActiveConsentsForSubjectsAsync([userSid], tableId, DateTimeOffset.UtcNow);
         betaConsents.Count.ShouldBe(0);
 
         // Act & Assert 3: Querying all active consents with tenant-beta MUST NOT return the consent
-        var allBetaConsents = await repo.GetAllActiveConsentsForSubjectsAsync([userSid], null, DateTimeOffset.UtcNow, new TenantId("tenant-beta"));
+        var allBetaConsents = await repo.GetAllActiveConsentsForSubjectsAsync([userSid], null, DateTimeOffset.UtcNow);
         allBetaConsents.Count.ShouldBe(0);
     }
 }

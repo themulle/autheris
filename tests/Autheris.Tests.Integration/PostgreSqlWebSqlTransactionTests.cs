@@ -33,7 +33,6 @@ using Autheris.Tests.Integration.Governance;
 /// </summary>
 public sealed class PostgreSqlWebSqlTransactionTests : IAsyncLifetime
 {
-    private const string Tenant = "tenant_test_pg";
     private static readonly TableIdentifier TableId = new("finance", "public", "active_invoices");
 
     private PostgreSqlTestDatabase? _db;
@@ -136,7 +135,7 @@ public sealed class PostgreSqlWebSqlTransactionTests : IAsyncLifetime
         executionScope.ServiceProvider.GetRequiredService<IIngressTransportContext>().Set(DataSourceTransportFlags.WebSql); // #447: a direct service call is a WebSql ingress
         var service = executionScope.ServiceProvider.GetRequiredService<IGovernedSqlExecutionService>();
         var result = await service.ExecuteQueryBufferedAsync(
-            new GovernedSqlQueryRequest("SELECT id, amount, active_tenant FROM public.active_invoices WHERE id = 1"), claims, Tenant, CancellationToken.None);
+            new GovernedSqlQueryRequest("SELECT id, amount, active_tenant FROM public.active_invoices WHERE id = 1"), claims, CancellationToken.None);
 
         result.Rows.Count.ShouldBe(1);
         result.Rows[0]["id"].ShouldBe(1);

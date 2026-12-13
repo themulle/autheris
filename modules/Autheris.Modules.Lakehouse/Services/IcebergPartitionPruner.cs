@@ -83,8 +83,7 @@ public sealed class IcebergPartitionPruner : IIcebergPartitionPruner
 
             // SEC E-3: only partition equality or lower == upper == value counts as ownership proof; overlapping bounds do not.
             if (!LakehouseLocationGuard.ProvesTenantOwnership(
-                    file.PartitionValues, file.LowerBounds, file.UpperBounds, column,
-                    LakehouseLocationGuard.NormalizeEqualityPredicate(predicates[column])))
+                    file.PartitionValues, file.LowerBounds, file.UpperBounds, column))
             {
                 return false;
             }

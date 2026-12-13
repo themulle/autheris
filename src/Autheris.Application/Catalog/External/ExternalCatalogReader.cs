@@ -101,7 +101,6 @@ public sealed partial class ExternalCatalogReader(
 
     public async Task<ExternalCatalogResult<ExternalCatalogPageDto>> ListObjectsAsync(
         ClaimsPrincipal user,
-        TenantId tenantId,
         ExternalCatalogListQuery query,
         CancellationToken ct = default)
     {
@@ -151,7 +150,7 @@ public sealed partial class ExternalCatalogReader(
                 "Invalid sort option. Allowed values: ID, RELEVANCE.");
         }
 
-        var cursorBinding = ExternalCatalogCursor.ComputeBinding(query, kindFilter, accessFilter, searchText, tenantId, user);
+        var cursorBinding = ExternalCatalogCursor.ComputeBinding(query, kindFilter, accessFilter, searchText, user);
         string? afterKey = null;
         int? cursorCount = null;
         if (query.Cursor is not null)
@@ -182,8 +181,8 @@ public sealed partial class ExternalCatalogReader(
         int pageSize = Math.Clamp(query.PageSize <= 0 ? DefaultPageSize : query.PageSize, 1, MaxPageSize);
 
         return isServicePrincipal
-            ? await ListAppObjectsKeysetAsync(user, tenantId, query, kindEnum, afterKey, cursorCount, pageSize, cursorBinding, ct).ConfigureAwait(false)
-            : await ListUserObjectsKeysetAsync(user, tenantId, query, kindEnum, accessFilter, searchText, normalizedMode, orderByRelevance, afterKey, cursorCount, pageSize, cursorBinding, ct).ConfigureAwait(false);
+            ? await ListAppObjectsKeysetAsync(user, query, kindEnum, afterKey, cursorCount, pageSize, cursorBinding, ct).ConfigureAwait(false)
+            : await ListUserObjectsKeysetAsync(user, query, kindEnum, accessFilter, searchText, normalizedMode, orderByRelevance, afterKey, cursorCount, pageSize, cursorBinding, ct).ConfigureAwait(false);
     }
 
     internal static bool TryParseSearchMode(string? mode, out string? normalizedMode)
@@ -233,20 +232,19 @@ public sealed partial class ExternalCatalogReader(
 
     private async Task<ExternalCatalogResult<ExternalCatalogObjectDto>> GetObjectWithoutRelationsAsync(
         ClaimsPrincipal user,
-        TenantId tenantId,
         TableIdentifier objectId,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(user);
 
-        var (matchedTable, versions, visibility) = await LoadSingleContextAsync(user, tenantId, objectId, ct).ConfigureAwait(false);
+        var (matchedTable, versions, visibility) = await LoadSingleContextAsync(user, objectId, ct).ConfigureAwait(false);
         if (matchedTable is null)
         {
             return ExternalCatalogResult.Fail<ExternalCatalogObjectDto>(404, "OBJECT_NOT_FOUND", "Catalog object was not found.");
         }
 
         // A user caller is scoped by the discovery read below (tenant scope plus the container visibility rule), an app caller here.
-        if (visibility.IsServicePrincipal && !await IsAppObjectReadableInTenantAsync(user, tenantId, matchedTable, ct).ConfigureAwait(false))
+        if (visibility.IsServicePrincipal && !await IsAppObjectReadableInTenantAsync(user, matchedTable, ct).ConfigureAwait(false))
         {
             return ExternalCatalogResult.Fail<ExternalCatalogObjectDto>(404, "OBJECT_NOT_FOUND", "Catalog object was not found.");
         }
@@ -258,11 +256,11 @@ public sealed partial class ExternalCatalogReader(
 
         if (visibility.IsServicePrincipal)
         {
-            var appOriginVisibility = CreateAppOriginVisibility(user, tenantId);
-            var dto = await MapSingleAppObjectAsync(tenantId, matchedTable, versions, CanViewHiddenColumns(matchedTable, visibility), appOriginVisibility, ct)
+            var appOriginVisibility = CreateAppOriginVisibility(user);
+            var dto = await MapSingleAppObjectAsync(matchedTable, versions, CanViewHiddenColumns(matchedTable, visibility), appOriginVisibility, ct)
                 .ConfigureAwait(false);
-            var appOrigin = await ResolveSingleOriginAsync(matchedTable, tenantId, appOriginVisibility, ct).ConfigureAwait(false);
-            var appSemantic = await ResolveAppSemanticAsync(matchedTable, tenantId, compact: false, ct).ConfigureAwait(false);
+            var appOrigin = await ResolveSingleOriginAsync(matchedTable, appOriginVisibility, ct).ConfigureAwait(false);
+            var appSemantic = await ResolveAppSemanticAsync(matchedTable, compact: false, ct).ConfigureAwait(false);
             return ExternalCatalogResult.Ok(dto with
             {
                 Origin = appOrigin ?? dto.Origin,
@@ -270,7 +268,7 @@ public sealed partial class ExternalCatalogReader(
             });
         }
 
-        var caller = new CatalogCaller(user, tenantId, CatalogChannel.Rest);
+        var caller = new CatalogCaller(user, CatalogChannel.Rest);
         var discovered = await _discoveryService.GetAsync(matchedTable.Identifier, caller, ct).ConfigureAwait(false);
         if (discovered is null)
         {
@@ -278,11 +276,11 @@ public sealed partial class ExternalCatalogReader(
         }
 
         versions.TryGetValue(matchedTable.Identifier.ToString(), out var ver);
-        var protection = _protectionProvider is null ? null : await _protectionProvider.GetAsync(tenantId, matchedTable.Identifier, ct).ConfigureAwait(false);
-        var userOrigin = await ResolveSingleOriginAsync(matchedTable, tenantId, CreateUserOriginVisibility(user, tenantId), ct).ConfigureAwait(false);
+        var protection = _protectionProvider is null ? null : await _protectionProvider.GetAsync(matchedTable.Identifier, ct).ConfigureAwait(false);
+        var userOrigin = await ResolveSingleOriginAsync(matchedTable, CreateUserOriginVisibility(user), ct).ConfigureAwait(false);
         var mapped = MapUserObject(discovered, matchedTable, ver?.Seq, CanViewHiddenColumns(matchedTable, visibility), protection, compactSemantic: false, origin: userOrigin);
         var single = new List<ExternalCatalogObjectDto> { mapped };
-        await AttachRowScopeDescriptionsAsync(single, [matchedTable], user, tenantId, ct).ConfigureAwait(false);
+        await AttachRowScopeDescriptionsAsync(single, [matchedTable], user, ct).ConfigureAwait(false);
         return ExternalCatalogResult.Ok(single[0]);
     }
 
@@ -295,7 +293,7 @@ public sealed partial class ExternalCatalogReader(
     /// before any further read. Without a snapshot it falls back to the explicit metadata fallback.
     /// </summary>
     private async Task<(TableMetadata? Table, IReadOnlyDictionary<string, CatalogObjectVersionRow> Versions, CallerVisibility Visibility)>
-        LoadSingleContextAsync(ClaimsPrincipal user, TenantId tenantId, TableIdentifier objectId, CancellationToken ct)
+        LoadSingleContextAsync(ClaimsPrincipal user, TableIdentifier objectId, CancellationToken ct)
     {
         if (snapshotProvider is null)
         {
@@ -306,8 +304,8 @@ public sealed partial class ExternalCatalogReader(
                 return (null, new Dictionary<string, CatalogObjectVersionRow>(), new CallerVisibility(false, false, new HashSet<TableIdentifier>()));
             }
 
-            var allVersions = await _changeStore.GetObjectVersionsAsync(tenantId, ct).ConfigureAwait(false);
-            var singleVisibility = await ResolveCallerVisibilityAsync(user, tenantId, [matched], ct).ConfigureAwait(false);
+            var allVersions = await _changeStore.GetObjectVersionsAsync(ct).ConfigureAwait(false);
+            var singleVisibility = await ResolveCallerVisibilityAsync(user, [matched], ct).ConfigureAwait(false);
             return (matched, allVersions, singleVisibility);
         }
 
@@ -318,8 +316,8 @@ public sealed partial class ExternalCatalogReader(
             return (null, new Dictionary<string, CatalogObjectVersionRow>(), new CallerVisibility(false, false, new HashSet<TableIdentifier>()));
         }
 
-        var versions = await _changeStore.GetObjectVersionsAsync(tenantId, ct).ConfigureAwait(false);
-        var visibility = await ResolveCallerVisibilityAsync(user, tenantId, [table], ct).ConfigureAwait(false);
+        var versions = await _changeStore.GetObjectVersionsAsync(ct).ConfigureAwait(false);
+        var visibility = await ResolveCallerVisibilityAsync(user, [table], ct).ConfigureAwait(false);
         return (table, versions, visibility);
     }
 
@@ -328,7 +326,6 @@ public sealed partial class ExternalCatalogReader(
 
     private async Task<CallerVisibility> ResolveCallerVisibilityAsync(
         ClaimsPrincipal user,
-        TenantId tenantId,
         IReadOnlyList<TableMetadata> allTables,
         CancellationToken ct)
     {
@@ -346,7 +343,7 @@ public sealed partial class ExternalCatalogReader(
                 return new CallerVisibility(true, false, new HashSet<TableIdentifier>());
             }
 
-            var system = await _workflowConfigRepository.GetExternalWorkflowSystemByClientIdAsync(tenantId, clientId, ct)
+            var system = await _workflowConfigRepository.GetExternalWorkflowSystemByClientIdAsync(clientId, ct)
                 .ConfigureAwait(false);
             // Issue #1161: a system with an unrecognised role is treated like a missing one.
             bool allowed = system is not null && (system.IsActiveWorkflow || system.IsActiveObserver) && system.TenantId == tenantId;
@@ -355,7 +352,7 @@ public sealed partial class ExternalCatalogReader(
 
         // User token (interactive or delegated): delegate hidden-object rules to the shared catalog visibility evaluator.
         var userVisibility = await _visibilityEvaluator.EvaluateUserHiddenVisibilityAsync(
-            user, tenantId, allTables, includeHiddenColumns: false, _ownershipRepository, ct).ConfigureAwait(false);
+            user, allTables, includeHiddenColumns: false, _ownershipRepository, ct).ConfigureAwait(false);
         return new CallerVisibility(false, userVisibility.AllHiddenAllowed, userVisibility.OwnedHiddenTables);
     }
 
@@ -375,7 +372,6 @@ public sealed partial class ExternalCatalogReader(
         List<ExternalCatalogObjectDto> items,
         IReadOnlyList<TableMetadata> tables,
         ClaimsPrincipal user,
-        TenantId tenantId,
         CancellationToken ct)
     {
         var granted = items.Where(static i => i.CallerState is { Access: GrantedAccess }).ToList();
@@ -398,7 +394,7 @@ public sealed partial class ExternalCatalogReader(
             // Issue #1050: the consents of the listed granted tables only (the per-table row filter, patterns included), not every consent
             // of the caller with all its rules.
             var listed = granted.Where(i => tableById.ContainsKey(i.ObjectId)).Select(i => tableById[i.ObjectId]).Distinct().ToList();
-            var byTable = await _consentRepository.GetActiveConsentsForSubjectsBatchAsync(subjects, listed, now, tenantId, ct).ConfigureAwait(false);
+            var byTable = await _consentRepository.GetActiveConsentsForSubjectsBatchAsync(subjects, listed, now, ct).ConfigureAwait(false);
             var applicableByObject = new Dictionary<string, List<Consent>>(StringComparer.OrdinalIgnoreCase);
             var distinct = new Dictionary<Guid, Consent>();
             foreach (var item in granted)
@@ -444,13 +440,13 @@ public sealed partial class ExternalCatalogReader(
         }
     }
 
-    private OriginVisibility CreateUserOriginVisibility(ClaimsPrincipal user, TenantId tenantId)
+    private OriginVisibility CreateUserOriginVisibility(ClaimsPrincipal user)
     {
-        var caller = new CatalogCaller(user, tenantId, CatalogChannel.Rest);
+        var caller = new CatalogCaller(user, CatalogChannel.Rest);
         return OriginVisibility.FromProbe((candidates, t) => _discoveryService.FilterDiscoverableAsync(candidates, caller, t));
     }
 
-    private OriginVisibility CreateAppOriginVisibility(ClaimsPrincipal user, TenantId tenantId) =>
+    private OriginVisibility CreateAppOriginVisibility(ClaimsPrincipal user) =>
         OriginVisibility.FromProbe(async (candidates, t) =>
         {
             var allTables = await LoadActiveTablesAsync(t).ConfigureAwait(false);
@@ -461,8 +457,8 @@ public sealed partial class ExternalCatalogReader(
                 return (IReadOnlySet<TableIdentifier>)new HashSet<TableIdentifier>();
             }
 
-            var (inScope, _) = await FilterAppScopeAndContainersAsync(user, tenantId, wanted, t).ConfigureAwait(false);
-            var callerVisibility = await ResolveCallerVisibilityAsync(user, tenantId, inScope, t).ConfigureAwait(false);
+            var (inScope, _) = await FilterAppScopeAndContainersAsync(user, wanted, t).ConfigureAwait(false);
+            var callerVisibility = await ResolveCallerVisibilityAsync(user, inScope, t).ConfigureAwait(false);
             var visible = new HashSet<TableIdentifier>();
             foreach (var x in inScope)
             {
@@ -476,30 +472,28 @@ public sealed partial class ExternalCatalogReader(
         });
 
     private async Task<ExternalCatalogObjectDto> MapSingleAppObjectAsync(
-        TenantId tenantId,
         TableMetadata table,
         IReadOnlyDictionary<string, CatalogObjectVersionRow> versions,
         bool canSeeHidden,
         OriginVisibility originVisibility,
         CancellationToken ct)
     {
-        var ownersByTable = await _ownershipRepository.GetDataOwnersForTableMetadataInTenantAsync([table], tenantId, ct).ConfigureAwait(false);
+        var ownersByTable = await _ownershipRepository.GetDataOwnersForTableMetadataInTenantAsync([table], ct).ConfigureAwait(false);
         var owners = ownersByTable.TryGetValue(table.Identifier, out var list) ? list : Array.Empty<ContainerOwnerEntry>();
         var artifacts = _artifactStore is null
             ? null
             : await _artifactStore.GetAsync(table.Table.Id, ct).ConfigureAwait(false);
         var protection = _protectionProvider is null
             ? null
-            : await _protectionProvider.GetAsync(tenantId, table.Identifier, ct).ConfigureAwait(false);
+            : await _protectionProvider.GetAsync(table.Identifier, ct).ConfigureAwait(false);
         var resolvedOrigin = await ProductOriginResolver
-            .ResolveSingleAsync(table, tenantId, _procedureRegistry, _productRepository, originVisibility, ct)
+            .ResolveSingleAsync(table, _procedureRegistry, _productRepository, originVisibility, ct)
             .ConfigureAwait(false);
         versions.TryGetValue(table.Identifier.ToString(), out var ver);
-        return MapAppObject(tenantId, table, owners, artifacts, ver?.Seq, canSeeHidden, protection, resolvedOrigin);
+        return MapAppObject(table, owners, artifacts, ver?.Seq, canSeeHidden, protection, resolvedOrigin);
     }
 
     private ExternalCatalogObjectDto MapAppObject(
-        TenantId tenantId,
         TableMetadata table,
         IReadOnlyList<ContainerOwnerEntry> activeOwners,
         DiscoveryArtifacts? artifacts,
@@ -525,7 +519,6 @@ public sealed partial class ExternalCatalogReader(
                 isHidden: table.Table.DiscoveryHidden,
                 effectiveProtection: protection),
             table,
-            tenantId,
             _procedureRegistry,
             resolvedOrigin,
             includeHiddenColumns);
@@ -730,12 +723,11 @@ public sealed partial class ExternalCatalogReader(
 
     private Task<IReadOnlyList<TableMetadata>> FilterInScopeTablesAsync(
         IReadOnlyList<TableMetadata> allTables,
-        TenantId tenantId,
         CancellationToken ct) =>
-        _visibilityEvaluator.FilterInScopeAsync(allTables, tenantId, _consentRepository, ct).AsTask();
+        _visibilityEvaluator.FilterInScopeAsync(allTables, _consentRepository, ct).AsTask();
 
-    private Task<bool> IsTableInTenantScopeAsync(TableMetadata table, TenantId tenantId, CancellationToken ct) =>
-        _visibilityEvaluator.IsInScopeAsync(table, tenantId, _consentRepository, ct).AsTask();
+    private Task<bool> IsTableInTenantScopeAsync(TableMetadata table, CancellationToken ct) =>
+        _visibilityEvaluator.IsInScopeAsync(table, _consentRepository, ct).AsTask();
 
     private static TableMetadata? FindMatchingTable(IReadOnlyList<TableMetadata> allTables, TableIdentifier identifier) =>
         allTables.FirstOrDefault(t => t.Identifier.Equals(identifier));

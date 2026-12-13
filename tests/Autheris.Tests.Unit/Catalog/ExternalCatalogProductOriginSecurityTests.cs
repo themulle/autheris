@@ -33,22 +33,18 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class ExternalCatalogProductOriginSecurityTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
-    private static readonly TenantId TenantB = new("tenant-b");
     private static readonly Sid OwnerGroupSid = new("S-1-5-21-900-100-10");
     private static readonly Sid AdminSid = new("S-1-5-21-900-100-99");
     private static readonly Sid UserSid = new("S-1-5-21-900-100-42");
     private static readonly DateTimeOffset Now = new(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
 
-    private static ClaimsPrincipal DelegatedUser(TenantId? tenant = null) =>
+    private static ClaimsPrincipal DelegatedUser() =>
         ExternalCatalogTestHarness.BuildDelegatedUserPrincipal(
-            (tenant ?? TenantA).Value,
             UserSid.Value,
             scopes: ExternalApiPermissions.CatalogRead);
 
-    private static ClaimsPrincipal AppReader(TenantId? tenant = null) =>
+    private static ClaimsPrincipal AppReader() =>
         ExternalCatalogTestHarness.BuildAppPrincipal(
-            (tenant ?? TenantA).Value,
             "regular-app",
             ExternalApiPermissions.CatalogRead);
 
@@ -62,7 +58,7 @@ public sealed class ExternalCatalogProductOriginSecurityTests
             Columns: new Dictionary<string, ColumnProtection>(StringComparer.OrdinalIgnoreCase),
             Visibility: visibility);
 
-    private static ProcedureDefinition ParseSensitiveProc(string tenantId, string name, string domain, string procName)
+    private static ProcedureDefinition ParseSensitiveProc(string name, string domain, string procName)
     {
         string yaml = $"""
             name: {name}
@@ -82,13 +78,10 @@ public sealed class ExternalCatalogProductOriginSecurityTests
         {
             ProductSchema = "secret_hr",
             ProductOwner = OwnerGroupSid.Value,
-            ProductVisibility = CatalogVisibilityMode.OnRequest,
-            TenantId = tenantId
-        };
+            ProductVisibility = CatalogVisibilityMode.OnRequest        };
     }
 
     private static DataProduct MakeProduct(
-        TenantId tenant,
         string schema,
         string name,
         DataProductKind kind,
@@ -97,7 +90,6 @@ public sealed class ExternalCatalogProductOriginSecurityTests
         CatalogVisibilityMode visibility) =>
         new(
             Id: Guid.NewGuid(),
-            Tenant: tenant,
             Schema: schema,
             Name: name,
             Kind: kind,
@@ -119,25 +111,25 @@ public sealed class ExternalCatalogProductOriginSecurityTests
     public async Task HiddenAndUngrantedAndForeignProducts_RevealZeroOriginOutputsOrReferencedTables()
     {
         var registry = new InMemoryProcedureRegistry();
-        var hiddenDef = ParseSensitiveProc(TenantA.Value, "hidden_comp", "secret_hr", "dbo.usp_HiddenComp");
-        var onRequestDef = ParseSensitiveProc(TenantA.Value, "gated_comp", "gated_hr", "dbo.usp_GatedComp");
-        var foreignDef = ParseSensitiveProc(TenantB.Value, "foreign_comp", "foreign_hr", "dbo.usp_ForeignComp");
+        var hiddenDef = ParseSensitiveProc("hidden_comp", "secret_hr", "dbo.usp_HiddenComp");
+        var onRequestDef = ParseSensitiveProc("gated_comp", "gated_hr", "dbo.usp_GatedComp");
+        var foreignDef = ParseSensitiveProc("foreign_comp", "foreign_hr", "dbo.usp_ForeignComp");
         registry.Register(hiddenDef);
         registry.Register(onRequestDef);
         registry.Register(foreignDef);
 
         var products = new InMemoryDataProductRepository();
         var hiddenProc = MakeProduct(
-            TenantA, "secret_hr", "hidden_comp", DataProductKind.Procedure,
+"secret_hr", "hidden_comp", DataProductKind.Procedure,
             "secret_hr.dbo.usp_HiddenComp", new TableIdentifier("secret_hr", "dbo", "usp_HiddenComp"), CatalogVisibilityMode.Open);
         var gatedProc = MakeProduct(
-            TenantA, "secret_hr", "gated_comp", DataProductKind.Procedure,
+"secret_hr", "gated_comp", DataProductKind.Procedure,
             "gated_hr.dbo.usp_GatedComp", new TableIdentifier("gated_hr", "dbo", "usp_GatedComp"), CatalogVisibilityMode.OnRequest);
         var foreignProc = MakeProduct(
-            TenantB, "secret_hr", "foreign_comp", DataProductKind.Procedure,
+"secret_hr", "foreign_comp", DataProductKind.Procedure,
             "foreign_hr.dbo.usp_ForeignComp", new TableIdentifier("foreign_hr", "dbo", "usp_ForeignComp"), CatalogVisibilityMode.Open);
         var hiddenView = MakeProduct(
-            TenantA, "secret_fin", "hidden_ledger", DataProductKind.View,
+"secret_fin", "hidden_ledger", DataProductKind.View,
             "SELECT * FROM secret_fin.ledger.entries", new TableIdentifier("secret_fin", "ledger", "entries"), CatalogVisibilityMode.Open);
 
         foreach (var p in new[] { hiddenProc, gatedProc, foreignProc, hiddenView })
@@ -153,7 +145,7 @@ public sealed class ExternalCatalogProductOriginSecurityTests
         var foreignProcMeta = ProductCatalogProjector.Project(foreignProc, null, Now, foreignDef);
         var hiddenViewMeta = ProductCatalogProjector.Project(hiddenView, Now, Now);
         hiddenViewMeta = hiddenViewMeta with { Table = hiddenViewMeta.Table with { DiscoveryHidden = true } };
-        var publicTable = DiscoveryTestBuilder.MakeTable("public_dom", "orders", ownerTenantId: TenantA.Value);
+        var publicTable = DiscoveryTestBuilder.MakeTable("public_dom", "orders");
 
         var tables = new FakeDiscoveryTableRepository();
         tables.Tables.AddRange([publicTable, hiddenProcMeta, gatedProcMeta, foreignProcMeta, hiddenViewMeta]);
@@ -219,25 +211,25 @@ public sealed class ExternalCatalogProductOriginSecurityTests
 
         foreach (var caller in new[] { DelegatedUser(), AppReader() })
         {
-            var list = await reader.ListObjectsAsync(caller, TenantA, new ExternalCatalogListQuery());
+            var list = await reader.ListObjectsAsync(caller, new ExternalCatalogListQuery());
             list.IsSuccess.ShouldBeTrue();
             list.Value!.Items.Select(static i => i.ObjectId).ShouldBe([publicTable.Identifier.ToString()]);
 
-            var facets = await reader.GetFacetsAsync(caller, TenantA);
+            var facets = await reader.GetFacetsAsync(caller);
             facets.IsSuccess.ShouldBeTrue();
             facets.Value!.TotalCount.ShouldBe(1);
             facets.Value.Domains.Select(static d => d.Domain).ShouldBe(["public_dom"]);
 
             foreach (var originDomain in new[] { "secret_hr", "gated_hr", "foreign_hr", "secret_fin" })
             {
-                var filtered = await reader.ListObjectsAsync(caller, TenantA, new ExternalCatalogListQuery(Domain: originDomain));
+                var filtered = await reader.ListObjectsAsync(caller, new ExternalCatalogListQuery(Domain: originDomain));
                 filtered.IsSuccess.ShouldBeTrue();
                 filtered.Value!.Items.ShouldBeEmpty();
             }
 
             foreach (var hiddenId in new[] { hiddenProcMeta.Identifier, gatedProcMeta.Identifier, foreignProcMeta.Identifier, hiddenViewMeta.Identifier })
             {
-                var single = await reader.GetObjectAsync(caller, TenantA, hiddenId.ToString());
+                var single = await reader.GetObjectAsync(caller, hiddenId.ToString());
                 single.IsSuccess.ShouldBeFalse();
                 single.Error!.StatusCode.ShouldBe(StatusCodes.Status404NotFound);
             }
@@ -274,16 +266,14 @@ public sealed class ExternalCatalogProductOriginSecurityTests
         {
             ProductSchema = "hr",
             ProductOwner = OwnerGroupSid.Value,
-            ProductVisibility = CatalogVisibilityMode.Open,
-            TenantId = TenantA.Value
-        };
+            ProductVisibility = CatalogVisibilityMode.Open        };
 
         var registry = new InMemoryProcedureRegistry();
         registry.Register(procDef);
 
         var products = new InMemoryDataProductRepository();
         var procProduct = MakeProduct(
-            TenantA, "hr", "get_comp", DataProductKind.Procedure,
+"hr", "get_comp", DataProductKind.Procedure,
             "hr.dbo.usp_GetComp", new TableIdentifier("hr", "dbo", "usp_GetComp"), CatalogVisibilityMode.Open);
         await products.CreateProductAsync(
             procProduct,
@@ -296,7 +286,7 @@ public sealed class ExternalCatalogProductOriginSecurityTests
             },
             procedureRegistry: registry,
             productRepository: products);
-        harness.RegisterExternalSystem(TenantA.Value, "catalog-sync-admin", enabled: true);
+        harness.RegisterExternalSystem("catalog-sync-admin", enabled: true);
 
         var projected = ProductCatalogProjector.Project(procProduct, null, Now, procDef);
         projected = projected with
@@ -325,7 +315,7 @@ public sealed class ExternalCatalogProductOriginSecurityTests
         var reader = harness.GetReader();
 
         // Delegated person caller: denied_salary and internal_flag are excluded; masked ssn description is redacted.
-        var userSingle = await reader.GetObjectAsync(DelegatedUser(), TenantA, projected.Identifier.ToString());
+        var userSingle = await reader.GetObjectAsync(DelegatedUser(), projected.Identifier.ToString());
         userSingle.IsSuccess.ShouldBeTrue();
         var userOutputs = userSingle.Value!.Outputs!;
         userOutputs.Select(static o => o.Name).ShouldBe(["emp_id", "ssn"]);
@@ -335,17 +325,16 @@ public sealed class ExternalCatalogProductOriginSecurityTests
         userSingle.Value.SamplesAvailable.ShouldBeFalse();
 
         // Regular app caller does not see internal_flag (DiscoveryHidden).
-        var appSingle = await reader.GetObjectAsync(AppReader(), TenantA, projected.Identifier.ToString());
+        var appSingle = await reader.GetObjectAsync(AppReader(), projected.Identifier.ToString());
         appSingle.IsSuccess.ShouldBeTrue();
         appSingle.Value!.Outputs!.Select(static o => o.Name).ShouldNotContain("internal_flag");
 
         // Admin app caller with Catalog.Read.Admin may inspect DiscoveryHidden column metadata when authorized.
         var appAdmin = ExternalCatalogTestHarness.BuildAppPrincipal(
-            TenantA.Value,
             "catalog-sync-admin",
             ExternalApiPermissions.CatalogRead,
             ExternalApiPermissions.CatalogReadAdmin);
-        var adminSingle = await reader.GetObjectAsync(appAdmin, TenantA, projected.Identifier.ToString());
+        var adminSingle = await reader.GetObjectAsync(appAdmin, projected.Identifier.ToString());
         adminSingle.IsSuccess.ShouldBeTrue();
         adminSingle.Value!.Outputs!.Select(static o => o.Name).ShouldContain("internal_flag");
     }
@@ -359,22 +348,21 @@ public sealed class ExternalCatalogProductOriginSecurityTests
     private static async Task<OriginRig> BuildOriginRigAsync(bool semantic)
     {
         var baseId = new TableIdentifier("secret_fin", "ledger", "entries");
-        var baseTable = DiscoveryTestBuilder.MakeTable(baseId.Domain, baseId.TableName, ownerTenantId: TenantA.Value, schema: baseId.Schema);
-        var other = DiscoveryTestBuilder.MakeTable("public_dom", "orders", ownerTenantId: TenantA.Value);
+        var baseTable = DiscoveryTestBuilder.MakeTable(baseId.Domain, baseId.TableName, schema: baseId.Schema);
+        var other = DiscoveryTestBuilder.MakeTable("public_dom", "orders");
         var products = new InMemoryDataProductRepository();
         TableMetadata derived;
         DataProduct product;
         if (semantic)
         {
-            var semTenantSchema = Autheris.Application.Catalog.Semantic.SemanticVirtualTables.TenantSchema(TenantA);
+            var semTenantSchema = Autheris.Application.Catalog.Semantic.SemanticVirtualTables.TenantSchema();
             product = MakeProduct(
-                TenantA, Autheris.Application.Catalog.Semantic.SemanticVirtualTables.Domain, "ledger_model", DataProductKind.SemanticModel,
+Autheris.Application.Catalog.Semantic.SemanticVirtualTables.Domain, "ledger_model", DataProductKind.SemanticModel,
                 "{}", baseId, CatalogVisibilityMode.Open);
-            var semId = Autheris.Application.Catalog.Semantic.SemanticVirtualTables.IdentifierFor(TenantA, "ledger_model");
+            var semId = Autheris.Application.Catalog.Semantic.SemanticVirtualTables.IdentifierFor("ledger_model");
             derived = new TableMetadata
             {
                 Identifier = semId,
-                OwnerTenantId = TenantA.Value,
                 CatalogTags = ["semantic_model"],
                 Table = new Table
                 {
@@ -390,7 +378,7 @@ public sealed class ExternalCatalogProductOriginSecurityTests
         else
         {
             product = MakeProduct(
-                TenantA, "reports", "ledger_view", DataProductKind.View,
+"reports", "ledger_view", DataProductKind.View,
                 "SELECT * FROM secret_fin.ledger.entries", baseId, CatalogVisibilityMode.Open);
             derived = ProductCatalogProjector.Project(product, Now, Now);
         }
@@ -465,7 +453,7 @@ public sealed class ExternalCatalogProductOriginSecurityTests
 
         foreach (var caller in new[] { DelegatedUser(), AppReader() })
         {
-            var list = await rig.Reader.ListObjectsAsync(caller, TenantA, new ExternalCatalogListQuery());
+            var list = await rig.Reader.ListObjectsAsync(caller, new ExternalCatalogListQuery());
             list.IsSuccess.ShouldBeTrue();
             var item = list.Value!.Items.Single(i => i.ObjectId == rig.Derived.Identifier.ToString());
             list.Value.Items.ShouldNotContain(i => i.ObjectId == rig.Base.Identifier.ToString());
@@ -473,13 +461,13 @@ public sealed class ExternalCatalogProductOriginSecurityTests
             item.Origins.ShouldBeNull();
             item.ReferencedTables.ShouldBeNull();
 
-            var single = await rig.Reader.GetObjectAsync(caller, TenantA, rig.Derived.Identifier.ToString());
+            var single = await rig.Reader.GetObjectAsync(caller, rig.Derived.Identifier.ToString());
             single.IsSuccess.ShouldBeTrue();
             single.Value!.Origin.ShouldBeNull();
             single.Value.Origins.ShouldBeNull();
             single.Value.ReferencedTables.ShouldBeNull();
 
-            var facets = await rig.Reader.GetFacetsAsync(caller, TenantA);
+            var facets = await rig.Reader.GetFacetsAsync(caller);
             facets.IsSuccess.ShouldBeTrue();
             facets.Value!.TotalCount.ShouldBe(2);
             facets.Value.Domains.ShouldNotContain(static d => d.Domain == "secret_fin");
@@ -494,11 +482,11 @@ public sealed class ExternalCatalogProductOriginSecurityTests
 
         foreach (var caller in new[] { DelegatedUser(), AppReader() })
         {
-            var byDomain = await rig.Reader.ListObjectsAsync(caller, TenantA, new ExternalCatalogListQuery(Domain: "secret_fin"));
+            var byDomain = await rig.Reader.ListObjectsAsync(caller, new ExternalCatalogListQuery(Domain: "secret_fin"));
             byDomain.IsSuccess.ShouldBeTrue();
             byDomain.Value!.Items.ShouldBeEmpty();
 
-            var bySchema = await rig.Reader.ListObjectsAsync(caller, TenantA, new ExternalCatalogListQuery(Schema: "ledger"));
+            var bySchema = await rig.Reader.ListObjectsAsync(caller, new ExternalCatalogListQuery(Schema: "ledger"));
             bySchema.IsSuccess.ShouldBeTrue();
             bySchema.Value!.Items.ShouldBeEmpty();
         }
@@ -511,36 +499,35 @@ public sealed class ExternalCatalogProductOriginSecurityTests
 
         foreach (var caller in new[] { DelegatedUser(), AppReader() })
         {
-            var list = await rig.Reader.ListObjectsAsync(caller, TenantA, new ExternalCatalogListQuery(Kind: "semantic_model"));
+            var list = await rig.Reader.ListObjectsAsync(caller, new ExternalCatalogListQuery(Kind: "semantic_model"));
             list.IsSuccess.ShouldBeTrue();
             var item = list.Value!.Items.Single(i => i.ObjectId == rig.Derived.Identifier.ToString());
             item.Origin.ShouldBeNull();
 
-            var single = await rig.Reader.GetObjectAsync(caller, TenantA, rig.Derived.Identifier.ToString());
+            var single = await rig.Reader.GetObjectAsync(caller, rig.Derived.Identifier.ToString());
             single.IsSuccess.ShouldBeTrue();
             single.Value!.Origin.ShouldBeNull();
 
-            var byDomain = await rig.Reader.ListObjectsAsync(caller, TenantA, new ExternalCatalogListQuery(Domain: "secret_fin"));
+            var byDomain = await rig.Reader.ListObjectsAsync(caller, new ExternalCatalogListQuery(Domain: "secret_fin"));
             byDomain.Value!.Items.ShouldBeEmpty();
         }
     }
 
     private sealed class StaticContainerVisibilityProvider(ContainerVisibilitySnapshot snapshot) : IContainerVisibilitySnapshotProvider
     {
-        public ValueTask<ContainerVisibilitySnapshot> GetAsync(TenantId tenant, ClaimsPrincipal principal, CancellationToken ct = default) =>
+        public ValueTask<ContainerVisibilitySnapshot> GetAsync(ClaimsPrincipal principal, CancellationToken ct = default) =>
             ValueTask.FromResult(snapshot);
     }
 
     private sealed class StubProtectionProvider(Dictionary<TableIdentifier, EffectiveProtection> protections) : IProtectionSnapshotProvider
     {
-        public EffectiveProtection Get(TenantId tenant, TableIdentifier table) =>
+        public EffectiveProtection Get(TableIdentifier table) =>
             protections.TryGetValue(table, out var p) ? p : MakeProtection(new ContainerRef(ContainerKind.Domain, Guid.Empty));
 
-        public ValueTask<EffectiveProtection> GetAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default) =>
-            ValueTask.FromResult(Get(tenant, table));
+        public ValueTask<EffectiveProtection> GetAsync(TableIdentifier table, CancellationToken ct = default) =>
+            ValueTask.FromResult(Get(table));
 
         public ValueTask<IReadOnlyDictionary<TableIdentifier, EffectiveProtection>> ResolveManyAsync(
-            TenantId tenant,
             IReadOnlyList<TableMetadata> tables,
             CancellationToken ct = default) =>
             ValueTask.FromResult<IReadOnlyDictionary<TableIdentifier, EffectiveProtection>>(protections);

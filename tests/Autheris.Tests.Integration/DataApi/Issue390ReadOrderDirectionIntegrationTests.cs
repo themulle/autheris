@@ -20,7 +20,6 @@ public sealed class Issue390ReadOrderDirectionIntegrationTests
 {
     private const KeyColumnDirection Asc = KeyColumnDirection.Ascending;
     private const KeyColumnDirection Desc = KeyColumnDirection.Descending;
-    private const string Tenant = "tenant-1";
     private const string Caller = "S-1-5-21-caller";
     private static readonly TableIdentifier Orders = new("sales", "dbo", "orders");
 
@@ -49,7 +48,7 @@ public sealed class Issue390ReadOrderDirectionIntegrationTests
         BulkTableStreamRequest request,
         IReadOnlyDictionary<string, object?> values,
         IReadOnlyList<KeyColumnDirection>? directions) =>
-        encoder.EncodeCursor(values, KeysetCursorContextFactory.ForBulkStream(Tenant, meta, BulkStreamKey.TryResolve(meta)!.Columns, Caller, request, directions));
+        encoder.EncodeCursor(values, KeysetCursorContextFactory.ForBulkStream(meta, BulkStreamKey.TryResolve(meta)!.Columns, Caller, request, directions));
 
     [Trait("Category", "Security")]
     [RequiresContainerRuntimeTheory]
@@ -99,7 +98,7 @@ public sealed class Issue390ReadOrderDirectionIntegrationTests
         string? cursor = null;
         for (var page = 0; page < 20; page++)
         {
-            var planned = planner.PlanKeysetStream(request with { Cursor = cursor }, meta, AllClear(meta), Tenant, Caller);
+            var planned = planner.PlanKeysetStream(request with { Cursor = cursor }, meta, AllClear(meta), Caller);
             await using var query = connection.CreateCommand();
             query.CommandText = planned.Sql.Replace("FROM sales.dbo.orders", "FROM dbo.orders", StringComparison.Ordinal);
             foreach (var (name, value) in planned.Parameters)

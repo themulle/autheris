@@ -74,10 +74,8 @@ public sealed class CdcStreamAdminEndpointsTests : IDisposable
         context.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext
         {
             UserSid = new Sid("S-1-5-21-ADMIN1"),
-            ResolvedTenant = includeTenant ? new TenantId("home") : (TenantId?)null,
             GroupSids = new HashSet<Sid>(),
             TenantRoles = new HashSet<string>(roles.Where(r => r == "TenantAdmin")),
-            ClusterRoles = new HashSet<string>(roles.Where(r => r is "GovernanceAdmin" or "ClusterAdmin")),
             AuthenticationScheme = "Bearer"
         };
         return context;
@@ -110,10 +108,8 @@ public sealed class CdcStreamAdminEndpointsTests : IDisposable
         context.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext
         {
             UserSid = new Sid("S-1-5-21-TENANTADMIN"),
-            TenantId = new TenantId("tenant-a"),
             GroupSids = new HashSet<Sid>(),
             TenantRoles = new HashSet<string>(["GovernanceAdmin"]),
-            ClusterRoles = new HashSet<string>(),
             AuthenticationScheme = "Bearer"
         };
 
@@ -168,7 +164,7 @@ public sealed class CdcStreamAdminEndpointsTests : IDisposable
     {
         // k1 wraps "good"; the KEK of "lost" is gone (KEK loss).
         var crypto = new CdcStreamCrypto(_keyring, Microsoft.Extensions.Logging.Abstractions.NullLogger<CdcStreamCrypto>.Instance);
-        var good = await crypto.ProtectEventAsync(Id, 1, CdcStreamEventKind.Change, CdcTenantScope.Row, "acme", null, new byte[] { 1 });
+        var good = await crypto.ProtectEventAsync(Id, 1, CdcStreamEventKind.Change, CdcTenantScope.Row, null, new byte[] { 1 });
         _keys.Keys.Add(new CdcWrappedKey(Id, "lost", CdcKeyPurpose.Payload, "k-gone", new byte[60], DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch));
         var store = Substitute.For<ICdcStreamStore>();
         store.GetStreamAsync(Id, Arg.Any<CancellationToken>()).Returns(_store.Descriptor);

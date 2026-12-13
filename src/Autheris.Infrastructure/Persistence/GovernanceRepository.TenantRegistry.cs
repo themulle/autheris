@@ -8,22 +8,22 @@ using Autheris.Domain.Interfaces;
 
 public partial class GovernanceRepository : ITenantRegistry
 {
-    public async ValueTask<TenantRegistration> RegisterOrGetAsync(TenantId tenant, string? issuer, CancellationToken ct)
+    public async ValueTask<TenantRegistration> RegisterOrGetAsync(string? issuer, CancellationToken ct)
     {
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        return await TenantRegistryStore.RegisterOrGetAsync(conn, tenant, ct).ConfigureAwait(false);
+        return await TenantRegistryStore.RegisterOrGetAsync(conn, ct).ConfigureAwait(false);
     }
 
-    public async ValueTask<TenantRegistration?> TryGetAsync(TenantId tenant, CancellationToken ct)
+    public async ValueTask<TenantRegistration?> TryGetAsync(CancellationToken ct)
     {
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        return await TenantRegistryStore.LookupAsync(conn, tenant, ct).ConfigureAwait(false);
+        return await TenantRegistryStore.LookupAsync(conn, ct).ConfigureAwait(false);
     }
 
-    public async ValueTask<TenantCollisionResolution> ResolveCollisionAsync(TenantId keep, string? expectedCurrent, CancellationToken ct)
+    public async ValueTask<TenantCollisionResolution> ResolveCollisionAsync(string? expectedCurrent, CancellationToken ct)
     {
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        return await TenantRegistryStore.ResolveCollisionAsync(conn, keep, expectedCurrent, ct).ConfigureAwait(false);
+        return await TenantRegistryStore.ResolveCollisionAsync(conn, expectedCurrent, ct).ConfigureAwait(false);
     }
 
     public async ValueTask PreseedAsync(IEnumerable<string> configuredTenantIds, CancellationToken ct)

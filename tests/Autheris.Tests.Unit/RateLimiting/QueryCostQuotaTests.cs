@@ -399,7 +399,7 @@ public sealed class QueryCostQuotaTests : IDisposable
     private sealed class RecordingUsageRecorder : Autheris.Application.Usage.IUsageRecorder
     {
         public int Calls { get; private set; }
-        public void Record(in Autheris.Application.Usage.UsageFact fact, Autheris.Domain.Common.TenantId tenant, Autheris.Domain.Common.Sid actor) => Calls++;
+        public void Record(in Autheris.Application.Usage.UsageFact fact, Autheris.Domain.Common.Sid actor) => Calls++;
     }
 
     private sealed class FixedCostRateLimiter(bool allow) : IRateLimiterService

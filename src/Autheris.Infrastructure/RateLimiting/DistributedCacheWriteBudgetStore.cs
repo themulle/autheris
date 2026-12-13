@@ -94,7 +94,6 @@ public sealed class DistributedCacheWriteBudgetStore : IWriteBudgetStore
     }
 
     public async Task<WriteBudgetAcquisition> TryAcquireStatementAsync(
-        TenantId tenantId,
         string subjectSid,
         WriteBudgetLimit limit,
         CancellationToken ct = default)
@@ -110,7 +109,7 @@ public sealed class DistributedCacheWriteBudgetStore : IWriteBudgetStore
         }
 
         long nowSec = _timeProvider.GetUtcNow().ToUnixTimeSeconds();
-        string callerHash = InMemoryWriteBudgetStore.BuildCallerKey(tenantId, subjectSid);
+        string callerHash = InMemoryWriteBudgetStore.BuildCallerKey(subjectSid);
         string stmtKey = $"{_keyPrefix}stmt:{callerHash}:{nowSec / 60}";
         string rowsKey = $"{_keyPrefix}rows:{callerHash}:{nowSec / 3600}";
 
@@ -172,7 +171,6 @@ public sealed class DistributedCacheWriteBudgetStore : IWriteBudgetStore
     }
 
     public async Task<bool> TryRecordAffectedRowsAsync(
-        TenantId tenantId,
         string subjectSid,
         long affectedRows,
         long rowsPerHourLimit,
@@ -192,7 +190,7 @@ public sealed class DistributedCacheWriteBudgetStore : IWriteBudgetStore
         }
 
         long nowSec = _timeProvider.GetUtcNow().ToUnixTimeSeconds();
-        string callerHash = InMemoryWriteBudgetStore.BuildCallerKey(tenantId, subjectSid);
+        string callerHash = InMemoryWriteBudgetStore.BuildCallerKey(subjectSid);
         string rowsKey = $"{_keyPrefix}rows:{callerHash}:{nowSec / 3600}";
 
         if (_redisDb is not null)

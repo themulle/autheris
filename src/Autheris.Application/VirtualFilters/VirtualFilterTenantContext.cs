@@ -11,7 +11,7 @@ using System.Collections.Generic;
 /// </summary>
 /// <param name="Tenant">The caller's tenant, from the resolved principal; never from filter text.</param>
 /// <param name="TenantColumnOf">Tenant column per source table.</param>
-public sealed record VirtualFilterTenantContext(string Tenant, Func<TableIdentifier, string?> TenantColumnOf)
+public sealed record VirtualFilterTenantContext(Func<TableIdentifier, string?> TenantColumnOf)
 {
     /// <summary>Alias to tenant column of every table of a structured definition that is tenanted.</summary>
     public IReadOnlyDictionary<string, string> ColumnsByAlias(StructuredFilterDefinition definition)

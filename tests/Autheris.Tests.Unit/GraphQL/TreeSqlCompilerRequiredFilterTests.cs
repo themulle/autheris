@@ -88,7 +88,7 @@ public sealed class TreeSqlCompilerRequiredFilterTests
         var decision = TableAccessDecision.Allowed(Logs, new Dictionary<string, ColumnAccessLevel>(), null, hasUnconstrainedColumnAllow: true);
         var access = new Dictionary<TableIdentifier, TreeTableAccess>
         {
-            [Logs] = new(meta, decision, TenantColumn: "tenant_id", TenantValue: "tenant-456")
+            [Logs] = new(meta, decision, TenantColumn: "tenant_id")
         };
 
         var rootNode = new TreeQueryNode(Logs, ["id", "action"])

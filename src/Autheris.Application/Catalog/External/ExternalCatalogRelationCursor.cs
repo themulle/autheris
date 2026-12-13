@@ -21,7 +21,6 @@ internal static class ExternalCatalogRelationCursor
         string direction,
         string? q,
         string? groupBy,
-        TenantId tenantId,
         ClaimsPrincipal user)
     {
         ArgumentNullException.ThrowIfNull(user);

@@ -66,7 +66,7 @@ public class GovernanceSecurityTests : IDisposable
 
     private static readonly IServiceProvider DecisionServicesForTests = Autheris.Tests.Unit.ConsentRequests.DecisionServices.Build();
 
-    private static IHttpContextAccessor CreateAccessorWithTenant(Sid userSid, TenantId tenantId, params string[] roles)
+    private static IHttpContextAccessor CreateAccessorWithTenant(Sid userSid, params string[] roles)
     {
         var accessor = CreateAccessor(userSid, roles);
         accessor.HttpContext!.Items["TenantId"] = tenantId;
@@ -75,7 +75,7 @@ public class GovernanceSecurityTests : IDisposable
 
     /// <summary>#1009 D13: makes <paramref name="owner"/> the owner group of the container of <paramref name="table"/> (default tenant).</summary>
     private async Task MakeOwnerAsync(TableMetadata meta, Sid owner) =>
-        await ContainerOwnerSeed.SetOwnerAsync(_repository.RawConnection(), Autheris.Tests.Common.TestTenants.Default.Value, meta.Table.Id, owner.Value);
+        await ContainerOwnerSeed.SetOwnerAsync(_repository.RawConnection(), meta.Table.Id, owner.Value);
 
     /// <summary>One decision through the engine's atomic CAS (issue #1132: the repository has no approval-step API of its own).</summary>
     private Task<Autheris.Application.Governance.Requests.DecisionCasResult> DecideAsync(ConsentRequest req, Sid approver, string newStatus = "APPROVED") =>
@@ -98,7 +98,6 @@ public class GovernanceSecurityTests : IDisposable
 
         var req = await _repository.CreateConsentRequestAsync(new ConsentRequest
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             TableId = meta.Table.Id,
             TableIdentifier = table,
             RequesterSid = requesterSid,
@@ -142,7 +141,6 @@ public class GovernanceSecurityTests : IDisposable
 
         var reqFinance = await _repository.CreateConsentRequestAsync(new ConsentRequest
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             TableId = metaFinance.Table.Id,
             TableIdentifier = tableFinance,
             RequesterSid = requester,
@@ -154,7 +152,6 @@ public class GovernanceSecurityTests : IDisposable
 
         var reqSales = await _repository.CreateConsentRequestAsync(new ConsentRequest
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             TableId = metaSales.Table.Id,
             TableIdentifier = tableSales,
             RequesterSid = requester,
@@ -164,7 +161,7 @@ public class GovernanceSecurityTests : IDisposable
             RequestedValidTo = DateTimeOffset.UtcNow.AddDays(14)
         });
 
-        var pendingForFinanceOwner = await _repository.GetPendingRequestsForApproverAsync(ownerFinance, Autheris.Tests.Common.TestTenants.Default);
+        var pendingForFinanceOwner = await _repository.GetPendingRequestsForApproverAsync(ownerFinance);
 
         pendingForFinanceOwner.ShouldContain(r => r.Id == reqFinance.Id);
         pendingForFinanceOwner.ShouldNotContain(r => r.Id == reqSales.Id);
@@ -184,7 +181,6 @@ public class GovernanceSecurityTests : IDisposable
 
         var req = await _repository.CreateConsentRequestAsync(new ConsentRequest
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             TableId = meta.Table.Id,
             TableIdentifier = table,
             RequesterSid = requester,
@@ -219,7 +215,6 @@ public class GovernanceSecurityTests : IDisposable
 
         var consent = await _repository.CreateConsentAsync(new Consent
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             TableId = meta.Table.Id,
             TableIdentifier = table,
             Effect = ConsentEffect.Allow,
@@ -248,7 +243,6 @@ public class GovernanceSecurityTests : IDisposable
 
         var req = await _repository.CreateConsentRequestAsync(new ConsentRequest
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             TableId = meta.Table.Id,
             TableIdentifier = table,
             RequesterSid = requesterSid,
@@ -419,7 +413,6 @@ public class GovernanceSecurityTests : IDisposable
         meta.ShouldNotBeNull();
 
         var granteeSid = new Sid("S-1-5-21-TENANT-ISOLATED-GRANTEE");
-        var tenantAlpha = new TenantId("tenant-isolated-alpha");
 
         var consent = await _repository.CreateConsentAsync(new Consent
         {
@@ -429,9 +422,7 @@ public class GovernanceSecurityTests : IDisposable
             GranteeType = GranteeType.User,
             GranteeSid = granteeSid,
             ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
-            ValidTo = DateTimeOffset.UtcNow.AddDays(30),
-            TenantId = tenantAlpha
-        });
+            ValidTo = DateTimeOffset.UtcNow.AddDays(30)        });
 
         var retrieved = await _repository.GetConsentByIdAsync(consent.Id);
         retrieved.ShouldNotBeNull();
@@ -448,7 +439,6 @@ public class GovernanceSecurityTests : IDisposable
 
         return await _repository.CreateConsentRequestAsync(new ConsentRequest
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             TableId = meta.Table.Id,
             TableIdentifier = table,
             RequesterSid = new Sid(requester),
@@ -482,7 +472,7 @@ public class GovernanceSecurityTests : IDisposable
         var meta = await _repository.GetTableMetadataAsync(table);
         var req = await _repository.CreateConsentRequestAsync(new ConsentRequest
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default, TableId = meta!.Table.Id, TableIdentifier = table,
+TableId = meta!.Table.Id, TableIdentifier = table,
             RequesterSid = new Sid("S-1-5-21-REQ-E9B"), RequestedGranteeType = GranteeType.User, RequestedGranteeRef = "S-1-5-21-REQ-E9B",
             BusinessJustification = "internal request", RequestedValidTo = DateTimeOffset.UtcNow.AddDays(7), WorkflowMode = ConsentWorkflowMode.Internal
         });

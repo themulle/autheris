@@ -20,7 +20,7 @@ public enum CatalogChannel
 }
 
 /// <summary>The caller of a discovery request. <see cref="Tenant"/> is supplied by the channel exactly as before (never wider).</summary>
-public sealed record CatalogCaller(ClaimsPrincipal? Principal, TenantId Tenant, CatalogChannel Channel);
+public sealed record CatalogCaller(ClaimsPrincipal? Principal, CatalogChannel Channel);
 
 /// <summary>
 /// A visible catalog row together with the output shape the channel must apply. <see cref="CatalogOutputShape.NotFound"/> is

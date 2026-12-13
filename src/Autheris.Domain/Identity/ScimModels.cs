@@ -165,7 +165,6 @@ public sealed record ScimGroupNestingEdge(
     string ChildGroupId);
 
 public sealed record ScimRealmSyncState(
-    TenantId TenantId,
     string RealmId,
     DateTimeOffset? LastContactAt,
     DateTimeOffset? LastWriteAt,
@@ -184,7 +183,6 @@ public sealed record ScimError(
     [property: JsonPropertyName("scimType"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ScimType = null);
 
 public sealed record ScimLock(
-    TenantId TenantId,
     string RealmId,
     string UserKey,
     string Reason,

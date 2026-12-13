@@ -48,8 +48,7 @@ public sealed class AuditChainCompatibilityTests
             targetColumn: targetCol1,
             decision: decision1,
             traceId: traceId1,
-            detailsJson: detailsJson1,
-            tenantId: tenantId1);
+            detailsJson: detailsJson1);
 
         // Verify golden entry hash is deterministic HMAC-SHA256 hex string
         hash1.ShouldNotBeNullOrWhiteSpace();
@@ -68,8 +67,7 @@ public sealed class AuditChainCompatibilityTests
             targetColumn: targetCol1,
             decision: decision1,
             traceId: traceId1,
-            detailsJson: detailsJson1,
-            tenantId: tenantId1);
+            detailsJson: detailsJson1);
 
         hash1.ShouldBe(canonicalExpected);
 
@@ -87,8 +85,7 @@ public sealed class AuditChainCompatibilityTests
             targetColumn: targetCol1,
             decision: decision1,
             traceId: "trace-compat-002",
-            detailsJson: "{\"reason\":\"update\"}",
-            tenantId: tenantId1);
+            detailsJson: "{\"reason\":\"update\"}");
 
         hash2.ShouldNotBeNullOrWhiteSpace();
         hash2.ShouldNotBe(hash1);
@@ -104,9 +101,7 @@ public sealed class AuditChainCompatibilityTests
             TargetColumn = targetCol1,
             Decision = decision1,
             TraceId = traceId1,
-            DetailsJson = detailsJson1,
-            TenantId = new TenantId(tenantId1)
-        };
+            DetailsJson = detailsJson1        };
 
         var entry2 = new AuditLogEntry
         {
@@ -118,9 +113,7 @@ public sealed class AuditChainCompatibilityTests
             TargetColumn = targetCol1,
             Decision = decision1,
             TraceId = "trace-compat-002",
-            DetailsJson = "{\"reason\":\"update\"}",
-            TenantId = new TenantId(tenantId1)
-        };
+            DetailsJson = "{\"reason\":\"update\"}"        };
 
         var (lastSeq, lastHash) = AuditChainEngine.LinkBatch(TestHmacKey, [entry1, entry2], startingSequence: 0, startingPrevHash: AuditSqlCore.AuditGenesisHash);
 

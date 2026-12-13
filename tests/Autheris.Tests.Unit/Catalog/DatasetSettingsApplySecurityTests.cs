@@ -110,7 +110,7 @@ public sealed class DatasetSettingsApplySecurityTests
     [Fact]
     public async Task Apply_ForeignTenant_MixedBody_NotFound_NoPartial()
     {
-        var foreign = SemanticVirtualTables.IdentifierFor(new TenantId("tenant-a"), "m");
+        var foreign = SemanticVirtualTables.IdentifierFor("m");
         var h = new DatasetSettingsHarness(foreign) { };
         h.Store.DocumentationSource = SemanticVirtualTables.SourceMarker;
 
@@ -146,7 +146,6 @@ public sealed class DatasetSettingsApplySecurityTests
     [Fact]
     public async Task Apply_ClusterAdmin_OtherTenantOwnedTable_State_NotFound()
     {
-        _h.Store.OwnerTenantId = "tenant-b";
 
         var result = await _h.Service().ApplyAsync(Root(), Id, Edit("deprecated"), "admin", default);
 

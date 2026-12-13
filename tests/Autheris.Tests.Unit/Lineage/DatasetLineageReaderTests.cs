@@ -15,8 +15,8 @@ using Xunit;
 /// <summary>The shared visibility-filtered lineage read of MCP <c>get_data_lineage</c> and the REST catalog detail.</summary>
 public sealed class DatasetLineageReaderTests
 {
-    private static LineageNode Node(string id, string? tenant, params string[] downstream) =>
-        new(id, "Orders", LineageNodeType.Table, downstream, OwnerTeam: "sales-team", TenantId: tenant);
+    private static LineageNode Node(string id, params string[] downstream) =>
+        new(id, "Orders", LineageNodeType.Table, downstream, OwnerTeam: "sales-team");
 
     private static Task<DatasetLineageView?> ReadAsync(ILineageGraphStore store, string dataset, string[] visible, bool clusterAdmin = false, LineageReadLimits? limits = null)
     {
@@ -25,7 +25,6 @@ public sealed class DatasetLineageReaderTests
             store,
             (id, _) => Task.FromResult(set.Contains(id.ToString())),
             dataset,
-            "t1",
             clusterAdmin,
             limits ?? LineageReadLimits.Default,
             CancellationToken.None);
@@ -36,17 +35,17 @@ public sealed class DatasetLineageReaderTests
     {
         var store = new LineageGraphStore();
         store.UpdateGraph([
-            Node("s.raw.a", "t1", "s.stg.b"),
-            Node("s.stg.b", hiddenTenant, "s.mart.c"),
-            Node("s.mart.c", "t1", "s.rpt.d"),
-            Node("s.rpt.d", "t1")]);
+            Node("s.raw.a", "s.stg.b"),
+            Node("s.stg.b", "s.mart.c"),
+            Node("s.mart.c", "s.rpt.d"),
+            Node("s.rpt.d")]);
         return store;
     }
 
     [Fact]
     public async Task VisibleNode_ListsVisibleDownstream()
     {
-        var store = new InMemoryLineageStore(Node("sales.dbo.orders", "t1", "sales.dbo.invoices"));
+        var store = new InMemoryLineageStore(Node("sales.dbo.orders", "sales.dbo.invoices"));
 
         var view = await ReadAsync(store, "sales.dbo.orders", ["sales.dbo.orders", "sales.dbo.invoices"]);
 
@@ -60,7 +59,7 @@ public sealed class DatasetLineageReaderTests
     [Trait("Category", "Security")]
     public async Task HiddenDownstream_IsOmitted()
     {
-        var store = new InMemoryLineageStore(Node("sales.dbo.orders", "t1", "sales.dbo.invoices", "hr.dbo.salaries", "dashboard:revenue"));
+        var store = new InMemoryLineageStore(Node("sales.dbo.orders", "sales.dbo.invoices", "hr.dbo.salaries", "dashboard:revenue"));
 
         var view = await ReadAsync(store, "sales.dbo.orders", ["sales.dbo.orders", "sales.dbo.invoices"]);
 
@@ -71,7 +70,7 @@ public sealed class DatasetLineageReaderTests
     [Trait("Category", "Security")]
     public async Task HiddenNode_LooksUnknown()
     {
-        var store = new InMemoryLineageStore(Node("hr.dbo.salaries", "t1", "hr.dbo.bonus"), Node("sales.dbo.foreign", "t2"));
+        var store = new InMemoryLineageStore(Node("hr.dbo.salaries", "hr.dbo.bonus"), Node("sales.dbo.foreign"));
         string[] visible = ["hr.dbo.bonus", "sales.dbo.foreign"];
 
         (await ReadAsync(store, "hr.dbo.salaries", visible)).ShouldBeNull();
@@ -82,7 +81,7 @@ public sealed class DatasetLineageReaderTests
     [Fact]
     public async Task ClusterAdmin_SeesForeignTenantNode_StillFilteredByVisibility()
     {
-        var store = new InMemoryLineageStore(Node("sales.dbo.foreign", "t2", "sales.dbo.hidden"));
+        var store = new InMemoryLineageStore(Node("sales.dbo.foreign", "sales.dbo.hidden"));
 
         var view = await ReadAsync(store, "sales.dbo.foreign", ["sales.dbo.foreign"], clusterAdmin: true);
 
@@ -118,7 +117,7 @@ public sealed class DatasetLineageReaderTests
     [Fact]
     public async Task DefaultUpstreamLookupOfTheInterface_GivesTheSameAnswer()
     {
-        var store = new InMemoryLineageStore(Node("s.raw.a", "t1", "s.mart.c"), Node("s.mart.c", "t1"));
+        var store = new InMemoryLineageStore(Node("s.raw.a", "s.mart.c"), Node("s.mart.c"));
 
         var view = await ReadAsync(store, "s.mart.c", ["s.raw.a", "s.mart.c"]);
 
@@ -157,8 +156,8 @@ public sealed class DatasetLineageReaderTests
     public async Task ForeignTenantUpstream_IsNeverReturned()
     {
         var store = new LineageGraphStore();
-        store.UpdateGraph([Node("s.mart.c", "t1")]);
-        store.UpdateGraph([Node("s.feed.x", "t2", "s.mart.c")]);
+        store.UpdateGraph([Node("s.mart.c")]);
+        store.UpdateGraph([Node("s.feed.x", "s.mart.c")]);
 
         // Even when the foreign dataset is visible (shared), tenant t2's manifest adds no upstream to tenant t1's dataset.
         var view = await ReadAsync(store, "s.mart.c", ["s.mart.c", "s.feed.x"], limits: new LineageReadLimits(3, 100));
@@ -188,8 +187,8 @@ public sealed class DatasetLineageReaderTests
     public async Task SharedTableIngestedByAnotherTenant_KeepsTheCallersLineage()
     {
         var store = new LineageGraphStore();
-        store.UpdateGraph([Node("s.raw.t", "t1", "s.mart.one"), Node("s.mart.one", "t1")]);
-        store.UpdateGraph([Node("s.raw.t", "t2", "s.mart.two"), Node("s.mart.two", "t2")]);
+        store.UpdateGraph([Node("s.raw.t", "s.mart.one"), Node("s.mart.one")]);
+        store.UpdateGraph([Node("s.raw.t", "s.mart.two"), Node("s.mart.two")]);
 
         var view = await ReadAsync(store, "s.raw.t", ["s.raw.t", "s.mart.one", "s.mart.two"]);
 
@@ -203,7 +202,7 @@ public sealed class DatasetLineageReaderTests
     public async Task NodeCap_TruncatesAndFlags()
     {
         var store = new LineageGraphStore();
-        store.UpdateGraph([Node("s.raw.a", "t1", "s.x.one", "s.x.two", "s.x.three")]);
+        store.UpdateGraph([Node("s.raw.a", "s.x.one", "s.x.two", "s.x.three")]);
 
         var view = await ReadAsync(store, "s.raw.a", ["s.raw.a", "s.x.one", "s.x.two", "s.x.three"], limits: new LineageReadLimits(1, 2));
 
@@ -216,7 +215,7 @@ public sealed class DatasetLineageReaderTests
     public async Task HiddenNodesBeyondTheCap_DoNotSetTruncated()
     {
         var store = new LineageGraphStore();
-        store.UpdateGraph([Node("s.raw.a", "t1", "s.x.one", "s.x.two", "s.hr.hidden")]);
+        store.UpdateGraph([Node("s.raw.a", "s.x.one", "s.x.two", "s.hr.hidden")]);
 
         var view = await ReadAsync(store, "s.raw.a", ["s.raw.a", "s.x.one", "s.x.two"], limits: new LineageReadLimits(1, 2));
 

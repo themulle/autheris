@@ -25,8 +25,6 @@ using Xunit;
 
 public sealed class ProcedureCallNameTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
-    private static readonly TenantId TenantB = new("tenant-b");
     private static readonly Sid OwnerGroup = new("S-1-5-21-900-100-512");
     private static readonly Sid AdminSid = new("S-1-5-21-900-100-99");
     private static readonly Sid UserSid = new("S-1-5-21-900-100-42");
@@ -36,12 +34,12 @@ public sealed class ProcedureCallNameTests
     private const string Label = "Orders in region";
 
     private static ClaimsPrincipal DelegatedUser() =>
-        ExternalCatalogTestHarness.BuildDelegatedUserPrincipal(TenantA.Value, UserSid.Value, scopes: ExternalApiPermissions.CatalogRead);
+        ExternalCatalogTestHarness.BuildDelegatedUserPrincipal(UserSid.Value, scopes: ExternalApiPermissions.CatalogRead);
 
     private static ClaimsPrincipal AppReader() =>
-        ExternalCatalogTestHarness.BuildAppPrincipal(TenantA.Value, "regular-app", ExternalApiPermissions.CatalogRead);
+        ExternalCatalogTestHarness.BuildAppPrincipal("regular-app", ExternalApiPermissions.CatalogRead);
 
-    private static ProcedureDefinition MakeDefinition(string productSchema = "sales", string? tenant = null) =>
+    private static ProcedureDefinition MakeDefinition(string productSchema = "sales") =>
         new(
             Name: RegisteredName,
             Summary: "Orders per region",
@@ -59,14 +57,12 @@ public sealed class ProcedureCallNameTests
         {
             ProductSchema = productSchema,
             ProductOwner = OwnerGroup.Value,
-            TenantId = tenant,
             DeclaredOutputTypes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["order_id"] = "int" }
         };
 
     private static DataProduct MakeProduct(DataProductKind kind, string name, string schema = "sales") =>
         new(
             Id: Guid.NewGuid(),
-            Tenant: TenantA,
             Schema: schema,
             Name: name,
             Kind: kind,
@@ -124,7 +120,7 @@ public sealed class ProcedureCallNameTests
     [Fact]
     public async Task CallName_ProcedureProduct_EqualsRegisteredNameAndNotDisplayLabel_InListDetailAndAppPath()
     {
-        var def = MakeDefinition(tenant: TenantA.Value);
+        var def = MakeDefinition();
         var registry = new InMemoryProcedureRegistry();
         registry.Register(def);
         var product = MakeProduct(DataProductKind.Procedure, RegisteredName);
@@ -135,21 +131,21 @@ public sealed class ProcedureCallNameTests
 
         foreach (var caller in new[] { DelegatedUser(), AppReader() })
         {
-            var list = await reader.ListObjectsAsync(caller, TenantA, new ExternalCatalogListQuery());
+            var list = await reader.ListObjectsAsync(caller, new ExternalCatalogListQuery());
             list.IsSuccess.ShouldBeTrue();
             var item = list.Value!.Items.Single();
             item.DisplayName.ShouldBe(Label);
             item.CallName.ShouldBe(RegisteredName);
 
-            var single = await reader.GetObjectAsync(caller, TenantA, meta.Identifier.ToString());
+            var single = await reader.GetObjectAsync(caller, meta.Identifier.ToString());
             single.IsSuccess.ShouldBeTrue();
             single.Value!.DisplayName.ShouldBe(Label);
             single.Value.CallName.ShouldBe(RegisteredName);
         }
 
-        registry.TryGet(TenantA, RegisteredName, out var byCallName).ShouldBeTrue();
+        registry.TryGet(RegisteredName, out var byCallName).ShouldBeTrue();
         byCallName!.Definition.Name.ShouldBe(RegisteredName);
-        registry.TryGet(TenantA, Label, out _).ShouldBeFalse();
+        registry.TryGet(Label, out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -157,20 +153,20 @@ public sealed class ProcedureCallNameTests
     public async Task CallName_ForeignTenantRegistryEntry_IsAbsent()
     {
         var registry = new InMemoryProcedureRegistry();
-        registry.Register(MakeDefinition(tenant: TenantB.Value));
+        registry.Register(MakeDefinition());
         var product = MakeProduct(DataProductKind.Procedure, RegisteredName);
-        var meta = ProcedureMeta(product, MakeDefinition(tenant: TenantA.Value), Label);
+        var meta = ProcedureMeta(product, MakeDefinition(), Label);
         var tables = new FakeDiscoveryTableRepository();
         tables.Tables.Add(meta);
         var reader = BuildReader(tables, registry);
 
         foreach (var caller in new[] { DelegatedUser(), AppReader() })
         {
-            var list = await reader.ListObjectsAsync(caller, TenantA, new ExternalCatalogListQuery());
+            var list = await reader.ListObjectsAsync(caller, new ExternalCatalogListQuery());
             list.IsSuccess.ShouldBeTrue();
             list.Value!.Items.ShouldAllBe(static i => i.CallName == null);
 
-            var single = await reader.GetObjectAsync(caller, TenantA, meta.Identifier.ToString());
+            var single = await reader.GetObjectAsync(caller, meta.Identifier.ToString());
             single.IsSuccess.ShouldBeTrue();
             single.Value!.CallName.ShouldBeNull();
         }
@@ -181,20 +177,20 @@ public sealed class ProcedureCallNameTests
     public async Task CallName_ProductSchemaMismatch_IsAbsent()
     {
         var registry = new InMemoryProcedureRegistry();
-        registry.Register(MakeDefinition(productSchema: "other_schema", tenant: TenantA.Value));
+        registry.Register(MakeDefinition(productSchema: "other_schema"));
         var product = MakeProduct(DataProductKind.Procedure, RegisteredName);
-        var meta = ProcedureMeta(product, MakeDefinition(tenant: TenantA.Value), Label);
+        var meta = ProcedureMeta(product, MakeDefinition(), Label);
         var tables = new FakeDiscoveryTableRepository();
         tables.Tables.Add(meta);
         var reader = BuildReader(tables, registry);
 
         foreach (var caller in new[] { DelegatedUser(), AppReader() })
         {
-            var list = await reader.ListObjectsAsync(caller, TenantA, new ExternalCatalogListQuery());
+            var list = await reader.ListObjectsAsync(caller, new ExternalCatalogListQuery());
             list.IsSuccess.ShouldBeTrue();
             list.Value!.Items.ShouldAllBe(static i => i.CallName == null);
 
-            var single = await reader.GetObjectAsync(caller, TenantA, meta.Identifier.ToString());
+            var single = await reader.GetObjectAsync(caller, meta.Identifier.ToString());
             single.IsSuccess.ShouldBeTrue();
             single.Value!.CallName.ShouldBeNull();
         }
@@ -204,27 +200,27 @@ public sealed class ProcedureCallNameTests
     [Trait("Category", "Security")]
     public async Task CallName_NonProcedureObjects_AreAbsent()
     {
-        var def = MakeDefinition(tenant: TenantA.Value);
+        var def = MakeDefinition();
         var registry = new InMemoryProcedureRegistry();
         registry.Register(def);
         // A view product whose name equals a registered procedure name must still not carry a call name.
         var viewProduct = MakeProduct(DataProductKind.View, RegisteredName, schema: "views");
         var viewMeta = ProductCatalogProjector.Project(viewProduct, Now, Now);
-        var table = DiscoveryTestBuilder.MakeTable("sales", "orders", ownerTenantId: TenantA.Value);
+        var table = DiscoveryTestBuilder.MakeTable("sales", "orders");
         var tables = new FakeDiscoveryTableRepository();
         tables.Tables.AddRange([table, viewMeta]);
         var reader = BuildReader(tables, registry);
 
         foreach (var caller in new[] { DelegatedUser(), AppReader() })
         {
-            var list = await reader.ListObjectsAsync(caller, TenantA, new ExternalCatalogListQuery());
+            var list = await reader.ListObjectsAsync(caller, new ExternalCatalogListQuery());
             list.IsSuccess.ShouldBeTrue();
             list.Value!.Items.Count.ShouldBe(2);
             list.Value.Items.ShouldAllBe(static i => i.Kind != "procedure" && i.CallName == null);
 
             foreach (var id in new[] { table.Identifier, viewMeta.Identifier })
             {
-                var single = await reader.GetObjectAsync(caller, TenantA, id.ToString());
+                var single = await reader.GetObjectAsync(caller, id.ToString());
                 single.IsSuccess.ShouldBeTrue();
                 single.Value!.CallName.ShouldBeNull();
             }

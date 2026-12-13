@@ -33,7 +33,7 @@ public sealed class CatalogDiscoveryWiringTests
         services.AddSingleton<IOptions<GatewayOptions>>(Options.Create(options ?? Wp0.Options(TenancyShape.Multi)));
         if (withConsentRepository)
         {
-            services.AddSingleton(Wp0.Consents(Wp0.Allow(new Autheris.Domain.Common.TableIdentifier("sales", "dbo", "orders_a"), "S-A-USER", Wp0.TenantA)));
+            services.AddSingleton(Wp0.Consents(Wp0.Allow(new Autheris.Domain.Common.TableIdentifier("sales", "dbo", "orders_a"), "S-A-USER")));
         }
 
         services.AddAutherisCatalog();
@@ -48,8 +48,8 @@ public sealed class CatalogDiscoveryWiringTests
         var discovery = scope.ServiceProvider.GetRequiredService<ICatalogDiscoveryService>();
 
         discovery.ShouldBeOfType<CatalogDiscoveryService>();
-        (await discovery.ListDatasetsAsync(Wp0.Context(Wp0.User("S-B-USER", "tenant-b")))).ShouldBeEmpty();
-        (await discovery.ListDatasetsAsync(Wp0.Context(Wp0.User("S-A-USER", "tenant-a")))).ShouldHaveSingleItem().Table.ShouldBe("orders_a");
+        (await discovery.ListDatasetsAsync(Wp0.Context(Wp0.User("S-B-USER")))).ShouldBeEmpty();
+        (await discovery.ListDatasetsAsync(Wp0.Context(Wp0.User("S-A-USER")))).ShouldHaveSingleItem().Table.ShouldBe("orders_a");
         (await discovery.ListDatasetsAsync(new Autheris.Domain.Model.RequestContext())).ShouldBeEmpty();
     }
 

@@ -50,7 +50,6 @@ public class LineageTraversalTests
             Id = consentId,
             TableId = Guid.NewGuid(),
             TableIdentifier = new TableIdentifier("finance", "dbo", "table_a"),
-            TenantId = new TenantId("tenant-a"), // SEC M-15: no tenant exception; the caller tenant is always explicit
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("S-1-5-21-USER-1"),
@@ -63,12 +62,9 @@ public class LineageTraversalTests
             new Sid("S-1-5-21-USER-1"),
             [],
             ["GovernanceAdmin"], // SEC M-15: Auswirkungsanalyse nur für Owner/GovernanceAdmin/PrivacyAdmin
-            new TenantId("tenant-a"),
-            IsGovernanceAdmin: false,
-            IsClusterAdmin: false);
+            IsGovernanceAdmin: false);
 
         var report = await _sut.CalculateConsentRevocationImpactAsync(
-            new TenantId("tenant-a"),
             consentId,
             callerContext);
 
@@ -92,7 +88,6 @@ public class LineageTraversalTests
             Id = consentId,
             TableId = Guid.NewGuid(),
             TableIdentifier = new TableIdentifier("sales", "dbo", "orders"),
-            TenantId = new TenantId("tenant-a"), // SEC M-15: no tenant exception; the caller tenant is always explicit
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("S-1-5-21-ANALYST"),
@@ -107,12 +102,9 @@ public class LineageTraversalTests
             new Sid("S-1-5-21-ANALYST"),
             [],
             ["GovernanceAdmin"], // SEC M-15: Zugriff erlaubt, E-Mail bleibt maskiert (kein Owner/GovernanceAdmin)
-            new TenantId("tenant-a"),
-            IsGovernanceAdmin: false,
-            IsClusterAdmin: false);
+            IsGovernanceAdmin: false);
 
         var report = await _sut.CalculateConsentRevocationImpactAsync(
-            new TenantId("tenant-a"),
             consentId,
             analystContext);
 
@@ -139,7 +131,6 @@ public class LineageTraversalTests
             Id = consentId,
             TableId = Guid.NewGuid(),
             TableIdentifier = new TableIdentifier("sales", "dbo", "orders"),
-            TenantId = new TenantId("tenant-a"), // SEC M-15: no tenant exception; the caller tenant is always explicit
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("S-1-5-21-ADMIN"),
@@ -152,12 +143,9 @@ public class LineageTraversalTests
             new Sid("S-1-5-21-ADMIN"),
             [],
             ["GovernanceAdmin"],
-            new TenantId("tenant-a"),
-            IsGovernanceAdmin: true,
-            IsClusterAdmin: false);
+            IsGovernanceAdmin: true);
 
         var report = await _sut.CalculateConsentRevocationImpactAsync(
-            new TenantId("tenant-a"),
             consentId,
             adminContext);
 
@@ -183,7 +171,6 @@ public class LineageTraversalTests
             Id = consentId,
             TableId = Guid.NewGuid(),
             TableIdentifier = new TableIdentifier("core", "dbo", "source"),
-            TenantId = new TenantId("tenant-a"), // SEC M-15: no tenant exception; the caller tenant is always explicit
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("S-1-5-21-USER"),
@@ -193,9 +180,8 @@ public class LineageTraversalTests
         _consentRepo.GetConsentByIdAsync(consentId, Arg.Any<CancellationToken>()).Returns(consent);
 
         var report = await _sut.CalculateConsentRevocationImpactAsync(
-            new TenantId("tenant-a"),
             consentId,
-            new CallerSecurityContext(new Sid("S-1-5-21-USER"), [], ["GovernanceAdmin"], new TenantId("tenant-a"), false, false));
+            new CallerSecurityContext(new Sid("S-1-5-21-USER"), [], ["GovernanceAdmin"], false));
 
         report.ContainsCycles.ShouldBeFalse("A converging diamond DAG must NOT be flagged as a cycle!");
         report.AffectedDownstreamCount.ShouldBe(3); // model_a, model_b, target_dash
@@ -237,7 +223,6 @@ public class LineageTraversalTests
             Id = consentId,
             TableId = Guid.NewGuid(),
             TableIdentifier = new TableIdentifier("perf", "dbo", "root"),
-            TenantId = new TenantId("perf-tenant"), // SEC M-15: no tenant exception; the caller tenant is always explicit
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("S-1-5-21-PERF-USER"),
@@ -250,16 +235,14 @@ public class LineageTraversalTests
             new Sid("S-1-5-21-PERF-USER"),
             [],
             ["GovernanceAdmin"],
-            new TenantId("perf-tenant"),
-            IsGovernanceAdmin: false,
-            IsClusterAdmin: false);
+            IsGovernanceAdmin: false);
 
         // Warmup
-        await _sut.CalculateConsentRevocationImpactAsync(new TenantId("perf-tenant"), consentId, callerContext);
+        await _sut.CalculateConsentRevocationImpactAsync(consentId, callerContext);
 
         // Measured run
         // The iterative BFS must terminate and report all 9,999 downstream nodes (asserted below); wall-clock timing is not asserted.
-        var report = await _sut.CalculateConsentRevocationImpactAsync(new TenantId("perf-tenant"), consentId, callerContext)
+        var report = await _sut.CalculateConsentRevocationImpactAsync(consentId, callerContext)
             .WaitAsync(WaitHelper.HangGuard);
 
         report.AffectedDownstreamCount.ShouldBe(9_999);
@@ -274,7 +257,6 @@ public class LineageTraversalTests
             Id = consentId,
             TableId = Guid.NewGuid(),
             TableIdentifier = new TableIdentifier("finance", "dbo", "salaries"),
-            TenantId = new TenantId("tenant-victim"),
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("S-1-5-21-VICTIM"),
@@ -287,14 +269,11 @@ public class LineageTraversalTests
             new Sid("S-1-5-21-ATTACKER"),
             [],
             ["Analyst"],
-            new TenantId("tenant-attacker"),
-            IsGovernanceAdmin: false,
-            IsClusterAdmin: false);
+            IsGovernanceAdmin: false);
 
         // SEC BOLA: Must throw KeyNotFoundException when attempting to analyze a consent belonging to another tenant
         await Should.ThrowAsync<KeyNotFoundException>(() =>
             _sut.CalculateConsentRevocationImpactAsync(
-                new TenantId("tenant-attacker"),
                 consentId,
                 attackerContext));
     }

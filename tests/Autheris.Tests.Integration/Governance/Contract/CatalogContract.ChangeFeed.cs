@@ -32,9 +32,9 @@ public abstract partial class CatalogContract
                 .ToList())
             .ToList();
 
-        await Task.WhenAll(batches.Select(b => Task.Run(() => changeStore.ApplyVersionChangesAsync(TestTenants.Default, b, now))));
+        await Task.WhenAll(batches.Select(b => Task.Run(() => changeStore.ApplyVersionChangesAsync(b, now))));
 
-        var feed = await changeStore.ReadCatalogChangesAsync(TestTenants.Default, 0, 500);
+        var feed = await changeStore.ReadCatalogChangesAsync(0, 500);
         var seqs = feed.Changes.Where(c => c.ObjectId.StartsWith("catalog.dbo.conc_", StringComparison.Ordinal)).Select(c => c.Seq).ToList();
         seqs.Should().HaveCount(writers * perWriter);
         seqs.Distinct().Should().HaveCount(writers * perWriter);

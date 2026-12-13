@@ -22,7 +22,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class ColumnPolicyRowPrefetchTests
 {
-    private static readonly TenantId Tenant = new("tenant-prefetch");
     private static readonly DateTimeOffset FixedNow = new(2026, 11, 23, 8, 0, 0, TimeSpan.Zero);
     private static readonly TableIdentifier People = new("hr", "dbo", "people");
 
@@ -45,7 +44,6 @@ public sealed class ColumnPolicyRowPrefetchTests
     private static Consent Grant() => new()
     {
         Id = Guid.NewGuid(),
-        TenantId = Tenant,
         TableIdentifier = People,
         GranteeType = GranteeType.User,
         GranteeSid = new Sid("S-1-5-21-1-1-1-1001"),
@@ -62,7 +60,7 @@ public sealed class ColumnPolicyRowPrefetchTests
 
     private static TestInMemoryClassificationStore Store()
     {
-        var store = new TestInMemoryClassificationStore(Tenant.Value);
+        var store = new TestInMemoryClassificationStore();
         store.ColumnClassifications.Add(new ColumnClassification { TableColumnId = SsnColumn.ToString(), Scope = ClassificationScopes.Global, Code = ClassificationScopes.PiiCode, Source = "manual", AssignedBy = "owner", AssignedAt = FixedNow });
         store.ColumnClassifications.Add(new ColumnClassification { TableColumnId = MailColumn.ToString(), Scope = Tenant.Value, Code = ClassificationScopes.ConfidentialCode, Source = "manual", AssignedBy = "owner", AssignedAt = FixedNow });
         store.ColumnMaskOverrides.Add(new ColumnMaskOverride { TableColumnId = SsnColumn.ToString(), Scope = ClassificationScopes.Global, MaskFunction = MaskFunction.Nullify, UpdatedBy = "owner", UpdatedAt = FixedNow });
@@ -76,8 +74,7 @@ public sealed class ColumnPolicyRowPrefetchTests
         return new ClassificationAccessResolver(maskProvider, store, time);
     }
 
-    private static ColumnPolicyRowPrefetch Empty(string tenant, params Guid[] columns) => new(
-        tenant,
+    private static ColumnPolicyRowPrefetch Empty(params Guid[] columns) => new(
         FixedNow,
         columns.Select(static c => c.ToString()).ToList(),
         new Dictionary<string, IReadOnlyList<ColumnClassification>>(),
@@ -95,10 +92,10 @@ public sealed class ColumnPolicyRowPrefetchTests
         var metadata = Metadata();
         var grant = Grant();
 
-        var (_, direct) = await resolver.ResolveForTableAsync(metadata, [grant], Tenant, null);
-        var prefetch = await resolver.PrefetchColumnRowsAsync([metadata], Tenant.Value);
+        var (_, direct) = await resolver.ResolveForTableAsync(metadata, [grant], null);
+        var prefetch = await resolver.PrefetchColumnRowsAsync([metadata]);
         prefetch.ShouldNotBeNull();
-        var (_, viaPrefetch) = await resolver.ResolveForTableAsync(metadata, [grant], Tenant, null, columnRowPrefetch: prefetch);
+        var (_, viaPrefetch) = await resolver.ResolveForTableAsync(metadata, [grant], null, columnRowPrefetch: prefetch);
 
         Describe(viaPrefetch).ShouldBe(Describe(direct));
         direct.ShouldContainKey("ssn");
@@ -111,15 +108,15 @@ public sealed class ColumnPolicyRowPrefetchTests
         var store = Store();
         var resolver = Resolver(store);
         var metadata = Metadata();
-        var prefetch = await resolver.PrefetchColumnRowsAsync([metadata], Tenant.Value);
+        var prefetch = await resolver.PrefetchColumnRowsAsync([metadata]);
 
         // Rows written after the prefetch are not seen by decisions of the same batch: the prefetch is the source.
         store.ColumnClassifications.Add(new ColumnClassification { TableColumnId = IdColumn.ToString(), Scope = ClassificationScopes.Global, Code = ClassificationScopes.FinancialCode, Source = "manual", AssignedBy = "owner", AssignedAt = FixedNow });
 
-        var (_, viaPrefetch) = await resolver.ResolveForTableAsync(metadata, [Grant()], Tenant, null, columnRowPrefetch: prefetch);
+        var (_, viaPrefetch) = await resolver.ResolveForTableAsync(metadata, [Grant()], null, columnRowPrefetch: prefetch);
         viaPrefetch.ShouldNotContainKey("id");
 
-        var (_, direct) = await resolver.ResolveForTableAsync(metadata, [Grant()], Tenant, null);
+        var (_, direct) = await resolver.ResolveForTableAsync(metadata, [Grant()], null);
         direct.ShouldContainKey("id");
     }
 
@@ -130,10 +127,10 @@ public sealed class ColumnPolicyRowPrefetchTests
         var metadata = Metadata();
 
         // A prefetch of another tenant that has no rows: using it would drop the PII and CONFIDENTIAL classifications.
-        var foreign = Empty("tenant-other", IdColumn, SsnColumn, MailColumn);
-        foreign.Covers(Tenant.Value, [IdColumn.ToString()], FixedNow).ShouldBeFalse();
+        var foreign = Empty(IdColumn, SsnColumn, MailColumn);
+        foreign.Covers([IdColumn.ToString()], FixedNow).ShouldBeFalse();
 
-        var (_, combined) = await resolver.ResolveForTableAsync(metadata, [Grant()], Tenant, null, columnRowPrefetch: foreign);
+        var (_, combined) = await resolver.ResolveForTableAsync(metadata, [Grant()], null, columnRowPrefetch: foreign);
         combined.ShouldContainKey("mail");
         combined["mail"].WinningClassificationCode.ShouldBe(ClassificationScopes.ConfidentialCode);
         combined.ShouldContainKey("ssn");
@@ -145,10 +142,10 @@ public sealed class ColumnPolicyRowPrefetchTests
         var resolver = Resolver(Store());
         var metadata = Metadata();
         // Covers only "id" and has no rows: using it for the table would drop the PII classification of "ssn".
-        var prefetch = Empty(Tenant.Value, IdColumn);
-        prefetch.Covers(Tenant.Value, [IdColumn.ToString(), SsnColumn.ToString()], FixedNow).ShouldBeFalse();
+        var prefetch = Empty(IdColumn);
+        prefetch.Covers([IdColumn.ToString(), SsnColumn.ToString()], FixedNow).ShouldBeFalse();
 
-        var (_, combined) = await resolver.ResolveForTableAsync(metadata, [Grant()], Tenant, null, columnRowPrefetch: prefetch);
+        var (_, combined) = await resolver.ResolveForTableAsync(metadata, [Grant()], null, columnRowPrefetch: prefetch);
         combined.ShouldContainKey("ssn");
         combined["ssn"].WinningClassificationCode.ShouldBe(ClassificationScopes.PiiCode);
     }
@@ -156,11 +153,11 @@ public sealed class ColumnPolicyRowPrefetchTests
     [Fact]
     public void StalePrefetch_IsNotUsed()
     {
-        var prefetch = Empty(Tenant.Value, IdColumn);
+        var prefetch = Empty(IdColumn);
 
-        prefetch.Covers(Tenant.Value, [IdColumn.ToString()], FixedNow.AddSeconds(5)).ShouldBeTrue();
-        prefetch.Covers(Tenant.Value, [IdColumn.ToString()], FixedNow.AddSeconds(6)).ShouldBeFalse();
-        prefetch.Covers(Tenant.Value, [IdColumn.ToString()], FixedNow.AddSeconds(-1)).ShouldBeFalse();
+        prefetch.Covers([IdColumn.ToString()], FixedNow.AddSeconds(5)).ShouldBeTrue();
+        prefetch.Covers([IdColumn.ToString()], FixedNow.AddSeconds(6)).ShouldBeFalse();
+        prefetch.Covers([IdColumn.ToString()], FixedNow.AddSeconds(-1)).ShouldBeFalse();
     }
 
     // Issue #1098 follow-up: the tenant classification catalog (definitions and category mask rules) is captured once per batch of
@@ -173,10 +170,10 @@ public sealed class ColumnPolicyRowPrefetchTests
         var time = new AdjustableClassificationTimeProvider(FixedNow);
         var resolver = new ClassificationAccessResolver(
             new SqlDataMaskingProvider(Options.Create(new GatewayOptions()), timeProvider: time), store, time);
-        var prefetch = await resolver.PrefetchColumnRowsAsync([Metadata()], Tenant.Value);
+        var prefetch = await resolver.PrefetchColumnRowsAsync([Metadata()]);
         prefetch.ShouldNotBeNull();
 
-        var first = await resolver.LoadCatalogAsync(Tenant.Value, prefetch);
+        var first = await resolver.LoadCatalogAsync(prefetch);
         first.MaskRules[ClassificationScopes.PiiCode].MaskFunction.ShouldBe(MaskFunction.TypeSafeRedact);
 
         await store.UpsertClassificationMaskRuleAsync(new ClassificationMaskRule
@@ -189,17 +186,17 @@ public sealed class ColumnPolicyRowPrefetchTests
         }, null);
 
         // Same batch: the catalog captured by the prefetch is shared.
-        (await resolver.LoadCatalogAsync(Tenant.Value, prefetch)).ShouldBeSameAs(first);
+        (await resolver.LoadCatalogAsync(prefetch)).ShouldBeSameAs(first);
 
         // A prefetch without a captured catalog reads it.
-        (await resolver.LoadCatalogAsync(Tenant.Value, Empty(Tenant.Value, IdColumn))).MaskRules[ClassificationScopes.PiiCode].MaskFunction.ShouldBe(MaskFunction.Nullify);
+        (await resolver.LoadCatalogAsync(Empty(IdColumn))).MaskRules[ClassificationScopes.PiiCode].MaskFunction.ShouldBe(MaskFunction.Nullify);
 
         // Another tenant's prefetch and no prefetch read the catalog themselves.
-        (await resolver.LoadCatalogAsync(Tenant.Value, Empty("tenant-other", IdColumn))).MaskRules[ClassificationScopes.PiiCode].MaskFunction.ShouldBe(MaskFunction.Nullify);
-        (await resolver.LoadCatalogAsync(Tenant.Value)).MaskRules[ClassificationScopes.PiiCode].MaskFunction.ShouldBe(MaskFunction.Nullify);
+        (await resolver.LoadCatalogAsync(Empty(IdColumn))).MaskRules[ClassificationScopes.PiiCode].MaskFunction.ShouldBe(MaskFunction.Nullify);
+        (await resolver.LoadCatalogAsync()).MaskRules[ClassificationScopes.PiiCode].MaskFunction.ShouldBe(MaskFunction.Nullify);
 
         // A stale prefetch is not used.
         time.Advance(TimeSpan.FromSeconds(6));
-        (await resolver.LoadCatalogAsync(Tenant.Value, prefetch)).MaskRules[ClassificationScopes.PiiCode].MaskFunction.ShouldBe(MaskFunction.Nullify);
+        (await resolver.LoadCatalogAsync(prefetch)).MaskRules[ClassificationScopes.PiiCode].MaskFunction.ShouldBe(MaskFunction.Nullify);
     }
 }

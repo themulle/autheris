@@ -69,7 +69,6 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer, IHitLStepUpApplica
         TableIdentifier table,
         TableAccessDecision? decision,
         TableMetadata? metadata,
-        string? tenantId,
         CancellationToken ct = default)
     {
         if (decision is not null &&
@@ -89,10 +88,8 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer, IHitLStepUpApplica
         }
         else
         {
-            TenantId parsedTenant;
             if (string.Equals(tenantId, TenantId.Platform.Value, StringComparison.Ordinal))
             {
-                parsedTenant = TenantId.Platform;
             }
             else if (!TenantId.TryParse(tenantId, out parsedTenant))
             {
@@ -100,7 +97,7 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer, IHitLStepUpApplica
                 return true;
             }
 
-            var effective = await _protectionProvider.GetAsync(parsedTenant, table, ct).ConfigureAwait(false);
+            var effective = await _protectionProvider.GetAsync(table, ct).ConfigureAwait(false);
             if (SecretFourEyesRule.MaxEffectiveClass(effective) == ProtectionClass.Secret)
             {
                 return true;
@@ -127,7 +124,7 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer, IHitLStepUpApplica
         var stepUpLevels = BuildStepUpSensitivitySet(_options.Value.Classification);
         foreach (var classifications in metadata.ColumnClassifications.Values)
         {
-            var effectiveList = ClassificationMetadata.DeduplicateScoped(classifications, tenantId);
+            var effectiveList = ClassificationMetadata.DeduplicateScoped(classifications);
             foreach (var cc in effectiveList)
             {
                 if (!string.IsNullOrWhiteSpace(cc.Code) && stepUpLevels.Contains(cc.Code.Trim()))
@@ -143,7 +140,6 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer, IHitLStepUpApplica
     public async ValueTask<bool> AppliesAsync(
         HitLStepUpTableTarget target,
         ClaimsPrincipal? principal,
-        string? tenantId,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(target);
@@ -153,7 +149,7 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer, IHitLStepUpApplica
         }
 
         var resolved = !string.IsNullOrWhiteSpace(tenantId) ? tenantId.Trim() : ResolveSafeTenantId(principal);
-        return await IsTableStepUpRestrictedAsync(target.Table, target.Decision, target.Metadata, resolved, ct).ConfigureAwait(false);
+        return await IsTableStepUpRestrictedAsync(target.Table, target.Decision, target.Metadata, ct).ConfigureAwait(false);
     }
 
     public async ValueTask<HitLStepUpOutcome> EnforceAsync(HitLStepUpRequest request, CancellationToken ct = default)
@@ -167,10 +163,6 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer, IHitLStepUpApplica
 
         // Step-up applies to every caller on every channel: no token scope exempts a caller from it.
         var deferConsumption = !request.ConsumeTickets;
-
-        var tenantId = !string.IsNullOrWhiteSpace(request.TenantId)
-            ? request.TenantId.Trim()
-            : ResolveSafeTenantId(request.Principal);
         var requesterSid = !string.IsNullOrWhiteSpace(request.RequesterSid)
             ? request.RequesterSid.Trim()
             : request.Principal?.GetUserSid()?.Value ?? "anonymous";
@@ -184,7 +176,7 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer, IHitLStepUpApplica
                 continue;
             }
 
-            if (await IsTableStepUpRestrictedAsync(entry.Table, entry.Decision, entry.Metadata, tenantId, ct).ConfigureAwait(false))
+            if (await IsTableStepUpRestrictedAsync(entry.Table, entry.Decision, entry.Metadata, ct).ConfigureAwait(false))
             {
                 restrictedTables.Add(entry.Table);
             }
@@ -203,7 +195,7 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer, IHitLStepUpApplica
 
         if (_approvalService is null)
         {
-            await AuditStepUpDenialAsync(tenantId, requesterSid, restrictedTables[0], effectiveSurface, null, "approval_unavailable", ct).ConfigureAwait(false);
+            await AuditStepUpDenialAsync(requesterSid, restrictedTables[0], effectiveSurface, null, "approval_unavailable", ct).ConfigureAwait(false);
             return Deny(request, restrictedTables[0], "Step-up approval is unavailable.");
         }
 
@@ -216,7 +208,7 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer, IHitLStepUpApplica
         try
         {
             return await EnforceRestrictedTablesAsync(
-                _approvalService, request, restrictedTables, tenantId, requesterSid, effectiveSurface, effectivePayload, suppliedTicketId, deferConsumption, ct).ConfigureAwait(false);
+                _approvalService, request, restrictedTables, requesterSid, effectiveSurface, effectivePayload, suppliedTicketId, deferConsumption, ct).ConfigureAwait(false);
         }
         finally
         {
@@ -229,7 +221,6 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer, IHitLStepUpApplica
         IHitLStepUpApprovalService approvalService,
         HitLStepUpRequest request,
         List<TableIdentifier> restrictedTables,
-        string tenantId,
         string requesterSid,
         string surface,
         string payload,
@@ -241,15 +232,15 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer, IHitLStepUpApplica
         var states = new List<TableStepUpState>(restrictedTables.Count);
         foreach (var table in restrictedTables)
         {
-            if (_ticketContext?.IsSatisfiedInScope(tenantId, requesterSid, table) == true)
+            if (_ticketContext?.IsSatisfiedInScope(requesterSid, table) == true)
             {
                 continue;
             }
 
             var justification = ComputeJustification(surface, table, payload);
-            var approved = await approvalService.FindApprovedTicketAsync(surface, tenantId, requesterSid, table, justification, ct).ConfigureAwait(false);
+            var approved = await approvalService.FindApprovedTicketAsync(surface, requesterSid, table, justification, ct).ConfigureAwait(false);
             var pending = approved is null
-                ? await approvalService.FindPendingTicketAsync(surface, tenantId, requesterSid, table, justification, ct).ConfigureAwait(false)
+                ? await approvalService.FindPendingTicketAsync(surface, requesterSid, table, justification, ct).ConfigureAwait(false)
                 : null;
             states.Add(new TableStepUpState(table, justification, approved, pending));
         }
@@ -274,7 +265,7 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer, IHitLStepUpApplica
 
             if (!known)
             {
-                await AuditStepUpDenialAsync(tenantId, requesterSid, states[0].Table, surface, suppliedTicketId, "invalid_or_consumed", ct).ConfigureAwait(false);
+                await AuditStepUpDenialAsync(requesterSid, states[0].Table, surface, suppliedTicketId, "invalid_or_consumed", ct).ConfigureAwait(false);
                 return Deny(request, states[0].Table, "Step-up approval validation failed.");
             }
         }
@@ -289,11 +280,11 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer, IHitLStepUpApplica
             }
 
             var challenge = state.Pending ?? await approvalService.CreateChallengeAsync(
-                surface, tenantId, requesterSid, state.Table, state.Justification, ct).ConfigureAwait(false);
+                surface, requesterSid, state.Table, state.Justification, ct).ConfigureAwait(false);
             var stage = state.Pending is not null && string.Equals(state.Pending.ApprovalId, suppliedTicketId, StringComparison.OrdinalIgnoreCase)
                 ? "pending"
                 : "challenge";
-            await AuditStepUpDenialAsync(tenantId, requesterSid, state.Table, surface, challenge.ApprovalId, stage, ct).ConfigureAwait(false);
+            await AuditStepUpDenialAsync(requesterSid, state.Table, surface, challenge.ApprovalId, stage, ct).ConfigureAwait(false);
             if (firstChallengeId is null)
             {
                 firstChallengeId = challenge.ApprovalId;
@@ -323,19 +314,19 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer, IHitLStepUpApplica
         {
             var state = states[i];
             consumeRequests[i] = new HitLTicketConsumeRequest(
-                state.Approved!.ApprovalId, surface, tenantId, requesterSid, state.Table, state.Justification);
+                state.Approved!.ApprovalId, surface, requesterSid, state.Table, state.Justification);
         }
 
         var consumed = await approvalService.TryConsumeApprovedTicketsAsync(consumeRequests, ct).ConfigureAwait(false);
         if (!consumed)
         {
-            await AuditStepUpDenialAsync(tenantId, requesterSid, states[0].Table, surface, states[0].Approved!.ApprovalId, "invalid_or_consumed", ct).ConfigureAwait(false);
+            await AuditStepUpDenialAsync(requesterSid, states[0].Table, surface, states[0].Approved!.ApprovalId, "invalid_or_consumed", ct).ConfigureAwait(false);
             return Deny(request, states[0].Table, "Step-up approval validation failed.");
         }
 
         foreach (var state in states)
         {
-            _ticketContext?.MarkSatisfiedInScope(tenantId, requesterSid, state.Table);
+            _ticketContext?.MarkSatisfiedInScope(requesterSid, state.Table);
         }
 
         return HitLStepUpOutcome.Allow;
@@ -407,7 +398,6 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer, IHitLStepUpApplica
     }
 
     private async Task AuditStepUpDenialAsync(
-        string tenantId,
         string requesterSid,
         TableIdentifier table,
         string surface,
@@ -429,7 +419,6 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer, IHitLStepUpApplica
 
         try
         {
-            var parsedTenant = TenantId.TryParse(tenantId, out var t) ? t : TenantId.Platform;
             var detailsJson = System.Text.Json.JsonSerializer.Serialize(new
             {
                 surface,
@@ -438,7 +427,6 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer, IHitLStepUpApplica
             });
             await _auditWriter.RecordBestEffortAsync(new AuditLogEntry
             {
-                TenantId = parsedTenant,
                 EventType = AuditEventTypes.StepUpApprovalAttempted,
                 ActorSid = new Sid(requesterSid),
                 TargetTable = table.ToString(),

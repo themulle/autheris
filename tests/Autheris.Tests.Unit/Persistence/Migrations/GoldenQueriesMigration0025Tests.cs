@@ -14,8 +14,8 @@ public sealed class GoldenQueriesMigration0025Tests
     public void Migration0025_TableIsTenantScoped()
     {
         GovernanceGlobalTables.IsGlobal("GOLDEN_QUERIES").ShouldBeFalse();
-        Should.Throw<ArgumentException>(() => TenantScope.RequireTenantString(null, "GOLDEN_QUERIES"));
-        Should.Throw<ArgumentException>(() => TenantScope.RequireTenantString(" ", "GOLDEN_QUERIES"));
+        Should.Throw<ArgumentException>(() => TenantScope.RequireTenantString("GOLDEN_QUERIES"));
+        Should.Throw<ArgumentException>(() => TenantScope.RequireTenantString("GOLDEN_QUERIES"));
     }
 
     private static string FindRepoRoot()

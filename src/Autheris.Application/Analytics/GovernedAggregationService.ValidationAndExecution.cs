@@ -26,7 +26,6 @@ public sealed partial class GovernedAggregationService
     private async Task<TableAccessDecision> ResolveDecisionAsync(
         ClaimsPrincipal principal,
         Sid userSid,
-        TenantId tenantId,
         TableMetadata metadata,
         AggregationQuery query,
         CancellationToken ct)
@@ -37,7 +36,7 @@ public sealed partial class GovernedAggregationService
             return preEvaluated;
         }
 
-        var secContext = SecurityPrincipalContext.FromPrincipal(principal, tenantId);
+        var secContext = SecurityPrincipalContext.FromPrincipal(principal);
         return await _pdp.DecideReadAsync(metadata, secContext, AccessTransport.Analytics, requestedColumns: null, _logger, ct).ConfigureAwait(false);
     }
 
@@ -284,7 +283,6 @@ public sealed partial class GovernedAggregationService
 
     private async Task<BucketRead> ExecuteAndBuildBucketsAsync(
         ClaimsPrincipal principal,
-        TenantId tenantId,
         TableMetadata metadata,
         TableAccessDecision decision,
         AggregationQuery query,
@@ -317,7 +315,6 @@ public sealed partial class GovernedAggregationService
                 RequestHeaders: null,
                 Limit: InMemoryAggregationRowCap,
                 Offset: 0,
-                Tenant: tenantId,
                 Items: new Dictionary<string, object?>(StringComparer.Ordinal) { ["SkipScopeRowClamp"] = true });
 
             var rawRows = await executor.ExecuteAsync(execContext, ct).ConfigureAwait(false);
@@ -378,7 +375,7 @@ public sealed partial class GovernedAggregationService
             catch (AggregationGroupKeyNotSupportedException ex)
             {
                 // I405-SC-03: the planner's defense-in-depth refusal is audited exactly once (validation refusals never reach this point).
-                await RecordAuditAsync(tenantId, principal.GetUserSid()!.Value, query.Table, allowed: false, BuildValidationDenyDetails(ex, query), ct).ConfigureAwait(false);
+                await RecordAuditAsync(principal.GetUserSid()!.Value, query.Table, allowed: false, BuildValidationDenyDetails(ex, query), ct).ConfigureAwait(false);
                 throw;
             }
 
@@ -396,7 +393,7 @@ public sealed partial class GovernedAggregationService
                 ResultByteBudget = Autheris.Application.Sql.ResultByteBudget.GroupKeys,
             };
 
-            var sqlResult = await _sqlExecutionService.ExecuteQueryBufferedAsync(sqlRequest, principal, tenantId, ct).ConfigureAwait(false);
+            var sqlResult = await _sqlExecutionService.ExecuteQueryBufferedAsync(sqlRequest, principal, ct).ConfigureAwait(false);
             if (sqlResult.Rows.Count > 0 && sqlResult.Rows[0].ContainsKey(planned.CountColumnAlias))
             {
                 // The planner was asked for one group more than the limit, so a surplus group means the SQL cut groups off;

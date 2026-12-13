@@ -27,7 +27,7 @@ public sealed class CallerAttributeAuditProjectionTests
     {
         var entry = new AuditLogEntry
         {
-            ChainSequence = 5, TenantId = new TenantId("t1"), EventType = "TABLE_QUERY", ActorSid = new Sid("S-1-5-21-X"), TargetTable = "default.sales.orders",
+            ChainSequence = 5, EventType = "TABLE_QUERY", ActorSid = new Sid("S-1-5-21-X"), TargetTable = "default.sales.orders",
             Decision = "ALLOW", TraceId = "t",
             DetailsJson = "{\"caller_attributes\":{\"orders\":[{\"id\":\"a\",\"outcome\":\"Resolved\"}]},\"caller_attribute_binds\":3}"
         };

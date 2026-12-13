@@ -116,7 +116,7 @@ public sealed class WebSqlDryRunTests
         var orders = Autheris.Tests.Unit.Catalog.Wp0.Table("sales", "orders", "Orders", ["id"]);
         var payroll = Autheris.Tests.Unit.Catalog.Wp0.Table("hr", "payroll", "Secret", ["id", "salary"]);
         payroll = payroll with { Table = payroll.Table with { DiscoveryHidden = true } };
-        var user = Autheris.Tests.Unit.Catalog.Wp0.User("S-NOBODY", "tenant-a");
+        var user = Autheris.Tests.Unit.Catalog.Wp0.User("S-NOBODY");
         const string body = "{\"sql\":\"SELECT id, salary FROM hr.dbo.payroll WHERE id = 1\",\"dryRun\":true}";
 
         var hidden = await RunRawAsync(body, new QueryAnalysisService(Autheris.Tests.Unit.Catalog.Wp0.Tables(orders, payroll), Autheris.Tests.Unit.Catalog.Wp0.Consents()), user: user);
@@ -255,19 +255,19 @@ public sealed class WebSqlDryRunTests
 
         public bool CanHandle(string? sql) => SemanticWebSqlParser.IsSemanticQuery(sql);
 
-        public Task<SemanticWebSqlDryRunResult> DryRunAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, Autheris.Domain.Common.TenantId tenantId, CancellationToken ct = default)
+        public Task<SemanticWebSqlDryRunResult> DryRunAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, CancellationToken ct = default)
         {
             DryRuns.Add(request);
             return Failure is not null ? Task.FromException<SemanticWebSqlDryRunResult>(Failure) : Task.FromResult(Result!);
         }
 
-        public Task ExecuteGovernedQueryAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, Autheris.Domain.Common.TenantId tenantId, Func<System.Data.Common.DbDataReader, Autheris.Application.Sql.GovernedResultInfo, CancellationToken, Task> rowWriter, CancellationToken ct = default) =>
+        public Task ExecuteGovernedQueryAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, Func<System.Data.Common.DbDataReader, Autheris.Application.Sql.GovernedResultInfo, CancellationToken, Task> rowWriter, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
-        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, Autheris.Domain.Common.TenantId tenantId, CancellationToken ct = default) =>
+        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
-        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, Autheris.Domain.Common.TenantId tenantId, CancellationToken ct = default) =>
+        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, CancellationToken ct = default) =>
             throw new NotSupportedException();
     }
 
@@ -278,19 +278,19 @@ public sealed class WebSqlDryRunTests
 
         public Exception? Failure { get; set; }
 
-        public Task ExecuteGovernedQueryAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, Autheris.Domain.Common.TenantId tenantId, Func<System.Data.Common.DbDataReader, CancellationToken, Task> rowWriter, CancellationToken ct = default)
+        public Task ExecuteGovernedQueryAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, Func<System.Data.Common.DbDataReader, CancellationToken, Task> rowWriter, CancellationToken ct = default)
         {
             Calls++;
             return Failure is not null ? Task.FromException(Failure) : Task.CompletedTask;
         }
 
-        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, Autheris.Domain.Common.TenantId tenantId, CancellationToken ct = default)
+        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, CancellationToken ct = default)
         {
             Calls++;
             return Failure is not null ? Task.FromException<GovernedSqlResult>(Failure) : Task.FromResult(new GovernedSqlResult("q", [], [], 0, 1));
         }
 
-        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, Autheris.Domain.Common.TenantId tenantId, CancellationToken ct = default)
+        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, CancellationToken ct = default)
         {
             Calls++;
             return Task.CompletedTask;

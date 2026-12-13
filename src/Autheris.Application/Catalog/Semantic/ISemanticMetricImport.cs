@@ -12,5 +12,5 @@ using Autheris.Domain.Model;
 public interface ISemanticMetricImport
 {
     /// <summary>Replaces the whole manifest of <paramref name="tenantId"/> (removed metrics disappear).</summary>
-    Task ImportAsync(DbtSemanticManifest manifest, TenantId tenantId, string? importedBy = null, CancellationToken cancellationToken = default);
+    Task ImportAsync(DbtSemanticManifest manifest, string? importedBy = null, CancellationToken cancellationToken = default);
 }

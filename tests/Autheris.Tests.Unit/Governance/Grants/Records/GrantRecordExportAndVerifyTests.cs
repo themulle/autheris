@@ -28,8 +28,6 @@ using Xunit;
 
 public sealed class GrantRecordExportAndVerifyTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
-    private static readonly TenantId TenantB = new("tenant-b");
     private static readonly DateTimeOffset BaseTime = new(2026, 7, 1, 10, 0, 0, TimeSpan.Zero);
     private static readonly JsonSerializerOptions CaseInsensitiveJson = new() { PropertyNameCaseInsensitive = true };
 
@@ -46,20 +44,19 @@ public sealed class GrantRecordExportAndVerifyTests
 
         var grantAId = Guid.NewGuid();
         var grantBId = Guid.NewGuid();
-        var consentA = BuildConsent(TenantA, grantAId, BaseTime, BaseTime.AddDays(30));
-        var consentB = BuildConsent(TenantA, grantBId, BaseTime, BaseTime.AddDays(30));
+        var consentA = BuildConsent(grantAId, BaseTime, BaseTime.AddDays(30));
+        var consentB = BuildConsent(grantBId, BaseTime, BaseTime.AddDays(30));
 
         await using var tx = new StubDbTransaction();
-        await writer.GrantAsync(tx, consentA, BuildInput(TenantA, "S-1-5-21-101", "approved", BaseTime));
-        await writer.GrantAsync(tx, consentB, BuildInput(TenantA, "S-1-5-21-102", "approved-b", BaseTime.AddMinutes(1)));
-        await AppendRenewedRecordAsync(store, signer, TenantA, consentA, BaseTime.AddDays(1), BaseTime.AddDays(45));
-        await writer.RecordExpiryAsync(tx, consentA, BuildInput(TenantA, "system:expiry", "EXPIRED", BaseTime.AddDays(45)));
-        await writer.RevokeAsync(tx, consentA, BuildInput(TenantA, "S-1-5-21-admin", "REVOKED", BaseTime.AddDays(46)));
+        await writer.GrantAsync(tx, consentA, BuildInput("S-1-5-21-101", "approved", BaseTime));
+        await writer.GrantAsync(tx, consentB, BuildInput("S-1-5-21-102", "approved-b", BaseTime.AddMinutes(1)));
+        await AppendRenewedRecordAsync(store, signer, consentA, BaseTime.AddDays(1), BaseTime.AddDays(45));
+        await writer.RecordExpiryAsync(tx, consentA, BuildInput("system:expiry", "EXPIRED", BaseTime.AddDays(45)));
+        await writer.RevokeAsync(tx, consentA, BuildInput("S-1-5-21-admin", "REVOKED", BaseTime.AddDays(46)));
 
         auditRepo.Add(new AuditLogEntry
         {
             Id = Guid.NewGuid(),
-            TenantId = TenantA,
             OccurredAt = BaseTime.AddHours(2),
             EventType = "DATA_READ",
             ActorSid = new Sid("S-1-5-21-user1"),
@@ -77,7 +74,6 @@ public sealed class GrantRecordExportAndVerifyTests
         auditRepo.Add(new AuditLogEntry
         {
             Id = Guid.NewGuid(),
-            TenantId = TenantA,
             OccurredAt = BaseTime.AddHours(3),
             EventType = "DATA_READ",
             ActorSid = new Sid("S-1-5-21-user2"),
@@ -95,7 +91,6 @@ public sealed class GrantRecordExportAndVerifyTests
         auditRepo.Add(new AuditLogEntry
         {
             Id = Guid.NewGuid(),
-            TenantId = TenantB,
             OccurredAt = BaseTime.AddHours(4),
             EventType = "DATA_READ",
             ActorSid = new Sid("S-1-5-21-user3"),
@@ -111,7 +106,7 @@ public sealed class GrantRecordExportAndVerifyTests
             })
         });
 
-        var bundle = await service.ExportForGrantAsync(TenantA, grantAId);
+        var bundle = await service.ExportForGrantAsync(grantAId);
 
         bundle.ShouldNotBeNull();
         bundle.TenantId.ShouldBe(TenantA.Value);
@@ -147,14 +142,14 @@ public sealed class GrantRecordExportAndVerifyTests
         var store = new InMemoryGrantRecordStore();
         var clock = new FakeTimeProvider(BaseTime);
         var consentId = Guid.NewGuid();
-        var consent = BuildConsent(TenantA, consentId, BaseTime, BaseTime.AddDays(30));
+        var consent = BuildConsent(consentId, BaseTime, BaseTime.AddDays(30));
 
         await using var tx = new StubDbTransaction();
         var writerOld = new GrantWriter(store, signerKey1, clock);
-        await writerOld.GrantAsync(tx, consent, BuildInput(TenantA, "S-1-5-21-101", "approved", BaseTime));
+        await writerOld.GrantAsync(tx, consent, BuildInput("S-1-5-21-101", "approved", BaseTime));
 
         var writerNew = new GrantWriter(store, rotatedSigner, clock);
-        await writerNew.RevokeAsync(tx, consent, BuildInput(TenantA, "S-1-5-21-admin", "revoked", BaseTime.AddDays(5)));
+        await writerNew.RevokeAsync(tx, consent, BuildInput("S-1-5-21-admin", "revoked", BaseTime.AddDays(5)));
 
         var service = new GrantRecordExportService(
             store,
@@ -162,13 +157,12 @@ public sealed class GrantRecordExportAndVerifyTests
             new GrantChainVerifier(store, rotatedSigner),
             new InMemoryAuditLogRepository());
 
-        var bundle = await service.ExportForGrantAsync(TenantA, consentId);
+        var bundle = await service.ExportForGrantAsync(consentId);
         bundle.ShouldNotBeNull();
         bundle.KeyIds.ShouldBe(["key-old", "key-new"]);
         bundle.ChainVerified.ShouldBeTrue();
 
         var verifyResult = await service.VerifyAsync(
-            TenantA,
             new GrantRecordVerifyRequest(GrantId: consentId, Records: bundle.Records));
 
         verifyResult.ShouldNotBeNull();
@@ -184,11 +178,11 @@ public sealed class GrantRecordExportAndVerifyTests
         var store = new InMemoryGrantRecordStore();
         var clock = new FakeTimeProvider(BaseTime);
         var consentId = Guid.NewGuid();
-        var consent = BuildConsent(TenantA, consentId, BaseTime, BaseTime.AddDays(30));
+        var consent = BuildConsent(consentId, BaseTime, BaseTime.AddDays(30));
 
         await using var tx = new StubDbTransaction();
         var writer = new GrantWriter(store, signer, clock);
-        var issued = await writer.GrantAsync(tx, consent, BuildInput(TenantA, "S-1-5-21-101", "approved", BaseTime));
+        var issued = await writer.GrantAsync(tx, consent, BuildInput("S-1-5-21-101", "approved", BaseTime));
 
         var service = new GrantRecordExportService(
             store,
@@ -197,31 +191,26 @@ public sealed class GrantRecordExportAndVerifyTests
             new InMemoryAuditLogRepository());
 
         var tamperedPayload = await service.VerifyAsync(
-            TenantA,
             new GrantRecordVerifyRequest(GrantId: consentId, Records: [issued with { RequestedBy = "S-1-5-21-attacker" }]));
         tamperedPayload!.IsValid.ShouldBeFalse();
         tamperedPayload.FailureReason.ShouldBe("Record hash mismatch.");
 
         var tamperedHash = await service.VerifyAsync(
-            TenantA,
             new GrantRecordVerifyRequest(GrantId: consentId, Records: [issued with { RecordHash = new string('f', 64) }]));
         tamperedHash!.IsValid.ShouldBeFalse();
         tamperedHash.FailureReason.ShouldBe("Record hash mismatch.");
 
         var tamperedSignature = await service.VerifyAsync(
-            TenantA,
             new GrantRecordVerifyRequest(GrantId: consentId, Records: [issued with { Signature = Convert.ToBase64String(new byte[64]) }]));
         tamperedSignature!.IsValid.ShouldBeFalse();
         tamperedSignature.FailureReason.ShouldBe("Invalid grant record signature.");
 
         var unknownKey = await service.VerifyAsync(
-            TenantA,
             new GrantRecordVerifyRequest(GrantId: consentId, Records: [issued with { KeyId = "unknown-key-id" }]));
         unknownKey!.IsValid.ShouldBeFalse();
         unknownKey.FailureReason.ShouldBe("Invalid grant record signature.");
 
         var crossTenantBundle = await service.VerifyAsync(
-            TenantB,
             new GrantRecordVerifyRequest(GrantId: consentId, Records: [issued]));
         crossTenantBundle!.IsValid.ShouldBeFalse();
         crossTenantBundle.FailureReason.ShouldBe("Grant record tenant mismatch.");
@@ -236,7 +225,7 @@ public sealed class GrantRecordExportAndVerifyTests
     public async Task Endpoints_AllowAuthorizedRoles_AndReturnBundleAndVerification(string role)
     {
         var (service, consentId, _) = await SeedTwoTenantServiceAsync();
-        var ctx = CreateHttpContext(TenantA, role);
+        var ctx = CreateHttpContext(role);
 
         var exportResult = await ConsentWorkflowAdminEndpoints.ExportGrantRecordAsync(consentId, ctx, service);
         await exportResult.ExecuteAsync(ctx);
@@ -250,7 +239,7 @@ public sealed class GrantRecordExportAndVerifyTests
         bundle.GrantId.ShouldBe(consentId);
         bundle.ChainVerified.ShouldBeTrue();
 
-        var verifyCtx = CreateHttpContext(TenantA, role);
+        var verifyCtx = CreateHttpContext(role);
         var verifyResult = await ConsentApiEndpoints.VerifyGrantRecordsRangeAsync(
             new GrantRecordVerifyRequest(GrantId: consentId, Records: bundle.Records),
             verifyCtx,
@@ -272,17 +261,17 @@ public sealed class GrantRecordExportAndVerifyTests
         unauthCtx.Response.StatusCode.ShouldBe(StatusCodes.Status401Unauthorized);
 
         // Unauthorized role -> 403
-        var lowPrivCtx = CreateHttpContext(TenantA, "DataConsumer");
+        var lowPrivCtx = CreateHttpContext("DataConsumer");
         await (await ConsentWorkflowAdminEndpoints.ExportGrantRecordAsync(tenantAGrantId, lowPrivCtx, service)).ExecuteAsync(lowPrivCtx);
         lowPrivCtx.Response.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
 
         // Non-ClusterAdmin sending a foreign tenant header never reaches the handler (the factory refuses it; the middleware answers 403)
-        var crossTenantCtx = CreateHttpContext(TenantA, "TenantAdmin");
+        var crossTenantCtx = CreateHttpContext("TenantAdmin");
         crossTenantCtx.Request.Headers["X-Tenant-ID"] = TenantB.Value;
         Should.Throw<Autheris.Api.Security.CrossTenantHeaderException>(() => Autheris.Api.Security.SecurityContextFactory.CreateFromHttpContext(crossTenantCtx));
 
         // Non-ClusterAdmin requesting cross-tenant grantId on own tenant -> 404 GRANT_NOT_FOUND (no existence oracle)
-        var oracleCtx = CreateHttpContext(TenantA, "SecurityAuditor");
+        var oracleCtx = CreateHttpContext("SecurityAuditor");
         await (await ConsentWorkflowAdminEndpoints.ExportGrantRecordAsync(tenantBGrantId, oracleCtx, service)).ExecuteAsync(oracleCtx);
         oracleCtx.Response.StatusCode.ShouldBe(StatusCodes.Status404NotFound);
         oracleCtx.Response.Body.Position = 0;
@@ -292,7 +281,7 @@ public sealed class GrantRecordExportAndVerifyTests
         }
 
         // ClusterAdmin selecting the tenant through the header -> 200 OK
-        var clusterCtx = CreateHttpContext(TenantA, "ClusterAdmin");
+        var clusterCtx = CreateHttpContext("ClusterAdmin");
         clusterCtx.Request.Headers["X-Tenant-ID"] = TenantB.Value;
         clusterCtx.Items[Autheris.Domain.Security.SecurityPrincipalContext.ItemKey] = Autheris.Api.Security.SecurityContextFactory.CreateFromHttpContext(clusterCtx);
         await (await ConsentWorkflowAdminEndpoints.ExportGrantRecordAsync(
@@ -309,8 +298,8 @@ public sealed class GrantRecordExportAndVerifyTests
         var grantA = Guid.NewGuid();
         var grantB = Guid.NewGuid();
         await using var tx = new StubDbTransaction();
-        await writer.GrantAsync(tx, BuildConsent(TenantA, grantA, BaseTime, BaseTime.AddDays(30)), BuildInput(TenantA, "S-1-5-21-1", "approved", BaseTime));
-        await writer.GrantAsync(tx, BuildConsent(TenantB, grantB, BaseTime, BaseTime.AddDays(30)), BuildInput(TenantB, "S-1-5-21-2", "approved", BaseTime));
+        await writer.GrantAsync(tx, BuildConsent(grantA, BaseTime, BaseTime.AddDays(30)), BuildInput("S-1-5-21-1", "approved", BaseTime));
+        await writer.GrantAsync(tx, BuildConsent(grantB, BaseTime, BaseTime.AddDays(30)), BuildInput("S-1-5-21-2", "approved", BaseTime));
         var service = new GrantRecordExportService(store, signer, new GrantChainVerifier(store, signer), new InMemoryAuditLogRepository());
         return (service, grantA, grantB);
     }
@@ -326,7 +315,7 @@ public sealed class GrantRecordExportAndVerifyTests
             """{"grantId":null,"tenantId":"tenant-b"}""", WebJson));
     }
 
-    private static DefaultHttpContext CreateHttpContext(TenantId tenant, string role)
+    private static DefaultHttpContext CreateHttpContext(string role)
     {
         var ctx = new DefaultHttpContext
         {
@@ -342,11 +331,10 @@ public sealed class GrantRecordExportAndVerifyTests
         return ctx;
     }
 
-    private static Consent BuildConsent(TenantId tenantId, Guid consentId, DateTimeOffset validFrom, DateTimeOffset validTo) =>
+    private static Consent BuildConsent(Guid consentId, DateTimeOffset validFrom, DateTimeOffset validTo) =>
         new()
         {
             Id = consentId,
-            TenantId = tenantId,
             TableId = Guid.NewGuid(),
             TableIdentifier = new TableIdentifier("analytics", "sales", "orders"),
             GranteeType = GranteeType.User,
@@ -356,9 +344,8 @@ public sealed class GrantRecordExportAndVerifyTests
             GrantSource = ConsentGrantSource.ConsentRequest
         };
 
-    private static GrantRecordInput BuildInput(TenantId tenantId, string requestedBy, string decision, DateTimeOffset decidedAt) =>
+    private static GrantRecordInput BuildInput(string requestedBy, string decision, DateTimeOffset decidedAt) =>
         new(
-            tenantId.Value,
             "{}",
             requestedBy,
             JsonSerializer.Serialize(new { decision }),
@@ -370,16 +357,14 @@ public sealed class GrantRecordExportAndVerifyTests
     private static async Task AppendRenewedRecordAsync(
         InMemoryGrantRecordStore store,
         IGrantRecordSigner signer,
-        TenantId tenantId,
         Consent consent,
         DateTimeOffset validFrom,
         DateTimeOffset validUntil)
     {
         await using var tx = new StubDbTransaction();
-        var (lastSeq, lastHash) = await store.LockAndReadHeadAsync(tx, tenantId.Value);
+        var (lastSeq, lastHash) = await store.LockAndReadHeadAsync(tx);
         var seq = lastSeq + 1;
         var draft = new GrantRecord(
-            tenantId.Value,
             seq,
             Guid.NewGuid(),
             GrantRecordType.Renewed,
@@ -417,7 +402,7 @@ public sealed class GrantRecordExportAndVerifyTests
     {
         private readonly Dictionary<string, List<GrantRecord>> _chains = new(StringComparer.Ordinal);
 
-        public Task<(long LastSeq, string LastHash)> LockAndReadHeadAsync(DbTransaction transaction, string tenantId, CancellationToken ct = default)
+        public Task<(long LastSeq, string LastHash)> LockAndReadHeadAsync(DbTransaction transaction, CancellationToken ct = default)
         {
             if (!_chains.TryGetValue(tenantId, out var list) || list.Count == 0)
             {
@@ -440,13 +425,13 @@ public sealed class GrantRecordExportAndVerifyTests
             return Task.CompletedTask;
         }
 
-        public Task UpdateConsentGrantRecordSeqAsync(DbTransaction transaction, string tenantId, Guid consentId, long seq, CancellationToken ct = default) =>
+        public Task UpdateConsentGrantRecordSeqAsync(DbTransaction transaction, Guid consentId, long seq, CancellationToken ct = default) =>
             Task.CompletedTask;
 
         public Task InsertConsentRowAsync(DbTransaction transaction, Consent consent, long grantRecordSeq, CancellationToken ct = default) =>
             Task.CompletedTask;
 
-        public Task<IReadOnlyList<GrantRecord>> ReadTenantChainAsync(string tenantId, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<GrantRecord>> ReadTenantChainAsync(CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<GrantRecord>>(
                 _chains.TryGetValue(tenantId, out var list) ? [.. list.OrderBy(r => r.Seq)] : []);
     }
@@ -466,15 +451,14 @@ public sealed class GrantRecordExportAndVerifyTests
         public Task RecordAuditEventAsync(AuditLogEntry entry, DbTransaction existingTx, CancellationToken ct = default) =>
             RecordAuditEventAsync(entry, ct);
 
-        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, TenantId? tenantId = null, CancellationToken ct = default) =>
-            QueryAuditLogsAsync(limit: limit, tenantId: tenantId, ct: ct);
+        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, CancellationToken ct = default) =>
+            QueryAuditLogsAsync(limit: limit, ct: ct);
 
         public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(
             string? targetTable = null,
             Sid? actorSid = null,
             DateTimeOffset? since = null,
             int limit = 1000,
-            TenantId? tenantId = null,
             CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<AuditLogEntry>>(
                 _entries

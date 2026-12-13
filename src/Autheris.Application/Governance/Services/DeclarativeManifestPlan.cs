@@ -23,7 +23,6 @@ public sealed record DeclarativeManifestPlan(
     DeclarativeConsentManifest Manifest,
     DeclarativePruneMode PruneMode,
     SecurityPrincipalContext? CallerContext,
-    TenantId TenantId,
     Sid ActorSid,
     string StateHash,
     DeclarativeApplyResult Preview,

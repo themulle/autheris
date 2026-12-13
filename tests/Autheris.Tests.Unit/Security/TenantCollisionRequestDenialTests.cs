@@ -37,7 +37,7 @@ public sealed class TenantCollisionRequestDenialTests
         public IDisposable? OnChange(Action<GatewayOptions, string?> listener) => null;
     }
 
-    private static (DefaultHttpContext Context, IAuditLogRepository Audit) Request(string tenant, IOptionsMonitor<GatewayOptions>? monitor = null, bool registerOptions = true)
+    private static (DefaultHttpContext Context, IAuditLogRepository Audit) Request(IOptionsMonitor<GatewayOptions>? monitor = null, bool registerOptions = true)
     {
         var audit = Substitute.For<IAuditLogRepository>();
         var services = new ServiceCollection();
@@ -63,12 +63,12 @@ public sealed class TenantCollisionRequestDenialTests
     }
 
     [Theory]
-    [InlineData("acme")]
-    [InlineData("ACME")]
-    [InlineData("Acme")]   // a third spelling of a colliding group is denied as well
-    public async Task CollidingTenant_IsDenied_With403_StableCode_AndAnAuditEntry(string tenant)
+    [InlineData()]
+    [InlineData()]
+    [InlineData()]   // a third spelling of a colliding group is denied as well
+    public async Task CollidingTenant_IsDenied_With403_StableCode_AndAnAuditEntry()
     {
-        var (context, audit) = Request(tenant);
+        var (context, audit) = Request();
 
         var (nextInvoked, body) = await Run(context);
 
@@ -83,7 +83,7 @@ public sealed class TenantCollisionRequestDenialTests
     [Fact]
     public async Task NonCollidingTenant_IsUnaffected()
     {
-        var (context, audit) = Request("beta");
+        var (context, audit) = Request();
 
         var (nextInvoked, _) = await Run(context);
 
@@ -95,7 +95,7 @@ public sealed class TenantCollisionRequestDenialTests
     [Fact]
     public async Task AuditFailure_StillDenies()
     {
-        var (context, audit) = Request("acme");
+        var (context, audit) = Request();
         audit.RecordAuditEventAsync(Arg.Any<AuditLogEntry>(), Arg.Any<CancellationToken>()).Returns(Task.FromException(new InvalidOperationException("down")));
 
         var (nextInvoked, _) = await Run(context);
@@ -111,14 +111,14 @@ public sealed class TenantCollisionRequestDenialTests
         bool nextInvoked = false;
         var middleware = new SecurityContextResolutionMiddleware(_ => { nextInvoked = true; return Task.CompletedTask; });
 
-        var (first, _) = Request("acme", monitor);
+        var (first, _) = Request(monitor);
         await Run(first, middleware);
         nextInvoked.ShouldBeTrue();
         first.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
 
         monitor.CurrentValue = Colliding(); // configuration reload introduces acme/ACME
         nextInvoked = false;
-        var (second, audit) = Request("acme", monitor);
+        var (second, audit) = Request(monitor);
         await Run(second, middleware);
 
         nextInvoked.ShouldBeFalse();
@@ -131,7 +131,7 @@ public sealed class TenantCollisionRequestDenialTests
     [Fact]
     public async Task MissingOptions_FailClosed_With403_AndAnAuditEntry()
     {
-        var (context, audit) = Request("beta", registerOptions: false);
+        var (context, audit) = Request(registerOptions: false);
 
         var (nextInvoked, body) = await Run(context);
 
@@ -147,11 +147,11 @@ public sealed class TenantCollisionRequestDenialTests
     public void Guard_BuiltFromOptions_DeniesEverySpelling_CaseInsensitively()
     {
         var guard = TenantCollisionGuard.FromOptions(Colliding());
-        guard.IsDenied("acme").ShouldBeTrue();
-        guard.IsDenied("ACME").ShouldBeTrue();
-        guard.IsDenied("aCmE").ShouldBeTrue();
-        guard.IsDenied("beta").ShouldBeFalse();
-        guard.IsDenied("").ShouldBeFalse();
+        guard.IsDenied().ShouldBeTrue();
+        guard.IsDenied().ShouldBeTrue();
+        guard.IsDenied().ShouldBeTrue();
+        guard.IsDenied().ShouldBeFalse();
+        guard.IsDenied().ShouldBeFalse();
     }
 
     // CR-ADG-40: the cached (options, guard) pair is one immutable reference, never a value tuple that a reader can see half-written.

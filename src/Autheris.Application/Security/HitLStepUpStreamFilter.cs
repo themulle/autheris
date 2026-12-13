@@ -21,7 +21,6 @@ public static class HitLStepUpStreamFilter
     public static async ValueTask<bool> IsBlockedAsync(
         IHitLStepUpEnforcer? enforcer,
         TableIdentifier table,
-        string? tenantId,
         ILogger? logger,
         CancellationToken ct)
     {
@@ -32,7 +31,7 @@ public static class HitLStepUpStreamFilter
 
         try
         {
-            return await enforcer.IsTableStepUpRestrictedAsync(table, null, null, tenantId, ct).ConfigureAwait(false);
+            return await enforcer.IsTableStepUpRestrictedAsync(table, null, null, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {

@@ -346,10 +346,8 @@ public sealed class EndpointPolicyMetadataAndEvaluationTests
         httpContext.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext
         {
             UserSid = new Sid("S-1-5-21-ENRICHED"),
-            TenantId = new TenantId("tenant-a"),
             GroupSids = new HashSet<Sid>(),
             TenantRoles = new HashSet<string>(["CallerAttributeApprover"]),
-            ClusterRoles = new HashSet<string>(),
             AuthenticationScheme = "Bearer"
         };
 

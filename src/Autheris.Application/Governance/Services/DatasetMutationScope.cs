@@ -16,7 +16,7 @@ using Autheris.Domain.Tenancy;
 /// </summary>
 public static class DatasetMutationScope
 {
-    public static bool MayMutate(ClaimsPrincipal? principal, TableMetadata table, TenantId requestTenant, TenantId? defaultTenant)
+    public static bool MayMutate(ClaimsPrincipal? principal, TableMetadata table)
     {
         ArgumentNullException.ThrowIfNull(table);
         if (requestTenant.Value is null)
@@ -26,7 +26,7 @@ public static class DatasetMutationScope
 
         if (SemanticVirtualTables.IsInSemanticDomain(table.Identifier))
         {
-            return SemanticVirtualTables.BelongsToTenant(table, requestTenant);
+            return SemanticVirtualTables.BelongsToTenant(table);
         }
 
         if (!string.IsNullOrWhiteSpace(table.OwnerTenantId))
@@ -39,6 +39,6 @@ public static class DatasetMutationScope
             return true;
         }
 
-        return CallerScopeResolver.IsOwner(requestTenant, defaultTenant);
+        return CallerScopeResolver.IsOwner();
     }
 }

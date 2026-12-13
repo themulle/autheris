@@ -14,6 +14,6 @@ public sealed record AccessPolicyUpdateResult(
 /// <summary>Resolves deployment-clamped tenant access policies and applies audited tenant updates.</summary>
 public interface IAccessPolicySettingsProvider
 {
-    Task<TenantAccessPolicy> GetEffectiveAsync(TenantId tenant, CancellationToken ct = default);
-    Task<AccessPolicyUpdateResult> UpdateAsync(TenantId tenant, TenantAccessPolicyUpdate update, int expectedVersion, Sid actor, bool dryRun = false, CancellationToken ct = default);
+    Task<TenantAccessPolicy> GetEffectiveAsync(CancellationToken ct = default);
+    Task<AccessPolicyUpdateResult> UpdateAsync(TenantAccessPolicyUpdate update, int expectedVersion, Sid actor, bool dryRun = false, CancellationToken ct = default);
 }

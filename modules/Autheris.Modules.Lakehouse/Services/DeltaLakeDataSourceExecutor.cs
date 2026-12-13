@@ -61,8 +61,6 @@ public sealed class DeltaLakeDataSourceExecutor : IDataSourceExecutor
                 context.Metadata.Identifier, context.Principal?.Identity?.Name);
             return Array.Empty<IReadOnlyDictionary<string, object?>>();
         }
-
-        var tenantId = context.Tenant?.Value ?? string.Empty;
         if (string.IsNullOrWhiteSpace(tenantId) && !_options.Value.IsLakehouseAuthBypassed)
         {
             _logger.LogWarning("Delta Lake scan of '{Table}' rejected: no tenant context available.", context.Metadata.Identifier);
@@ -149,13 +147,10 @@ public sealed class DeltaLakeDataSourceExecutor : IDataSourceExecutor
 
         foreach (var file in prunedFiles)
         {
-            // SEC E-3: the tenant value of a row is the stored one (partition value / single-valued statistics), never the session tenant.
-            string? storedTenant = null;
             if (!string.IsNullOrWhiteSpace(tenantId))
             {
-                storedTenant = LakehouseLocationGuard.GetStoredTenantValue(file.PartitionValues, file.MinValues, file.MaxValues, TenantColumn);
                 if (storedTenant == null ||
-                    !LakehouseLocationGuard.ProvesTenantOwnership(file.PartitionValues, file.MinValues, file.MaxValues, TenantColumn, tenantId))
+                    !LakehouseLocationGuard.ProvesTenantOwnership(file.PartitionValues, file.MinValues, file.MaxValues, TenantColumn))
                 {
                     continue;
                 }
@@ -186,7 +181,7 @@ public sealed class DeltaLakeDataSourceExecutor : IDataSourceExecutor
                     check[TenantColumn] = rowTenant;
                 }
 
-                if (!LakehouseLocationGuard.RowBelongsToTenant(check, TenantColumn, tenantId))
+                if (!LakehouseLocationGuard.RowBelongsToTenant(check, TenantColumn))
                 {
                     _logger.LogWarning("Delta Lake scan of '{Table}' dropped a row of a foreign tenant (row-level isolation).", context.Metadata.Identifier);
                     continue;
@@ -243,7 +238,7 @@ public sealed class DeltaLakeDataSourceExecutor : IDataSourceExecutor
                         : new MaskingRule { RuleType = "REDACT" };
                     if (IsHmacRule(rule) && !string.IsNullOrWhiteSpace(tenantId))
                     {
-                        rule = MaskingRule.CreateTenantScopedHmacRule(rule, tenantId, _options.Value.DataMasking?.HmacKeyId);
+                        rule = MaskingRule.CreateTenantScopedHmacRule(rule, _options.Value.DataMasking?.HmacKeyId);
                     }
                     val = _maskingProvider.MaskValue(kvp.Key, val, rule);
                 }

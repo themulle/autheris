@@ -27,7 +27,6 @@ public sealed class ExternalCatalogDeniedColumnTests
         var table = harness.AddTable(
             "pg",
             name,
-            ownerTenantId: "tenant-a",
             hidden: hidden,
             columns:
             [
@@ -61,7 +60,7 @@ public sealed class ExternalCatalogDeniedColumnTests
     }
 
     private static ClaimsPrincipal Person(string sid = UserSid) =>
-        ExternalCatalogTestHarness.BuildDelegatedUserPrincipal("tenant-a", sid, scopes: ExternalApiPermissions.CatalogRead);
+        ExternalCatalogTestHarness.BuildDelegatedUserPrincipal(sid, scopes: ExternalApiPermissions.CatalogRead);
 
     private static JsonElement Columns(JsonElement obj) => obj.GetProperty("columns");
 
@@ -155,7 +154,6 @@ public sealed class ExternalCatalogDeniedColumnTests
         {
             harness.Artifacts.Artifacts[t.Table.Id] = new DiscoveryArtifacts(
                 t.Table.Id,
-                "tenant-a",
                 SamplesJson: null,
                 StatisticsJson: $"{{\"table\":{{\"approxRowCount\":42,\"partitionColumns\":[\"id\",\"{DeniedName}\"]}}}}",
                 ContentSha256: "abc",
@@ -179,11 +177,11 @@ public sealed class ExternalCatalogDeniedColumnTests
     public async Task GetObject_ServicePrincipal_ColumnsUnchanged()
     {
         await using var harness = ExternalCatalogTestHarness.Create();
-        harness.RegisterExternalSystem("tenant-a", "catalog-sync-app", enabled: true);
+        harness.RegisterExternalSystem("catalog-sync-app", enabled: true);
         var table = AddTable(harness, "patients");
         GrantExceptDenied(harness);
 
-        var app = ExternalCatalogTestHarness.BuildAppPrincipal("tenant-a", "catalog-sync-app", ExternalApiPermissions.CatalogRead);
+        var app = ExternalCatalogTestHarness.BuildAppPrincipal("catalog-sync-app", ExternalApiPermissions.CatalogRead);
         var resp = await harness.GetObjectByIdAsync(app, table.Identifier.ToString());
 
         resp.StatusCode.ShouldBe(StatusCodes.Status200OK);
@@ -262,7 +260,7 @@ public sealed class ExternalCatalogDeniedColumnTests
     public async Task RestCatalogObjects_PersonTokenWithAzpNoScope_ReturnsPersonView_Unit()
     {
         await using var harness = ExternalCatalogTestHarness.Create();
-        harness.RegisterExternalSystem("tenant-a", "web-client", enabled: true);
+        harness.RegisterExternalSystem("web-client", enabled: true);
         var table = AddTable(harness, "patients");
         GrantExceptDenied(harness, table.Identifier);
 

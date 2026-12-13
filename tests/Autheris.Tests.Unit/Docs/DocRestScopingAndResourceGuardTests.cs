@@ -68,22 +68,22 @@ public sealed class DocRestScopingAndResourceGuardTests
             ("guide/beta.md", "# Zebraquartz Beta\n\nBeta procedure."),
             ("manifest.json", """{"appId":"tenant-app","name":"Spoofed"}"""));
 
-        var result = await _store.ImportBundleAsync(new DocWriter("tenant-a", "S-1-5-21-1"), "tenant-app", zip);
+        var result = await _store.ImportBundleAsync(new DocWriter("S-1-5-21-1"), "tenant-app", zip);
 
         result.Success.ShouldBeTrue();
 
-        var manifest = await _store.GetManifestAsync(DocAccessScope.ForTenant("tenant-a"), "tenant-app");
+        var manifest = await _store.GetManifestAsync(DocAccessScope.ForTenant(), "tenant-app");
         manifest.ShouldBeNull();
 
-        var alpha = await _repository.GetAsync(new DocKey("tenant-a", "tenant-app", DocCategory.Runbook, "alpha"));
+        var alpha = await _repository.GetAsync(new DocKey("tenant-app", DocCategory.Runbook, "alpha"));
         alpha.ShouldNotBeNull();
         alpha.AuthorSid.ShouldBe("S-1-5-21-1");
 
-        var own = await _search.SearchAsync("zebraquartz", DocAccessScope.ForTenant("tenant-a"));
+        var own = await _search.SearchAsync("zebraquartz", DocAccessScope.ForTenant());
         own.Count.ShouldBeGreaterThanOrEqualTo(2);
         own.ShouldAllBe(r => r.TenantId == "tenant-a");
 
-        (await _search.SearchAsync("zebraquartz", DocAccessScope.ForTenant("tenant-b"))).ShouldBeEmpty();
+        (await _search.SearchAsync("zebraquartz", DocAccessScope.ForTenant())).ShouldBeEmpty();
         (await _search.SearchAsync("zebraquartz", DocAccessScope.OfficialOnly)).ShouldBeEmpty();
         (await _search.SearchAsync("zebraquartz")).ShouldBeEmpty();
     }
@@ -91,18 +91,18 @@ public sealed class DocRestScopingAndResourceGuardTests
     [Fact]
     public async Task TenantBundle_CannotOverwriteAnOfficialDocument_AndWritesNothingAtomically()
     {
-        await _store.CreateAsync(new DocWriter(null, "S-ADMIN"), new DepositDocRequest("billing-service", DocCategory.Runbook, "Runbook", "# Official", DocId: "runbook"));
+        await _store.CreateAsync(new DocWriter("S-ADMIN"), new DepositDocRequest("billing-service", DocCategory.Runbook, "Runbook", "# Official", DocId: "runbook"));
 
         using var zip = Zip(
             ("guide/harmless.md", "# Harmless"),
             ("runbook/runbook.md", "# Replaced by a tenant"));
 
-        var result = await _store.ImportBundleAsync(new DocWriter("tenant-a", "S-1"), "billing-service", zip);
+        var result = await _store.ImportBundleAsync(new DocWriter("S-1"), "billing-service", zip);
 
         result.Success.ShouldBeFalse();
         result.ErrorCode.ShouldBe("DOC_ID_RESERVED");
-        (await _repository.GetAsync(new DocKey(null, "billing-service", DocCategory.Runbook, "runbook")))!.Content.ShouldBe("# Official");
-        (await _repository.GetAsync(new DocKey("tenant-a", "billing-service", DocCategory.Guide, "harmless"))).ShouldBeNull();
+        (await _repository.GetAsync(new DocKey("billing-service", DocCategory.Runbook, "runbook")))!.Content.ShouldBe("# Official");
+        (await _repository.GetAsync(new DocKey("billing-service", DocCategory.Guide, "harmless"))).ShouldBeNull();
     }
 
     [Fact]
@@ -110,22 +110,22 @@ public sealed class DocRestScopingAndResourceGuardTests
     {
         using (var first = Zip(("runbook/shared.md", "# Tenant A secret procedure")))
         {
-            (await _store.ImportBundleAsync(new DocWriter("tenant-a", "S-A"), "app", first)).Success.ShouldBeTrue();
+            (await _store.ImportBundleAsync(new DocWriter("S-A"), "app", first)).Success.ShouldBeTrue();
         }
 
         using (var second = Zip(("runbook/shared.md", "# Tenant B own procedure")))
         {
-            (await _store.ImportBundleAsync(new DocWriter("tenant-b", "S-B"), "app", second)).Success.ShouldBeTrue();
+            (await _store.ImportBundleAsync(new DocWriter("S-B"), "app", second)).Success.ShouldBeTrue();
         }
 
-        (await _repository.GetAsync(new DocKey("tenant-a", "app", DocCategory.Runbook, "shared")))!.Content.ShouldContain("Tenant A");
-        (await _repository.GetAsync(new DocKey("tenant-b", "app", DocCategory.Runbook, "shared")))!.Content.ShouldContain("Tenant B");
+        (await _repository.GetAsync(new DocKey("app", DocCategory.Runbook, "shared")))!.Content.ShouldContain("Tenant A");
+        (await _repository.GetAsync(new DocKey("app", DocCategory.Runbook, "shared")))!.Content.ShouldContain("Tenant B");
 
-        var searchA = await _search.SearchAsync("procedure", DocAccessScope.ForTenant("tenant-a"));
+        var searchA = await _search.SearchAsync("procedure", DocAccessScope.ForTenant());
         searchA.ShouldHaveSingleItem();
         searchA[0].Summary.ShouldContain("Tenant A");
 
-        var searchB = await _search.SearchAsync("procedure", DocAccessScope.ForTenant("tenant-b"));
+        var searchB = await _search.SearchAsync("procedure", DocAccessScope.ForTenant());
         searchB.ShouldHaveSingleItem();
         searchB[0].Summary.ShouldContain("Tenant B");
     }
@@ -137,11 +137,11 @@ public sealed class DocRestScopingAndResourceGuardTests
             ("runbook/legit.md", "# Legit"),
             ("../../evil.md", "# Evil"));
 
-        var result = await _store.ImportBundleAsync(new DocWriter("tenant-a", "S-1"), "slip-app", zip);
+        var result = await _store.ImportBundleAsync(new DocWriter("S-1"), "slip-app", zip);
 
         result.Success.ShouldBeFalse();
         result.ErrorCode.ShouldBe("ZIP_SLIP_ATTEMPT");
-        (await _repository.GetAsync(new DocKey("tenant-a", "slip-app", DocCategory.Runbook, "legit"))).ShouldBeNull();
+        (await _repository.GetAsync(new DocKey("slip-app", DocCategory.Runbook, "legit"))).ShouldBeNull();
     }
 
     [Fact]
@@ -149,7 +149,7 @@ public sealed class DocRestScopingAndResourceGuardTests
     {
         using var zip = Zip(("runbook/huge.md", new string('x', 5 * 1024 * 1024 + 1)));
 
-        var result = await _store.ImportBundleAsync(new DocWriter("tenant-a", "S-1"), "big-app", zip);
+        var result = await _store.ImportBundleAsync(new DocWriter("S-1"), "big-app", zip);
 
         result.Success.ShouldBeFalse();
         result.ErrorCode.ShouldBe("DOC_TOO_LARGE");
@@ -160,11 +160,11 @@ public sealed class DocRestScopingAndResourceGuardTests
     {
         using var zip = Zip(("runbook/official.md", "# Quillbarrow Official\n\nOfficial procedure."));
 
-        var result = await _store.ImportBundleAsync(new DocWriter(null, "S-ADMIN"), "off-app", zip);
+        var result = await _store.ImportBundleAsync(new DocWriter("S-ADMIN"), "off-app", zip);
 
         result.Success.ShouldBeTrue();
 
-        var hits = await _search.SearchAsync("quillbarrow", DocAccessScope.ForTenant("tenant-b"));
+        var hits = await _search.SearchAsync("quillbarrow", DocAccessScope.ForTenant());
         hits.ShouldNotBeEmpty();
         hits.ShouldAllBe(r => r.TenantId == null);
     }
@@ -172,14 +172,14 @@ public sealed class DocRestScopingAndResourceGuardTests
     [Fact]
     public async Task Deposit_NeverExposesFilePathProperty()
     {
-        var result = await _store.CreateAsync(new DocWriter(null, "S-ADMIN"), new DepositDocRequest("billing-service", DocCategory.Runbook, "Runbook", "# Text", DocId: "runbook"));
+        var result = await _store.CreateAsync(new DocWriter("S-ADMIN"), new DepositDocRequest("billing-service", DocCategory.Runbook, "Runbook", "# Text", DocId: "runbook"));
 
         result.Success.ShouldBeTrue();
         result.Version.ShouldBe(1);
         typeof(DepositDocResult).GetProperty("FilePath").ShouldBeNull();
     }
 
-    private static DefaultHttpContext Http(string? tenant, params string[] roles)
+    private static DefaultHttpContext Http(params string[] roles)
     {
         var claims = new List<Claim> { new("sub", "S-1-5-21-USER-1") };
         if (tenant is not null)
@@ -194,7 +194,7 @@ public sealed class DocRestScopingAndResourceGuardTests
     [Fact]
     public void Depositor_CanonicalClusterAdmin_DepositsOfficialDocumentation()
     {
-        var ok = DocEndpointAccess.TryResolveDepositor(Http("tenant-a", "ClusterAdmin"), "autheris", out var tenantId, out var authorSid, out var denied);
+        var ok = DocEndpointAccess.TryResolveDepositor(Http("ClusterAdmin"), "autheris", out var authorSid, out var denied);
 
         ok.ShouldBeTrue();
         denied.ShouldBeNull();
@@ -205,7 +205,7 @@ public sealed class DocRestScopingAndResourceGuardTests
     [Fact]
     public void Depositor_GovernanceAdmin_DepositsForTheRequestTenant()
     {
-        var ok = DocEndpointAccess.TryResolveDepositor(Http("tenant-a", "GovernanceAdmin"), "billing-service", out var tenantId, out var authorSid, out var denied);
+        var ok = DocEndpointAccess.TryResolveDepositor(Http("GovernanceAdmin"), "billing-service", out var authorSid, out var denied);
 
         ok.ShouldBeTrue();
         denied.ShouldBeNull();
@@ -219,7 +219,7 @@ public sealed class DocRestScopingAndResourceGuardTests
     [InlineData("system")]
     public void Depositor_GovernanceAdmin_CannotDepositForGlobalApplications(string appId)
     {
-        var ok = DocEndpointAccess.TryResolveDepositor(Http("tenant-a", "GovernanceAdmin"), appId, out var tenantId, out _, out var denied);
+        var ok = DocEndpointAccess.TryResolveDepositor(Http("GovernanceAdmin"), appId, out _, out var denied);
 
         ok.ShouldBeFalse();
         tenantId.ShouldBeNull();
@@ -229,10 +229,10 @@ public sealed class DocRestScopingAndResourceGuardTests
     [Fact]
     public void Depositor_NonClusterAdminWithoutTenant_IsForbidden()
     {
-        var context = Http(null, "GovernanceAdmin");
+        var context = Http("GovernanceAdmin");
         context.Items[SecurityPrincipalContext.TenantIdItemKey] = default(TenantId);
 
-        var ok = DocEndpointAccess.TryResolveDepositor(context, "billing-service", out var tenantId, out _, out var denied);
+        var ok = DocEndpointAccess.TryResolveDepositor(context, "billing-service", out _, out var denied);
 
         ok.ShouldBeFalse();
         tenantId.ShouldBeNull();
@@ -242,7 +242,7 @@ public sealed class DocRestScopingAndResourceGuardTests
     [Fact]
     public void Depositor_MalformedTenantClaim_FailsClosed()
     {
-        var ok = DocEndpointAccess.TryResolveDepositor(Http("bad tenant!", "GovernanceAdmin"), "billing-service", out var tenantId, out _, out var denied);
+        var ok = DocEndpointAccess.TryResolveDepositor(Http("GovernanceAdmin"), "billing-service", out _, out var denied);
 
         ok.ShouldBeFalse();
         tenantId.ShouldBeNull();
@@ -252,18 +252,18 @@ public sealed class DocRestScopingAndResourceGuardTests
     [Fact]
     public void ReadScope_IsOfficialPlusTheCallersTenant_AndOfficialOnlyWhenTheTenantIsUnusable()
     {
-        DocEndpointAccess.ResolveReadScope(Http("tenant-a", "DataConsumer")).TenantId.ShouldBe("tenant-a");
-        DocEndpointAccess.ResolveReadScope(Http("bad tenant!", "DataConsumer")).TenantId.ShouldBeNull();
+        DocEndpointAccess.ResolveReadScope(Http("DataConsumer")).TenantId.ShouldBe("tenant-a");
+        DocEndpointAccess.ResolveReadScope(Http("DataConsumer")).TenantId.ShouldBeNull();
     }
 
     [Fact]
     public async Task ReadScope_HidesAnotherTenantsDocumentsFromRestReaders()
     {
         using var zip = Zip(("runbook/mine.md", "# Gryphonmoss Tenant Runbook\n\nTenant A only."));
-        (await _store.ImportBundleAsync(new DocWriter("tenant-a", "S-A"), "app", zip)).Success.ShouldBeTrue();
+        (await _store.ImportBundleAsync(new DocWriter("S-A"), "app", zip)).Success.ShouldBeTrue();
 
-        var asA = DocEndpointAccess.ResolveReadScope(Http("tenant-a", "DataConsumer"));
-        var asB = DocEndpointAccess.ResolveReadScope(Http("tenant-b", "DataConsumer"));
+        var asA = DocEndpointAccess.ResolveReadScope(Http("DataConsumer"));
+        var asB = DocEndpointAccess.ResolveReadScope(Http("DataConsumer"));
 
         var visible = await _search.SearchAsync("gryphonmoss", asA);
         visible.ShouldNotBeEmpty();

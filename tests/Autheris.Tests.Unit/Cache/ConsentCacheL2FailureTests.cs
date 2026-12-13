@@ -75,7 +75,7 @@ public sealed class ConsentCacheL2FailureTests
             return tcs.Task;
         });
 
-        var read = cache.GetCachedDecisionsAsync(new TenantId("t1"), User, tables);
+        var read = cache.GetCachedDecisionsAsync(User, tables);
 
         // No reply has been delivered yet: a sequential loop would have issued exactly one command by now.
         lock (pending) { pending.Count.ShouldBe(6); }
@@ -92,8 +92,8 @@ public sealed class ConsentCacheL2FailureTests
         var (cache, db, log, _) = Create();
         db.StringGetAsync(Arg.Any<RedisKey>(), Arg.Any<CommandFlags>()).Returns<Task<RedisValue>>(_ => throw RedisFault());
 
-        (await cache.GetCachedDecisionAsync(new TenantId("t1"), User, Table)).ShouldBeNull();
-        (await cache.GetCachedDecisionsAsync(new TenantId("t1"), User, [Table])).ShouldContainKeyAndValue(Table, null);
+        (await cache.GetCachedDecisionAsync(User, Table)).ShouldBeNull();
+        (await cache.GetCachedDecisionsAsync(User, [Table])).ShouldContainKeyAndValue(Table, null);
 
         log.Entries.Count(e => e.Id.Id == ConsentCacheLogEvents.L2ReadFailed.Id && e.Level == LogLevel.Warning && e.Exception is RedisException).ShouldBe(2);
     }
@@ -107,7 +107,7 @@ public sealed class ConsentCacheL2FailureTests
         var ex = (Exception)Activator.CreateInstance(exceptionType)!;
         db.StringGetAsync(Arg.Any<RedisKey>(), Arg.Any<CommandFlags>()).Returns<Task<RedisValue>>(_ => throw ex);
 
-        (await cache.GetCachedDecisionAsync(new TenantId("t1"), User, Table)).ShouldBeNull();
+        (await cache.GetCachedDecisionAsync(User, Table)).ShouldBeNull();
     }
 
     [Fact]
@@ -116,8 +116,8 @@ public sealed class ConsentCacheL2FailureTests
         var (cache, db, _, _) = Create();
         db.StringGetAsync(Arg.Any<RedisKey>(), Arg.Any<CommandFlags>()).Returns<Task<RedisValue>>(_ => throw new InvalidOperationException("bug"));
 
-        await Should.ThrowAsync<InvalidOperationException>(() => cache.GetCachedDecisionAsync(new TenantId("t1"), User, Table));
-        await Should.ThrowAsync<InvalidOperationException>(() => cache.GetCachedDecisionsAsync(new TenantId("t1"), User, [Table]));
+        await Should.ThrowAsync<InvalidOperationException>(() => cache.GetCachedDecisionAsync(User, Table));
+        await Should.ThrowAsync<InvalidOperationException>(() => cache.GetCachedDecisionsAsync(User, [Table]));
     }
 
     [Fact]
@@ -126,7 +126,7 @@ public sealed class ConsentCacheL2FailureTests
         var (cache, db, _, _) = Create();
         db.StringGetAsync(Arg.Any<RedisKey>(), Arg.Any<CommandFlags>()).Returns<Task<RedisValue>>(_ => throw new OperationCanceledException());
 
-        await Should.ThrowAsync<OperationCanceledException>(() => cache.GetCachedDecisionAsync(new TenantId("t1"), User, Table));
+        await Should.ThrowAsync<OperationCanceledException>(() => cache.GetCachedDecisionAsync(User, Table));
     }
 
     [Fact]
@@ -135,9 +135,9 @@ public sealed class ConsentCacheL2FailureTests
         var (cache, db, log, _) = Create();
         FailWrites(db, RedisFault());
 
-        await cache.SetCachedDecisionAsync(new TenantId("t1"), User, Table, Decision(), TimeSpan.FromMinutes(1));
+        await cache.SetCachedDecisionAsync(User, Table, Decision(), TimeSpan.FromMinutes(1));
 
-        (await cache.GetCachedDecisionAsync(new TenantId("t1"), User, Table)).ShouldNotBeNull();
+        (await cache.GetCachedDecisionAsync(User, Table)).ShouldNotBeNull();
         log.Entries.ShouldContain(e => e.Id.Id == ConsentCacheLogEvents.L2WriteFailed.Id && e.Level == LogLevel.Warning);
     }
 
@@ -148,7 +148,7 @@ public sealed class ConsentCacheL2FailureTests
         FailWrites(db, new InvalidOperationException("bug"));
 
         await Should.ThrowAsync<InvalidOperationException>(() =>
-            cache.SetCachedDecisionAsync(new TenantId("t1"), User, Table, Decision(), TimeSpan.FromMinutes(1)));
+            cache.SetCachedDecisionAsync(User, Table, Decision(), TimeSpan.FromMinutes(1)));
     }
 
     [Fact]
@@ -164,7 +164,7 @@ public sealed class ConsentCacheL2FailureTests
         });
         db.KeyDeleteAsync(Arg.Any<RedisKey>(), Arg.Any<CommandFlags>()).Returns<Task<bool>>(_ => throw RedisFault());
 
-        var result = await cache.GetCachedDecisionsAsync(new TenantId("t1"), User, [Table]);
+        var result = await cache.GetCachedDecisionsAsync(User, [Table]);
 
         result[Table].ShouldBeNull();
         log.Entries.ShouldContain(e => e.Id.Id == ConsentCacheLogEvents.L2DeleteFailed.Id && e.Level == LogLevel.Warning);

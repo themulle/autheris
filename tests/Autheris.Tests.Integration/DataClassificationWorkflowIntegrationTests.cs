@@ -170,9 +170,7 @@ public class DataClassificationWorkflowIntegrationTests : IClassFixture<DataClas
         proposal.Status.ShouldBe("CLASSIFIED");
     }
 
-    private static readonly TenantId DefaultTestTenant = new("default");
-
-    private async Task<TableClassificationProposal> SeedProposalAsync(string? ownerSid, int rank, string status = "PENDING_OWNER_REVIEW", TenantId? tenantId = null)
+    private async Task<TableClassificationProposal> SeedProposalAsync(string? ownerSid, int rank, string status = "PENDING_OWNER_REVIEW")
     {
         var proposal = new TableClassificationProposal(
             ProposalId: Guid.NewGuid(),
@@ -180,8 +178,7 @@ public class DataClassificationWorkflowIntegrationTests : IClassFixture<DataClas
             DataOwnerSid: ownerSid,
             Status: status,
             Columns: [new ColumnClassificationProposal("salary_amount", "BIGINT", "CONFIDENTIAL", rank, null, "REDACT_FULL", 0.99, false)],
-            CreatedAtUtc: DateTimeOffset.UtcNow,
-            TenantId: tenantId ?? DefaultTestTenant);
+            CreatedAtUtc: DateTimeOffset.UtcNow);
         await _factory.Services.GetRequiredService<IClassificationProposalStore>().SaveProposalAsync(proposal);
         return proposal;
     }
@@ -199,7 +196,7 @@ public class DataClassificationWorkflowIntegrationTests : IClassFixture<DataClas
         var resp = await client.PostAsJsonAsync(DecisionPath(proposal), new { action = "APPROVE", proposal });
 
         resp.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        var stored = await _factory.Services.GetRequiredService<IClassificationProposalStore>().GetProposalByIdAsync(proposal.ProposalId, DefaultTestTenant);
+        var stored = await _factory.Services.GetRequiredService<IClassificationProposalStore>().GetProposalByIdAsync(proposal.ProposalId);
         stored!.Status.ShouldBe("PENDING_OWNER_REVIEW");
     }
 
@@ -235,7 +232,7 @@ public class DataClassificationWorkflowIntegrationTests : IClassFixture<DataClas
             new { action = "REJECT", reason = "no" });
         rej.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
 
-        var stored = await _factory.Services.GetRequiredService<IClassificationProposalStore>().GetProposalByIdAsync(proposal.ProposalId, DefaultTestTenant);
+        var stored = await _factory.Services.GetRequiredService<IClassificationProposalStore>().GetProposalByIdAsync(proposal.ProposalId);
         stored!.Status.ShouldBe("UNCLASSIFIED");
     }
 
@@ -251,7 +248,7 @@ public class DataClassificationWorkflowIntegrationTests : IClassFixture<DataClas
             new { action = "APPROVE" });
         resp.StatusCode.ShouldBe(HttpStatusCode.OK);
 
-        var stored = await _factory.Services.GetRequiredService<IClassificationProposalStore>().GetProposalByIdAsync(proposal.ProposalId, DefaultTestTenant);
+        var stored = await _factory.Services.GetRequiredService<IClassificationProposalStore>().GetProposalByIdAsync(proposal.ProposalId);
         stored!.Status.ShouldBe("CLASSIFIED");
         stored.ApprovedBySid.ShouldBe("S-1-5-21-DG-MEMBER");
     }

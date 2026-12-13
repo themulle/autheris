@@ -351,7 +351,6 @@ public sealed partial class AuthPluginRoleEscalationGuard
             {
                 EventType = eventType,
                 ActorSid = context.UserSid,
-                TenantId = context.TenantId,
                 Decision = "DENY",
                 DetailsJson = JsonSerializer.Serialize(new
                 {

@@ -29,7 +29,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class CallerAttributeVirtualFilterTests : IDisposable
 {
-    private static readonly TenantId Tenant = MandatoryRowFilterResolverTests.Tenant;
     private static readonly Sid User = MandatoryRowFilterResolverTests.David;
     private static readonly TableMetadata Air1 = MandatoryRowFilterResolverTests.Table("fms", "air1", "id", "client_id", "region");
     private const string OidA = "11111111-1111-1111-1111-111111111111";
@@ -41,7 +40,7 @@ public sealed class CallerAttributeVirtualFilterTests : IDisposable
 
     private static VirtualFilter CallerFilter(string name, string sql) => new()
     {
-        TenantId = Tenant, Name = name, Source = "lwetem_prod", Sql = sql, SqlTargetColumns = ["client_id"]
+Name = name, Source = "lwetem_prod", Sql = sql, SqlTargetColumns = ["client_id"]
     };
 
     private static readonly VirtualFilter ByDept = CallerFilter("by_dept", "from conf.client client where target.client_id = client.client_id and client.dept = {{caller.dept}}");
@@ -67,7 +66,7 @@ public sealed class CallerAttributeVirtualFilterTests : IDisposable
         return new MandatoryRowFilterResolver(new MandatoryRowFilterResolverTests.FixedSnapshot(snapshot), builder);
     }
 
-    private static MandatoryFilterQuery Query() => new(User, new HashSet<Sid>(), new HashSet<string>(), Tenant, Air1);
+    private static MandatoryFilterQuery Query() => new(User, new HashSet<Sid>(), new HashSet<string>(), Air1);
 
     private sealed class MapProvider(Dictionary<string, string[]> byOid) : ICallerAttributeProvider
     {
@@ -86,8 +85,8 @@ public sealed class CallerAttributeVirtualFilterTests : IDisposable
     {
         var defs = new[]
         {
-            CallerAttributeTestSupport.Definition("dept", "claims", CallerAttributeType.Text, CallerAttributeCardinality.Scalar, 1, 60) with { Tenant = Tenant },
-            CallerAttributeTestSupport.Definition("regions", "claims", CallerAttributeType.Text, CallerAttributeCardinality.List, 50, 60) with { Tenant = Tenant }
+            CallerAttributeTestSupport.Definition("dept", "claims", CallerAttributeType.Text, CallerAttributeCardinality.Scalar, 1, 60) with { },
+            CallerAttributeTestSupport.Definition("regions", "claims", CallerAttributeType.Text, CallerAttributeCardinality.List, 50, 60) with { }
         };
         var registry = Substitute.For<ICallerAttributeRegistry>();
         registry.GetAsync(Arg.Any<CancellationToken>()).Returns(new CallerAttributeSnapshot(1, defs, []));
@@ -106,10 +105,10 @@ public sealed class CallerAttributeVirtualFilterTests : IDisposable
         var repo = Substitute.For<IConsentRepository>();
         var consent = new Consent
         {
-            TableIdentifier = Air1.Identifier, TenantId = Tenant, GranteeType = GranteeType.User, GranteeSid = User, Effect = ConsentEffect.Allow,
+            TableIdentifier = Air1.Identifier, GranteeType = GranteeType.User, GranteeSid = User, Effect = ConsentEffect.Allow,
             ValidFrom = DateTimeOffset.UtcNow.AddDays(-1), ValidTo = DateTimeOffset.UtcNow.AddDays(1), RowFilters = []
         };
-        repo.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        repo.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>([consent]));
         return repo;
     }
@@ -123,7 +122,7 @@ public sealed class CallerAttributeVirtualFilterTests : IDisposable
     private static ClaimsPrincipal Person(string oid) => CallerAttributeTestSupport.Principal(CallerAttributeTestSupport.Bearer, [("oid", oid)]);
 
     private static Task<TableAccessDecision> Decide(TableAccessPolicy policy, ClaimsPrincipal? principal) =>
-        policy.DecideAsync(new TableAccessQuery(User, Tenant, new HashSet<Sid>(), new HashSet<string>(), Air1, Principal: principal), CancellationToken.None);
+        policy.DecideAsync(new TableAccessQuery(User, new HashSet<Sid>(), new HashSet<string>(), Air1, Principal: principal), CancellationToken.None);
 
     // ---- resolver outcome ---------------------------------------------------------------------------------------------------------------
 

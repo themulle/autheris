@@ -14,7 +14,6 @@ using Xunit;
 
 public sealed class FederatedTransportPolicyTests
 {
-    private static readonly TenantId Tenant = new("tenant_test");
 
     private static TableAccessTarget Target(string? catalog, string table = "sales__orders_view") =>
         new(catalog, "public", table, null, $"{catalog}.public.{table}");

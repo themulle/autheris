@@ -24,19 +24,17 @@ using Xunit;
 public sealed class ClassificationAdminAuthorizationTests
 {
     private const string ColumnId = "col-email";
-    private static readonly TenantId TenantA = new("tenant-a");
-    private static readonly TenantId TenantB = new("tenant-b");
     private static readonly TableIdentifier Customers = new("crm", "public", "customers");
     private static readonly DateTimeOffset Now = new(2026, 11, 18, 9, 0, 0, TimeSpan.Zero);
 
-    private static ClassificationAdminCaller ClusterAdmin() => new(TenantA, "S-1-CLUSTER", IsClusterAdmin: true, IsGovernanceAdmin: true);
-    private static ClassificationAdminCaller GovernanceAdmin(string tenant = "tenant-a") => new(new TenantId(tenant), "S-1-GOV", IsClusterAdmin: false, IsGovernanceAdmin: true);
-    private static ClassificationAdminCaller Owner() => new(TenantA, "S-1-OWNER", IsClusterAdmin: false, IsGovernanceAdmin: false);
-    private static ClassificationAdminCaller Stranger() => new(TenantA, "S-1-STRANGER", IsClusterAdmin: false, IsGovernanceAdmin: false);
+    private static ClassificationAdminCaller ClusterAdmin() => new("S-1-CLUSTER", IsGovernanceAdmin: true);
+    private static ClassificationAdminCaller GovernanceAdmin() => new("S-1-GOV", IsGovernanceAdmin: true);
+    private static ClassificationAdminCaller Owner() => new("S-1-OWNER", IsGovernanceAdmin: false);
+    private static ClassificationAdminCaller Stranger() => new("S-1-STRANGER", IsGovernanceAdmin: false);
 
     private static (ClassificationAdminService Service, TestInMemoryClassificationStore Store) Build(string? tableOwnerTenant = null)
     {
-        var store = new TestInMemoryClassificationStore(TenantA.Value);
+        var store = new TestInMemoryClassificationStore();
         store.ColumnTables[ColumnId] = Customers;
 
         var ownership = Substitute.For<IContainerOwnership>();
@@ -47,7 +45,6 @@ public sealed class ClassificationAdminAuthorizationTests
         tables.GetTableMetadataAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>()).Returns(new TableMetadata
         {
             Identifier = Customers,
-            OwnerTenantId = tableOwnerTenant,
             Table = new Table { Id = Guid.NewGuid(), SourceName = "crm", SchemaName = "public", TableName = "customers", IsActive = true }
         });
 
@@ -116,9 +113,9 @@ public sealed class ClassificationAdminAuthorizationTests
     [Fact]
     public async Task Retiring_a_category_still_used_as_a_mask_category_is_refused_with_conflict()
     {
-        var store = new TestInMemoryClassificationStore(TenantA.Value);
+        var store = new TestInMemoryClassificationStore();
         var protection = Substitute.For<IGovernanceDomainRepository>();
-        protection.IsMaskCategoryReferencedAsync(TenantA, "CUSTOM", Arg.Any<CancellationToken>()).Returns(true);
+        protection.IsMaskCategoryReferencedAsync("CUSTOM", Arg.Any<CancellationToken>()).Returns(true);
         var service = new ClassificationAdminService(store, Substitute.For<ITableMetadataRepository>(), timeProvider: new FakeTimeProvider(Now), protectionRepository: protection);
         (await service.UpsertClassificationAsync(GovernanceAdmin(), "CUSTOM", Definition(), ClassificationAdminScope.Tenant)).IsOk.ShouldBeTrue();
 
@@ -164,7 +161,7 @@ public sealed class ClassificationAdminAuthorizationTests
         own.Value!.Scope.ShouldBe("tenant-a");
 
         // The target is always the request tenant: a ClusterAdmin that selected tenant-b by header writes into tenant-b.
-        var byCluster = await service.UpsertClassificationAsync(ClusterAdmin() with { Tenant = TenantB }, "OTHER", Definition(), ClassificationAdminScope.Tenant);
+        var byCluster = await service.UpsertClassificationAsync(ClusterAdmin() with { }, "OTHER", Definition(), ClassificationAdminScope.Tenant);
         byCluster.Status.ShouldBe(ClassificationAdminStatus.Ok);
         byCluster.Value!.Scope.ShouldBe("tenant-b");
         store.Definitions.ContainsKey("CUSTOM").ShouldBeTrue();

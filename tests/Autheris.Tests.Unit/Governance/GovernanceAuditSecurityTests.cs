@@ -127,11 +127,9 @@ public sealed class GovernanceAuditSecurityTests
 
     private sealed class CapturingExporter : Autheris.Application.Governance.Interfaces.IEuAiActAuditExporter
     {
-        public string? Tenant { get; private set; }
 
-        public Task<EuAiActArticle10Certificate> GenerateCertificateAsync(string tenantId, CancellationToken ct = default)
+        public Task<EuAiActArticle10Certificate> GenerateCertificateAsync(CancellationToken ct = default)
         {
-            Tenant = tenantId;
             throw new OperationCanceledException();
         }
 

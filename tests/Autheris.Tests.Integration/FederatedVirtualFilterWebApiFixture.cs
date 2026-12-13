@@ -94,8 +94,8 @@ public sealed class CountingCrmApiHandler : HttpMessageHandler
             // E2E-4: ids arrive as numbers and as text, with a wrong tenant for some.
             rows =
             [
-                Row(101L, "A", "T1"), Row("102", "B", "T1"), Row(102L, "C", "T2"), Row(105L, "D", "T2"),
-                Row("105", "E", "T1"), Row(103L, "F", "T1"), Row("101", "G", "T1")
+                Row(101L, "A"), Row("102", "B"), Row(102L, "C"), Row(105L, "D"),
+                Row("105", "E"), Row(103L, "F"), Row("101", "G")
             ];
         }
         else if (path.StartsWith("/api/v1/customers/", StringComparison.Ordinal))
@@ -114,18 +114,18 @@ public sealed class CountingCrmApiHandler : HttpMessageHandler
             }
 
             rows = honor
-                ? All().Where(c => c.Id == id).Select(c => Row(c.Id, c.Name, c.Tenant))
-                : All().Select(c => Row(c.Id, c.Name, c.Tenant));
+                ? All().Where(c => c.Id == id).Select(c => Row(c.Id, c.Name))
+                : All().Select(c => Row(c.Id, c.Name));
         }
         else if (path == "/customers_huge")
         {
-            rows = [Row(101L, new string('x', (int)FederatedVirtualFilterWebApiFixture.HugeResponseCapBytes * 2), "T1")];
+            rows = [Row(101L, new string('x', (int)FederatedVirtualFilterWebApiFixture.HugeResponseCapBytes * 2))];
         }
         else if (path == "/customers_paged")
         {
             int page = int.Parse(query["page"] ?? "1");
             int size = int.Parse(query["size"] ?? "4");
-            rows = All().Skip((page - 1) * size).Take(size).Select(c => Row(c.Id, c.Name, c.Tenant));
+            rows = All().Skip((page - 1) * size).Take(size).Select(c => Row(c.Id, c.Name));
         }
         else if (path is "/customers_none" or "/customers_qpl" or "/customers_json/batch" or "/customers_odata")
         {
@@ -140,7 +140,7 @@ public sealed class CountingCrmApiHandler : HttpMessageHandler
                 wanted.AddRange(JsonSerializer.Deserialize<string[]>(body)!);
             }
 
-            rows = All().Where(c => wanted.Count == 0 || wanted.Contains(c.Id.ToString())).Select(c => Row(c.Id, c.Name, c.Tenant));
+            rows = All().Where(c => wanted.Count == 0 || wanted.Contains(c.Id.ToString())).Select(c => Row(c.Id, c.Name));
         }
         else
         {
@@ -155,7 +155,7 @@ public sealed class CountingCrmApiHandler : HttpMessageHandler
 
     private static (int Id, string Name, string Tenant)[] All() => Customers;
 
-    private static object Row(object id, string name, string tenant) => new Dictionary<string, object> { ["id"] = id, ["name"] = name, ["tenant_code"] = tenant };
+    private static object Row(object id, string name) => new Dictionary<string, object> { ["id"] = id, ["name"] = name, ["tenant_code"] = tenant };
 }
 
 [CollectionDefinition(Name, DisableParallelization = true)]
@@ -175,8 +175,6 @@ public sealed class FederatedVirtualFilterWebApiFixture : IAsyncLifetime
     public const string AliceSid = "S-1-5-21-VF-ALICE";
     public const string TenantValue = "tenant_vf";
     public const string ProfileName = "alice";
-
-    public static readonly TenantId Tenant = new(TenantValue);
     public static readonly TableIdentifier ClientAuthorization = new("authz", "main", "client_authorization");
     public static readonly TableIdentifier ClientAuthorizationDown = new("authz_down", "main", "client_authorization");
     public static readonly TableIdentifier Orders = new("erp", "main", "orders");
@@ -349,7 +347,6 @@ public sealed class FederatedVirtualFilterWebApiFixture : IAsyncLifetime
     {
         var profile = new VirtualFilterAccessProfile
         {
-            TenantId = Tenant,
             Name = ProfileName,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid(AliceSid),
@@ -395,7 +392,7 @@ public sealed class FederatedVirtualFilterWebApiFixture : IAsyncLifetime
     {
         using var scope = Services.CreateScope();
         var audit = scope.ServiceProvider.GetRequiredService<IAuditLogRepository>();
-        return (await audit.GetAuditLogEntriesAsync(2000, Tenant)).Where(e => e.OccurredAt >= since).OrderBy(e => e.OccurredAt).ToList();
+        return (await audit.GetAuditLogEntriesAsync(2000)).Where(e => e.OccurredAt >= since).OrderBy(e => e.OccurredAt).ToList();
     }
 
     private static string SeedAuthorization() => PostgresDataSource.Create("fvfauthz", """
@@ -461,7 +458,6 @@ public sealed class FederatedVirtualFilterWebApiFixture : IAsyncLifetime
             {
                 TableId = meta.Table.Id,
                 TableIdentifier = meta.Identifier,
-                TenantId = Tenant,
                 Effect = ConsentEffect.Allow,
                 GranteeType = GranteeType.User,
                 GranteeSid = new Sid(AliceSid),
@@ -485,7 +481,6 @@ public sealed class FederatedVirtualFilterWebApiFixture : IAsyncLifetime
 
     private static VirtualFilter KeyFilter(string name, string source, TableIdentifier from, IReadOnlyList<string> keys, string activeValue = "1") => new()
     {
-        TenantId = Tenant,
         Name = name,
         Source = source,
         KeyColumns = keys,

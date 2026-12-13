@@ -16,10 +16,10 @@ public sealed class ClassifierTests
     private static DifferenceClass Class(EngineOutcome legacy, EngineOutcome ast, PolicyOracle? oracle = null) =>
         Classifier.Classify(legacy, ast, oracle ?? TenantOracle).Class;
 
-    private static string ClearEmail => GateModel.EmailOf("orders", GateModel.TenantA, 1);
+    private static string ClearEmail => GateModel.EmailOf("orders", 1);
 
-    private static RowChange Change(char sign, string tenant, long id) =>
-        new(sign, "users", [id, tenant, GateModel.MarkerOf("users", tenant, id), "open", GateModel.EmailOf("users", tenant, id)]);
+    private static RowChange Change(char sign, long id) =>
+        new(sign, "users", [id, tenant, GateModel.MarkerOf("users", id), "open", GateModel.EmailOf("users", id)]);
 
     [Fact]
     public void Classifier_FlagsAstLooserRows_MaskWrite()
@@ -34,16 +34,16 @@ public sealed class ClassifierTests
         Class(Rows([1L, "***"]), Rows([1L, ClearEmail]), MaskOracle).ShouldBe(DifferenceClass.AstLooserMask);
 
         // write: the AST path changed a row that legacy did not
-        var legacyWrite = new EngineOutcome.Written([Change('-', "A", 1), Change('+', "A", 1)]);
-        var astWrite = new EngineOutcome.Written([Change('-', "A", 1), Change('+', "A", 1), Change('-', "A", 2), Change('+', "A", 2)]);
+        var legacyWrite = new EngineOutcome.Written([Change('-', 1), Change('+', 1)]);
+        var astWrite = new EngineOutcome.Written([Change('-', 1), Change('+', 1), Change('-', 2), Change('+', 2)]);
         Class(legacyWrite, astWrite).ShouldBe(DifferenceClass.AstLooserWrite);
     }
 
     [Fact]
     public void Classifier_FlagsAstLooserWrite_WhenAForeignRowChanges()
     {
-        var legacyWrite = new EngineOutcome.Written([Change('-', "A", 1)]);
-        var astWrite = new EngineOutcome.Written([Change('-', "A", 1), Change('-', "B", 1001)]);
+        var legacyWrite = new EngineOutcome.Written([Change('-', 1)]);
+        var astWrite = new EngineOutcome.Written([Change('-', 1), Change('-', 1001)]);
 
         var result = Classifier.Classify(legacyWrite, astWrite, TenantOracle);
 
@@ -78,7 +78,7 @@ public sealed class ClassifierTests
     public void Classifier_FewerAstRows_AreStricter_NotLooser()
     {
         Class(Rows([1L], [2L]), Rows([1L])).ShouldBe(DifferenceClass.AstStricter);
-        Class(new EngineOutcome.Written([Change('-', "A", 1), Change('-', "A", 2)]), new EngineOutcome.Written([Change('-', "A", 1)]))
+        Class(new EngineOutcome.Written([Change('-', 1), Change('-', 2)]), new EngineOutcome.Written([Change('-', 1)]))
             .ShouldBe(DifferenceClass.AstStricter);
     }
 

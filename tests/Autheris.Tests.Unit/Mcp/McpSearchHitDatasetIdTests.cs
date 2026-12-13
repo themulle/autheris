@@ -65,7 +65,7 @@ public sealed class McpSearchHitDatasetIdTests
         Columns = [new TableColumn { ColumnName = "id", DataType = "int" }, new TableColumn { ColumnName = "crane_id", DataType = "int" }]
     };
 
-    private static readonly McpSessionContext Session = new("s1", "agent", "tenant-a", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER", Roles: ["GovernanceAdmin"]);
+    private static readonly McpSessionContext Session = new("s1", "agent", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER", Roles: ["GovernanceAdmin"]);
 
     private static ClaimsPrincipal User() =>
         new(new ClaimsIdentity(

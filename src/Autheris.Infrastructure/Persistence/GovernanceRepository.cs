@@ -540,7 +540,7 @@ public partial class GovernanceRepository : IGovernanceRepository, IConsentDescr
     internal Task InvalidateTableEpochsAsync(IReadOnlyList<TableIdentifier> tables, CancellationToken ct) =>
         tables.Count == 0
             ? Task.CompletedTask
-            : _writeInvalidator.InvalidateTablesAsync(null, tables, metadataInvalidator: InvalidateTableMetadata, ct: ct);
+            : _writeInvalidator.InvalidateTablesAsync(tables, metadataInvalidator: InvalidateTableMetadata, ct: ct);
 }
 
 /// <summary>

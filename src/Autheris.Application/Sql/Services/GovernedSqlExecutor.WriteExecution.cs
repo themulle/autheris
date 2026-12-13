@@ -46,7 +46,6 @@ public sealed partial class GovernedSqlExecutor
     /// connection exist.
     /// </summary>
     private async Task RefuseDmlWithoutTransactionAsync(
-        TenantId tenantId,
         ClaimsPrincipal user,
         string dsName,
         DmlAuditContext dmlContext,
@@ -64,13 +63,12 @@ public sealed partial class GovernedSqlExecutor
         {
             AuditDenyCode = DmlDenyCodes.DmlNotSupportedForSource
         };
-        await RecordUnauditedDmlStopAsync(tenantId, user, dsName, dmlContext, compiled, refusal, refusal, intentRecorded: false).ConfigureAwait(false);
+        await RecordUnauditedDmlStopAsync(user, dsName, dmlContext, compiled, refusal, refusal, intentRecorded: false).ConfigureAwait(false);
         throw refusal;
     }
 
     [Autheris.Application.Policy.Explain.TracesMechanism(Autheris.Domain.Model.DecisionTraceMechanism.WriteBudget)]
     private async Task<long> PrepareDmlExecutionLimitsAsync(
-        TenantId tenantId,
         ClaimsPrincipal user,
         GovernedRewrite rewrite,
         CancellationToken ct)
@@ -85,7 +83,7 @@ public sealed partial class GovernedSqlExecutor
 
         string subjectSid = ResolveCallerSid(user);
         WriteBudgetAcquisition acq = await _writeBudgetStore
-            .TryAcquireStatementAsync(tenantId, subjectSid, limit, ct)
+            .TryAcquireStatementAsync(subjectSid, limit, ct)
             .ConfigureAwait(false);
 
         if (!acq.Allowed)
@@ -102,7 +100,6 @@ public sealed partial class GovernedSqlExecutor
     internal TimeSpan PreCommitTimeout { get; init; } = Autheris.Application.Governance.Writes.PreCommitDeadline.Default;
 
     private async Task OnBeforeDmlCommitAsync(
-        TenantId tenantId,
         ClaimsPrincipal user,
         string dsName,
         DmlAuditContext dmlContext,
@@ -120,7 +117,7 @@ public sealed partial class GovernedSqlExecutor
                 string subjectSid = ResolveCallerSid(user);
                 long rowsPerHour = _options.Value.WebSql.WriteRowsPerHour;
                 bool withinBudget = await _writeBudgetStore
-                    .TryRecordAffectedRowsAsync(tenantId, subjectSid, affectedRows, rowsPerHour, boundedCt)
+                    .TryRecordAffectedRowsAsync(subjectSid, affectedRows, rowsPerHour, boundedCt)
                     .ConfigureAwait(false);
                 if (!withinBudget)
                 {
@@ -130,7 +127,6 @@ public sealed partial class GovernedSqlExecutor
 
             // Write-ahead / pre-commit outcome audit: any audit store failure throws before transaction.CommitAsync, rolling back the DML.
             await RecordDmlAuditCoreAsync(
-                tenantId,
                 user,
                 dsName,
                 dmlContext,

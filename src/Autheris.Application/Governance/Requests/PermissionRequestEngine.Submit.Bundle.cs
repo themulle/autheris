@@ -20,7 +20,6 @@ public sealed partial class PermissionRequestEngine
 {
     public async Task<PermissionSubmitResult> SubmitBundleAsync(
         ClaimsPrincipal caller,
-        TenantId tenantId,
         IReadOnlyList<PermissionRequestSubmission> items,
         SecurityPrincipalContext? callerContext = null,
         CancellationToken ct = default)
@@ -33,9 +32,8 @@ public sealed partial class PermissionRequestEngine
         }
 
         ConsentSubmissionGuards.EnsureSelfServiceEnabled(_gatewayOptions);
-        var validTenant = ValidateTenant(tenantId);
-        var callerCtx = ValidateAuthenticatedCaller(caller, callerContext, validTenant);
-        var policy = await GetTenantPolicyAsync(validTenant, ct).ConfigureAwait(false);
+        var callerCtx = ValidateAuthenticatedCaller(caller, callerContext);
+        var policy = await GetTenantPolicyAsync(ct).ConfigureAwait(false);
         var maxBundle = policy?.MaxBundleItems ?? 50;
         if (items.Count > maxBundle)
         {
@@ -43,7 +41,7 @@ public sealed partial class PermissionRequestEngine
         }
 
         var maxPending = policy?.MaxPendingRequestsPerRequester ?? 100;
-        var existingPending = await _approvalRepository.CountPendingRequestsForRequesterAsync(validTenant, callerCtx.UserSid, ct).ConfigureAwait(false);
+        var existingPending = await _approvalRepository.CountPendingRequestsForRequesterAsync(callerCtx.UserSid, ct).ConfigureAwait(false);
         if (existingPending + items.Count > maxPending)
         {
             throw new ConsentRequestException("PENDING_REQUEST_LIMIT_EXCEEDED", $"Pending requests per requester cannot exceed {maxPending}.");
@@ -59,7 +57,6 @@ public sealed partial class PermissionRequestEngine
             var normalizedItem = item with
             {
                 Caller = caller,
-                TenantId = validTenant,
                 BundleId = bundleId,
                 CallerContext = callerCtx
             };
@@ -121,7 +118,6 @@ public sealed partial class PermissionRequestEngine
                 await _notificationDispatcher.DispatchAsync(
                     new GovernanceNotificationMessage(
                         AuditEventTypes.PermissionRequested,
-                        validTenant.Value,
                         string.Empty,
                         saved.RequestedGranteeRef,
                         $"Permission request {saved.Id:D} ({saved.RequestKind}) submitted.",
@@ -141,7 +137,7 @@ public sealed partial class PermissionRequestEngine
         {
             try
             {
-                await _approvalRepository.DeleteConsentRequestAsync(created[i].TenantId, created[i].Id, CancellationToken.None).ConfigureAwait(false);
+                await _approvalRepository.DeleteConsentRequestAsync(created[i].Id, CancellationToken.None).ConfigureAwait(false);
             }
             catch
             {

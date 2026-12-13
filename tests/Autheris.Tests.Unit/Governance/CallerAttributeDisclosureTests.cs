@@ -33,8 +33,8 @@ public sealed class CallerAttributeDisclosureTests
             Columns = [new TableColumn { ColumnName = "id", DataType = "int" }, new TableColumn { ColumnName = "cost_center", DataType = "varchar" }]
         });
         var consentRepo = Substitute.For<IConsentRepository>();
-        consentRepo.GetActiveConsentsForSubjectsAsync(default!, default, default, default, default).ReturnsForAnyArgs(Task.FromResult<IReadOnlyList<Consent>>([]));
-        consentRepo.GetAllActiveConsentsForSubjectsAsync(default!, default, default, default, default).ReturnsForAnyArgs(Task.FromResult<IReadOnlyList<Consent>>([]));
+        consentRepo.GetActiveConsentsForSubjectsAsync(default!, default, default, default).ReturnsForAnyArgs(Task.FromResult<IReadOnlyList<Consent>>([]));
+        consentRepo.GetAllActiveConsentsForSubjectsAsync(default!, default, default, default).ReturnsForAnyArgs(Task.FromResult<IReadOnlyList<Consent>>([]));
         var resolution = Substitute.For<IConsentResolutionService>();
         resolution.ResolveAccess(Arg.Any<Sid>(), Arg.Any<IReadOnlySet<Sid>>(), Arg.Any<IReadOnlySet<string>>(), Arg.Any<TableIdentifier>(),
             Arg.Any<IReadOnlyList<Consent>>(), Arg.Any<DatabaseDialect>(), Arg.Any<IReadOnlySet<Sid>?>(), Arg.Any<IReadOnlySet<string>?>()).Returns(decision);

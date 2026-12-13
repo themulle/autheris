@@ -47,7 +47,7 @@ public sealed class AccessRequestRateLimitTests
     }
 
     private static ConsentRequestSubmission Command() => new(
-        "sales", "dbo", "orders", "Quarterly audit", 7, null, new Sid("S-1"), Wp0.User("S-1", "tenant-a"), new TenantId("tenant-a"));
+        "sales", "dbo", "orders", "Quarterly audit", 7, null, new Sid("S-1"), Wp0.User("S-1"));
 
     [Fact]
     [Trait("Category", "Security")]
@@ -67,7 +67,7 @@ public sealed class AccessRequestRateLimitTests
     [Trait("Category", "Security")]
     public async Task RestCreateRequest_OverTheHourlyLimit_Answers429WithRetryAfter()
     {
-        var context = new DefaultHttpContext { User = Wp0.User("S-1", "tenant-a") };
+        var context = new DefaultHttpContext { User = Wp0.User("S-1") };
         context.RequestServices = new ServiceCollection().AddLogging().AddOptions().AddProblemDetails().BuildServiceProvider();
         context.Response.Body = new System.IO.MemoryStream();
         var body = new CreateConsentRequestBody(Domain: "sales", Schema: "dbo", TableName: "orders", Justification: "Quarterly audit", DurationDays: 7);

@@ -30,7 +30,7 @@ public sealed class GovernedDataQueryServiceCountKeysetTests
     private static readonly ClaimsPrincipal User = new(new ClaimsIdentity(
         [new Claim("sub", "user-1"), new Claim(ClaimTypes.Sid, "user-1"), new Claim("tenant", "default")], "TestAuth"));
 
-    private static readonly RequestContext Context = new(User, new TenantId("default"));
+    private static readonly RequestContext Context = new(User);
 
     private static TableMetadata Metadata(DataSourceType sourceType = DataSourceType.Sql, string[]? requiredFilters = null) =>
         new()
@@ -162,7 +162,7 @@ public sealed class GovernedDataQueryServiceCountKeysetTests
         var service = Service(Metadata(), Decision());
         var forged = new KeysetCursorEncoder(Enumerable.Repeat((byte)9, 48).ToArray()).EncodeCursor(
             new Dictionary<string, object?> { ["id"] = 0 },
-            KeysetCursorContextFactory.ForDataApi("default", Metadata(), ["id"], "user-1", null, null));
+            KeysetCursorContextFactory.ForDataApi(Metadata(), ["id"], "user-1", null, null));
 
         foreach (var cursor in new[] { "garbage", forged })
         {
@@ -185,8 +185,7 @@ public sealed class GovernedDataQueryServiceCountKeysetTests
             service.ExecuteQueryAsync(new DatasetQueryRequest(Customers, FilterExpression: "region eq 'us'", Limit: 2) { After = first.NextCursor }, Context));
 
         var otherCaller = new RequestContext(
-            new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "user-2")], "TestAuth")),
-            new TenantId("default"));
+            new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "user-2")], "TestAuth")));
         await Should.ThrowAsync<InvalidCursorException>(() =>
             service.ExecuteQueryAsync(new DatasetQueryRequest(Customers, FilterExpression: "region eq 'eu'", Limit: 2) { After = first.NextCursor }, otherCaller));
 
@@ -204,11 +203,11 @@ public sealed class GovernedDataQueryServiceCountKeysetTests
 
         var foreign = new[]
         {
-            _encoder.EncodeCursor(values, KeysetCursorContextFactory.ForDataApi("default", orders, ["id"], "user-1", null, null)),
-            _encoder.EncodeCursor(values, KeysetCursorContextFactory.ForDataApi("other-tenant", metadata, ["id"], "user-1", null, null)),
-            _encoder.EncodeCursor(values, KeysetCursorContextFactory.ForDataApi("default", metadata, ["id"], "user-1", null, ["id", "region"])),
-            _encoder.EncodeCursor(values, KeysetCursorContextFactory.ForBulkStream("default", metadata, ["id"], "user-1", new BulkTableStreamRequest())),
-            _encoder.EncodeCursor(values, KeysetCursorContextFactory.ForGraphQl("default", metadata, ["id"], "user-1", null, null))
+            _encoder.EncodeCursor(values, KeysetCursorContextFactory.ForDataApi(orders, ["id"], "user-1", null, null)),
+            _encoder.EncodeCursor(values, KeysetCursorContextFactory.ForDataApi(metadata, ["id"], "user-1", null, null)),
+            _encoder.EncodeCursor(values, KeysetCursorContextFactory.ForDataApi(metadata, ["id"], "user-1", null, ["id", "region"])),
+            _encoder.EncodeCursor(values, KeysetCursorContextFactory.ForBulkStream(metadata, ["id"], "user-1", new BulkTableStreamRequest())),
+            _encoder.EncodeCursor(values, KeysetCursorContextFactory.ForGraphQl(metadata, ["id"], "user-1", null, null))
         };
 
         foreach (var cursor in foreign)
@@ -249,7 +248,7 @@ public sealed class GovernedDataQueryServiceCountKeysetTests
         var service = Service(metadata, Decision());
         var cursor = _encoder.EncodeCursor(
             new Dictionary<string, object?> { ["id"] = 5 },
-            KeysetCursorContextFactory.ForDataApi("default", metadata, ["id"], "user-1", null, null));
+            KeysetCursorContextFactory.ForDataApi(metadata, ["id"], "user-1", null, null));
 
         var ex = await Should.ThrowAsync<Exception>(() =>
             service.ExecuteQueryAsync(new DatasetQueryRequest(Customers, Limit: 2) { After = cursor }, Context));
@@ -317,10 +316,10 @@ public sealed class GovernedDataQueryServiceCountKeysetTests
     /// <summary>Records every governed statement; answers a count statement with <c>total</c> and a page with <c>pageRows</c> rows.</summary>
     private sealed class RecordingSqlService(List<GovernedSqlQueryRequest> executed, int pageRows, long total) : IGovernedSqlExecutionService
     {
-        public Task ExecuteGovernedQueryAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId, Func<System.Data.Common.DbDataReader, CancellationToken, Task> rowWriter, CancellationToken ct = default) =>
+        public Task ExecuteGovernedQueryAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, Func<System.Data.Common.DbDataReader, CancellationToken, Task> rowWriter, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
-        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default)
+        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, CancellationToken ct = default)
         {
             executed.Add(request);
             if (request.Sql.Contains("COUNT(*)", StringComparison.Ordinal))
@@ -335,18 +334,18 @@ public sealed class GovernedDataQueryServiceCountKeysetTests
             return Task.FromResult(new GovernedSqlResult(request.Sql, ["id", "name", "region"], rows, rows.Count, 1));
         }
 
-        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) => Task.CompletedTask;
+        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, CancellationToken ct = default) => Task.CompletedTask;
     }
 
     private sealed class CountingFederatedService(Action onCall) : IFederatedQueryExecutionService
     {
-        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default)
+        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, CancellationToken ct = default)
         {
             onCall();
             return Task.FromResult(new GovernedSqlResult(request.Sql, [], [], 0, 1));
         }
 
-        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) => Task.CompletedTask;
+        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, CancellationToken ct = default) => Task.CompletedTask;
     }
 
     private sealed class NoopMasking : IColumnMaskingProvider

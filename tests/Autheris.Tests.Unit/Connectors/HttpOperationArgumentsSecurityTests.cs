@@ -282,7 +282,7 @@ public sealed class HttpOperationArgumentsSecurityTests
         };
 
         Should.Throw<SecurityException>(() =>
-            executor.BuildValidatedUrl(endpoint, new Dictionary<string, object?> { ["jobId"] = "job-42" }, tenant: null));
+            executor.BuildValidatedUrl(endpoint, new Dictionary<string, object?> { ["jobId"] = "job-42" }));
     }
 
     [Theory]
@@ -299,7 +299,7 @@ public sealed class HttpOperationArgumentsSecurityTests
             PathTemplate = pathTemplate
         };
 
-        var url = executor.BuildValidatedUrl(endpoint, new Dictionary<string, object?> { ["jobId"] = value }, tenant: null);
+        var url = executor.BuildValidatedUrl(endpoint, new Dictionary<string, object?> { ["jobId"] = value });
 
         new Uri(url).AbsolutePath.ShouldBe("/api" + expectedPath);
     }

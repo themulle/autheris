@@ -58,7 +58,6 @@ public sealed record DocChunk(
     string SourceFile,
     string? AnchorId,
     DateTimeOffset UpdatedAt,
-    string? TenantId = null,
     [property: JsonIgnore] string? AuthorSid = null,
     [property: JsonIgnore] bool DiscoveryHidden = false
 )
@@ -67,7 +66,7 @@ public sealed record DocChunk(
     /// Provenance marker for AI consumers: <see cref="DocTrustLevel.Official"/> for built-in/official documentation
     /// (no owning tenant), <see cref="DocTrustLevel.UntrustedUserContent"/> for documents deposited by a tenant.
     /// </summary>
-    public string Trust => DocTrustLevel.For(TenantId);
+    public string Trust => DocTrustLevel.For();
 }
 
 public sealed record DocSearchResult(
@@ -78,12 +77,10 @@ public sealed record DocSearchResult(
     string Summary,
     double RelevanceScore,
     IReadOnlyList<string> MatchedTerms,
-    string SourceFile,
-    string? TenantId = null
-)
+    string SourceFile)
 {
     /// <inheritdoc cref="DocChunk.Trust"/>
-    public string Trust => DocTrustLevel.For(TenantId);
+    public string Trust => DocTrustLevel.For();
 }
 
 public sealed record ErrorCodeDefinition(
@@ -92,12 +89,10 @@ public sealed record ErrorCodeDefinition(
     string RootCause,
     string Resolution,
     string? RunbookRef,
-    string SourceFile,
-    string? TenantId = null
-)
+    string SourceFile)
 {
     /// <inheritdoc cref="DocChunk.Trust"/>
-    public string Trust => DocTrustLevel.For(TenantId);
+    public string Trust => DocTrustLevel.For();
 }
 
 /// <summary>
@@ -109,5 +104,5 @@ public static class DocTrustLevel
     public const string Official = "official";
     public const string UntrustedUserContent = "untrusted-user-content";
 
-    public static string For(string? tenantId) => tenantId is null ? Official : UntrustedUserContent;
+    public static string For() => tenantId is null ? Official : UntrustedUserContent;
 }

@@ -18,7 +18,6 @@ public interface IGovernanceWriteInvalidator
 {
     /// <summary>Invalidates one or more table policy epochs after a table-scoped governance write.</summary>
     Task InvalidateTablesAsync(
-        TenantId? tenant,
         IEnumerable<TableIdentifier> tables,
         CatalogVersion? catalogVersion = null,
         Action<string>? metadataInvalidator = null,
@@ -26,7 +25,6 @@ public interface IGovernanceWriteInvalidator
 
     /// <summary>Invalidates catalog-wide or tenant-wide governance caches after a cross-table governance write.</summary>
     Task InvalidateWideAsync(
-        TenantId? tenant,
         CatalogVersion? catalogVersion = null,
         long governanceEpoch = 0,
         Guid? tableId = null,
@@ -55,7 +53,6 @@ public sealed class GovernanceWriteInvalidator(
     private readonly Action<string>? _noticeLogger = noticeLogger;
 
     public async Task InvalidateTablesAsync(
-        TenantId? tenant,
         IEnumerable<TableIdentifier> tables,
         CatalogVersion? catalogVersion = null,
         Action<string>? metadataInvalidator = null,
@@ -93,14 +90,13 @@ public sealed class GovernanceWriteInvalidator(
         finally
         {
             var evt = tenant is { } t
-                ? BuildChangeEvent(t, 0, null, _time.GetUtcNow().ToUniversalTime())
+                ? BuildChangeEvent(0, null, _time.GetUtcNow().ToUniversalTime())
                 : GovernanceChangeEvent.All(_time.GetUtcNow().ToUniversalTime());
             await RunPostCommitStepsAsync(catalogVersion, evt, failures).ConfigureAwait(false);
         }
     }
 
     public async Task InvalidateWideAsync(
-        TenantId? tenant,
         CatalogVersion? catalogVersion = null,
         long governanceEpoch = 0,
         Guid? tableId = null,
@@ -110,7 +106,7 @@ public sealed class GovernanceWriteInvalidator(
     {
         _epochs?.InvalidateAllTables();
 
-        var evt = BuildChangeEvent(tenant, governanceEpoch, tableId, occurredAtUtc ?? _time.GetUtcNow().ToUniversalTime());
+        var evt = BuildChangeEvent(governanceEpoch, tableId, occurredAtUtc ?? _time.GetUtcNow().ToUniversalTime());
         List<Exception>? failures = null;
         try
         {
@@ -195,15 +191,15 @@ public sealed class GovernanceWriteInvalidator(
         }
     }
 
-    private static GovernanceChangeEvent BuildChangeEvent(TenantId? tenant, long epoch, Guid? tableId, DateTimeOffset occurredAtUtc)
+    private static GovernanceChangeEvent BuildChangeEvent(long epoch, Guid? tableId, DateTimeOffset occurredAtUtc)
     {
         var safeEpoch = Math.Max(0, epoch);
         if (tenant is { } t && !string.IsNullOrWhiteSpace(t.Value) && TenantId.TryParse(t.Value, out var valid))
         {
-            return new GovernanceChangeEvent(valid.Value, safeEpoch, tableId, occurredAtUtc);
+            return new GovernanceChangeEvent(safeEpoch, tableId, occurredAtUtc);
         }
 
-        return new GovernanceChangeEvent(string.Empty, safeEpoch, tableId, occurredAtUtc);
+        return new GovernanceChangeEvent(safeEpoch, tableId, occurredAtUtc);
     }
 
     private async Task BroadcastChangeAsync(GovernanceChangeEvent evt, CancellationToken ct)
@@ -238,7 +234,7 @@ public sealed class GovernanceWriteInvalidator(
                 }
                 else
                 {
-                    target.InvalidateTenant(evt.TenantId);
+                    target.InvalidateTenant();
                 }
             }
             catch

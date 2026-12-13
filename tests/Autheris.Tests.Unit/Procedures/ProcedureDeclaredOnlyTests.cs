@@ -27,7 +27,6 @@ using Xunit;
 
 public sealed class ProcedureDeclaredOnlyTests
 {
-    private static readonly TenantId Tenant = new("tenant-a");
 
     private static ClaimsPrincipal Caller() => new(new ClaimsIdentity(
     [
@@ -205,7 +204,7 @@ public sealed class ProcedureDeclaredOnlyTests
                 null));
 
         var svc = CreateExecutionService(def, invoker, repo, pdp);
-        var result = await svc.ExecuteAsync("get_orders", null, Caller(), Tenant);
+        var result = await svc.ExecuteAsync("get_orders", null, Caller());
 
         result.Columns.ShouldBe(["order_id"]);
         result.Rows.Single().Keys.ShouldBe(["order_id"]);
@@ -271,7 +270,7 @@ public sealed class ProcedureDeclaredOnlyTests
         });
 
         var svc = CreateExecutionService(def, invoker, repo, pdp);
-        var result = await svc.ExecuteAsync("get_order_details", null, Caller(), Tenant);
+        var result = await svc.ExecuteAsync("get_order_details", null, Caller());
 
         // order_id (no source -> result_table Clear), amount (no source -> result_table Mask),
         // customer_email (foreign Clear -> survives), customer_phone (foreign Mask -> dropped).
@@ -314,7 +313,6 @@ public sealed class ProcedureDeclaredOnlyTests
         [
             new VirtualFilter
             {
-                TenantId = Tenant,
                 Name = "order-scope",
                 Source = "default",
                 KeyColumns = ["t.order_id"],
@@ -324,7 +322,6 @@ public sealed class ProcedureDeclaredOnlyTests
         [
             new VirtualFilterAccessProfile
             {
-                TenantId = Tenant,
                 Name = "reader-profile",
                 Scope = "default.sales.*",
                 Uncovered = UncoveredPolicy.Skip,

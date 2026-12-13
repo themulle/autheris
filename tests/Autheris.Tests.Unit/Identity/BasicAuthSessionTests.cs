@@ -61,7 +61,6 @@ public sealed class BasicAuthSessionTests
                             Username = "alice",
                             Password = password,
                             Sid = sid,
-                            TenantId = "tenant-a",
                             Roles = roles ?? ["Analyst"]
                         }
                     ]

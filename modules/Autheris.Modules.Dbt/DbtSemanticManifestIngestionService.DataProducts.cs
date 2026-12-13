@@ -22,12 +22,12 @@ using Microsoft.Extensions.Logging;
 
 public sealed partial class DbtSemanticManifestIngestionService
 {
-    private async Task<Func<TableMetadata, bool>> BuildOriginVisibilityAsync(TenantId tenantId, CancellationToken ct)
+    private async Task<Func<TableMetadata, bool>> BuildOriginVisibilityAsync(CancellationToken ct)
     {
-        var baseFilter = await BuildVisibilityAsync(tenantId, ct).ConfigureAwait(false);
+        var baseFilter = await BuildVisibilityAsync(ct).ConfigureAwait(false);
         return meta =>
         {
-            if (CatalogTenantOwnership.IsOwnedByAnotherTenant(meta, tenantId))
+            if (CatalogTenantOwnership.IsOwnedByAnotherTenant(meta))
             {
                 return false;
             }
@@ -86,11 +86,11 @@ public sealed partial class DbtSemanticManifestIngestionService
             _tableRepository);
     }
 
-    private bool IsGovernanceCallerForTenant(ProductCaller caller, TenantId tenantId, ProductAuthorityService? authority)
+    private bool IsGovernanceCallerForTenant(ProductCaller caller, ProductAuthorityService? authority)
     {
         if (authority is not null)
         {
-            return authority.IsGovernanceCaller(caller, tenantId);
+            return authority.IsGovernanceCaller(caller);
         }
 
         if (caller.PrincipalContext?.Principal is not { } principal)
@@ -99,7 +99,7 @@ public sealed partial class DbtSemanticManifestIngestionService
         }
 
         var capabilities = _capabilities ?? new GovernanceCapabilities(productRepository: _productRepository);
-        return capabilities.IsGovernance(principal, tenantId);
+        return capabilities.IsGovernance(principal);
     }
 
     private async Task<bool> AreAllBaseObjectsOwnedAsync(ProductCaller caller, IReadOnlyList<TableIdentifier> baseObjects, CancellationToken ct)
@@ -117,12 +117,11 @@ public sealed partial class DbtSemanticManifestIngestionService
     private async Task<bool> CanManageExistingProductAsync(
         ProductAuthorityService? authority,
         ProductCaller caller,
-        TenantId tenantId,
         DataProduct existingProduct,
         IReadOnlyList<TableIdentifier> baseObjects,
         CancellationToken ct)
     {
-        if (caller.ViaSyncPath || caller.IsDataProductAdmin || IsGovernanceCallerForTenant(caller, tenantId, authority))
+        if (caller.ViaSyncPath || caller.IsDataProductAdmin || IsGovernanceCallerForTenant(caller, authority))
         {
             return true;
         }
@@ -143,7 +142,6 @@ public sealed partial class DbtSemanticManifestIngestionService
     private async Task<ProductAuthorityDecision> AuthorizeProductCreationAsync(
         ProductAuthorityService? authority,
         ProductCaller caller,
-        TenantId tenantId,
         IReadOnlyList<TableIdentifier> baseObjects,
         Sid ownerSid,
         CancellationToken ct)
@@ -176,7 +174,7 @@ public sealed partial class DbtSemanticManifestIngestionService
             return ProductAuthorityDecision.Allow(ProductCreatorAuthority.GitSync, new Sid(normalized));
         }
 
-        if (caller.IsDataProductAdmin || IsGovernanceCallerForTenant(caller, tenantId, authority: null))
+        if (caller.IsDataProductAdmin || IsGovernanceCallerForTenant(caller, authority: null))
         {
             return ProductAuthorityDecision.Allow(ProductCreatorAuthority.DataProductAdmin, new Sid(normalized));
         }
@@ -187,7 +185,6 @@ public sealed partial class DbtSemanticManifestIngestionService
     private ProductAuthorityDecision AuthorizeOwnerAssignment(
         ProductAuthorityService? authority,
         ProductCaller caller,
-        TenantId tenantId,
         DataProduct existingProduct,
         Sid ownerSid)
     {
@@ -210,7 +207,7 @@ public sealed partial class DbtSemanticManifestIngestionService
         }
 
         if (caller.Tenant != existingProduct.Tenant ||
-            (!caller.IsDataProductAdmin && !IsGovernanceCallerForTenant(caller, tenantId, authority: null)))
+            (!caller.IsDataProductAdmin && !IsGovernanceCallerForTenant(caller, authority: null)))
         {
             return ProductAuthorityDecision.Deny(ProductErrorCodes.CreationNotAuthorized);
         }
@@ -251,7 +248,6 @@ public sealed partial class DbtSemanticManifestIngestionService
         Dictionary<string, ModelProductState> VirtualTableStates,
         List<SemanticImportDiagnostic> Diagnostics)> PlanSemanticModelProductsAsync(
         DbtSemanticManifest manifest,
-        TenantId tenantId,
         ProductCaller caller,
         IReadOnlyDictionary<string, IReadOnlyList<TableIdentifier>> modelBaseObjects,
         IReadOnlySet<string> unresolvedModels,
@@ -280,12 +276,12 @@ public sealed partial class DbtSemanticManifestIngestionService
             }
 
             var normalizedName = model.Name.Trim().ToLowerInvariant();
-            var virtualId = SemanticVirtualTables.IdentifierFor(tenantId, model.Name);
+            var virtualId = SemanticVirtualTables.IdentifierFor(model.Name);
             var existingTable = _tableRepository is not null
                 ? await _tableRepository.GetTableMetadataAsync(virtualId, ct).ConfigureAwait(false)
                 : null;
             var existingProduct = await _productRepository.GetProductAsync(
-                tenantId, SemanticVirtualTables.Domain, normalizedName, ct).ConfigureAwait(false);
+SemanticVirtualTables.Domain, normalizedName, ct).ConfigureAwait(false);
 
             if (existingProduct is not null && existingProduct.Kind != DataProductKind.SemanticModel)
             {
@@ -312,7 +308,7 @@ public sealed partial class DbtSemanticManifestIngestionService
             {
                 if (existingProduct is not null && existingProduct.Status != DataProductStatus.Retired)
                 {
-                    if (!await CanManageExistingProductAsync(authority, caller, tenantId, existingProduct, baseObjects, ct).ConfigureAwait(false))
+                    if (!await CanManageExistingProductAsync(authority, caller, existingProduct, baseObjects, ct).ConfigureAwait(false))
                     {
                         diagnostics.Add(BuildAuthorityDiagnostic(model.Name, ProductErrorCodes.CreationNotAuthorized, "modify existing semantic model product"));
                         modelProductState[model.Name] = new ModelProductState(existingProduct.Id, existingTable?.Table.DiscoveryHidden ?? true, false);
@@ -354,7 +350,7 @@ public sealed partial class DbtSemanticManifestIngestionService
 
             if (existingProduct is null)
             {
-                var decision = await AuthorizeProductCreationAsync(authority, caller, tenantId, baseObjects, ownerSid, ct).ConfigureAwait(false);
+                var decision = await AuthorizeProductCreationAsync(authority, caller, baseObjects, ownerSid, ct).ConfigureAwait(false);
                 if (!decision.Allowed)
                 {
                     diagnostics.Add(BuildAuthorityDiagnostic(model.Name, decision.ErrorCode, "create semantic model product or assign product_owner"));
@@ -368,7 +364,6 @@ public sealed partial class DbtSemanticManifestIngestionService
 
                 var createdProduct = new DataProduct(
                     productId,
-                    tenantId,
                     SemanticVirtualTables.Domain,
                     normalizedName,
                     DataProductKind.SemanticModel,
@@ -425,7 +420,7 @@ public sealed partial class DbtSemanticManifestIngestionService
             var ownerChanged = !SidEqualsIgnoreCase(existingProduct.OwnerGroupSid, ownerSid);
             if (ownerChanged)
             {
-                var ownerDecision = AuthorizeOwnerAssignment(authority, caller, tenantId, existingProduct, ownerSid);
+                var ownerDecision = AuthorizeOwnerAssignment(authority, caller, existingProduct, ownerSid);
                 if (!ownerDecision.Allowed)
                 {
                     diagnostics.Add(BuildAuthorityDiagnostic(model.Name, ownerDecision.ErrorCode, "reassign product_owner on semantic model product"));
@@ -435,7 +430,7 @@ public sealed partial class DbtSemanticManifestIngestionService
 
                 approvedOwnerSid = ownerDecision.OwnerGroupSid ?? ownerSid;
             }
-            else if (!await CanManageExistingProductAsync(authority, caller, tenantId, existingProduct, baseObjects, ct).ConfigureAwait(false))
+            else if (!await CanManageExistingProductAsync(authority, caller, existingProduct, baseObjects, ct).ConfigureAwait(false))
             {
                 diagnostics.Add(BuildAuthorityDiagnostic(model.Name, ProductErrorCodes.CreationNotAuthorized, "update semantic model product"));
                 modelProductState[model.Name] = new ModelProductState(existingProduct.Id, existingTable?.Table.DiscoveryHidden ?? true, false);
@@ -506,13 +501,12 @@ public sealed partial class DbtSemanticManifestIngestionService
 
     private async Task SyncProductsAndUpsertVirtualTablesAsync(
         DbtSemanticManifest manifest,
-        TenantId tenantId,
         IReadOnlyList<SemanticProductPlan> plans,
         Dictionary<string, ModelProductState> modelProductState,
         CancellationToken ct)
     {
-        await ApplyProductPlansAsync(manifest, tenantId, plans, modelProductState, ct).ConfigureAwait(false);
-        await UpsertVirtualTablesAsync(manifest.SemanticModels, tenantId, modelProductState, ct).ConfigureAwait(false);
+        await ApplyProductPlansAsync(manifest, plans, modelProductState, ct).ConfigureAwait(false);
+        await UpsertVirtualTablesAsync(manifest.SemanticModels, modelProductState, ct).ConfigureAwait(false);
     }
 
     /// <param name="Reactivate">The model is back after the import deactivated it (its product was invalidated by that import).</param>
@@ -520,7 +514,6 @@ public sealed partial class DbtSemanticManifestIngestionService
 
     private async Task ApplyProductPlansAsync(
         DbtSemanticManifest manifest,
-        TenantId tenantId,
         IReadOnlyList<SemanticProductPlan> plans,
         Dictionary<string, ModelProductState> modelProductState,
         CancellationToken ct)
@@ -540,7 +533,7 @@ public sealed partial class DbtSemanticManifestIngestionService
                 case SemanticProductSyncAction.Tighten when plan.ExistingProduct is not null && plan.NextProduct is not null:
                 {
                     await _productRepository.ReplaceProductAsync(plan.NextProduct, plan.ExistingProduct.Version, null, ct).ConfigureAwait(false);
-                    await SyncOwnerGrantSafeAsync(tenantId, plan.NextProduct, plan.PreviousOwner, null, plan.ActorSid, ct).ConfigureAwait(false);
+                    await SyncOwnerGrantSafeAsync(plan.NextProduct, plan.PreviousOwner, null, plan.ActorSid, ct).ConfigureAwait(false);
                     anyProductChanged = true;
                     break;
                 }
@@ -560,7 +553,7 @@ public sealed partial class DbtSemanticManifestIngestionService
                         }
                     }
 
-                    await SyncOwnerGrantSafeAsync(tenantId, stored, null, plan.NewOwner, plan.ActorSid, ct).ConfigureAwait(false);
+                    await SyncOwnerGrantSafeAsync(stored, null, plan.NewOwner, plan.ActorSid, ct).ConfigureAwait(false);
                     await NotifyBaseOwnersAsync(stored, ProductEventTypes.Created, now, ct).ConfigureAwait(false);
                     break;
                 }
@@ -570,7 +563,7 @@ public sealed partial class DbtSemanticManifestIngestionService
                     var stored = write.Product ?? plan.NextProduct;
                     anyProductChanged = true;
 
-                    await SyncOwnerGrantSafeAsync(tenantId, stored, plan.PreviousOwner, plan.NewOwner, plan.ActorSid, ct).ConfigureAwait(false);
+                    await SyncOwnerGrantSafeAsync(stored, plan.PreviousOwner, plan.NewOwner, plan.ActorSid, ct).ConfigureAwait(false);
                     if (plan.NotifyChanged)
                     {
                         await NotifyBaseOwnersAsync(stored, ProductEventTypes.Changed, now, ct).ConfigureAwait(false);
@@ -580,7 +573,7 @@ public sealed partial class DbtSemanticManifestIngestionService
                 }
                 case SemanticProductSyncAction.SyncExistingGrant when plan.ExistingProduct is not null:
                 {
-                    await SyncOwnerGrantSafeAsync(tenantId, plan.ExistingProduct, null, plan.NewOwner, plan.ActorSid, ct).ConfigureAwait(false);
+                    await SyncOwnerGrantSafeAsync(plan.ExistingProduct, null, plan.NewOwner, plan.ActorSid, ct).ConfigureAwait(false);
                     break;
                 }
             }
@@ -588,12 +581,11 @@ public sealed partial class DbtSemanticManifestIngestionService
 
         if (anyProductChanged && _writeInvalidator is not null)
         {
-            await _writeInvalidator.InvalidateWideAsync(tenantId, ct: ct).ConfigureAwait(false);
+            await _writeInvalidator.InvalidateWideAsync(ct: ct).ConfigureAwait(false);
         }
     }
 
     private async Task SyncOwnerGrantSafeAsync(
-        TenantId tenant,
         DataProduct product,
         Sid? previousOwner,
         Sid? newOwner,
@@ -611,7 +603,7 @@ public sealed partial class DbtSemanticManifestIngestionService
 
         try
         {
-            await sync.SyncProductOwnerChangeAsync(tenant, product, previousOwner, newOwner, actor, ct: ct).ConfigureAwait(false);
+            await sync.SyncProductOwnerChangeAsync(product, previousOwner, newOwner, actor, ct: ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -633,7 +625,6 @@ public sealed partial class DbtSemanticManifestIngestionService
             {
                 await _outbox.AppendAsync(
                     new ConsentEventWrite(
-                        product.Tenant.Value,
                         Guid.NewGuid(),
                         eventType,
                         product.Id.ToString("D"),
@@ -652,7 +643,6 @@ public sealed partial class DbtSemanticManifestIngestionService
 
     private async Task UpsertVirtualTablesAsync(
         IReadOnlyList<DbtSemanticModel> semanticModels,
-        TenantId tenantId,
         IReadOnlyDictionary<string, ModelProductState> modelProductState,
         CancellationToken cancellationToken)
     {
@@ -738,12 +728,11 @@ public sealed partial class DbtSemanticManifestIngestionService
 
             var tableMeta = new TableMetadata
             {
-                Identifier = SemanticVirtualTables.IdentifierFor(tenantId, model.Name),
-                OwnerTenantId = tenantId.Value,
+                Identifier = SemanticVirtualTables.IdentifierFor(model.Name),
                 Table = new Table
                 {
                     Id = productState.ProductId ?? Guid.Empty,
-                    SchemaName = SemanticVirtualTables.SchemaFor(tenantId),
+                    SchemaName = SemanticVirtualTables.SchemaFor(),
                     TableName = model.Name,
                     DisplayName = !string.IsNullOrWhiteSpace(model.Label) ? model.Label : model.Name,
                     Description = model.Description,
@@ -758,7 +747,7 @@ public sealed partial class DbtSemanticManifestIngestionService
             };
 
             var existingMeta = await _tableRepository.GetTableMetadataAsync(tableMeta.Identifier, cancellationToken).ConfigureAwait(false);
-            if (productState.Reactivate && existingMeta is { Table.IsActive: false } && SemanticVirtualTables.BelongsToTenant(existingMeta, tenantId))
+            if (productState.Reactivate && existingMeta is { Table.IsActive: false } && SemanticVirtualTables.BelongsToTenant(existingMeta))
             {
                 // Only an entry this import path deactivated (its product was invalidated with it) comes back; a deactivation by anyone else
                 // stays, since the merge keeps an inactive entry inactive.

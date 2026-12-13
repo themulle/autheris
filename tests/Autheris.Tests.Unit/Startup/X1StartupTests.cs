@@ -136,7 +136,7 @@ public sealed class X1StartupTests
             [new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, "S-1-5-21-L6"), new System.Security.Claims.Claim("tenant_id", "t")], "Test"));
 
         // the statement is refused later (no table repository); only the log of the bypass flag matters here
-        await Should.ThrowAsync<Exception>(() => rewriter.ValidateAsync("SELECT 1 FROM orders", user, new TenantId("t")));
+        await Should.ThrowAsync<Exception>(() => rewriter.ValidateAsync("SELECT 1 FROM orders", user));
 
         logger.Lines.ShouldNotContain(l => l.Contains("danger_bypass_websql_governance", StringComparison.Ordinal));
     }
@@ -152,7 +152,6 @@ public sealed class X1StartupTests
 
     private static VirtualFilter Filter(string name, string sql) => new()
     {
-        TenantId = Autheris.Tests.Common.TestTenants.Default,
         Name = name,
         Source = "erp",
         Sql = sql
@@ -205,7 +204,7 @@ public sealed class X1StartupTests
         var tables = global::Autheris.Tests.Unit.TestSupport.CatalogVisibilityTestFactory.ServeCatalogReads(Substitute.For<ITableMetadataRepository>());
         tables.StubAllTables(Task.FromResult<IReadOnlyList<TableMetadata>>([Orders()]));
         var profiles = Substitute.For<IAccessProfileRepository>();
-        profiles.GetAllProfilesAsync(Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        profiles.GetAllProfilesAsync(Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<AccessProfile>>([]));
         var virtualFilters = Substitute.For<IVirtualFilterRepository>();
         virtualFilters.LoadSnapshotAsync(Arg.Any<CancellationToken>())

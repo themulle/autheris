@@ -36,7 +36,7 @@ public sealed class SqlVirtualFilterKeySetProviderTests
     {
         // ST-16
         var ex = await Should.ThrowAsync<GatewaySecurityException>(() =>
-            _db.Provider(_db.Options(requireTenantColumn: true)).GetAsync(David(), IntegerKey, TenantA).AsTask());
+            _db.Provider(_db.Options(requireTenantColumn: true)).GetAsync(David(), IntegerKey).AsTask());
 
         ex.ErrorCode.ShouldBe("VF_KEY_SOURCE_UNSUPPORTED");
     }
@@ -52,12 +52,12 @@ public sealed class SqlVirtualFilterKeySetProviderTests
 
         if (overflows)
         {
-            (await Should.ThrowAsync<GatewaySecurityException>(() => provider.GetAsync(filter, IntegerKey, TenantA).AsTask()))
+            (await Should.ThrowAsync<GatewaySecurityException>(() => provider.GetAsync(filter, IntegerKey).AsTask()))
                 .ErrorCode.ShouldBe("VF_KEY_SET_TOO_LARGE");
         }
         else
         {
-            Values(await provider.GetAsync(filter, IntegerKey, TenantA)).ShouldBe([1L, 2L, 3L, 4L, 5L]);
+            Values(await provider.GetAsync(filter, IntegerKey)).ShouldBe([1L, 2L, 3L, 4L, 5L]);
         }
     }
 
@@ -78,21 +78,21 @@ public sealed class SqlVirtualFilterKeySetProviderTests
 
         if (overflows)
         {
-            (await Should.ThrowAsync<GatewaySecurityException>(() => provider.GetAsync(filter, IntegerKey, TenantA).AsTask()))
+            (await Should.ThrowAsync<GatewaySecurityException>(() => provider.GetAsync(filter, IntegerKey).AsTask()))
                 .ErrorCode.ShouldBe("VF_KEY_SET_TOO_LARGE");
         }
         else
         {
-            Values(await provider.GetAsync(filter, IntegerKey, TenantA)).ShouldBe([1L, 2L, 3L, 4L, 5L]);
+            Values(await provider.GetAsync(filter, IntegerKey)).ShouldBe([1L, 2L, 3L, 4L, 5L]);
         }
     }
 
     [Fact]
     public async Task Get_SqlDefinition_ThrowsKeySourceUnsupported()
     {
-        var sqlFilter = new VirtualFilter { TenantId = TenantA, Name = "vf_sql", Source = Domain, Sql = "from client c where c.client_id = target.client_id", SqlTargetColumns = ["client_id"] };
+        var sqlFilter = new VirtualFilter { Name = "vf_sql", Source = Domain, Sql = "from client c where c.client_id = target.client_id", SqlTargetColumns = ["client_id"] };
 
-        (await Should.ThrowAsync<GatewaySecurityException>(() => _db.Provider().GetAsync(sqlFilter, IntegerKey, TenantA).AsTask()))
+        (await Should.ThrowAsync<GatewaySecurityException>(() => _db.Provider().GetAsync(sqlFilter, IntegerKey).AsTask()))
             .ErrorCode.ShouldBe("VF_KEY_SOURCE_UNSUPPORTED");
     }
 
@@ -101,7 +101,7 @@ public sealed class SqlVirtualFilterKeySetProviderTests
     {
         var windowed = Filter("windowed", "auth", "assignment", "a", "client_id") with { ValidToColumn = "a.revoked_at" };
 
-        (await Should.ThrowAsync<GatewaySecurityException>(() => _db.Provider().GetAsync(windowed, IntegerKey, TenantA).AsTask()))
+        (await Should.ThrowAsync<GatewaySecurityException>(() => _db.Provider().GetAsync(windowed, IntegerKey).AsTask()))
             .ErrorCode.ShouldBe("VF_KEY_SOURCE_UNSUPPORTED");
     }
 
@@ -115,16 +115,16 @@ public sealed class SqlVirtualFilterKeySetProviderTests
             Structured = Parity().Structured! with { Joins = [new FilterJoin(new TableIdentifier(Domain, "md", "unknown"), "crane", "crane.serial_number", "a.crane_serial_number")] }
         };
 
-        (await Should.ThrowAsync<GatewaySecurityException>(() => _db.Provider().GetAsync(David(), IntegerKey, TenantA).AsTask()))
+        (await Should.ThrowAsync<GatewaySecurityException>(() => _db.Provider().GetAsync(David(), IntegerKey).AsTask()))
             .ErrorCode.ShouldBe("VF_KEY_SOURCE_UNSUPPORTED");
-        (await Should.ThrowAsync<GatewaySecurityException>(() => _db.Provider().GetAsync(unknownJoin, IntegerKey, TenantA).AsTask()))
+        (await Should.ThrowAsync<GatewaySecurityException>(() => _db.Provider().GetAsync(unknownJoin, IntegerKey).AsTask()))
             .ErrorCode.ShouldBe("VF_KEY_SOURCE_UNSUPPORTED");
     }
 
     [Fact]
     public async Task Get_FilterOfAnotherTenant_ThrowsKeySourceUnsupported()
     {
-        (await Should.ThrowAsync<GatewaySecurityException>(() => _db.Provider().GetAsync(David(), IntegerKey, TenantB).AsTask()))
+        (await Should.ThrowAsync<GatewaySecurityException>(() => _db.Provider().GetAsync(David(), IntegerKey).AsTask()))
             .ErrorCode.ShouldBe("VF_KEY_SOURCE_UNSUPPORTED");
     }
 
@@ -132,7 +132,7 @@ public sealed class SqlVirtualFilterKeySetProviderTests
     public async Task Get_KeyTypeCountDiffers_ThrowsKeyTypeMismatch()
     {
         (await Should.ThrowAsync<GatewaySecurityException>(() =>
-                _db.Provider().GetAsync(David(), [VirtualFilterKeyType.IntegerNumber, VirtualFilterKeyType.Text], TenantA).AsTask()))
+                _db.Provider().GetAsync(David(), [VirtualFilterKeyType.IntegerNumber, VirtualFilterKeyType.Text]).AsTask()))
             .ErrorCode.ShouldBe("VF_KEY_TYPE_MISMATCH");
     }
 
@@ -142,7 +142,7 @@ public sealed class SqlVirtualFilterKeySetProviderTests
         // ST-18: non-existent directory, read-only mode.
         var options = _db.Options(connectionString: $"Data Source=/nonexistent_{Guid.NewGuid():N}/keys.db;Mode=ReadOnly");
 
-        var ex = await Should.ThrowAsync<GatewaySecurityException>(() => _db.Provider(options).GetAsync(David(), IntegerKey, TenantA).AsTask());
+        var ex = await Should.ThrowAsync<GatewaySecurityException>(() => _db.Provider(options).GetAsync(David(), IntegerKey).AsTask());
 
         ex.ErrorCode.ShouldBe("VIRTUAL_FILTER_SOURCE_UNAVAILABLE");
         ex.InnerException.ShouldNotBeNull();
@@ -154,10 +154,10 @@ public sealed class SqlVirtualFilterKeySetProviderTests
     {
         var factory = new CountingConnectionFactory(_db.CreateFactory());
         var provider = _db.Provider(factory: factory);
-        await provider.GetAsync(David(), IntegerKey, TenantA);
+        await provider.GetAsync(David(), IntegerKey);
         _db.Cleared = true;
 
-        var second = await provider.GetAsync(David(), IntegerKey, TenantA);
+        var second = await provider.GetAsync(David(), IntegerKey);
 
         Values(second).ShouldBe([3L, 4L, 5L]);
         second.CacheHit.ShouldBeTrue();
@@ -170,10 +170,10 @@ public sealed class SqlVirtualFilterKeySetProviderTests
         var factory = new CountingConnectionFactory(_db.CreateFactory());
         var provider = _db.Provider(factory: factory);
         var david = David();
-        await provider.GetAsync(david, IntegerKey, TenantA);
+        await provider.GetAsync(david, IntegerKey);
 
         var changed = david with { Structured = david.Structured! with { Where = [new FilterCondition("crane.is_delivered", FilterConditionOperator.IsNotNull)] } };
-        var set = await provider.GetAsync(changed, IntegerKey, TenantA);
+        var set = await provider.GetAsync(changed, IntegerKey);
 
         Values(set).ShouldBe([1L, 2L]);
         set.CacheHit.ShouldBeFalse();
@@ -189,7 +189,7 @@ public sealed class SqlVirtualFilterKeySetProviderTests
         var factory = new CountingConnectionFactory(_db.CreateFactory()) { Entered = entered, Gate = gate };
         var provider = _db.Provider(factory: factory);
 
-        var tasks = Enumerable.Range(0, 20).Select(_ => provider.GetAsync(David(), IntegerKey, TenantA).AsTask()).ToArray();
+        var tasks = Enumerable.Range(0, 20).Select(_ => provider.GetAsync(David(), IntegerKey).AsTask()).ToArray();
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
         await Task.Yield();
         gate.SetResult();
@@ -200,10 +200,10 @@ public sealed class SqlVirtualFilterKeySetProviderTests
 
         var failing = new CountingConnectionFactory(_db.CreateFactory()) { FailNext = 1 };
         var second = _db.Provider(factory: failing);
-        var ex = await Should.ThrowAsync<GatewaySecurityException>(() => second.GetAsync(David(), IntegerKey, TenantA).AsTask());
+        var ex = await Should.ThrowAsync<GatewaySecurityException>(() => second.GetAsync(David(), IntegerKey).AsTask());
         ex.ErrorCode.ShouldBe("VIRTUAL_FILTER_SOURCE_UNAVAILABLE");
         ex.Message.ShouldNotContain("secret-value-42");
-        Values(await second.GetAsync(David(), IntegerKey, TenantA)).ShouldBe([3L, 4L, 5L]);
+        Values(await second.GetAsync(David(), IntegerKey)).ShouldBe([3L, 4L, 5L]);
         failing.Calls.ShouldBe(2);
     }
 

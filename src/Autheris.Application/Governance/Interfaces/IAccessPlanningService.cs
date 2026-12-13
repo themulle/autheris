@@ -17,7 +17,6 @@ public interface IAccessPlanningService
     Task<AdminPlanAccessResult> PlanAccessAsync(
         AdminPlanAccessRequest request,
         string adminSid,
-        string? tenantId = null,
         ClaimsPrincipal? caller = null,
         CancellationToken ct = default);
 
@@ -36,7 +35,6 @@ public interface IAccessPlanningService
     Task<AdminApplyAccessResult> ApplyAccessAsync(
         AdminApplyAccessRequest request,
         string adminSid,
-        TenantId tenantId,
         ClaimsPrincipal? caller = null,
         CancellationToken ct = default);
 
@@ -50,7 +48,6 @@ public interface IAccessPlanningService
         string target,
         string argumentsDigest,
         string adminSid,
-        string? tenantId = null,
         CancellationToken ct = default);
 
     /// <summary>
@@ -63,7 +60,6 @@ public interface IAccessPlanningService
         string operation,
         string argumentsDigest,
         string adminSid,
-        string? tenantId = null,
         CancellationToken ct = default);
 
     /// <summary>
@@ -72,7 +68,6 @@ public interface IAccessPlanningService
     Task<AdminRegisterDatasourceResult> RegisterDatasourceAsync(
         AdminRegisterDatasourceRequest request,
         string adminSid,
-        string? tenantId = null,
         bool isClusterAdmin = false,
         CancellationToken ct = default);
 

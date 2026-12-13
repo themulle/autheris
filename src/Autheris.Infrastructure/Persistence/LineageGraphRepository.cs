@@ -63,9 +63,8 @@ public sealed class LineageGraphRepository(GovernanceRepository repository, IGov
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
             var key = reader.GetString(0);
-            var tenantId = reader.IsDBNull(7) ? null : reader.GetString(7);
             // A row whose key does not match its own tenant id would join another tenant's group in memory: fail closed.
-            if (!string.Equals(KeyOf(tenantId), key, StringComparison.Ordinal))
+            if (!string.Equals(KeyOf(), key, StringComparison.Ordinal))
             {
                 throw new InvalidOperationException("A persisted lineage node is stored under another tenant group than its tenant (fail closed).");
             }
@@ -76,8 +75,7 @@ public sealed class LineageGraphRepository(GovernanceRepository repository, IGov
                 FromStored(reader.GetString(3)),
                 ParseDownstream(reader.GetString(4)),
                 reader.IsDBNull(5) ? null : reader.GetString(5),
-                reader.IsDBNull(6) ? null : reader.GetString(6),
-                tenantId));
+                reader.IsDBNull(6) ? null : reader.GetString(6)));
         }
 
         return nodes;
@@ -92,10 +90,10 @@ public sealed class LineageGraphRepository(GovernanceRepository repository, IGov
         return value is null or DBNull ? 0L : Convert.ToInt64(value, CultureInfo.InvariantCulture);
     }
 
-    public async Task ReplaceTenantGraphAsync(string? tenantId, IReadOnlyCollection<LineageNode> nodes, CancellationToken ct = default)
+    public async Task ReplaceTenantGraphAsync(IReadOnlyCollection<LineageNode> nodes, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(nodes);
-        var key = KeyOf(tenantId);
+        var key = KeyOf();
         Validate(key, nodes);
         var now = _time.GetUtcNow();
 
@@ -131,7 +129,7 @@ public sealed class LineageGraphRepository(GovernanceRepository repository, IGov
     }
 
     /// <summary>The stored group key: the lower-cased tenant id, or the empty string for untenanted nodes.</summary>
-    internal static string KeyOf(string? tenantId) => LineageTenantGroup.Of(tenantId) ?? string.Empty;
+    internal static string KeyOf() => LineageTenantGroup.Of() ?? string.Empty;
 
     internal static string ToStored(LineageNodeType type) => type switch
     {
@@ -165,7 +163,7 @@ public sealed class LineageGraphRepository(GovernanceRepository repository, IGov
         foreach (var node in nodes)
         {
             ArgumentNullException.ThrowIfNull(node, nameof(nodes));
-            if (!string.Equals(KeyOf(node.TenantId), key, StringComparison.Ordinal))
+            if (!string.Equals(KeyOf(), key, StringComparison.Ordinal))
             {
                 throw new ArgumentException("Every lineage node of a replace must belong to its tenant group.", nameof(nodes));
             }

@@ -34,7 +34,6 @@ internal sealed class ClientListHarness
         TargetSqlDialect dialect,
         ClientListShapes? shapes = null,
         StatementPermissions statements = StatementPermissions.ReadOnly,
-        string tenant = "acme",
         ClientNullShapes? nulls = null,
         TrinoSqlEngine.Governance.ITableCatalog? catalog = null) => new()
     {

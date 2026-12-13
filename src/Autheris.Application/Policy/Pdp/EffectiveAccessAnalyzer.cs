@@ -226,7 +226,6 @@ internal static class EffectiveAccessAnalyzer
 
     public static (IReadOnlyList<EffectiveHardPolicyRef> HardPolicies, bool EmptyHardIntersection) AnalyzeHardPoliciesForObject(
         VirtualFilterSnapshot? snapshot,
-        TenantId tenant,
         SecurityPrincipalContext subject,
         TableMetadata table)
     {
@@ -254,7 +253,7 @@ internal static class EffectiveAccessAnalyzer
             .ToDictionary(f => f.Name, StringComparer.Ordinal);
 
         var applying = new List<(VirtualFilter Filter, FilterBinding Binding, VirtualFilterAccessProfile Profile)>();
-        var request = new RowScopeCompileRequest(tenant, subject.UserSid, subject.GroupSids, table, []);
+        var request = new RowScopeCompileRequest(subject.UserSid, subject.GroupSids, table, []);
 
         foreach (var profile in matchedProfiles)
         {

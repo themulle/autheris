@@ -42,7 +42,7 @@ public sealed class GoldenQueryMetaImportTests
         var result = await fixture.SyncAsync(Manifest(entries));
 
         result.Warnings.ShouldBeEmpty();
-        var stored = fixture.Store.Stored(TenantA, OrdersTableId.ToString());
+        var stored = fixture.Store.Stored(OrdersTableId.ToString());
         stored.Count.ShouldBe(2);
         stored.Select(e => e.Title).ShouldBe(["Open orders", "Orders by id"], ignoreOrder: true);
         stored.Single(e => e.Title == "Open orders").VariablesJson.ShouldBe("""{"limit":10}""");
@@ -54,11 +54,11 @@ public sealed class GoldenQueryMetaImportTests
     {
         var fixture = new Fixture();
         await fixture.SyncAsync(Manifest([Entry("Open orders", "{ orders { id } }")]));
-        fixture.Store.Stored(TenantA, OrdersTableId.ToString()).Count.ShouldBe(1);
+        fixture.Store.Stored(OrdersTableId.ToString()).Count.ShouldBe(1);
 
         await fixture.SyncAsync(Manifest(null));
 
-        fixture.Store.Stored(TenantA, OrdersTableId.ToString()).ShouldBeEmpty();
+        fixture.Store.Stored(OrdersTableId.ToString()).ShouldBeEmpty();
     }
 
     [Fact]
@@ -82,7 +82,7 @@ public sealed class GoldenQueryMetaImportTests
         var result = await fixture.SyncAsync(Manifest([Entry("Broken", "   "), Entry("Fine", "{ orders { id } }")]));
 
         result.Warnings.ShouldContain(w => w.Contains("entry 0") && w.Contains("QUERY_EMPTY"));
-        fixture.Store.Stored(TenantA, OrdersTableId.ToString()).Select(e => e.Title).ShouldBe(["Fine"]);
+        fixture.Store.Stored(OrdersTableId.ToString()).Select(e => e.Title).ShouldBe(["Fine"]);
     }
 
     [Fact]
@@ -107,7 +107,7 @@ public sealed class GoldenQueryMetaImportTests
         reasons.ShouldContain(w => w.Contains("entry 2") && w.Contains("QUERY_FOREIGN_DATASET"));
         reasons.ShouldContain(w => w.Contains("entry 3") && w.Contains("QUERY_NOT_QUERY_OPERATION"));
         reasons.ShouldContain(w => w.Contains("entry 4") && w.Contains("QUERY_NOT_QUERY_OPERATION"));
-        fixture.Store.Stored(TenantA, OrdersTableId.ToString()).Select(e => e.Title).ShouldBe(["Own"]);
+        fixture.Store.Stored(OrdersTableId.ToString()).Select(e => e.Title).ShouldBe(["Own"]);
     }
 
     [Fact]
@@ -121,7 +121,7 @@ public sealed class GoldenQueryMetaImportTests
 
         result.Warnings.ShouldContain(w => w.Contains("entry 0") && w.Contains("QUERY_SYNTAX"));
         result.Warnings.ShouldContain(w => w.Contains("entry 1") && w.Contains("QUERY_TOO_COMPLEX"));
-        fixture.Store.Stored(TenantA, OrdersTableId.ToString()).ShouldBeEmpty();
+        fixture.Store.Stored(OrdersTableId.ToString()).ShouldBeEmpty();
     }
 
     [Fact]
@@ -150,7 +150,7 @@ public sealed class GoldenQueryMetaImportTests
         result.Warnings.ShouldContain(w => w.Contains("entry 4") && w.Contains("QUERY_TOO_COMPLEX"));
         result.Warnings.ShouldContain(w => w.Contains("entry 6") && w.Contains("QUERY_FOREIGN_DATASET"));
         result.Warnings.ShouldContain(w => w.Contains("entry 7") && w.Contains("QUERY_CONNECTION_ROOT_NOT_ALLOWED"));
-        fixture.Store.Stored(TenantA, OrdersTableId.ToString()).Select(e => e.Title).ShouldBe(["Alias own"]);
+        fixture.Store.Stored(OrdersTableId.ToString()).Select(e => e.Title).ShouldBe(["Alias own"]);
     }
 
     [Fact]
@@ -174,7 +174,7 @@ public sealed class GoldenQueryMetaImportTests
         result.Warnings.ShouldContain(w => w.Contains("entry 2") && w.Contains("QUERY_TOO_LARGE"));
         result.Warnings.ShouldContain(w => w.Contains("entry 3") && w.Contains("VARIABLES_TOO_LARGE"));
         result.Warnings.ShouldContain(w => w.Contains("entry 4") && w.Contains("VARIABLES_INVALID"));
-        fixture.Store.Stored(TenantA, OrdersTableId.ToString()).Select(e => e.Title).ShouldBe(["Ok"]);
+        fixture.Store.Stored(OrdersTableId.ToString()).Select(e => e.Title).ShouldBe(["Ok"]);
     }
 
     [Fact]
@@ -215,7 +215,7 @@ public sealed class GoldenQueryMetaImportTests
         var result = await fixture.SyncAsync(Manifest(entries));
 
         result.Warnings.ShouldContain(w => w.Contains("GOLDEN_QUERIES_TRUNCATED"));
-        fixture.Store.Stored(TenantA, OrdersTableId.ToString()).Count.ShouldBe(20);
+        fixture.Store.Stored(OrdersTableId.ToString()).Count.ShouldBe(20);
     }
 
     [Fact]
@@ -226,7 +226,7 @@ public sealed class GoldenQueryMetaImportTests
 
         await fixture.SyncAsync(Manifest([Entry("Ti\u200Btle\u202E", "{ orders { id } }", description: "Des\u0000c\u200Bription", variables: """{ "k\u200B": "va\u202Elue" }""")]));
 
-        var stored = fixture.Store.Stored(TenantA, OrdersTableId.ToString()).Single();
+        var stored = fixture.Store.Stored(OrdersTableId.ToString()).Single();
         stored.Title.ShouldBe("Title");
         stored.Description.ShouldBe("Description");
         stored.VariablesJson.ShouldBe("""{"k":"value"}""");
@@ -240,7 +240,7 @@ public sealed class GoldenQueryMetaImportTests
         var result = await fixture.SyncAsync(Manifest([Entry("Same", "{ orders { id } }"), Entry("same", "{ orders { amount } }")]));
 
         result.Warnings.ShouldContain(w => w.Contains("entry 1") && w.Contains("TITLE_DUPLICATE"));
-        fixture.Store.Stored(TenantA, OrdersTableId.ToString()).Single().QueryText.ShouldBe("{ orders { id } }");
+        fixture.Store.Stored(OrdersTableId.ToString()).Single().QueryText.ShouldBe("{ orders { id } }");
     }
 
     [Fact]
@@ -252,7 +252,7 @@ public sealed class GoldenQueryMetaImportTests
         var result = await fixture.SyncAsync(ManifestRaw("""{ "title": "not a list" }"""));
 
         result.Warnings.ShouldContain(w => w.Contains("GOLDEN_QUERIES_INVALID_SHAPE"));
-        fixture.Store.Stored(TenantA, OrdersTableId.ToString()).Count.ShouldBe(1);
+        fixture.Store.Stored(OrdersTableId.ToString()).Count.ShouldBe(1);
     }
 
     [Fact]
@@ -280,7 +280,7 @@ public sealed class GoldenQueryMetaImportTests
     [Fact]
     public async Task Tables_without_golden_queries_and_no_default_tenant_emit_zero_tenant_unresolved_warnings()
     {
-        var fixture = new Fixture(ownerTenantId: null);
+        var fixture = new Fixture();
         fixture.Tables.Seed(new TableMetadata
         {
             Identifier = new TableIdentifier("warehouse", "dbo", "customers"),
@@ -294,9 +294,7 @@ public sealed class GoldenQueryMetaImportTests
                 IsActive = true
             },
             Columns = [new TableColumn { ColumnName = "id", DataType = "int" }],
-            PrimaryKeyColumns = ["id"],
-            OwnerTenantId = null
-        });
+            PrimaryKeyColumns = ["id"]        });
 
         var manifest = """
         {
@@ -333,7 +331,7 @@ public sealed class GoldenQueryMetaImportTests
     [Fact]
     public async Task Explicit_golden_queries_without_resolved_tenant_emit_tenant_unresolved_warning()
     {
-        var fixture = new Fixture(ownerTenantId: null);
+        var fixture = new Fixture();
         fixture.Tables.Seed(new TableMetadata
         {
             Identifier = new TableIdentifier("warehouse", "dbo", "customers"),
@@ -347,9 +345,7 @@ public sealed class GoldenQueryMetaImportTests
                 IsActive = true
             },
             Columns = [new TableColumn { ColumnName = "id", DataType = "int" }],
-            PrimaryKeyColumns = ["id"],
-            OwnerTenantId = null
-        });
+            PrimaryKeyColumns = ["id"]        });
 
         // customers omits meta.golden_queries -> skipped silently; orders explicitly declares golden_queries -> warns once for orders.
         var manifest = """
@@ -447,7 +443,7 @@ public sealed class GoldenQueryMetaImportTests
 
     private sealed class Fixture
     {
-        public Fixture(bool withStore = true, string? ownerTenantId = TenantA)
+        public Fixture(bool withStore = true)
         {
             Tables.Seed(new TableMetadata
             {
@@ -461,9 +457,7 @@ public sealed class GoldenQueryMetaImportTests
                     SourceType = "PostgreSql",
                     IsActive = true
                 },
-                Columns = [new TableColumn { ColumnName = "id", DataType = "int" }, new TableColumn { ColumnName = "amount", DataType = "int" }],
-                OwnerTenantId = ownerTenantId
-            });
+                Columns = [new TableColumn { ColumnName = "id", DataType = "int" }, new TableColumn { ColumnName = "amount", DataType = "int" }]            });
             Service = new DbtMetadataIngestionService(
                 new InMemoryProposalRepo(), Tables, new InMemoryLineageStore(),
                 epochRepository: null, gatewayOptions: null, sqlEndpointLoader: null, relationRepository: null, virtualFilterAdmin: null,
@@ -482,7 +476,7 @@ public sealed class GoldenQueryMetaImportTests
             var stream = new MemoryStream(Encoding.UTF8.GetBytes(manifest));
             return Service.IngestManifestStreamAsync(
                 stream,
-                new DbtGovernanceImportCaller(new Autheris.Application.VirtualFilters.VirtualFilterActor(new Sid("system:dbt-sync"), IsSync: true, null), Autheris.Tests.Common.TestTenants.Default, true),
+                new DbtGovernanceImportCaller(new Autheris.Application.VirtualFilters.VirtualFilterActor(new Sid("system:dbt-sync"), IsSync: true, null)),
                 dryRun: false,
                 CancellationToken.None);
         }
@@ -496,17 +490,17 @@ public sealed class GoldenQueryMetaImportTests
         public int ReplaceCalls => _replaceCalls;
         public IReadOnlyList<string> Tenants => _sets.Keys.Select(k => k.Tenant).Distinct().ToList();
 
-        public IReadOnlyList<GoldenQueryStoreEntry> Stored(string tenant, string tableId) =>
+        public IReadOnlyList<GoldenQueryStoreEntry> Stored(string tableId) =>
             _sets.TryGetValue((tenant, tableId, GoldenQuerySource.Dbt), out var set) ? set : [];
 
-        public Task ReplaceForTableAsync(TenantId tenant, string tableId, GoldenQuerySource source, IReadOnlyList<GoldenQueryStoreEntry> entries, CancellationToken ct = default)
+        public Task ReplaceForTableAsync(string tableId, GoldenQuerySource source, IReadOnlyList<GoldenQueryStoreEntry> entries, CancellationToken ct = default)
         {
             Interlocked.Increment(ref _replaceCalls);
             _sets[(tenant.Value, tableId, source)] = entries.ToList();
             return Task.CompletedTask;
         }
 
-        public Task<IReadOnlyList<GoldenQueryStoreRecord>> GetForTenantAsync(TenantId tenant, CancellationToken ct = default)
+        public Task<IReadOnlyList<GoldenQueryStoreRecord>> GetForTenantAsync(CancellationToken ct = default)
         {
             IReadOnlyList<GoldenQueryStoreRecord> rows = _sets
                 .Where(kv => kv.Key.Tenant == tenant.Value)

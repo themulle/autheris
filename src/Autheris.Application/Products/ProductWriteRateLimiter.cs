@@ -24,7 +24,7 @@ public static class ProductWriteRateLimiter
     /// closed: no write runs without a counter).
     /// </summary>
     public static async Task<bool?> TryAcquireAsync(
-        IDistributedClusterStateProvider? state, TenantId tenant, Guid productId, DateTimeOffset now, CancellationToken ct = default)
+        IDistributedClusterStateProvider? state, Guid productId, DateTimeOffset now, CancellationToken ct = default)
     {
         if (state is null)
         {

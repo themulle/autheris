@@ -17,7 +17,7 @@ public sealed partial class AstCompilerSqlServerExecutionTests
     public async Task Log_BaseFirst_MatchesTrino()
     {
         if (!_db.IsAvailable) return;
-        var rows = await RunAsync("SELECT log(2, 8) FROM nums", "acme");
+        var rows = await RunAsync("SELECT log(2, 8) FROM nums");
         Convert.ToDouble(rows.Single()[0]).ShouldBe(3d, 1e-9);
     }
 
@@ -26,7 +26,7 @@ public sealed partial class AstCompilerSqlServerExecutionTests
     public async Task Ln_ReturnsNaturalLog()
     {
         if (!_db.IsAvailable) return;
-        var rows = await RunAsync("SELECT ln(10) FROM nums", "acme");
+        var rows = await RunAsync("SELECT ln(10) FROM nums");
         Convert.ToDouble(rows.Single()[0]).ShouldBe(Math.Log(10), 1e-9);
     }
 
@@ -36,7 +36,7 @@ public sealed partial class AstCompilerSqlServerExecutionTests
     {
         if (!_db.IsAvailable) return;
         await Should.ThrowAsync<TrinoSqlEngine.Ast.Security.RowPolicyExpressionRejectedException>(
-            () => RunAsync("SELECT log(2, 8) FROM orders", "acme"));
+            () => RunAsync("SELECT log(2, 8) FROM orders"));
     }
 
     [Fact]
@@ -55,6 +55,6 @@ public sealed partial class AstCompilerSqlServerExecutionTests
                 ["__pol_b"] = new("2", SqlParameterType.Int32),
                 ["__pol_min"] = new("5", SqlParameterType.Int32)
             });
-        Ids(await RunAsync("SELECT id FROM orders", "acme")).ShouldBe(new List<int> { 6 });
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 6 });
     }
 }

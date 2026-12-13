@@ -26,7 +26,7 @@ using Xunit;
 
 public sealed class LineageCallerContextTests
 {
-    private static IHttpContextAccessor CreateAccessor(string authType, string tenant, string sid, params string[] roles)
+    private static IHttpContextAccessor CreateAccessor(string authType, string sid, params string[] roles)
     {
         var claims = new List<Claim>
         {
@@ -51,7 +51,6 @@ public sealed class LineageCallerContextTests
         var userSid = principal.GetUserSid() ?? new Sid("S-1-5-21-ANONYMOUS");
         var groupSids = principal.GetGroupSids().ToList();
         var roles = principal.GetUserRoles().ToList();
-        var tenantId = principal.GetTenantId();
         bool isGovAdmin = roles.Contains("GovernanceAdmin", StringComparer.OrdinalIgnoreCase);
         bool isClusterAdmin = ClusterAdminPolicy.IsCanonicalClusterAdmin(principal);
 
@@ -59,9 +58,7 @@ public sealed class LineageCallerContextTests
             userSid,
             groupSids,
             roles,
-            tenantId,
-            isGovAdmin,
-            isClusterAdmin);
+            isGovAdmin);
     }
 
     [Fact]
@@ -78,7 +75,6 @@ public sealed class LineageCallerContextTests
             Id = consentId,
             TableId = Guid.NewGuid(),
             TableIdentifier = new TableIdentifier("finance", "dbo", "orders"),
-            TenantId = new TenantId("foreign-tenant"),
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("S-1-5-21-USER-1"),
@@ -88,12 +84,12 @@ public sealed class LineageCallerContextTests
         consentRepo.GetConsentByIdAsync(consentId, Arg.Any<CancellationToken>()).Returns(consent);
 
         // ForwardAuth asserting ClusterAdmin is non-canonical -> IsClusterAdmin is false
-        var accessor = CreateAccessor("ForwardAuth", "own-tenant", "S-1-5-21-ATTACKER", "ClusterAdmin");
+        var accessor = CreateAccessor("ForwardAuth", "S-1-5-21-ATTACKER", "ClusterAdmin");
         var callerContext = CreateCallerContext(accessor);
         callerContext.IsClusterAdmin.ShouldBeFalse();
 
         await Should.ThrowAsync<KeyNotFoundException>(
-            () => sut.CalculateConsentRevocationImpactAsync(new TenantId("own-tenant"), consentId, callerContext));
+            () => sut.CalculateConsentRevocationImpactAsync(consentId, callerContext));
     }
 
     [Fact]
@@ -112,7 +108,6 @@ public sealed class LineageCallerContextTests
             Id = consentId,
             TableId = Guid.NewGuid(),
             TableIdentifier = new TableIdentifier("finance", "dbo", "orders"),
-            TenantId = new TenantId("foreign-tenant"),
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("S-1-5-21-USER-1"),
@@ -122,11 +117,11 @@ public sealed class LineageCallerContextTests
         consentRepo.GetConsentByIdAsync(consentId, Arg.Any<CancellationToken>()).Returns(consent);
 
         // Bearer auth with ClusterAdmin is canonical -> IsClusterAdmin is true
-        var accessor = CreateAccessor("Bearer", "own-tenant", "S-1-5-21-ADMIN", "ClusterAdmin");
+        var accessor = CreateAccessor("Bearer", "S-1-5-21-ADMIN", "ClusterAdmin");
         var callerContext = CreateCallerContext(accessor);
         callerContext.IsClusterAdmin.ShouldBeTrue();
 
-        var result = await sut.CalculateConsentRevocationImpactAsync(new TenantId("own-tenant"), consentId, callerContext);
+        var result = await sut.CalculateConsentRevocationImpactAsync(consentId, callerContext);
         result.ShouldNotBeNull();
         result.Severity.ShouldNotBeNull();
     }
@@ -145,7 +140,7 @@ public sealed class LineageCallerContextTests
         graphStore.UpdateGraph([rootNode, childNode]);
 
         // ForwardAuth caller has IsClusterAdmin = false and is not data owner
-        var accessor = CreateAccessor("ForwardAuth", "own-tenant", "S-1-5-21-USER", "ClusterAdmin");
+        var accessor = CreateAccessor("ForwardAuth", "S-1-5-21-USER", "ClusterAdmin");
         var callerContext = CreateCallerContext(accessor);
 
         var report = await sut.GetTableConsumersAsync(tableId, 30, callerContext);
@@ -161,7 +156,7 @@ public sealed class LineageCallerContextTests
     {
         var gdprService = Substitute.For<IGdprDisclosureReportService>();
         var query = new Query();
-        var accessor = CreateAccessor("ForwardAuth", "own-tenant", "S-1-5-21-CALLER", "ClusterAdmin");
+        var accessor = CreateAccessor("ForwardAuth", "S-1-5-21-CALLER", "ClusterAdmin");
 
         var ex = await Should.ThrowAsync<GraphQLException>(() => query.GetGdprDataDisclosureReportAsync(
             domain: "finance",

@@ -243,7 +243,7 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
         {
             graphQlTarget = graphQlMap == null || string.IsNullOrWhiteSpace(graphQlField)
                 ? null
-                : await graphQlMap.ResolveRootFieldAsync(graphQlField, McpCatalogVisibility.SafeTenantId(principal), ct).ConfigureAwait(false);
+                : await graphQlMap.ResolveRootFieldAsync(graphQlField, ct).ConfigureAwait(false);
             if (graphQlTarget is null)
             {
                 return EmptyDatasetList(offset, limit, language, overview);
@@ -329,7 +329,7 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
             var procQuery = new Autheris.Application.Procedures.Interfaces.ProcedureVisibilityQuery(
                 Domain: domain,
                 Mode: ProcedureMode.Read);
-            var visibleProcedures = await _procedureCatalog.ListVisibleAsync(principal, principal.GetTenantId(), procQuery, ct).ConfigureAwait(false);
+            var visibleProcedures = await _procedureCatalog.ListVisibleAsync(principal, procQuery, ct).ConfigureAwait(false);
             foreach (var proc in visibleProcedures.Where(p => p.Definition.Mode == ProcedureMode.Read && !string.IsNullOrWhiteSpace(p.Definition.ResultTable)))
             {
                 var def = proc.Definition;
@@ -720,9 +720,8 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
 
         try
         {
-            var tenant = McpCatalogVisibility.SafeTenantId(principal);
             var owners = !string.IsNullOrWhiteSpace(tenant.Value) && !TenantId.IsReserved(tenant)
-                ? await dataOwnershipRepository.GetDataOwnersForTableInTenantAsync(id, tenant, ct).ConfigureAwait(false)
+                ? await dataOwnershipRepository.GetDataOwnersForTableInTenantAsync(id, ct).ConfigureAwait(false)
                 : await dataOwnershipRepository.GetDataOwnersForTableAsync(id, ct).ConfigureAwait(false);
             var activeOwners = owners.Where(o => o.IsActive).ToList();
             if (displayNameOnly)
@@ -763,7 +762,7 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
         }
 
         // Fail-closed checks (OQ-35 / Decision D-153-1): unknown, inactive, invisible, non-read and result-less look alike.
-        var registered = await _procedureCatalog.FindVisibleAsync(procName, principal, principal.GetTenantId(), ct).ConfigureAwait(false);
+        var registered = await _procedureCatalog.FindVisibleAsync(procName, principal, ct).ConfigureAwait(false);
         if (registered == null ||
             registered.Definition.Mode != ProcedureMode.Read ||
             string.IsNullOrWhiteSpace(registered.Definition.ResultTable))
@@ -1046,7 +1045,7 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
     {
         var roles = principal.GetUserRoles();
         // The caller class comes from the canonical resolver; a GovernanceAdmin without a resolvable tenant is no administrator.
-        var scope = CallerScopeResolver.Resolve(principal, TenantResolver.EffectiveDefaultOf(gatewayOptions?.Tenancy));
+        var scope = CallerScopeResolver.Resolve(principal);
         if (logger != null)
         {
             CallerScopeDiagnostics.ReportIfClaimlessAdmin(logger, principal, scope);
@@ -1063,18 +1062,16 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
         {
             return (Array.Empty<Consent>(), Array.Empty<ConsentRequest>(), false);
         }
-
-        var tenantId = principal.GetTenantId();
         var subjects = principal.GetGroupSids().Append(userSid.Value).ToList();
         var activeConsents = await consentRepository.GetAllActiveConsentsForSubjectsAsync(
-            subjects, roles, DateTimeOffset.UtcNow, tenantId, ct).ConfigureAwait(false);
+            subjects, roles, DateTimeOffset.UtcNow, ct).ConfigureAwait(false);
 
         IReadOnlyList<ConsentRequest> pendingRequests = Array.Empty<ConsentRequest>();
         if (approvalRepository != null)
         {
             try
             {
-                pendingRequests = await approvalRepository.GetRequestsByRequesterSidAsync(userSid.Value, tenantId, "PENDING", ct).ConfigureAwait(false);
+                pendingRequests = await approvalRepository.GetRequestsByRequesterSidAsync(userSid.Value, "PENDING", ct).ConfigureAwait(false);
             }
             catch
             {
@@ -1158,14 +1155,12 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
         {
             return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         }
-
-        var tenantId = McpCatalogVisibility.SafeTenantId(principal);
         // The host always injects the repository-backed resolver; the built-in-rules fallback is created once per catalog instance, not per call.
         var resolver = _classificationResolver ?? (_fallbackResolver ??= new Autheris.Application.Policy.Classification.ClassificationAccessResolver(
             new Autheris.Application.Sql.Masking.SqlDataMaskingProvider(Options.Create(options?.Value ?? new GatewayOptions()))));
         var allowGrants = activeConsents.Where(c => c.Effect == ConsentEffect.Allow && c.TableIdentifier == table.Identifier).ToList();
         var scopes = Autheris.Domain.Security.TokenAccessScope.GetScopeSet(principal.Claims);
-        var (perGrant, combinedWinners) = await resolver.ResolveForTableAsync(table, allowGrants, tenantId, scopes, ct: ct).ConfigureAwait(false);
+        var (perGrant, combinedWinners) = await resolver.ResolveForTableAsync(table, allowGrants, scopes, ct: ct).ConfigureAwait(false);
         var hidden = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var col in table.Columns)
         {
@@ -1235,7 +1230,7 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
     private bool IsBypassed => options?.Value.IsMcpAuthBypassed == true;
 
     private CatalogCaller CallerOf(ClaimsPrincipal principal) =>
-        new(principal, McpCatalogVisibility.SafeTenantId(principal), CatalogChannel.Mcp);
+        new(principal, CatalogChannel.Mcp);
 
     /// <summary>
     /// The discoverable tables and the admin view that shaped them. SEC H-02: only the explicit (production-blocked) MCP auth bypass
@@ -1263,7 +1258,7 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
     /// model name) resolved in the caller's own tenant (#1762).
     /// </summary>
     internal static bool TryParseDatasetFor(ClaimsPrincipal principal, string? dataset, out TableIdentifier id) =>
-        Autheris.Application.Catalog.CatalogObjectNames.TryParseStrict(dataset, McpCatalogVisibility.SafeTenantId(principal), allowBareModelName: true, out id);
+        Autheris.Application.Catalog.CatalogObjectNames.TryParseStrict(dataset, allowBareModelName: true, out id);
 
     private async Task<(TableMetadata Table, CatalogOutputShape Shape)> FindVisibleAsync(ClaimsPrincipal principal, string dataset, CancellationToken ct)
     {

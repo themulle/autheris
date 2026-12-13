@@ -84,7 +84,6 @@ public sealed class OpenMetadataReconcileAndAlationHardeningTests
         Guid? consentRequestId = null) => new()
     {
         ConsentRequestId = consentRequestId,
-        TenantId = Autheris.Tests.Common.TestTenants.Default,
         Id = Guid.NewGuid(),
         TableIdentifier = table,
         GranteeType = type,

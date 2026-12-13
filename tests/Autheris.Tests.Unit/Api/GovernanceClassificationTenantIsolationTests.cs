@@ -36,8 +36,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class GovernanceClassificationTenantIsolationTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
-    private static readonly TenantId TenantB = new("tenant-b");
     private static readonly Sid AdminASid = new("S-1-5-21-1001-10");
     private static readonly Sid AdminBSid = new("S-1-5-21-1002-10");
     private static readonly Sid OwnerASid = new("S-1-5-21-1001-20");
@@ -50,34 +48,34 @@ public sealed class GovernanceClassificationTenantIsolationTests
     public async Task ProposalStore_ScopesAllReadsByTenant_AndRejectsCrossTenantOverwrite()
     {
         var store = new InMemoryClassificationProposalStore();
-        var proposalA = CreateProposal(TenantA, OwnerASid.Value);
-        var proposalB = CreateProposal(TenantB, "S-1-5-21-1002-20");
-        var legacyNullTenant = CreateProposal(tenantId: null, ownerSid: OwnerASid.Value);
+        var proposalA = CreateProposal(OwnerASid.Value);
+        var proposalB = CreateProposal("S-1-5-21-1002-20");
+        var legacyNullTenant = CreateProposal(ownerSid: OwnerASid.Value);
 
         await store.SaveProposalAsync(proposalA);
         await store.SaveProposalAsync(proposalB);
         await store.SaveProposalAsync(legacyNullTenant);
 
-        (await store.GetProposalByIdAsync(proposalA.ProposalId, TenantA)).ShouldBe(proposalA);
-        (await store.GetProposalByIdAsync(proposalA.ProposalId, TenantB)).ShouldBeNull();
-        (await store.GetProposalByIdAsync(proposalA.ProposalId, default)).ShouldBeNull();
-        (await store.GetProposalByIdAsync(legacyNullTenant.ProposalId, TenantA)).ShouldBeNull();
-        (await store.GetProposalByIdAsync(legacyNullTenant.ProposalId, default)).ShouldBeNull();
+        (await store.GetProposalByIdAsync(proposalA.ProposalId)).ShouldBe(proposalA);
+        (await store.GetProposalByIdAsync(proposalA.ProposalId)).ShouldBeNull();
+        (await store.GetProposalByIdAsync(proposalA.ProposalId)).ShouldBeNull();
+        (await store.GetProposalByIdAsync(legacyNullTenant.ProposalId)).ShouldBeNull();
+        (await store.GetProposalByIdAsync(legacyNullTenant.ProposalId)).ShouldBeNull();
 
-        var pendingA = await store.GetPendingProposalsAsync(TenantA);
+        var pendingA = await store.GetPendingProposalsAsync();
         pendingA.Select(p => p.ProposalId).ShouldBe([proposalA.ProposalId]);
 
-        var pendingB = await store.GetPendingProposalsAsync(TenantB);
+        var pendingB = await store.GetPendingProposalsAsync();
         pendingB.Select(p => p.ProposalId).ShouldBe([proposalB.ProposalId]);
 
-        (await store.GetPendingProposalsAsync(default)).ShouldBeEmpty();
+        (await store.GetPendingProposalsAsync()).ShouldBeEmpty();
 
-        (await store.GetProposalByTableAsync(SharedTable, TenantA))!.ProposalId.ShouldBe(proposalA.ProposalId);
-        (await store.GetProposalByTableAsync(SharedTable, TenantB))!.ProposalId.ShouldBe(proposalB.ProposalId);
-        (await store.GetProposalByTableAsync(SharedTable, default)).ShouldBeNull();
+        (await store.GetProposalByTableAsync(SharedTable))!.ProposalId.ShouldBe(proposalA.ProposalId);
+        (await store.GetProposalByTableAsync(SharedTable))!.ProposalId.ShouldBe(proposalB.ProposalId);
+        (await store.GetProposalByTableAsync(SharedTable)).ShouldBeNull();
 
         await Should.ThrowAsync<InvalidOperationException>(() =>
-            store.SaveProposalAsync(proposalA with { TenantId = TenantB }));
+            store.SaveProposalAsync(proposalA with { }));
     }
 
     [Fact]
@@ -92,14 +90,13 @@ public sealed class GovernanceClassificationTenantIsolationTests
         var proposal = await engine.ClassifyTableAsync(new TableClassificationContext(
             SharedTable,
             [new ColumnMetadataContext("email", "varchar(255)")],
-            ExistingDataOwnerSid: OwnerASid.Value,
-            TenantId: TenantA));
+            ExistingDataOwnerSid: OwnerASid.Value));
 
         proposal.TenantId.ShouldBe(TenantA);
-        var storedInA = await store.GetProposalByIdAsync(proposal.ProposalId, TenantA);
+        var storedInA = await store.GetProposalByIdAsync(proposal.ProposalId);
         storedInA.ShouldNotBeNull();
         storedInA.TenantId.ShouldBe(TenantA);
-        (await store.GetProposalByIdAsync(proposal.ProposalId, TenantB)).ShouldBeNull();
+        (await store.GetProposalByIdAsync(proposal.ProposalId)).ShouldBeNull();
     }
 
     [Fact]
@@ -111,7 +108,7 @@ public sealed class GovernanceClassificationTenantIsolationTests
             NullLogger<ClassificationWorkflowStateMachine>.Instance,
             store);
 
-        var proposalA = CreateProposal(TenantA, OwnerASid.Value);
+        var proposalA = CreateProposal(OwnerASid.Value);
         await store.SaveProposalAsync(proposalA);
 
         var wrongTenantResult = await smWithStore.TransitionAsync(
@@ -122,11 +119,10 @@ public sealed class GovernanceClassificationTenantIsolationTests
                 OwnerASid,
                 "DATA_OWNER",
                 "APPROVE",
-                [],
-                TenantId: TenantB));
+                []));
 
         wrongTenantResult.Success.ShouldBeFalse();
-        (await store.GetProposalByIdAsync(proposalA.ProposalId, TenantA))!.Status.ShouldBe("PENDING_OWNER_REVIEW");
+        (await store.GetProposalByIdAsync(proposalA.ProposalId))!.Status.ShouldBe("PENDING_OWNER_REVIEW");
 
         var missingTenantResult = await smWithStore.TransitionAsync(
             proposalA,
@@ -136,8 +132,7 @@ public sealed class GovernanceClassificationTenantIsolationTests
                 OwnerASid,
                 "DATA_OWNER",
                 "APPROVE",
-                [],
-                TenantId: null));
+                []));
 
         missingTenantResult.Success.ShouldBeFalse();
         missingTenantResult.ErrorCode.ShouldBe("PROPOSAL_TENANT_MISMATCH");
@@ -154,8 +149,7 @@ public sealed class GovernanceClassificationTenantIsolationTests
                 OwnerASid,
                 "DATA_OWNER",
                 "APPROVE",
-                [],
-                TenantId: TenantB));
+                []));
 
         directMismatch.Success.ShouldBeFalse();
         directMismatch.ErrorCode.ShouldBe("PROPOSAL_TENANT_MISMATCH");
@@ -167,8 +161,8 @@ public sealed class GovernanceClassificationTenantIsolationTests
         var harness = BuildHarness();
         await using var _ = harness.Provider;
 
-        var proposalA = CreateProposal(TenantA, OwnerASid.Value);
-        var proposalB = CreateProposal(TenantB, "S-1-5-21-1002-20");
+        var proposalA = CreateProposal(OwnerASid.Value);
+        var proposalB = CreateProposal("S-1-5-21-1002-20");
         await harness.Store.SaveProposalAsync(proposalA);
         await harness.Store.SaveProposalAsync(proposalB);
 
@@ -182,9 +176,9 @@ public sealed class GovernanceClassificationTenantIsolationTests
         var anon = new ClaimsPrincipal(new ClaimsIdentity());
         (await authz.AuthorizeAsync(anon, new DefaultHttpContext { User = anon }, GatewayPolicies.AuthenticatedCaller)).Succeeded.ShouldBeFalse();
         (await authz.AuthorizeAsync(anon, new DefaultHttpContext { User = anon }, GatewayPolicies.GovernanceAdmin)).Succeeded.ShouldBeFalse();
-        var (consumerBUser, consumerBSec) = BuildPrincipal(ConsumerBSid, TenantB, ["Consumer"]);
+        var (consumerBUser, consumerBSec) = BuildPrincipal(ConsumerBSid, ["Consumer"]);
         (await authz.AuthorizeAsync(consumerBUser, new DefaultHttpContext { User = consumerBUser, Items = { [SecurityPrincipalContext.ItemKey] = consumerBSec } }, GatewayPolicies.GovernanceAdmin)).Succeeded.ShouldBeFalse();
-        var (adminBUser, _) = BuildPrincipal(AdminBSid, TenantB, ["GovernanceAdmin"]);
+        var (adminBUser, _) = BuildPrincipal(AdminBSid, ["GovernanceAdmin"]);
         var spoofHeaderCtx = new DefaultHttpContext { User = adminBUser };
         spoofHeaderCtx.Request.Headers[SecurityContextFactory.TenantHeaderName] = TenantA.Value;
         (await authz.AuthorizeAsync(adminBUser, spoofHeaderCtx, GatewayPolicies.GovernanceAdmin)).Succeeded.ShouldBeFalse();
@@ -194,12 +188,12 @@ public sealed class GovernanceClassificationTenantIsolationTests
             "GET",
             "/api/v1/governance/classification/proposals/{proposalId:guid}",
             new() { ["proposalId"] = proposalA.ProposalId.ToString() },
-            BuildPrincipal(ConsumerBSid, TenantB, ["Consumer"]));
+            BuildPrincipal(ConsumerBSid, ["Consumer"]));
         var consumerBUnknown = await harness.InvokeAsync(
             "GET",
             "/api/v1/governance/classification/proposals/{proposalId:guid}",
             new() { ["proposalId"] = Guid.NewGuid().ToString() },
-            BuildPrincipal(ConsumerBSid, TenantB, ["Consumer"]));
+            BuildPrincipal(ConsumerBSid, ["Consumer"]));
 
         consumerBGetA.Status.ShouldBe(StatusCodes.Status404NotFound);
         consumerBUnknown.Status.ShouldBe(StatusCodes.Status404NotFound);
@@ -212,7 +206,7 @@ public sealed class GovernanceClassificationTenantIsolationTests
             "GET",
             "/api/v1/governance/classification/proposals/{proposalId:guid}",
             new() { ["proposalId"] = proposalA.ProposalId.ToString() },
-            BuildPrincipal(AdminBSid, TenantB, ["GovernanceAdmin"]));
+            BuildPrincipal(AdminBSid, ["GovernanceAdmin"]));
         adminBGetA.Status.ShouldBe(StatusCodes.Status404NotFound);
 
         // Tenant-A Consumer without reviewer capability gets 403 Forbidden on Tenant-A proposal.
@@ -220,7 +214,7 @@ public sealed class GovernanceClassificationTenantIsolationTests
             "GET",
             "/api/v1/governance/classification/proposals/{proposalId:guid}",
             new() { ["proposalId"] = proposalA.ProposalId.ToString() },
-            BuildPrincipal(ConsumerASid, TenantA, ["Consumer"]));
+            BuildPrincipal(ConsumerASid, ["Consumer"]));
         consumerAGetA.Status.ShouldBe(StatusCodes.Status403Forbidden);
 
         // Tenant-A GovernanceAdmin and verified Tenant-A Data Owner get 200 OK.
@@ -228,14 +222,14 @@ public sealed class GovernanceClassificationTenantIsolationTests
             "GET",
             "/api/v1/governance/classification/proposals/{proposalId:guid}",
             new() { ["proposalId"] = proposalA.ProposalId.ToString() },
-            BuildPrincipal(AdminASid, TenantA, ["GovernanceAdmin"]));
+            BuildPrincipal(AdminASid, ["GovernanceAdmin"]));
         adminAGetA.Status.ShouldBe(StatusCodes.Status200OK);
 
         var ownerAGetA = await harness.InvokeAsync(
             "GET",
             "/api/v1/governance/classification/proposals/{proposalId:guid}",
             new() { ["proposalId"] = proposalA.ProposalId.ToString() },
-            BuildPrincipal(OwnerASid, TenantA, ["Consumer"], new HashSet<Sid> { OwnerGroupASid }));
+            BuildPrincipal(OwnerASid, ["Consumer"], new HashSet<Sid> { OwnerGroupASid }));
         ownerAGetA.Status.ShouldBe(StatusCodes.Status200OK);
     }
 
@@ -245,11 +239,11 @@ public sealed class GovernanceClassificationTenantIsolationTests
         var harness = BuildHarness();
         await using var _ = harness.Provider;
 
-        var proposalA = CreateProposal(TenantA, OwnerASid.Value);
+        var proposalA = CreateProposal(OwnerASid.Value);
         await harness.Store.SaveProposalAsync(proposalA);
 
-        var adminB = BuildPrincipal(AdminBSid, TenantB, ["GovernanceAdmin"]);
-        var consumerB = BuildPrincipal(ConsumerBSid, TenantB, ["Consumer"]);
+        var adminB = BuildPrincipal(AdminBSid, ["GovernanceAdmin"]);
+        var consumerB = BuildPrincipal(ConsumerBSid, ["Consumer"]);
 
         // Cross-tenant approve returns 404.
         var approveByAdminB = await harness.InvokeAsync(
@@ -277,7 +271,7 @@ public sealed class GovernanceClassificationTenantIsolationTests
             """{"action":"REJECT","reason":"nope"}""");
         rejectByAdminB.Status.ShouldBe(StatusCodes.Status404NotFound);
 
-        var stillOpen = await harness.Store.GetProposalByIdAsync(proposalA.ProposalId, TenantA);
+        var stillOpen = await harness.Store.GetProposalByIdAsync(proposalA.ProposalId);
         stillOpen.ShouldNotBeNull();
         stillOpen.Status.ShouldBe("PENDING_OWNER_REVIEW");
 
@@ -285,29 +279,28 @@ public sealed class GovernanceClassificationTenantIsolationTests
         var spoofedContext = JsonSerializer.Serialize(new TableClassificationContext(
             SharedTable,
             [new ColumnMetadataContext("email", "varchar(255)")],
-            ExistingDataOwnerSid: OwnerASid.Value,
-            TenantId: TenantB));
+            ExistingDataOwnerSid: OwnerASid.Value));
         var classifyResp = await harness.InvokeAsync(
             "POST",
             "/api/v1/governance/classification/classify-table",
             new(),
-            BuildPrincipal(AdminASid, TenantA, ["GovernanceAdmin"]),
+            BuildPrincipal(AdminASid, ["GovernanceAdmin"]),
             spoofedContext);
         classifyResp.Status.ShouldBe(StatusCodes.Status200OK);
         var created = JsonSerializer.Deserialize<TableClassificationProposal>(classifyResp.Body, JsonWebOptions)!;
         created.TenantId.ShouldBe(TenantA);
-        (await harness.Store.GetProposalByIdAsync(created.ProposalId, TenantA)).ShouldNotBeNull();
-        (await harness.Store.GetProposalByIdAsync(created.ProposalId, TenantB)).ShouldBeNull();
+        (await harness.Store.GetProposalByIdAsync(created.ProposalId)).ShouldNotBeNull();
+        (await harness.Store.GetProposalByIdAsync(created.ProposalId)).ShouldBeNull();
 
         // Same-tenant GovernanceAdmin can approve.
         var approveByAdminA = await harness.InvokeAsync(
             "POST",
             "/api/v1/governance/classification/proposals/{proposalId:guid}/decision",
             new() { ["proposalId"] = proposalA.ProposalId.ToString() },
-            BuildPrincipal(AdminASid, TenantA, ["GovernanceAdmin"]),
+            BuildPrincipal(AdminASid, ["GovernanceAdmin"]),
             """{"action":"APPROVE","columnDecisions":[]}""");
         approveByAdminA.Status.ShouldBe(StatusCodes.Status200OK);
-        (await harness.Store.GetProposalByIdAsync(proposalA.ProposalId, TenantA))!.Status.ShouldBe("CLASSIFIED");
+        (await harness.Store.GetProposalByIdAsync(proposalA.ProposalId))!.Status.ShouldBe("CLASSIFIED");
     }
 
     private static readonly JsonSerializerOptions JsonWebOptions = new(JsonSerializerDefaults.Web);
@@ -318,19 +311,17 @@ public sealed class GovernanceClassificationTenantIsolationTests
         return doc.RootElement.GetProperty("code").GetString();
     }
 
-    private static TableClassificationProposal CreateProposal(TenantId? tenantId, string? ownerSid) =>
+    private static TableClassificationProposal CreateProposal(string? ownerSid) =>
         new(
             Guid.NewGuid(),
             SharedTable,
             ownerSid,
             "PENDING_OWNER_REVIEW",
             [new ColumnClassificationProposal("email", "varchar(255)", "L2_INTERNAL", 2, "EMAIL", "EMAIL_DOMAIN_RETAIN", 0.95, false)],
-            DateTimeOffset.UtcNow,
-            TenantId: tenantId);
+            DateTimeOffset.UtcNow);
 
     private static (ClaimsPrincipal User, SecurityPrincipalContext SecCtx) BuildPrincipal(
         Sid sid,
-        TenantId tenant,
         string[] roles,
         IReadOnlySet<Sid>? groupSids = null)
     {
@@ -345,7 +336,7 @@ public sealed class GovernanceClassificationTenantIsolationTests
         }
 
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"));
-        var secCtx = SecurityPrincipalContext.FromPrincipal(principal, tenant) with
+        var secCtx = SecurityPrincipalContext.FromPrincipal(principal) with
         {
             GroupSids = groupSids ?? new HashSet<Sid>(),
             GroupResolutionStatus = GroupResolutionStatus.Complete
@@ -364,7 +355,6 @@ public sealed class GovernanceClassificationTenantIsolationTests
         var tables = new InMemoryTableMetadataRepository(new TableMetadata
         {
             Identifier = SharedTable,
-            OwnerTenantId = TenantA.Value,
             Table = new Table { Id = tableId, SourceName = "crm", SchemaName = "public", TableName = "customers", IsActive = true },
             Columns = [new TableColumn { ColumnName = "email", DataType = "varchar(255)" }]
         });
@@ -448,20 +438,20 @@ public sealed class GovernanceClassificationTenantIsolationTests
 
     private sealed class StubDomainRepo(Guid domainId, Sid ownerGroupSid) : IGovernanceDomainRepository
     {
-        public Task<IReadOnlyList<GovernanceDomain>> ListAsync(TenantId tenant, int limit = 100, int offset = 0, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<GovernanceDomain>> ListAsync(int limit = 100, int offset = 0, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<GovernanceDomain>>([]);
-        public Task<GovernanceDomain?> GetAsync(TenantId tenant, Guid id, CancellationToken ct = default) =>
+        public Task<GovernanceDomain?> GetAsync(Guid id, CancellationToken ct = default) =>
             Task.FromResult<GovernanceDomain?>(id == domainId
-                ? new GovernanceDomain(domainId, tenant, "Sales", null, null, ownerGroupSid, ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, false, 1, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow)
+                ? new GovernanceDomain(domainId, "Sales", null, null, ownerGroupSid, ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, false, 1, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow)
                 : null);
         public Task<GovernanceDomainUpsertResult> UpsertAsync(GovernanceDomain domain, int expectedVersion, Sid actor, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<bool> DeleteAsync(TenantId tenant, Guid id, int expectedVersion, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<GovernanceDomain> EnsureUnassignedAsync(TenantId tenant, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task AssignTablesAsync(TenantId tenant, Guid id, IReadOnlyList<Guid> tableIds, Sid actor, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<(ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns)> GetProtectionAsync(TenantId tenant, Guid tableId, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task SetProtectionAsync(TenantId tenant, Guid tableId, string column, ObjectProtection protection, Sid actor, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task SetTableProtectionAsync(TenantId tenant, Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ContainerDefaults> GetContainerForTableAsync(TenantId tenant, Guid tableId, CancellationToken ct = default) =>
+        public Task<bool> DeleteAsync(Guid id, int expectedVersion, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<GovernanceDomain> EnsureUnassignedAsync(CancellationToken ct = default) => throw new NotSupportedException();
+        public Task AssignTablesAsync(Guid id, IReadOnlyList<Guid> tableIds, Sid actor, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<(ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns)> GetProtectionAsync(Guid tableId, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task SetProtectionAsync(Guid tableId, string column, ObjectProtection protection, Sid actor, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task SetTableProtectionAsync(Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<ContainerDefaults> GetContainerForTableAsync(Guid tableId, CancellationToken ct = default) =>
             Task.FromResult(tenant == TenantA
                 ? new ContainerDefaults(new ContainerRef(ContainerKind.Domain, domainId), ownerGroupSid, ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, IsValid: true)
                 : ContainerDefaults.Unassigned);

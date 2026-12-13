@@ -24,7 +24,6 @@ public enum WebSqlResultCacheKeyMode
 /// result. <paramref name="ConnectionFingerprint"/> is a digest of the connection settings and is never logged.
 /// </summary>
 public sealed record WebSqlResultCacheKeyInput(
-    TenantId Tenant,
     string? UserSid,
     string? PrincipalKey,
     string LogicalSource,
@@ -47,7 +46,7 @@ public sealed record WebSqlResultCacheKeyInput(
     IReadOnlyList<TableIdentifier> Tables);
 
 /// <summary>Cache key of one caller and statement. <paramref name="Hash"/> is 64 lowercase hex characters and is never logged or returned.</summary>
-public sealed record WebSqlResultCacheKey(string Hash, TenantId Tenant, string UserSid, IReadOnlyList<TableIdentifier> Tables);
+public sealed record WebSqlResultCacheKey(string Hash, string UserSid, IReadOnlyList<TableIdentifier> Tables);
 
 /// <summary>
 /// Builds the cache key as SHA-256 over a versioned, canonical stream: every field is a tag byte, a 4-byte little-endian length and the
@@ -147,7 +146,6 @@ public static class WebSqlResultCacheKeyBuilder
 
             key = new WebSqlResultCacheKey(
                 Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant(),
-                input.Tenant,
                 input.UserSid,
                 input.Tables.ToArray());
             return true;

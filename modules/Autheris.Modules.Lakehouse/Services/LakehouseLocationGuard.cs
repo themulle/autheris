@@ -74,7 +74,7 @@ internal static class LakehouseLocationGuard
     /// SEC E-15: row-level tenant check applied to every returned row, independent of file pruning.
     /// A row whose tenant value is present and differs (ordinal, case-sensitive) from the session tenant is not returned.
     /// </summary>
-    internal static bool RowBelongsToTenant(IReadOnlyDictionary<string, object?> row, string tenantColumn, string tenantId)
+    internal static bool RowBelongsToTenant(IReadOnlyDictionary<string, object?> row, string tenantColumn)
     {
         foreach (var kvp in row)
         {
@@ -98,8 +98,7 @@ internal static class LakehouseLocationGuard
         IReadOnlyDictionary<string, string>? partitionValues,
         IReadOnlyDictionary<string, string>? lowerBounds,
         IReadOnlyDictionary<string, string>? upperBounds,
-        string tenantColumn,
-        string tenantId)
+        string tenantColumn)
     {
         if (TryGetIgnoreCase(partitionValues, tenantColumn, out var partition))
         {

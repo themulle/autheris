@@ -114,7 +114,7 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
         if (System.Text.Encoding.UTF8.GetByteCount(effectiveArguments) > PersistedToolValidator.MaxArgumentsBytes)
         {
             _logger.LogWarning("MCP tool '{ToolName}' rejected: arguments exceed the size limit.", tool.Name);
-            return CreateErrorResult(sessionContext.TenantId, tool.Name, McpErrorCodes.InvalidParams, PersistedToolValidator.InvalidArgumentsCode);
+            return CreateErrorResult(tool.Name, McpErrorCodes.InvalidParams, PersistedToolValidator.InvalidArgumentsCode);
         }
 
         try
@@ -124,7 +124,7 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
             if (!_persistedToolValidator.ValidateToolInvocation(tool, doc.RootElement, out _))
             {
                 _logger.LogWarning("MCP tool '{ToolName}' failed persisted tool validation.", tool.Name);
-                return CreateErrorResult(sessionContext.TenantId, tool.Name, McpErrorCodes.InvalidParams, PersistedToolValidator.InvalidArgumentsCode);
+                return CreateErrorResult(tool.Name, McpErrorCodes.InvalidParams, PersistedToolValidator.InvalidArgumentsCode);
             }
 
             if (doc.RootElement.ValueKind == JsonValueKind.Object)
@@ -138,19 +138,19 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
         catch (JsonException ex)
         {
             _logger.LogWarning(ex, "Failed to parse arguments JSON for tool '{ToolName}'.", tool.Name);
-            return CreateErrorResult(sessionContext.TenantId, tool.Name, McpErrorCodes.InvalidParams, "Invalid arguments JSON payload.");
+            return CreateErrorResult(tool.Name, McpErrorCodes.InvalidParams, "Invalid arguments JSON payload.");
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogWarning(ex, "Unexpected error parsing arguments JSON for tool '{ToolName}'.", tool.Name);
-            return CreateErrorResult(sessionContext.TenantId, tool.Name, McpErrorCodes.InvalidParams, "Invalid arguments JSON payload.");
+            return CreateErrorResult(tool.Name, McpErrorCodes.InvalidParams, "Invalid arguments JSON payload.");
         }
 
         // a bad client row limit is rejected before any tool runs.
         if (McpRowCap.LimitArgument(tool.Name) is { } limitArgument
             && !McpRowCap.TryReadLimit(variables.GetValueOrDefault(limitArgument), out _))
         {
-            return CreateErrorResult(sessionContext.TenantId, tool.Name, McpErrorCodes.InvalidParams, "The row limit argument must be a positive integer.");
+            return CreateErrorResult(tool.Name, McpErrorCodes.InvalidParams, "The row limit argument must be a positive integer.");
         }
 
         // Pre-Flight Query Simulator Tool (F-AI-04)
@@ -164,7 +164,7 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
             }
 
             // M-17: Never return a fabricated approval ("isAllowed":true) when the simulator is absent.
-            return CreateErrorResult(sessionContext.TenantId, tool.Name, McpErrorCodes.NotAvailable, "Query simulator is not available.");
+            return CreateErrorResult(tool.Name, McpErrorCodes.NotAvailable, "Query simulator is not available.");
         }
 
         try
@@ -175,7 +175,6 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
         catch (Autheris.Domain.Exceptions.ScopeConcurrencyExceededException ex)
         {
             return CreateErrorResult(
-                sessionContext.TenantId,
                 tool.Name,
                 McpErrorCodes.ScopeConcurrencyExceeded,
                 McpErrorCodes.FixedMessage(McpErrorCodes.ScopeConcurrencyExceeded),
@@ -184,7 +183,6 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
         catch (TimeoutException)
         {
             return CreateErrorResult(
-                sessionContext.TenantId,
                 tool.Name,
                 "QUERY_TIMEOUT",
                 "The query exceeded the maximum allowed execution duration.");
@@ -216,12 +214,12 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
             }
             catch (Autheris.Application.Catalog.Discovery.DiscoveryStatusException ex)
             {
-                return CreateDiscoveryErrorResult(sessionContext.TenantId, tool.Name, ex);
+                return CreateDiscoveryErrorResult(tool.Name, ex);
             }
             catch (Exception ex) when (ex is not OperationCanceledException && SqlCompilerErrorMapper.TryMap(ex, out _))
             {
                 // WP-X0a: a governed SQL error answers with its stable code and fixed message, never Exception.Message.
-                return CreateMappedErrorResult(sessionContext.TenantId, tool.Name, ex);
+                return CreateMappedErrorResult(tool.Name, ex);
             }
         }
 
@@ -253,13 +251,13 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
                     if (Autheris.GraphQL.Interceptors.ReadOnlyOperationMiddleware.IsMutation(doc, null))
                     {
                         _logger.LogWarning("MCP tool '{ToolName}' rejected: read-only principal attempted mutation.", tool.Name);
-                        return CreateErrorResult(sessionContext.TenantId, tool.Name, McpErrorCodes.Forbidden, "This token only permits read access; mutations are rejected.");
+                        return CreateErrorResult(tool.Name, McpErrorCodes.Forbidden, "This token only permits read access; mutations are rejected.");
                     }
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     _logger.LogWarning(ex, "Failed to parse target GraphQL operation for tool '{ToolName}'.", tool.Name);
-                    return CreateErrorResult(sessionContext.TenantId, tool.Name, McpErrorCodes.Forbidden, "Invalid target operation for curated tool.");
+                    return CreateErrorResult(tool.Name, McpErrorCodes.Forbidden, "Invalid target operation for curated tool.");
                 }
             }
 
@@ -288,15 +286,15 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
 
                     // GraphQL errors (masked by the error filter) are returned cleanly to the caller.
                     _logger.LogWarning("GraphQL execution returned {ErrorCount} error(s) for MCP tool '{ToolName}'.", op.Errors.Count, tool.Name);
-                    return CreateErrorResult(sessionContext.TenantId, tool.Name, McpErrorCodes.ExecutionFailed, "GraphQL execution returned errors.", json);
+                    return CreateErrorResult(tool.Name, McpErrorCodes.ExecutionFailed, "GraphQL execution returned errors.", json);
                 }
 
-                return CreateErrorResult(sessionContext.TenantId, tool.Name, McpErrorCodes.ExecutionFailed, "Unsupported GraphQL execution result.");
+                return CreateErrorResult(tool.Name, McpErrorCodes.ExecutionFailed, "Unsupported GraphQL execution result.");
             }
             catch (GatewayForbiddenException ex)
             {
                 _logger.LogWarning(ex, "MCP tool '{ToolName}' was denied by governance policy.", tool.Name);
-                return CreateErrorResult(sessionContext.TenantId, tool.Name, McpErrorCodes.Forbidden, "Access denied by data governance policy.");
+                return CreateErrorResult(tool.Name, McpErrorCodes.Forbidden, "Access denied by data governance policy.");
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -311,16 +309,16 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
                 _logger.LogWarning(ex, "GraphQL execution failed for MCP tool '{ToolName}'.", tool.Name);
                 if (SqlCompilerErrorMapper.TryMap(ex, out _))
                 {
-                    return CreateMappedErrorResult(sessionContext.TenantId, tool.Name, ex);
+                    return CreateMappedErrorResult(tool.Name, ex);
                 }
 
-                return CreateErrorResult(sessionContext.TenantId, tool.Name, McpErrorCodes.ExecutionFailed, "Tool execution failed.");
+                return CreateErrorResult(tool.Name, McpErrorCodes.ExecutionFailed, "Tool execution failed.");
             }
         }
 
         // SEC M-17: Kein Mock-/Beispieldaten-Fallback im Produktionspfad.
         _logger.LogWarning("MCP tool '{ToolName}' has no executable target operation.", tool.Name);
-        return CreateErrorResult(sessionContext.TenantId, tool.Name, McpErrorCodes.NotAvailable, "Tool has no executable target operation.");
+        return CreateErrorResult(tool.Name, McpErrorCodes.NotAvailable, "Tool has no executable target operation.");
     }
 
     private async Task<string> ExecuteDatasetToolAsync(
@@ -345,7 +343,7 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
 
         if (_datasetCatalog == null)
         {
-            return CreateErrorResult(sessionContext.TenantId, tool.Name, McpErrorCodes.NotAvailable, "The dataset catalog is not available.");
+            return CreateErrorResult(tool.Name, McpErrorCodes.NotAvailable, "The dataset catalog is not available.");
         }
 
         string? Text(string name) => variables.TryGetValue(name, out var v) ? v as string : null;
@@ -369,7 +367,7 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
                     as Autheris.Application.Common.Quota.ICallerQueryLimitsService;
                 if (limitsService is null)
                 {
-                    return CreateErrorResult(sessionContext.TenantId, tool.Name, McpErrorCodes.NotAvailable, "The query limits are not available.");
+                    return CreateErrorResult(tool.Name, McpErrorCodes.NotAvailable, "The query limits are not available.");
                 }
 
                 var limits = await limitsService.ResolveAsync(principal, apiKey: null, sessionContext.ClientIp, cancellationToken).ConfigureAwait(false);
@@ -391,12 +389,12 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
                         variables.GetValueOrDefault("relations"),
                         out var parsedNarrowing))
                 {
-                    return CreateErrorResult(sessionContext.TenantId, tool.Name, McpErrorCodes.InvalidParams, PersistedToolValidator.InvalidArgumentsCode);
+                    return CreateErrorResult(tool.Name, McpErrorCodes.InvalidParams, PersistedToolValidator.InvalidArgumentsCode);
                 }
 
                 if ((Bool("brief") ?? false) && parsedNarrowing.ConflictsWithBrief)
                 {
-                    return CreateErrorResult(sessionContext.TenantId, tool.Name, McpErrorCodes.InvalidParams, PersistedToolValidator.InvalidArgumentsCode);
+                    return CreateErrorResult(tool.Name, McpErrorCodes.InvalidParams, PersistedToolValidator.InvalidArgumentsCode);
                 }
 
                 describeNarrowing = parsedNarrowing;
@@ -410,7 +408,7 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
             {
                 if (rawAccessStatus is not string accessText || !Autheris.Application.Catalog.Discovery.CatalogAccessStatus.TryParseFilter(accessText, out _))
                 {
-                    return CreateErrorResult(sessionContext.TenantId, tool.Name, McpErrorCodes.InvalidParams, Autheris.Application.Catalog.Discovery.CatalogAccessStatus.InvalidFilterMessage);
+                    return CreateErrorResult(tool.Name, McpErrorCodes.InvalidParams, Autheris.Application.Catalog.Discovery.CatalogAccessStatus.InvalidFilterMessage);
                 }
 
                 accessStatus = accessText;
@@ -475,29 +473,29 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
         }
         catch (Autheris.Application.Catalog.Discovery.DiscoveryStatusException ex)
         {
-            return CreateDiscoveryErrorResult(sessionContext.TenantId, tool.Name, ex);
+            return CreateDiscoveryErrorResult(tool.Name, ex);
         }
         catch (TableNotFoundException)
         {
             // Hidden and missing datasets look the same to the agent.
-            return CreateErrorResult(sessionContext.TenantId, tool.Name, McpErrorCodes.DatasetNotFound, McpErrorCodes.FixedMessage(McpErrorCodes.DatasetNotFound));
+            return CreateErrorResult(tool.Name, McpErrorCodes.DatasetNotFound, McpErrorCodes.FixedMessage(McpErrorCodes.DatasetNotFound));
         }
         catch (GatewayForbiddenException ex)
         {
             _logger.LogWarning(ex, "MCP tool '{ToolName}' was denied by governance policy.", tool.Name);
-            return CreateErrorResult(sessionContext.TenantId, tool.Name, McpErrorCodes.DatasetNotFound, McpErrorCodes.FixedMessage(McpErrorCodes.DatasetNotFound));
+            return CreateErrorResult(tool.Name, McpErrorCodes.DatasetNotFound, McpErrorCodes.FixedMessage(McpErrorCodes.DatasetNotFound));
         }
         catch (Autheris.Application.Policy.Explain.DecisionTraceUnavailableException ex)
         {
             // Only the mechanism and the exception type are logged; the answer never carries a partial explanation.
             _logger.LogWarning("Decision trace unavailable for tool '{ToolName}' (mechanism {Mechanism}, {ExceptionType}).", tool.Name, ex.Mechanism, ex.GetType().Name);
-            return CreateErrorResult(sessionContext.TenantId, tool.Name, McpErrorCodes.ExplainTraceUnavailable, McpErrorCodes.FixedMessage(McpErrorCodes.ExplainTraceUnavailable));
+            return CreateErrorResult(tool.Name, McpErrorCodes.ExplainTraceUnavailable, McpErrorCodes.FixedMessage(McpErrorCodes.ExplainTraceUnavailable));
         }
         catch (ArgumentException ex)
         {
             // the argument message may quote a request value or an object name; it stays in the log.
             _logger.LogWarning(ex, "Dataset tool '{ToolName}' rejected its arguments.", tool.Name);
-            return CreateErrorResult(sessionContext.TenantId, tool.Name, McpErrorCodes.InvalidParams, "The tool arguments are invalid.");
+            return CreateErrorResult(tool.Name, McpErrorCodes.InvalidParams, "The tool arguments are invalid.");
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -512,10 +510,10 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
             _logger.LogWarning(ex, "Dataset tool '{ToolName}' failed.", tool.Name);
             if (SqlCompilerErrorMapper.TryMap(ex, out _))
             {
-                return CreateMappedErrorResult(sessionContext.TenantId, tool.Name, ex);
+                return CreateMappedErrorResult(tool.Name, ex);
             }
 
-            return CreateErrorResult(sessionContext.TenantId, tool.Name, McpErrorCodes.ExecutionFailed, "Tool execution failed.");
+            return CreateErrorResult(tool.Name, McpErrorCodes.ExecutionFailed, "Tool execution failed.");
         }
     }
 
@@ -530,7 +528,7 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
         string? argumentsJson,
         CancellationToken cancellationToken)
     {
-        string Invalid(string message) => CreateErrorResult(sessionContext.TenantId, tool.Name, McpErrorCodes.InvalidParams, message);
+        string Invalid(string message) => CreateErrorResult(tool.Name, McpErrorCodes.InvalidParams, message);
 
         if (!McpDatasetTools.TryGetStringArgument(argumentsJson, "query", out var query) || string.IsNullOrWhiteSpace(query))
         {
@@ -576,7 +574,7 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
         catch (SyntaxException ex)
         {
             _logger.LogWarning(ex, "GraphQL document of tool '{ToolName}' could not be parsed.", tool.Name);
-            return CreateErrorResult(sessionContext.TenantId, tool.Name, McpErrorCodes.GraphQlParseFailed, McpErrorCodes.FixedMessage(McpErrorCodes.GraphQlParseFailed));
+            return CreateErrorResult(tool.Name, McpErrorCodes.GraphQlParseFailed, McpErrorCodes.FixedMessage(McpErrorCodes.GraphQlParseFailed));
         }
 
         var operations = document.Definitions.OfType<OperationDefinitionNode>().ToList();
@@ -611,7 +609,7 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
         var executionResult = await executor.ExecuteAsync(requestBuilder.Build(), cancellationToken).ConfigureAwait(false);
         if (executionResult is not OperationResult result)
         {
-            return CreateErrorResult(sessionContext.TenantId, tool.Name, McpErrorCodes.ExecutionFailed, "Unsupported GraphQL execution result.");
+            return CreateErrorResult(tool.Name, McpErrorCodes.ExecutionFailed, "Unsupported GraphQL execution result.");
         }
 
         McpResultMasking.Report(HasMaskedFields(result.Extensions));
@@ -655,7 +653,7 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
     }
 
     /// <summary>The error result of a governed SQL error: the stable code and the fixed message of that code (plan section 28.4.3).</summary>
-    internal static string CreateMappedErrorResult(string tenantId, string toolName, Exception exception)
+    internal static string CreateMappedErrorResult(string toolName, Exception exception)
     {
         SqlCompilerErrorMapper.TryMap(exception, out var mapped);
         SqlCompilerErrorMapper.RecordOutcome(mapped);
@@ -666,7 +664,7 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
     /// Structured error result for MCP tool invocations (deny, execution failure, unavailable). The envelope carries neither the tenant nor
     /// the tool name, so <paramref name="tenantId"/> and <paramref name="toolName"/> are not written.
     /// </summary>
-    internal static string CreateErrorResult(string tenantId, string toolName, string code, string message, string? graphQLResultJson = null, int? retryAfterSeconds = null, string? hint = null)
+    internal static string CreateErrorResult(string toolName, string code, string message, string? graphQLResultJson = null, int? retryAfterSeconds = null, string? hint = null)
     {
         JsonElement? graphQL = null;
         if (!string.IsNullOrWhiteSpace(graphQLResultJson))
@@ -723,13 +721,12 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
             if (!decision.IsAllowed)
             {
                 _logger.LogWarning("Access to table '{Table}' for MCP tool was denied by governance engine.", tableId);
-                return CreateErrorResult(sessionContext.TenantId, toolName, McpErrorCodes.Forbidden, "Access denied by data governance policy.");
+                return CreateErrorResult(toolName, McpErrorCodes.Forbidden, "Access denied by data governance policy.");
             }
 
             McpResultMasking.Report(McpResultMasking.HasMaskedValues(decision, null, rows));
             return JsonSerializer.Serialize(new
             {
-                tenantId = sessionContext.TenantId,
                 totalCount = rows.Count,
                 items = rows
             });
@@ -738,7 +735,7 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
         {
             // M-17: Do not swallow denials; report them as a structured error result.
             _logger.LogWarning(ex, "Access to table '{Table}' for MCP tool '{ToolName}' was denied.", tableId, toolName);
-            return CreateErrorResult(sessionContext.TenantId, toolName, McpErrorCodes.Forbidden, "Access denied by data governance policy.");
+            return CreateErrorResult(toolName, McpErrorCodes.Forbidden, "Access denied by data governance policy.");
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -752,7 +749,7 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
         catch (HitLStepUpRequiredException ex)
         {
             // STEP_UP_REQUIRED with the ticket of the challenge, never EXECUTION_FAILED.
-            return CreateMappedErrorResult(sessionContext.TenantId, toolName, ex);
+            return CreateMappedErrorResult(toolName, ex);
         }
         catch (Exception ex)
         {
@@ -760,10 +757,10 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
             if (SqlCompilerErrorMapper.TryMap(ex, out _))
             {
                 // A product load failure (stale, unavailable, definition changed) answers with its own code, never EXECUTION_FAILED.
-                return CreateMappedErrorResult(sessionContext.TenantId, toolName, ex);
+                return CreateMappedErrorResult(toolName, ex);
             }
 
-            return CreateErrorResult(sessionContext.TenantId, toolName, McpErrorCodes.ExecutionFailed, "Tool execution failed.");
+            return CreateErrorResult(toolName, McpErrorCodes.ExecutionFailed, "Tool execution failed.");
         }
     }
 
@@ -802,19 +799,19 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
     {
         if (sessionContext.IsReadOnly)
         {
-            return CreateErrorResult(sessionContext.TenantId, tool.Name, McpErrorCodes.ToolNotAvailable, McpErrorCodes.FixedMessage(McpErrorCodes.ToolNotAvailable));
+            return CreateErrorResult(tool.Name, McpErrorCodes.ToolNotAvailable, McpErrorCodes.FixedMessage(McpErrorCodes.ToolNotAvailable));
         }
 
         if (_accessRequests is null)
         {
-            return CreateErrorResult(sessionContext.TenantId, tool.Name, McpErrorCodes.NotAvailable, "Access requests are not available.");
+            return CreateErrorResult(tool.Name, McpErrorCodes.NotAvailable, "Access requests are not available.");
         }
 
         string? Text(string name) => variables.TryGetValue(name, out var v) ? v as string : null;
         int? days = variables.TryGetValue("durationDays", out var d) ? d switch { int i => i, long l when l is >= 1 and <= int.MaxValue => (int)l, double x when x >= 1 && x <= int.MaxValue && x == Math.Floor(x) => (int)x, _ => 0 } : null;
         if (days is 0)
         {
-            return CreateErrorResult(sessionContext.TenantId, tool.Name, McpErrorCodes.InvalidParams, PersistedToolValidator.InvalidArgumentsCode);
+            return CreateErrorResult(tool.Name, McpErrorCodes.InvalidParams, PersistedToolValidator.InvalidArgumentsCode);
         }
 
         List<string>? clearColumns = null;
@@ -822,7 +819,7 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
         {
             if (cc is not System.Collections.IEnumerable items || cc is string)
             {
-                return CreateErrorResult(sessionContext.TenantId, tool.Name, McpErrorCodes.InvalidParams, PersistedToolValidator.InvalidArgumentsCode);
+                return CreateErrorResult(tool.Name, McpErrorCodes.InvalidParams, PersistedToolValidator.InvalidArgumentsCode);
             }
 
             clearColumns = [];
@@ -834,17 +831,15 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
 
         if (!McpDatasetCatalog.TryParseDatasetId(Text("dataset"), out var id))
         {
-            return CreateErrorResult(sessionContext.TenantId, tool.Name, McpErrorCodes.DatasetNotFound, McpErrorCodes.FixedMessage(McpErrorCodes.DatasetNotFound));
+            return CreateErrorResult(tool.Name, McpErrorCodes.DatasetNotFound, McpErrorCodes.FixedMessage(McpErrorCodes.DatasetNotFound));
         }
 
         try
         {
-            var tenant = Autheris.Application.ConsentRequests.ConsentTenantResolver.Resolve(
-                principal, new Autheris.Domain.Common.TenantId(sessionContext.TenantId), Autheris.Domain.Security.ClusterAdminPolicy.IsCanonicalClusterAdmin(principal));
             var result = await _accessRequests.RequestAsync(
                 new Autheris.Application.Catalog.Discovery.DiscoveryAccessRequest(
                     id.Domain, id.Schema, id.TableName, Text("justification") ?? string.Empty, days, Text("duration"), clearColumns, null),
-                new Autheris.Application.Catalog.Interfaces.CatalogCaller(principal, tenant, Autheris.Application.Catalog.Interfaces.CatalogChannel.Mcp),
+                new Autheris.Application.Catalog.Interfaces.CatalogCaller(principal, Autheris.Application.Catalog.Interfaces.CatalogChannel.Mcp),
                 ct).ConfigureAwait(false);
             return JsonSerializer.Serialize(new
             {
@@ -865,15 +860,15 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
                 "VALIDATION_ERROR" => McpErrorCodes.InvalidParams,
                 _ => McpErrorCodes.IsCatalogueCode(ex.Code) ? ex.Code : McpErrorCodes.ExecutionFailed
             };
-            return CreateErrorResult(sessionContext.TenantId, tool.Name, code, McpErrorCodes.FixedMessage(code), retryAfterSeconds: ex.RetryAfterSeconds);
+            return CreateErrorResult(tool.Name, code, McpErrorCodes.FixedMessage(code), retryAfterSeconds: ex.RetryAfterSeconds);
         }
         catch (Autheris.Application.Catalog.Discovery.DiscoveryStatusException ex)
         {
-            return CreateDiscoveryErrorResult(sessionContext.TenantId, tool.Name, ex);
+            return CreateDiscoveryErrorResult(tool.Name, ex);
         }
     }
 
-    internal static string CreateDiscoveryErrorResult(string tenantId, string toolName, Autheris.Application.Catalog.Discovery.DiscoveryStatusException ex)
+    internal static string CreateDiscoveryErrorResult(string toolName, Autheris.Application.Catalog.Discovery.DiscoveryStatusException ex)
     {
         var code = ex.Kind switch
         {
@@ -882,6 +877,6 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
             Autheris.Application.Catalog.Discovery.DiscoveryFailureKind.RateLimited => McpErrorCodes.RateLimitExceeded,
             _ => McpErrorCodes.InvalidParams
         };
-        return CreateErrorResult(tenantId, toolName, code, McpErrorCodes.FixedMessage(code), retryAfterSeconds: ex.RetryAfterSeconds);
+        return CreateErrorResult(toolName, code, McpErrorCodes.FixedMessage(code), retryAfterSeconds: ex.RetryAfterSeconds);
     }
 }

@@ -230,7 +230,6 @@ public sealed partial class OlapStagingService(
         CancellationToken token,
         CancellationToken ct)
     {
-        var tenantId = caller.TenantId;
         var actorSid = caller.UserSid;
         var crossOptions = gatewayOptions.Value.WebSql?.CrossSource ?? new CrossSourceOptions();
 
@@ -245,7 +244,6 @@ public sealed partial class OlapStagingService(
             {
                 await auditWriter.RecordRequiredAsync(new AuditLogEntry
                 {
-                    TenantId = tenantId,
                     EventType = eventType,
                     ActorSid = actorSid,
                     TargetTable = targetTable,
@@ -271,7 +269,6 @@ public sealed partial class OlapStagingService(
         {
             await TryAuditAsync("OLAP_DENIED", targetTable, "DENY", new
             {
-                tenant = tenantId.Value,
                 sid = actorSid.Value,
                 reason,
                 code,
@@ -362,7 +359,7 @@ public sealed partial class OlapStagingService(
                 foreach (var rawName in requested)
                 {
                     var (table, denial) = await ResolveAsync(
-                        user, tenantId, rawName, isDev, bareCache, token).ConfigureAwait(false);
+                        user, rawName, isDev, bareCache, token).ConfigureAwait(false);
 
                     if (denial != null)
                     {
@@ -404,7 +401,6 @@ public sealed partial class OlapStagingService(
                         new Autheris.Application.Security.HitLStepUpRequest(
                             Surface: "http:olap",
                             Principal: user,
-                            TenantId: tenantId.Value,
                             RequesterSid: actorSid.Value,
                             Tables: targets,
                             CanonicalPayload: BuildOlapStepUpPayload(command)),
@@ -444,7 +440,7 @@ public sealed partial class OlapStagingService(
                     return costRefusal;
                 }
 
-                lease = await requestLimiter.TryAcquireAsync(tenantId.Value, token).ConfigureAwait(false);
+                lease = await requestLimiter.TryAcquireAsync(token).ConfigureAwait(false);
                 if (lease == null)
                 {
                     return await CapacityRefusalAsync(crossSource, distinct.Count, targetList).ConfigureAwait(false);
@@ -462,7 +458,6 @@ public sealed partial class OlapStagingService(
                     var meta = table.Meta;
                     var session = new ConnectorSessionContext(
                         Principal: user,
-                        Tenant: tenantId,
                         AccessDecision: table.Decision,
                         ProjectedColumns: meta.Columns.Select(c => c.ColumnName).ToList(),
                         Arguments: new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase),
@@ -510,7 +505,6 @@ public sealed partial class OlapStagingService(
 
                     if (!await TryAuditAsync("OLAP_TABLE_STAGED", meta.Identifier.ToQualifiedName(), "ALLOW", new
                     {
-                        tenant = tenantId.Value,
                         sid = actorSid.Value,
                         table = meta.Identifier.ToQualifiedName(),
                         rowCount = maskedRows.Count,
@@ -540,7 +534,7 @@ public sealed partial class OlapStagingService(
                 return await ExecuteQueryAsync(
                     new QueryContext(
                         command, cost.EffectiveLimit, sources, crossSource, crossOptions.AllowNonEquiJoins, stagedCounts, totalStagedBytes, sourceLabels,
-                        sqlHash, sqlLength, traceId, tenantId.Value, actorSid.Value, isDev, TryAuditAsync, AuditFailure),
+                        sqlHash, sqlLength, traceId, actorSid.Value, isDev, TryAuditAsync, AuditFailure),
                     token).ConfigureAwait(false);
             }
 
@@ -550,7 +544,7 @@ public sealed partial class OlapStagingService(
                 return noTableCostRefusal;
             }
 
-            lease = await requestLimiter.TryAcquireAsync(tenantId.Value, token).ConfigureAwait(false);
+            lease = await requestLimiter.TryAcquireAsync(token).ConfigureAwait(false);
             if (lease == null)
             {
                 return await CapacityRefusalAsync(false, 0, string.Empty).ConfigureAwait(false);
@@ -561,7 +555,7 @@ public sealed partial class OlapStagingService(
             return await ExecuteQueryAsync(
                 new QueryContext(
                     command, cost.EffectiveLimit, sources, crossSource, crossOptions.AllowNonEquiJoins, stagedCounts, totalStagedBytes, [],
-                    sqlHash, sqlLength, traceId, tenantId.Value, actorSid.Value, isDev, TryAuditAsync, AuditFailure),
+                    sqlHash, sqlLength, traceId, actorSid.Value, isDev, TryAuditAsync, AuditFailure),
                 token).ConfigureAwait(false);
         }
         finally
@@ -583,7 +577,6 @@ public sealed partial class OlapStagingService(
         string SqlHash,
         int SqlLength,
         string TraceId,
-        string Tenant,
         string Sid,
         bool IsDev,
         Func<string, string, string, object, Task<bool>> TryAudit,
@@ -600,7 +593,6 @@ public sealed partial class OlapStagingService(
         var sqlHash = ctx.SqlHash;
         var sqlLength = ctx.SqlLength;
         var traceId = ctx.TraceId;
-        var tenant = ctx.Tenant;
         var sid = ctx.Sid;
         var isDev = ctx.IsDev;
         var tryAudit = ctx.TryAudit;
@@ -613,7 +605,6 @@ public sealed partial class OlapStagingService(
 
             if (!await tryAudit("OLAP_QUERY", string.Join(",", stagedCounts.Keys), "ALLOW", new
             {
-                tenant,
                 sid,
                 tables = stagedCounts,
                 stagedRowCount = stagedCounts.Values.Sum(),
@@ -670,7 +661,6 @@ public sealed partial class OlapStagingService(
 
         object FailureDetails(string reason) => new
         {
-            tenant,
             sid,
             reason,
             tables = stagedCounts,
@@ -754,7 +744,6 @@ public sealed partial class OlapStagingService(
 
     private async Task<(ResolvedTable? Table, Denial? Denial)> ResolveAsync(
         ClaimsPrincipal user,
-        TenantId tenantId,
         string rawTableName,
         bool isDev,
         Dictionary<string, TableMetadata?> bareCache,
@@ -784,8 +773,7 @@ public sealed partial class OlapStagingService(
         try
         {
             DataSourceAllowlistGuard.EnsureAllowed(
-                gatewayOptions.Value, tenantId,
-                meta.Identifier.Domain);
+                gatewayOptions.Value,                 meta.Identifier.Domain);
         }
         catch (WebSqlPolicyException)
         {
@@ -795,7 +783,7 @@ public sealed partial class OlapStagingService(
 
         // 05 / RR-L3-04 / Architecture 1: one access decision (consents, RLS)
         // without leaking internal policy details.
-        var decision = await accessResolver.ResolveAccessAsync(user, meta.Identifier, meta, tenantId, ct).ConfigureAwait(false);
+        var decision = await accessResolver.ResolveAccessAsync(user, meta.Identifier, meta, ct).ConfigureAwait(false);
         if (!decision.IsAllowed)
         {
             logger.LogWarning("ABAC access denied for table {Table}: {Reasons}", meta.Identifier, string.Join("; ", decision.DeniedReasons));

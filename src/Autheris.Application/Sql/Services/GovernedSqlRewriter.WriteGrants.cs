@@ -67,7 +67,6 @@ public sealed partial class GovernedSqlRewriter
 
     private async Task<(TableAccessDecision Decision, DmlWritePermit Permit, long? MaxRowsCap)> AuthorizeDmlTargetAsync(
         ClaimsPrincipal user,
-        TenantId tenantId,
         TableMetadata tableMeta,
         TableAccessTarget target,
         SqlQueryMetadata metadata,
@@ -75,7 +74,7 @@ public sealed partial class GovernedSqlRewriter
         string? transport,
         CancellationToken ct)
     {
-        var decision = await DecideWriteTargetAsync(user, tenantId, tableMeta, metadata, clientIp, transport, ct).ConfigureAwait(false);
+        var decision = await DecideWriteTargetAsync(user, tableMeta, metadata, clientIp, transport, ct).ConfigureAwait(false);
         if (!decision.IsAllowed || decision.WriteGrant is null)
         {
             _logger?.LogWarning("WebSQL DML write access to table {Table} denied: {Reasons}", target.FullName, string.Join("; ", decision.DeniedReasons));
@@ -88,7 +87,6 @@ public sealed partial class GovernedSqlRewriter
 
     private async Task<TableAccessDecision> DecideWriteTargetAsync(
         ClaimsPrincipal user,
-        TenantId tenantId,
         TableMetadata tableMeta,
         SqlQueryMetadata metadata,
         IPAddress clientIp,
@@ -108,7 +106,7 @@ public sealed partial class GovernedSqlRewriter
             ? metadata.WrittenColumns.ToArray()
             : null;
 
-        var secContext = SecurityPrincipalContext.FromPrincipal(user, tenantId, clientIp: clientIp);
+        var secContext = SecurityPrincipalContext.FromPrincipal(user, clientIp: clientIp);
         var writeRequest = new AccessRequest(
             secContext,
             tableMeta,

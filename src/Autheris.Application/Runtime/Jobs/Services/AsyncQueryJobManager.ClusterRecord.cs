@@ -10,7 +10,6 @@ public sealed partial class AsyncQueryJobManager
 {
     private AsyncJobClusterRecord ToRecord(AsyncJobDescriptor d) => new(
         d.JobId,
-        d.TenantId,
         d.SubmittedByUserId,
         d.Format,
         d.State,
@@ -37,7 +36,6 @@ public sealed partial class AsyncQueryJobManager
     {
         var descriptor = new AsyncJobDescriptor(
             record.JobId,
-            record.TenantId,
             record.OwnerSid,
             Query: string.Empty,
             record.Format,

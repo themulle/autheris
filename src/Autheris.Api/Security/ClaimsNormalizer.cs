@@ -121,8 +121,6 @@ public static class ClaimsNormalizer
             var colonIdx = role.IndexOf(':', StringComparison.Ordinal);
             if (colonIdx > 0)
             {
-                // Tenant-scoped role: "tenant-1:Consumer"
-                var roleTenant = role[..colonIdx];
                 var roleName = role[(colonIdx + 1)..];
 
                 if (GatewayRoleExtensions.TryParseRole(roleName, out var parsedRole))

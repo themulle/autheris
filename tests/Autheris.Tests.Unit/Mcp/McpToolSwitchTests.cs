@@ -71,7 +71,7 @@ public sealed class McpToolSwitchTests
     }
 
     private static McpSessionContext Session() =>
-        new("s1", "agent", "00000000-0000-0000-0000-000000000001", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER", Roles: ["Analyst"]);
+        new("s1", "agent", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER", Roles: ["Analyst"]);
 
     private static string[] Names(McpToolRegistry r) => r.GetAvailableTools().Select(t => t.Name).ToArray();
 

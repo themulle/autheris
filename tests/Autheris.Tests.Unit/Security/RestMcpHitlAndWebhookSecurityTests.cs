@@ -53,10 +53,10 @@ public class RestMcpHitlAndWebhookSecurityTests
         return new HitLStepUpApprovalService(options, NullLogger<HitLStepUpApprovalService>.Instance);
     }
 
-    private static async Task<HitLApprovalTicket> WaitForPendingTicketAsync(HitLStepUpApprovalService service, string tenant)
+    private static async Task<HitLApprovalTicket> WaitForPendingTicketAsync(HitLStepUpApprovalService service)
     {
-        await WaitHelper.WaitUntil(() => service.GetPendingTickets(tenant).Count > 0, TimeSpan.FromSeconds(10), "HitL ticket was not registered in time.");
-        return service.GetPendingTickets(tenant)[0];
+        await WaitHelper.WaitUntil(() => service.GetPendingTickets().Count > 0, TimeSpan.FromSeconds(10), "HitL ticket was not registered in time.");
+        return service.GetPendingTickets()[0];
     }
 
     [Fact]
@@ -66,15 +66,14 @@ public class RestMcpHitlAndWebhookSecurityTests
         var table = new TableIdentifier("hr", "public", "salaries");
 
         // Requester identity as stored by the MCP session (GetUserSid() -> oid).
-        var requestTask = service.RequestStepUpApprovalAsync("query_salaries", "tenant-a", "3f2a-oid-attacker", table);
-        var ticket = await WaitForPendingTicketAsync(service, "tenant-a");
+        var requestTask = service.RequestStepUpApprovalAsync("query_salaries", "3f2a-oid-attacker", table);
+        var ticket = await WaitForPendingTicketAsync(service);
 
         // Same person approves via a token whose primary identifier is a different claim (PrimarySid),
         // but which also carries the oid. Before the fix only NameIdentifier was compared.
         var approver = new HitLApproverContext(
             "S-1-5-21-ATTACKER",
-            ["S-1-5-21-ATTACKER", "3f2a-oid-attacker", "attacker@corp.example"],
-            "tenant-a");
+            ["S-1-5-21-ATTACKER", "3f2a-oid-attacker", "attacker@corp.example"]);
 
         var result = await service.ApproveStepUpRequestAsync(ticket.ApprovalId, approver);
 
@@ -82,7 +81,7 @@ public class RestMcpHitlAndWebhookSecurityTests
         result.Message!.ShouldContain("Self-approval is strictly prohibited");
         (await service.GetTicketAsync(ticket.ApprovalId))!.Status.ShouldBe(HitLApprovalStatus.Pending);
 
-        await service.RejectStepUpRequestAsync(ticket.ApprovalId, new HitLApproverContext("steward", ["steward"], "tenant-a"), "cleanup");
+        await service.RejectStepUpRequestAsync(ticket.ApprovalId, new HitLApproverContext("steward", ["steward"]), "cleanup");
         (await requestTask).IsApproved.ShouldBeFalse();
     }
 
@@ -92,10 +91,10 @@ public class RestMcpHitlAndWebhookSecurityTests
         var service = CreateHitLService();
         var table = new TableIdentifier("finance", "public", "wire_transfers");
 
-        var requestTask = service.RequestStepUpApprovalAsync("transfer_funds", "tenant-a", "user-a", table);
-        var ticket = await WaitForPendingTicketAsync(service, "tenant-a");
+        var requestTask = service.RequestStepUpApprovalAsync("transfer_funds", "user-a", table);
+        var ticket = await WaitForPendingTicketAsync(service);
 
-        var foreignApprover = new HitLApproverContext("steward-b", ["steward-b"], "tenant-b");
+        var foreignApprover = new HitLApproverContext("steward-b", ["steward-b"]);
         var approveResult = await service.ApproveStepUpRequestAsync(ticket.ApprovalId, foreignApprover);
         var rejectResult = await service.RejectStepUpRequestAsync(ticket.ApprovalId, foreignApprover, "sabotage");
 
@@ -105,7 +104,7 @@ public class RestMcpHitlAndWebhookSecurityTests
         (await service.GetTicketAsync(ticket.ApprovalId))!.Status.ShouldBe(HitLApprovalStatus.Pending);
 
         // Legitimate approver of the same tenant still works.
-        var ok = await service.ApproveStepUpRequestAsync(ticket.ApprovalId, new HitLApproverContext("steward-a", ["steward-a"], "tenant-a"));
+        var ok = await service.ApproveStepUpRequestAsync(ticket.ApprovalId, new HitLApproverContext("steward-a", ["steward-a"]));
         ok.IsApproved.ShouldBeTrue();
         (await requestTask).IsApproved.ShouldBeTrue();
     }
@@ -114,10 +113,10 @@ public class RestMcpHitlAndWebhookSecurityTests
     public async Task C05_ClusterAdmin_MayApproveAcrossTenants()
     {
         var service = CreateHitLService();
-        var requestTask = service.RequestStepUpApprovalAsync("tool", "tenant-a", "user-a", new TableIdentifier("d", "s", "t"));
-        var ticket = await WaitForPendingTicketAsync(service, "tenant-a");
+        var requestTask = service.RequestStepUpApprovalAsync("tool", "user-a", new TableIdentifier("d", "s", "t"));
+        var ticket = await WaitForPendingTicketAsync(service);
 
-        var result = await service.ApproveStepUpRequestAsync(ticket.ApprovalId, new HitLApproverContext("cluster-admin", ["cluster-admin"], "tenant-x", IsCrossTenantAdmin: true));
+        var result = await service.ApproveStepUpRequestAsync(ticket.ApprovalId, new HitLApproverContext("cluster-admin", ["cluster-admin"], IsCrossTenantAdmin: true));
 
         result.IsApproved.ShouldBeTrue();
         (await requestTask).IsApproved.ShouldBeTrue();
@@ -127,9 +126,9 @@ public class RestMcpHitlAndWebhookSecurityTests
     public async Task M09_FinishedHitLTickets_ArePurgedAfterRetention()
     {
         var service = CreateHitLService();
-        var requestTask = service.RequestStepUpApprovalAsync("tool", "tenant-a", "user-a", new TableIdentifier("d", "s", "t"));
-        var ticket = await WaitForPendingTicketAsync(service, "tenant-a");
-        (await service.ApproveStepUpRequestAsync(ticket.ApprovalId, new HitLApproverContext("steward", ["steward"], "tenant-a"))).IsApproved.ShouldBeTrue();
+        var requestTask = service.RequestStepUpApprovalAsync("tool", "user-a", new TableIdentifier("d", "s", "t"));
+        var ticket = await WaitForPendingTicketAsync(service);
+        (await service.ApproveStepUpRequestAsync(ticket.ApprovalId, new HitLApproverContext("steward", ["steward"]))).IsApproved.ShouldBeTrue();
         await requestTask;
 
         service.TicketCount.ShouldBe(1);
@@ -144,14 +143,14 @@ public class RestMcpHitlAndWebhookSecurityTests
     [Fact]
     public void C05_PendingListing_WithoutQueryTenant_UsesOwnTenant_AndForeignTenantRequiresClusterAdmin()
     {
-        var steward = CreateContext("tenant-a", ["DataSteward"], new Claim(ClaimTypes.PrimarySid, "S-1-5-21-STEWARD"));
+        var steward = CreateContext(["DataSteward"], new Claim(ClaimTypes.PrimarySid, "S-1-5-21-STEWARD"));
         EndpointSecurity.GetRequestTenant(steward).Value.ShouldBe("tenant-a");
 
-        var foreign = CreateContext("tenant-a", ["DataSteward"], new Claim(ClaimTypes.PrimarySid, "S-1-5-21-STEWARD"));
+        var foreign = CreateContext(["DataSteward"], new Claim(ClaimTypes.PrimarySid, "S-1-5-21-STEWARD"));
         foreign.Request.Headers["X-Tenant-ID"] = "tenant-b";
         Should.Throw<Autheris.Api.Security.CrossTenantHeaderException>(() => Autheris.Api.Security.SecurityContextFactory.CreateFromHttpContext(foreign));
 
-        var clusterAdmin = CreateContext("tenant-a", ["ClusterAdmin"], new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ROOT"));
+        var clusterAdmin = CreateContext(["ClusterAdmin"], new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ROOT"));
         clusterAdmin.Request.Headers["X-Tenant-ID"] = "tenant-b";
         clusterAdmin.Items[SecurityPrincipalContext.ItemKey] = Autheris.Api.Security.SecurityContextFactory.CreateFromHttpContext(clusterAdmin);
         EndpointSecurity.GetRequestTenant(clusterAdmin).Value.ShouldBe("tenant-b");
@@ -160,18 +159,17 @@ public class RestMcpHitlAndWebhookSecurityTests
     [Fact]
     public void C05_ApproverRole_IsRequired()
     {
-        EndpointSecurity.IsApprover(CreateContext("tenant-a", ["Developer"]).User).ShouldBeFalse();
-        EndpointSecurity.IsApprover(CreateContext("tenant-a", ["DataSteward"]).User).ShouldBeFalse();
-        EndpointSecurity.IsApprover(CreateContext("tenant-a", ["DataOwner"]).User).ShouldBeFalse();
-        EndpointSecurity.IsApprover(CreateContext("tenant-a", ["ClusterAdmin"]).User).ShouldBeFalse();
-        EndpointSecurity.IsApprover(CreateContext("tenant-a", ["GovernanceAdmin"]).User).ShouldBeTrue();
+        EndpointSecurity.IsApprover(CreateContext(["Developer"]).User).ShouldBeFalse();
+        EndpointSecurity.IsApprover(CreateContext(["DataSteward"]).User).ShouldBeFalse();
+        EndpointSecurity.IsApprover(CreateContext(["DataOwner"]).User).ShouldBeFalse();
+        EndpointSecurity.IsApprover(CreateContext(["ClusterAdmin"]).User).ShouldBeFalse();
+        EndpointSecurity.IsApprover(CreateContext(["GovernanceAdmin"]).User).ShouldBeTrue();
     }
 
     [Fact]
     public void C05_ApproverContext_UsesGetUserSid_AndDetectsSelfApprovalAcrossIdentifiers()
     {
         var context = CreateContext(
-            "tenant-a",
             ["DataSteward"],
             new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1000"),
             new Claim("oid", "0000-oid-1000"),
@@ -221,12 +219,12 @@ public class RestMcpHitlAndWebhookSecurityTests
     [Fact]
     public void H04_IngestionRole_IsAuthorizedButNotClusterAdmin()
     {
-        var user = CreateContext("tenant-a", ["CdcIngestionService"]).User;
+        var user = CreateContext(["CdcIngestionService"]).User;
 
         StreamingCdcEndpoints.IsAuthorizedCdcIngestion(user).ShouldBeTrue();
         StreamingCdcEndpoints.IsCdcClusterAdmin(user).ShouldBeFalse();
 
-        StreamingCdcEndpoints.IsCdcClusterAdmin(CreateContext("tenant-a", ["ClusterAdmin"]).User).ShouldBeTrue();
+        StreamingCdcEndpoints.IsCdcClusterAdmin(CreateContext(["ClusterAdmin"]).User).ShouldBeTrue();
     }
 
     // =========================================================================
@@ -237,7 +235,7 @@ public class RestMcpHitlAndWebhookSecurityTests
     public void H16_RolesAreRefreshedFromCurrentPrincipal()
     {
         var store = new McpSessionStore(NullLogger<McpSessionStore>.Instance);
-        var session = store.CreateSession("svc", "tenant-a", "S-1-5-21-BOB", ["GovernanceAdmin"], ["S-1-5-32-544"]);
+        var session = store.CreateSession("svc", "S-1-5-21-BOB", ["GovernanceAdmin"], ["S-1-5-32-544"]);
 
         var refreshed = store.RefreshPrincipalContext(session.SessionId, ["Reader"], []);
 
@@ -254,17 +252,17 @@ public class RestMcpHitlAndWebhookSecurityTests
         var store = new McpSessionStore(NullLogger<McpSessionStore>.Instance);
         for (var i = 0; i < McpSessionStore.MaxSessionsPerPrincipal; i++)
         {
-            store.CreateSession("spa-client", "tenant-a", "S-1-5-21-FLOODER");
+            store.CreateSession("spa-client", "S-1-5-21-FLOODER");
         }
 
-        Should.Throw<McpSessionLimitExceededException>(() => store.CreateSession("spa-client", "tenant-a", "S-1-5-21-FLOODER"));
+        Should.Throw<McpSessionLimitExceededException>(() => store.CreateSession("spa-client", "S-1-5-21-FLOODER"));
 
         // Another user of the same client is not affected.
-        var other = store.CreateSession("spa-client", "tenant-a", "S-1-5-21-VICTIM");
+        var other = store.CreateSession("spa-client", "S-1-5-21-VICTIM");
         other.ShouldNotBeNull();
 
         // Closing a session frees capacity again.
-        var any = store.CreateSession("spa-client-2", "tenant-a", "S-1-5-21-OTHER");
+        var any = store.CreateSession("spa-client-2", "S-1-5-21-OTHER");
         store.RemoveSession(any.SessionId).ShouldBeTrue();
     }
 
@@ -272,7 +270,6 @@ public class RestMcpHitlAndWebhookSecurityTests
     public void H16_McpCaller_IsDerivedFromPrincipalAndResolvedTenant()
     {
         var context = CreateContext(
-            "tenant-a",
             ["Reader"],
             new Claim(ClaimTypes.PrimarySid, "S-1-5-21-CAROL"),
             new Claim("client_id", "shared-spa"));
@@ -289,7 +286,6 @@ public class RestMcpHitlAndWebhookSecurityTests
     public void SR_M_08_McpCaller_AppOnlyToken_HasNoUserSid()
     {
         var context = CreateContext(
-            "tenant-a",
             ["Reader"],
             new Claim("client_id", "shared-app"),
             new Claim("appid", "shared-app"),
@@ -339,19 +335,19 @@ public class RestMcpHitlAndWebhookSecurityTests
     [Fact]
     public void M11_GlobalAdminActions_RequireGovernanceOrClusterAdmin()
     {
-        EndpointSecurity.IsGlobalGovernanceAdmin(CreateContext("tenant-a", ["DataOwner"]).User).ShouldBeFalse();
-        EndpointSecurity.IsGlobalGovernanceAdmin(CreateContext("tenant-a", ["SchemaAdmin"]).User).ShouldBeFalse();
+        EndpointSecurity.IsGlobalGovernanceAdmin(CreateContext(["DataOwner"]).User).ShouldBeFalse();
+        EndpointSecurity.IsGlobalGovernanceAdmin(CreateContext(["SchemaAdmin"]).User).ShouldBeFalse();
         // SEC M-11 / SEC-SIMPL-87 (OD-9): GovernanceAdmin is always tenant-bound, with or without a tenant claim
-        EndpointSecurity.IsGlobalGovernanceAdmin(CreateContext("tenant-a", ["GovernanceAdmin"]).User).ShouldBeFalse();
+        EndpointSecurity.IsGlobalGovernanceAdmin(CreateContext(["GovernanceAdmin"]).User).ShouldBeFalse();
         EndpointSecurity.IsGlobalGovernanceAdmin(new ClaimsPrincipal(new ClaimsIdentity([new(ClaimTypes.Role, "GovernanceAdmin")], "Test"))).ShouldBeFalse();
-        EndpointSecurity.IsGlobalGovernanceAdmin(CreateContext("tenant-a", ["ClusterAdmin"]).User).ShouldBeTrue();
+        EndpointSecurity.IsGlobalGovernanceAdmin(CreateContext(["ClusterAdmin"]).User).ShouldBeTrue();
     }
 
     // =========================================================================
     // Helpers / fakes
     // =========================================================================
 
-    private static DefaultHttpContext CreateContext(string tenant, string[] roles, params Claim[] extraClaims)
+    private static DefaultHttpContext CreateContext(string[] roles, params Claim[] extraClaims)
     {
         var claims = new List<Claim>(extraClaims);
         claims.AddRange(roles.Select(r => new Claim(ClaimTypes.Role, r)));
@@ -397,7 +393,7 @@ public class RestMcpHitlAndWebhookSecurityTests
         public List<(Guid RequestId, Sid? Actor)> Activations { get; } = [];
         public int UnscopedLookups { get; private set; }
 
-        public ConsentRequest Add(string ticketId, string tenant)
+        public ConsentRequest Add(string ticketId)
         {
             var request = new ConsentRequest
             {
@@ -406,14 +402,13 @@ public class RestMcpHitlAndWebhookSecurityTests
                 RequesterSid = new Sid("S-1-5-21-REQUESTER"),
                 RequestedGranteeRef = "S-1-5-21-REQUESTER",
                 Status = "PENDING_EXTERNAL_APPROVAL",
-                TenantId = new TenantId(tenant),
                 RequestedValidTo = DateTimeOffset.UtcNow.AddDays(1)
             };
             _requests.Add(request);
             return request;
         }
 
-        public Task<ConsentRequest?> GetConsentRequestByExternalReferenceAsync(Guid externalSystemId, string externalReference, TenantId tenantId, CancellationToken ct = default)
+        public Task<ConsentRequest?> GetConsentRequestByExternalReferenceAsync(Guid externalSystemId, string externalReference, CancellationToken ct = default)
             => Task.FromResult(_requests.FirstOrDefault(r => r.ExternalSystemId == externalSystemId && r.ExternalReference == externalReference && r.TenantId == tenantId));
 
         public Task ActivateConsentAsync(Guid requestId, CancellationToken ct = default)
@@ -444,7 +439,7 @@ public class RestMcpHitlAndWebhookSecurityTests
 
         public Task<ConsentRequest> CreateConsentRequestAsync(ConsentRequest request, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ConsentRequest?> GetConsentRequestAsync(Guid requestId, CancellationToken ct = default) => Task.FromResult(_requests.FirstOrDefault(r => r.Id == requestId));
-        public Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForApproverAsync(Sid approverSid, TenantId tenantId, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForApproverAsync(Sid approverSid, CancellationToken ct = default) => throw new NotSupportedException();
         public Task DeleteConsentRequestAsync(Guid requestId, CancellationToken ct = default) => throw new NotSupportedException();
     }
 

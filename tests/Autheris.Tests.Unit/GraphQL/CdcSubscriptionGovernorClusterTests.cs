@@ -24,7 +24,7 @@ public sealed class CdcSubscriptionGovernorClusterTests
 {
     private static readonly Autheris.Application.DataSources.IDataSourceTransportGate Gate = Substitute.For<Autheris.Application.DataSources.IDataSourceTransportGate>();
 
-    private static ClaimsPrincipal CreateUser(string sid, string tenant = "tenant-a", params string[] roles)
+    private static ClaimsPrincipal CreateUser(string sid, params string[] roles)
     {
         var claims = new List<Claim>
         {
@@ -56,7 +56,7 @@ public sealed class CdcSubscriptionGovernorClusterTests
             {
                 var table = ci.ArgAt<TableIdentifier>(1);
                 var decision = TableAccessDecision.Allowed(table, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true);
-                return Task.FromResult(new ResolvedTableAccess(new TableMetadata { Identifier = table }, decision, new TenantId("tenant-a"), new Sid("S-1-USER"), ci.ArgAt<ClaimsPrincipal?>(0)!));
+                return Task.FromResult(new ResolvedTableAccess(new TableMetadata { Identifier = table }, decision, new Sid("S-1-USER"), ci.ArgAt<ClaimsPrincipal?>(0)!));
             });
 
         var audit = Substitute.For<IAuditLogRepository>();

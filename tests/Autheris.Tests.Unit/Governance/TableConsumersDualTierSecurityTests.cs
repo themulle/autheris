@@ -48,10 +48,7 @@ public sealed class TableConsumersDualTierSecurityTests
             UserSid: new Sid("S-1-5-21-CONSUMER"),
             GroupSids: Array.Empty<Sid>(),
             Roles: new[] { "Analyst" },
-            Tenant: new TenantId("tenant-1"),
-            IsGovernanceAdmin: false,
-            IsClusterAdmin: false
-        );
+            IsGovernanceAdmin: false        );
 
         // Caller is NOT owner or approver
         _ownershipRepo.IsAuthorizedApproverForTableAsync(table, caller.UserSid, Arg.Any<CancellationToken>())
@@ -63,7 +60,7 @@ public sealed class TableConsumersDualTierSecurityTests
             new("powerbi", "2026-10-18", 100, 5000, 100, new RejectionBreakdown(), ["1.0"], ["GetOrders"], DistinctActors: 5),
             new("niche-app", "2026-10-18", 10, 50, 10, new RejectionBreakdown(), ["1.0"], ["PrivateQuery"], DistinctActors: 1)
         };
-        _usageRepo.QueryConsumerAppDailyAsync(table, caller.Tenant, Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+        _usageRepo.QueryConsumerAppDailyAsync(table, Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(summaries);
 
         var actorCounts = new Dictionary<string, int>
@@ -71,7 +68,7 @@ public sealed class TableConsumersDualTierSecurityTests
             ["powerbi"] = 5,
             ["niche-app"] = 1
         };
-        _usageRepo.QueryDistinctActorCountsAsync(table, caller.Tenant, Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+        _usageRepo.QueryDistinctActorCountsAsync(table, Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(actorCounts);
 
         var service = CreateService();
@@ -99,10 +96,7 @@ public sealed class TableConsumersDualTierSecurityTests
             UserSid: ownerSid,
             GroupSids: Array.Empty<Sid>(),
             Roles: new[] { "DataOwner" },
-            Tenant: new TenantId("tenant-1"),
-            IsGovernanceAdmin: false,
-            IsClusterAdmin: false
-        );
+            IsGovernanceAdmin: false        );
 
         // Caller IS verified table approver
         _ownershipRepo.IsAuthorizedApproverForTableAsync(table, ownerSid, Arg.Any<CancellationToken>())
@@ -112,7 +106,6 @@ public sealed class TableConsumersDualTierSecurityTests
         {
             new()
             {
-                TenantId = caller.Tenant,
                 EventType = "TABLE_QUERY",
                 ActorSid = new Sid("S-1-5-21-ALICE"),
                 TargetTable = table.ToString(),
@@ -120,14 +113,14 @@ public sealed class TableConsumersDualTierSecurityTests
                 OccurredAt = DateTimeOffset.UtcNow
             }
         };
-        _auditRepo.QueryAuditLogsAsync(table.ToString(), Arg.Any<Sid?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<int>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        _auditRepo.QueryAuditLogsAsync(table.ToString(), Arg.Any<Sid?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(auditEntries);
 
         var summaries = new List<ConsumerAppDailySummary>
         {
             new("powerbi", "2026-10-18", 100, 5000, 100, new RejectionBreakdown(), ["1.0"], ["SelectAllOrders"], DistinctActors: 5)
         };
-        _usageRepo.QueryConsumerAppDailyAsync(table, caller.Tenant, Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+        _usageRepo.QueryConsumerAppDailyAsync(table, Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(summaries);
 
         var service = CreateService();

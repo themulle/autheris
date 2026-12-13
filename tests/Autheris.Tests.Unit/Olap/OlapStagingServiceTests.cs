@@ -34,10 +34,8 @@ public sealed partial class OlapStagingServiceTests
     private static SecurityPrincipalContext Caller() => new()
     {
         UserSid = new Sid("S-1-5-21-USER"),
-        TenantId = new TenantId("tenant-1"),
         GroupSids = new HashSet<Sid>(),
         TenantRoles = new HashSet<string>(),
-        ClusterRoles = new HashSet<string>(),
         AuthenticationScheme = "Bearer"
     };
 
@@ -53,7 +51,7 @@ public sealed partial class OlapStagingServiceTests
         var meta = Substitute.For<ITableMetadataRepository>();
         meta.GetTableMetadataAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>()).Returns(metadata ?? Meta);
         var resolver = Substitute.For<ICrossDomainAccessResolver>();
-        resolver.ResolveAccessAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<TableIdentifier>(), Arg.Any<TableMetadata>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        resolver.ResolveAccessAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<TableIdentifier>(), Arg.Any<TableMetadata>(), Arg.Any<CancellationToken>())
             .Returns(decision);
         var registry = Substitute.For<IAutherisConnectorRegistry>();
         var engine = Substitute.For<IDuckDbOlapEngine>();
@@ -108,7 +106,7 @@ public sealed partial class OlapStagingServiceTests
     public async Task MissingTenant_IsForbidden()
     {
         var f = Create(TableAccessDecision.Denied(Orders));
-        var caller = Caller() with { TenantId = default };
+        var caller = Caller() with { };
 
         var outcome = await f.Sut.ExecuteAsync(User(), caller, Command(), isDevelopment: false, "trace-1", CancellationToken.None);
 
@@ -159,7 +157,7 @@ public sealed partial class OlapStagingServiceTests
         const string sentinel = "SENTINEL-customer-4711-secret-value";
         var logs = new List<(Microsoft.Extensions.Logging.LogLevel Level, string Message)>();
         var f = Create(TableAccessDecision.Denied(Orders, "x"), new Autheris.Tests.Unit.VirtualFilters.Federation.ListLogger<OlapStagingService>(logs));
-        f.Resolver.ResolveAccessAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<TableIdentifier>(), Arg.Any<TableMetadata>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        f.Resolver.ResolveAccessAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<TableIdentifier>(), Arg.Any<TableMetadata>(), Arg.Any<CancellationToken>())
             .Returns<TableAccessDecision>(_ => throw new InvalidOperationException($"ORA-00001: duplicate value '{sentinel}'"));
 
         var outcome = await f.Sut.ExecuteAsync(User(), Caller(), Command("sales.public.orders"), isDevelopment: false, "trace-1", CancellationToken.None);

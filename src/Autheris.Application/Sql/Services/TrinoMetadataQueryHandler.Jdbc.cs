@@ -34,7 +34,6 @@ public static partial class TrinoMetadataQueryHandler
         string rawSql,
         Match match,
         ClaimsPrincipal user,
-        TenantId tenantId,
         ITableMetadataRepository metadataRepository,
         TrinoMetadataVisibility visibility,
         int? rowLimit,
@@ -45,9 +44,9 @@ public static partial class TrinoMetadataQueryHandler
         var pushdown = TrinoJdbcMetadataShapes.PushdownKeys(query);
 
         var sw = Stopwatch.StartNew();
-        var discovered = await LoadVisibleObjectsAsync(visibility, user, tenantId, ct).ConfigureAwait(false);
+        var discovered = await LoadVisibleObjectsAsync(visibility, user, ct).ConfigureAwait(false);
         var filtered = FilterDiscovered(discovered, pushdown);
-        var entries = await BuildEntriesAsync(visibility, user, tenantId, metadataRepository, filtered, ct).ConfigureAwait(false);
+        var entries = await BuildEntriesAsync(visibility, user, metadataRepository, filtered, ct).ConfigureAwait(false);
 
         var (columns, rows) = TrinoJdbcMetadataShapes.Execute(query, entries, rowLimit);
         return BuildResult(rawSql, columns, rows, sw.ElapsedMilliseconds, rowLimit);
@@ -123,9 +122,9 @@ public static partial class TrinoMetadataQueryHandler
 
     /// <summary>The caller's visible tables and views from discovery (procedures excluded), keyed by identifier; ambiguous case collisions are omitted.</summary>
     private static async Task<Dictionary<string, DiscoveryObject>> LoadVisibleObjectsAsync(
-        TrinoMetadataVisibility visibility, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct)
+        TrinoMetadataVisibility visibility, ClaimsPrincipal user, CancellationToken ct)
     {
-        var caller = new CatalogCaller(user, tenantId, CatalogChannel.Rest);
+        var caller = new CatalogCaller(user, CatalogChannel.Rest);
         var result = new Dictionary<string, DiscoveryObject>(StringComparer.Ordinal);
         var ambiguous = new HashSet<string>(StringComparer.Ordinal);
         var after = 0;
@@ -171,7 +170,6 @@ public static partial class TrinoMetadataQueryHandler
     private static async Task<List<TrinoJdbcEntry>> BuildEntriesAsync(
         TrinoMetadataVisibility visibility,
         ClaimsPrincipal user,
-        TenantId tenantId,
         ITableMetadataRepository metadataRepository,
         Dictionary<string, DiscoveryObject> discovered,
         CancellationToken ct)
@@ -204,7 +202,7 @@ public static partial class TrinoMetadataQueryHandler
         }
 
         IReadOnlyList<TableAccessDecision>? decisions = decideTables.Count > 0
-            ? await TryDecideManyAsync(visibility.DecisionPoint, user, tenantId, decideTables, ct).ConfigureAwait(false)
+            ? await TryDecideManyAsync(visibility.DecisionPoint, user, decideTables, ct).ConfigureAwait(false)
             : null;
 
         var decisionByKey = new Dictionary<string, (TableAccessDecision Decision, TableMetadata Meta)>(StringComparer.Ordinal);
@@ -246,13 +244,12 @@ public static partial class TrinoMetadataQueryHandler
     private static async Task<IReadOnlyList<TableAccessDecision>?> TryDecideManyAsync(
         IAccessDecisionPoint decisionPoint,
         ClaimsPrincipal user,
-        TenantId tenantId,
         IReadOnlyList<TableMetadata> tables,
         CancellationToken ct)
     {
         try
         {
-            var subject = SecurityPrincipalContext.FromPrincipal(user, tenantId);
+            var subject = SecurityPrincipalContext.FromPrincipal(user);
             var answer = await decisionPoint.DecideManyAsync(
                 subject, tables, AccessOperation.Discover, AccessTransport.Trino, ct).ConfigureAwait(false);
             return answer is { } list && list.Count == tables.Count ? list : null;

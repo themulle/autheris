@@ -170,7 +170,6 @@ public sealed class WebSqlFilterPushdownSecurityTests
             RequestedFields: ["id", "tenant_id", "status"],
             Limit: 100,
             Offset: 0,
-            Tenant: new TenantId("tenant-abc"),
             Items: items);
 
         var combinedFilter = SqlTableReadExecutor.BuildFilter(context);
@@ -220,7 +219,6 @@ public sealed class WebSqlFilterPushdownSecurityTests
             RequestedFields: ["id", "code"],
             Limit: 100,
             Offset: 0,
-            Tenant: new TenantId("t1"),
             Items: items);
 
         // Duplicate parameter name must fail closed
@@ -475,7 +473,6 @@ public sealed class WebSqlFilterPushdownSecurityTests
             RequestedFields: ["id", "event_type"],
             Limit: 50,
             Offset: 0,
-            Tenant: new TenantId("tenant-1"),
             Items: items);
 
         var combinedFilter = SqlTableReadExecutor.BuildFilter(context);

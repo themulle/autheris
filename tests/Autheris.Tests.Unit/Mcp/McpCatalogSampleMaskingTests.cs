@@ -39,7 +39,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class McpCatalogSampleMaskingTests
 {
-    private static readonly TenantId Tenant = new("tenant-a");
     private static readonly TableIdentifier TableId = new("sales", "dbo", "customers");
 
     [Fact]
@@ -49,7 +48,6 @@ public sealed class McpCatalogSampleMaskingTests
         var customers = DiscoveryTestBuilder.MakeTable(
             "sales",
             "customers",
-            ownerTenantId: Tenant.Value,
             columns:
             [
                 ("id", false, false),
@@ -63,7 +61,6 @@ public sealed class McpCatalogSampleMaskingTests
         await consents.CreateConsentAsync(new Consent
         {
             Id = Guid.NewGuid(),
-            TenantId = Tenant,
             GranteeType = GranteeType.User,
             GranteeSid = callerSid,
             TableIdentifier = TableId,
@@ -93,7 +90,7 @@ public sealed class McpCatalogSampleMaskingTests
 
         var gatewayOptions = Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() });
         var discoveryOptions = Options.Create(new CatalogDiscoveryOptions { Discovery = new CatalogDiscoverySettings() });
-        var policy = TenantAccessPolicy.FromDeploymentDefaults(Tenant, new AccessPolicyOptions());
+        var policy = TenantAccessPolicy.FromDeploymentDefaults(new AccessPolicyOptions());
         var pdp = new AccessDecisionPoint(
             gatewayOptions,
             new ConsentResolutionService(),
@@ -106,7 +103,6 @@ public sealed class McpCatalogSampleMaskingTests
         var artifactStore = new FakeDiscoveryArtifactStore();
         await artifactStore.UpsertAsync(new DiscoveryArtifacts(
             customers.Table.Id,
-            Tenant.Value,
             """[{"id": 1, "email": "alice@corp.test", "ssn": "123-45-6789"}]""",
             """{"table":{"approxRowCount":100},"columns":{"id":{"approxDistinctCount":10,"minValue":"1","maxValue":"100","topValues":["1"]},"email":{"approxDistinctCount":10,"nullRatio":0.05,"minValue":"alice@corp.test","maxValue":"zoe@corp.test","topValues":["alice@corp.test"]},"ssn":{"approxDistinctCount":10,"minValue":"123-45-6789","topValues":["123-45-6789"]}}}""",
             "sha-up",
@@ -144,7 +140,7 @@ public sealed class McpCatalogSampleMaskingTests
         var maskingProvider = new ColumnMaskingProvider(gatewayOptions);
         var exec = new CapturingExecutionService((p, t) =>
         {
-            var req = new AccessRequest(SecurityPrincipalContext.FromPrincipal(p!, Tenant), customers, AccessOperation.Read, AccessTransport.Mcp);
+            var req = new AccessRequest(SecurityPrincipalContext.FromPrincipal(p!), customers, AccessOperation.Read, AccessTransport.Mcp);
             var dec = pdp.DecideAsync(req).AsTask().GetAwaiter().GetResult();
             var row = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
             {
@@ -164,9 +160,9 @@ public sealed class McpCatalogSampleMaskingTests
             transportGate: AllowAllTransportGate.Instance,
             discoveryService: discoveryService);
 
-        var callerPrincipal = DiscoveryTestBuilder.User(callerSid.Value, Tenant.Value);
+        var callerPrincipal = DiscoveryTestBuilder.User(callerSid.Value);
         var restSamples = await restArtifacts.GetSamplesAsync(callerPrincipal, TableId.ToString());
-        var restDescribe = await discoveryService.GetAsync(TableId, DiscoveryTestBuilder.Caller(callerPrincipal, Tenant));
+        var restDescribe = await discoveryService.GetAsync(TableId, DiscoveryTestBuilder.Caller(callerPrincipal));
         var mcpDescribe = await mcp.DescribeDatasetAsync(callerPrincipal, TableId.ToString());
         using var maskingScope = McpResultMasking.Begin();
         var mcpSample = await mcp.SampleRowsAsync(callerPrincipal, TableId.ToString(), 5);
@@ -202,14 +198,14 @@ public sealed class McpCatalogSampleMaskingTests
 
     private sealed class StubProtectionProvider(EffectiveProtection protection) : IProtectionSnapshotProvider
     {
-        public ValueTask<EffectiveProtection> GetAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default)
+        public ValueTask<EffectiveProtection> GetAsync(TableIdentifier table, CancellationToken ct = default)
             => ValueTask.FromResult(protection);
     }
 
     private sealed class StubPolicyProvider(TenantAccessPolicy policy) : IAccessPolicySettingsProvider
     {
-        public Task<TenantAccessPolicy> GetEffectiveAsync(TenantId tenant, CancellationToken ct = default) => Task.FromResult(policy);
-        public Task<AccessPolicyUpdateResult> UpdateAsync(TenantId tenant, TenantAccessPolicyUpdate update, int expectedVersion, Sid actor, bool dryRun = false, CancellationToken ct = default) => throw new NotImplementedException();
+        public Task<TenantAccessPolicy> GetEffectiveAsync(CancellationToken ct = default) => Task.FromResult(policy);
+        public Task<AccessPolicyUpdateResult> UpdateAsync(TenantAccessPolicyUpdate update, int expectedVersion, Sid actor, bool dryRun = false, CancellationToken ct = default) => throw new NotImplementedException();
     }
 
     private sealed class CapturingExecutionService(Func<ClaimsPrincipal?, TableIdentifier, (IReadOnlyList<IReadOnlyDictionary<string, object?>> Rows, TableAccessDecision Decision)> execute) : IGatewayExecutionService
@@ -241,8 +237,8 @@ public sealed class McpCatalogSampleMaskingTests
     {
         public Task RecordAuditEventAsync(AuditLogEntry entry, CancellationToken ct = default) => Task.CompletedTask;
         public Task RecordAuditEventAsync(AuditLogEntry entry, System.Data.Common.DbTransaction existingTx, CancellationToken ct = default) => Task.CompletedTask;
-        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, TenantId? tenantId = null, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>([]);
-        public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(string? targetTable = null, Sid? actorSid = null, DateTimeOffset? since = null, int limit = 1000, TenantId? tenantId = null, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>([]);
+        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>([]);
+        public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(string? targetTable = null, Sid? actorSid = null, DateTimeOffset? since = null, int limit = 1000, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>([]);
         public Task<bool> VerifyAuditHashChainAsync(CancellationToken ct = default) => Task.FromResult(true);
     }
 

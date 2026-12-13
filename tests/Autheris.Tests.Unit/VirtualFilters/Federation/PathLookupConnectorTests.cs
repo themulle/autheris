@@ -30,7 +30,7 @@ public sealed class PathLookupConnectorTests
         new("id", "id", type, values);
 
     private static ConnectorSessionContext Session() =>
-        new(User(), Tenant, Unrestricted(HttpTable("crm_api", "public", "customers", "id", "name")),
+        new(User(), Unrestricted(HttpTable("crm_api", "public", "customers", "id", "name")),
             ["id", "name"], new Dictionary<string, object?> { ["limit"] = 100 });
 
     private static (PathLookupConnector Connector, List<string> Requested) Build(

@@ -27,7 +27,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class AuditReadScopeIntegrationTests : IClassFixture<AuditReadScopeIntegrationTests.HostFixture>
 {
-    private const string Tenant = "tenant-default";
 
     // canonical numeric SIDs: the identity pipeline drops a group claim that is not a canonical SID
     private const string OwnerGroup = "S-1-5-21-9001-1001";
@@ -87,7 +86,6 @@ public sealed class AuditReadScopeIntegrationTests : IClassFixture<AuditReadScop
     {
         using var scope = _factory.Services.CreateScope();
         var sp = scope.ServiceProvider;
-        var tenant = new TenantId(Tenant);
         var metadata = sp.GetRequiredService<ITableMetadataRepository>();
         var domains = sp.GetRequiredService<IGovernanceDomainRepository>();
         var audit = sp.GetRequiredService<IAuditLogRepository>();
@@ -106,11 +104,11 @@ public sealed class AuditReadScopeIntegrationTests : IClassFixture<AuditReadScop
             });
             var tableId = stored.Table.Id;
             var domain = await domains.UpsertAsync(
-                new GovernanceDomain(Guid.NewGuid(), tenant, id.Schema + "-domain", null, null, new Sid(group), ProtectionClass.Internal, CatalogVisibilityMode.Open, false, 0, now, now),
+                new GovernanceDomain(Guid.NewGuid(), id.Schema + "-domain", null, null, new Sid(group), ProtectionClass.Internal, CatalogVisibilityMode.Open, false, 0, now, now),
                 expectedVersion: 0,
                 actor);
             domain.Status.ShouldBe(GovernanceDomainWriteStatus.Created);
-            await domains.AssignTablesAsync(tenant, domain.Domain!.Id, [tableId], actor);
+            await domains.AssignTablesAsync(domain.Domain!.Id, [tableId], actor);
         }
 
         foreach (var (table, tenantId, eventType) in new[]
@@ -123,7 +121,6 @@ public sealed class AuditReadScopeIntegrationTests : IClassFixture<AuditReadScop
         {
             await audit.RecordAuditEventAsync(new AuditLogEntry
             {
-                TenantId = new TenantId(tenantId),
                 TargetTable = table,
                 EventType = eventType,
                 ActorSid = actor,

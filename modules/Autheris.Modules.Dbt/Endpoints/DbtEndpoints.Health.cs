@@ -24,8 +24,6 @@ internal static partial class DbtEndpoints
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }
 
-        var reqTenant = requestContext.GetRequestTenant(context);
-
         if (context.Request.Query.TryGetValue("table", out var tableValues) && !string.IsNullOrWhiteSpace(tableValues))
         {
             if (!TryResolveAuthorizedHealthTable(
@@ -33,7 +31,6 @@ internal static partial class DbtEndpoints
                     requestContext,
                     testTargetMap,
                     isGlobalAdmin,
-                    reqTenant,
                     tableValues,
                     out var tableId,
                     out var errorResult))
@@ -77,13 +74,11 @@ internal static partial class DbtEndpoints
 
         if (context.Request.Query.TryGetValue("table", out var tableValues) && !string.IsNullOrWhiteSpace(tableValues))
         {
-            var reqTenant = requestContext.GetRequestTenant(context);
             if (!TryResolveAuthorizedHealthTable(
                     context,
                     requestContext,
                     testTargetMap,
                     isGlobalAdmin,
-                    reqTenant,
                     tableValues,
                     out var tableId,
                     out var errorResult))
@@ -121,7 +116,6 @@ internal static partial class DbtEndpoints
         IModuleRequestContext requestContext,
         IDbtTestTargetMap? testTargetMap,
         bool isGlobalAdmin,
-        TenantId reqTenant,
         StringValues tableValues,
         out TableIdentifier tableId,
         out IResult? errorResult)
@@ -158,7 +152,7 @@ internal static partial class DbtEndpoints
             }
 
             var effectiveSchema = hasSchemaQuery ? requestedSchema! : "default";
-            if (testTargetMap != null && testTargetMap.TryResolveModel(reqTenant, tableName, out var resolvedId))
+            if (testTargetMap != null && testTargetMap.TryResolveModel(tableName, out var resolvedId))
             {
                 if (string.IsNullOrWhiteSpace(resolvedId.Domain) ||
                     !string.Equals(resolvedId.Domain, reqTenant.Value, StringComparison.OrdinalIgnoreCase))
@@ -191,28 +185,28 @@ internal static partial class DbtEndpoints
             if (hasDatabaseQuery)
             {
                 if (TenantId.TryParse(targetDb, out var targetTenant) &&
-                    testTargetMap.TryResolveModel(targetTenant, tableName, out var targetResolved) &&
+                    testTargetMap.TryResolveModel(tableName, out var targetResolved) &&
                     string.Equals(targetResolved.Domain, targetDb, StringComparison.OrdinalIgnoreCase))
                 {
                     tableId = targetResolved;
                     return true;
                 }
 
-                if (testTargetMap.TryResolveModel(reqTenant, tableName, out var reqResolved) &&
+                if (testTargetMap.TryResolveModel(tableName, out var reqResolved) &&
                     string.Equals(reqResolved.Domain, targetDb, StringComparison.OrdinalIgnoreCase))
                 {
                     tableId = reqResolved;
                     return true;
                 }
             }
-            else if (testTargetMap.TryResolveModel(reqTenant, tableName, out var resolvedId))
+            else if (testTargetMap.TryResolveModel(tableName, out var resolvedId))
             {
                 tableId = resolvedId;
                 return true;
             }
         }
         else if (!hasDatabaseQuery && hasGlobalSchema && testTargetMap != null &&
-                 testTargetMap.TryResolveModel(reqTenant, tableName, out var schemaResolved) &&
+                 testTargetMap.TryResolveModel(tableName, out var schemaResolved) &&
                  string.Equals(schemaResolved.Schema, targetSchema, StringComparison.OrdinalIgnoreCase))
         {
             tableId = schemaResolved;

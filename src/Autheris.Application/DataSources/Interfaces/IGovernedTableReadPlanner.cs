@@ -111,7 +111,6 @@ public interface IGovernedTableReadPlanner
         BulkTableStreamRequest request,
         TableMetadata metadata,
         TableAccessDecision decision,
-        string? tenantId = null,
         string? callerSid = null);
 }
 

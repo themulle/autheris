@@ -95,7 +95,7 @@ public sealed partial class OlapFederationGateTests
         Autheris.Tests.Unit.TestSupport.CatalogVisibilityTestFactory.ServeCatalogReads(repo);
 
         var resolver = Substitute.For<ICrossDomainAccessResolver>();
-        resolver.ResolveAccessAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<TableIdentifier>(), Arg.Any<TableMetadata>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        resolver.ResolveAccessAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<TableIdentifier>(), Arg.Any<TableMetadata>(), Arg.Any<CancellationToken>())
             .Returns(ci =>
             {
                 var id = ci.Arg<TableIdentifier>();
@@ -148,10 +148,8 @@ public sealed partial class OlapFederationGateTests
     private static SecurityPrincipalContext Caller() => new()
     {
         UserSid = new Sid("S-1-5-21-USER"),
-        TenantId = new TenantId("tenant-1"),
         GroupSids = new HashSet<Sid>(),
         TenantRoles = new HashSet<string>(),
-        ClusterRoles = new HashSet<string>(),
         AuthenticationScheme = "Bearer"
     };
 
@@ -625,9 +623,9 @@ public sealed partial class OlapFederationGateTests
         var h = Build([new TableDef("sales", "orders")], null, olap);
         var limiter = new OlapRequestLimiter(Options.Create(new GatewayOptions { DuckDbOlap = olap }));
 
-        using var held = await limiter.TryAcquireAsync("tenant-1", CancellationToken.None);
-        var refused = await limiter.TryAcquireAsync("tenant-1", CancellationToken.None);
-        using var otherTenant = await limiter.TryAcquireAsync("tenant-2", CancellationToken.None);
+        using var held = await limiter.TryAcquireAsync(CancellationToken.None);
+        var refused = await limiter.TryAcquireAsync(CancellationToken.None);
+        using var otherTenant = await limiter.TryAcquireAsync(CancellationToken.None);
 
         held.ShouldNotBeNull();
         refused.ShouldBeNull();
@@ -641,9 +639,9 @@ public sealed partial class OlapFederationGateTests
         var olap = new DuckDbOlapOptions { MaxConcurrentQueriesPerTenant = 1, MaxConcurrentQueries = 2 };
         var limiter = new OlapRequestLimiter(Options.Create(new GatewayOptions { DuckDbOlap = olap }));
 
-        var first = await limiter.TryAcquireAsync("t", CancellationToken.None);
+        var first = await limiter.TryAcquireAsync(CancellationToken.None);
         first!.Dispose();
-        using var second = await limiter.TryAcquireAsync("t", CancellationToken.None);
+        using var second = await limiter.TryAcquireAsync(CancellationToken.None);
 
         second.ShouldNotBeNull();
     }
@@ -655,7 +653,7 @@ public sealed partial class OlapFederationGateTests
 
         for (int i = 0; i < 50; i++)
         {
-            using var lease = await limiter.TryAcquireAsync("tenant-" + i, CancellationToken.None);
+            using var lease = await limiter.TryAcquireAsync(CancellationToken.None);
             lease.ShouldNotBeNull();
         }
 
@@ -674,7 +672,7 @@ public sealed partial class OlapFederationGateTests
             Substitute.For<IColumnMaskingProvider>(), options, Substitute.For<IAuditWriter>(), NullLogger<OlapStagingService>.Instance,
             new FederationGate(options), FastSqlEngine.Default, limiter);
 
-        using var held = await limiter.TryAcquireAsync("tenant-1", CancellationToken.None);
+        using var held = await limiter.TryAcquireAsync(CancellationToken.None);
         var outcome = await sut.ExecuteAsync(User(), Caller(), new OlapQueryCommand("SELECT 1"), isDevelopment: false, "t", CancellationToken.None);
 
         outcome.StatusCode.ShouldBe(429);

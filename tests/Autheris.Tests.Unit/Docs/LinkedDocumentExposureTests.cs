@@ -26,7 +26,6 @@ using Xunit;
 public sealed class LinkedDocumentExposureTests
 {
     private const string App = "sales-app";
-    private const string Tenant = "tenant-a";
 
     private sealed class Harness
     {
@@ -44,9 +43,9 @@ public sealed class LinkedDocumentExposureTests
         {
             Docs = new InMemoryDocumentRepository { Links = Links };
             Store = new GovernanceDocStore(Docs, Search, new MarkdownDocIngestor(), NullLogger<GovernanceDocStore>.Instance);
-            Tables.Tables.Add(DiscoveryTestBuilder.MakeTable("sales", "orders", Tenant, columns: [("id", false, false), ("secret", true, true), ("amount", false, false)]));
-            Tables.Tables.Add(DiscoveryTestBuilder.MakeTable("sales", "hidden_tbl", Tenant, hidden: true));
-            Tables.Tables.Add(DiscoveryTestBuilder.MakeTable("other", "foreign", "tenant-b"));
+            Tables.Tables.Add(DiscoveryTestBuilder.MakeTable("sales", "orders", columns: [("id", false, false), ("secret", true, true), ("amount", false, false)]));
+            Tables.Tables.Add(DiscoveryTestBuilder.MakeTable("sales", "hidden_tbl", hidden: true));
+            Tables.Tables.Add(DiscoveryTestBuilder.MakeTable("other", "foreign"));
             var options = Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() });
             Reader = new DocLinkDiscoveryReader(Links, Docs, Store);
             Discovery = new DiscoveryService(
@@ -63,39 +62,38 @@ public sealed class LinkedDocumentExposureTests
         public async Task SeedAsync(string? docTenant, string docId, string title = "Orders guide", string content = "# Orders\n\nHow orders flow.", bool hidden = false, int daysAgo = 0)
         {
             await Docs.CreateAsync(
-                new DocRecord(docTenant, App, DocCategory.Runbook, docId, title, content, "sha", content.Length, [], null, "S-W", 1, DateTimeOffset.UtcNow.AddDays(-daysAgo), null, hidden),
+                new DocRecord(App, DocCategory.Runbook, docId, title, content, "sha", content.Length, [], null, "S-W", 1, DateTimeOffset.UtcNow.AddDays(-daysAgo), null, hidden),
                 new DocQuota(1000, 100_000_000));
             await Store.RefreshIndexAsync();
         }
 
         public Task LinkAsync(string docId, string? docTenant, string domain, string name, string? column = null, string linkTenant = Tenant) =>
             Links.ReplaceForSourceAsync(
-                linkTenant,
-                DocLinkSource.ForDocument(new DocKey(docTenant, App, DocCategory.Runbook, docId)),
+                DocLinkSource.ForDocument(new DocKey(App, DocCategory.Runbook, docId)),
                 [.. Links.Snapshot().Where(l => l.Source.DocId == docId && l.TenantId == linkTenant).Select(l => l.Target),
                     new DocLinkTarget(column is null ? DocLinkTargetKind.Table : DocLinkTargetKind.Column, domain, "dbo", name, column)],
                 "S-W");
 
         public async Task<DiscoveryObject?> DescribeAsync(string domain, string name, string[]? roles = null)
         {
-            var principal = DiscoveryTestBuilder.User("S-USER", Tenant, roles ?? ["AiAgent"]);
+            var principal = DiscoveryTestBuilder.User("S-USER", roles ?? ["AiAgent"]);
             return await Discovery.GetAsync(new TableIdentifier(domain, "dbo", name), DiscoveryTestBuilder.Caller(principal), default);
         }
     }
 
     private sealed class ThrowingCallerView : IDocLinkCallerView
     {
-        public Task<IReadOnlySet<DocKey>?> DocumentsLinkedToAsync(System.Security.Claims.ClaimsPrincipal principal, string tenantId, TableIdentifier table, string? column, System.Threading.CancellationToken ct = default) =>
+        public Task<IReadOnlySet<DocKey>?> DocumentsLinkedToAsync(System.Security.Claims.ClaimsPrincipal principal, TableIdentifier table, string? column, System.Threading.CancellationToken ct = default) =>
             throw new InvalidOperationException("link store down");
 
-        public Task<IReadOnlyDictionary<DocKey, IReadOnlyList<string>>> VisibleTargetsOfAsync(System.Security.Claims.ClaimsPrincipal principal, string tenantId, IReadOnlyList<DocKey> keys, System.Threading.CancellationToken ct = default) =>
+        public Task<IReadOnlyDictionary<DocKey, IReadOnlyList<string>>> VisibleTargetsOfAsync(System.Security.Claims.ClaimsPrincipal principal, IReadOnlyList<DocKey> keys, System.Threading.CancellationToken ct = default) =>
             throw new InvalidOperationException("link store down");
     }
 
-    private static System.Security.Claims.ClaimsPrincipal Principal() => DiscoveryTestBuilder.User("S-USER", Tenant, ["AiAgent"]);
+    private static System.Security.Claims.ClaimsPrincipal Principal() => DiscoveryTestBuilder.User("S-USER", ["AiAgent"]);
 
-    private static McpSessionContext Session(bool admin = false, string tenant = Tenant) => new(
-        "s1", "sp", tenant, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-USER", Roles: admin ? ["GovernanceAdmin"] : ["AiAgent"]);
+    private static McpSessionContext Session(bool admin = false) => new(
+        "s1", "sp", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-USER", Roles: admin ? ["GovernanceAdmin"] : ["AiAgent"]);
 
     [Fact]
     public async Task DescribeDataset_ReturnsLinkedDocumentsApplicationsAndColumnDocuments()
@@ -107,7 +105,7 @@ public sealed class LinkedDocumentExposureTests
         await h.LinkAsync("orders-guide", Tenant, "sales", "orders");
         await h.LinkAsync("official-guide", null, "sales", "orders");
         await h.LinkAsync("amount-note", Tenant, "sales", "orders", "amount");
-        await h.Links.ReplaceForSourceAsync(Tenant, DocLinkSource.ForApplication(App), [new DocLinkTarget(DocLinkTargetKind.Table, "sales", "dbo", "orders")], "S-W");
+        await h.Links.ReplaceForSourceAsync(DocLinkSource.ForApplication(App), [new DocLinkTarget(DocLinkTargetKind.Table, "sales", "dbo", "orders")], "S-W");
 
         var obj = await h.DescribeAsync("sales", "orders");
 
@@ -169,7 +167,7 @@ public sealed class LinkedDocumentExposureTests
 
         obj!.Documents.ShouldBeEmpty();
         obj.Applications.ShouldBeEmpty();
-        (await h.CallerView.DocumentsLinkedToAsync(Principal(), Tenant, new TableIdentifier("sales", "dbo", "orders"), null))!.ShouldBeEmpty();
+        (await h.CallerView.DocumentsLinkedToAsync(Principal(), new TableIdentifier("sales", "dbo", "orders"), null))!.ShouldBeEmpty();
     }
 
     [Fact]
@@ -186,9 +184,9 @@ public sealed class LinkedDocumentExposureTests
         hidden.ShouldNotBeNull();
         hidden.IsHidden.ShouldBeTrue();
         hidden.Documents.ShouldBeEmpty();
-        (await h.CallerView.DocumentsLinkedToAsync(Principal(), Tenant, new TableIdentifier("sales", "dbo", "hidden_tbl"), null)).ShouldBeNull();
-        (await h.CallerView.DocumentsLinkedToAsync(Principal(), Tenant, new TableIdentifier("other", "dbo", "foreign"), null)).ShouldBeNull();
-        (await h.CallerView.VisibleTargetsOfAsync(Principal(), Tenant, [new DocKey(Tenant, App, DocCategory.Runbook, "guide")])).ShouldBeEmpty();
+        (await h.CallerView.DocumentsLinkedToAsync(Principal(), new TableIdentifier("sales", "dbo", "hidden_tbl"), null)).ShouldBeNull();
+        (await h.CallerView.DocumentsLinkedToAsync(Principal(), new TableIdentifier("other", "dbo", "foreign"), null)).ShouldBeNull();
+        (await h.CallerView.VisibleTargetsOfAsync(Principal(), [new DocKey(App, DocCategory.Runbook, "guide")])).ShouldBeEmpty();
     }
 
     [Fact]
@@ -203,7 +201,7 @@ public sealed class LinkedDocumentExposureTests
 
         obj!.Documents.ShouldBeEmpty();
         obj.Columns.ShouldAllBe(c => c.Documents.Count == 0);
-        (await h.CallerView.DocumentsLinkedToAsync(Principal(), Tenant, new TableIdentifier("sales", "dbo", "orders"), "secret")).ShouldBeNull();
+        (await h.CallerView.DocumentsLinkedToAsync(Principal(), new TableIdentifier("sales", "dbo", "orders"), "secret")).ShouldBeNull();
     }
 
     [Fact]
@@ -227,7 +225,7 @@ public sealed class LinkedDocumentExposureTests
         tenantAdmin.ShouldNotContain("official-hid");
         topicsUser.ShouldNotContain("Hidden");
         topicsAdmin.ShouldContain("Hidden");
-        (await h.Search.SearchAsync("quarterly", DocAccessScope.ForTenant(Tenant), null, 10)).Select(r => r.Id.DocId).ShouldBe(["shown"]);
+        (await h.Search.SearchAsync("quarterly", DocAccessScope.ForTenant(), null, 10)).Select(r => r.Id.DocId).ShouldBe(["shown"]);
     }
 
     [Fact]
@@ -363,7 +361,7 @@ public sealed class LinkedDocumentExposureTests
         var denied = JsonDocument.Parse(await McpDocTools.ExecuteSearchDocsAsync(h.Search, """{ "query": "report", "dataset": "sales.dbo.orders", "column": "amount" }""", Session(), h.CallerView));
 
         denied.RootElement.GetProperty("total").GetInt32().ShouldBe(0);
-        (await h.CallerView.DocumentsLinkedToAsync(Principal(), Tenant, new TableIdentifier("sales", "dbo", "orders"), "amount")).ShouldBeNull();
+        (await h.CallerView.DocumentsLinkedToAsync(Principal(), new TableIdentifier("sales", "dbo", "orders"), "amount")).ShouldBeNull();
     }
 
     [Fact]
@@ -447,7 +445,7 @@ public sealed class LinkedDocumentExposureTests
         var h = new Harness();
         await h.SeedAsync(Tenant, "visible", content: "# Visible\n\ntext");
         await h.Docs.CreateAsync(
-            new DocRecord(Tenant, App, DocCategory.ErrorCode, "err-hid", "Err hidden", "# ERR_HIDDEN_42\n\nSymptom text", "sha", 20, [], "ERR_HIDDEN_42", "S-W", 1, DateTimeOffset.UtcNow, null, true),
+            new DocRecord(App, DocCategory.ErrorCode, "err-hid", "Err hidden", "# ERR_HIDDEN_42\n\nSymptom text", "sha", 20, [], "ERR_HIDDEN_42", "S-W", 1, DateTimeOffset.UtcNow, null, true),
             new DocQuota(1000, 100_000_000));
         await h.SeedAsync(Tenant, "hid", content: "# Hidden\n\nsecret text", hidden: true);
 
@@ -474,7 +472,7 @@ public sealed class LinkedDocumentExposureTests
         await h.SeedAsync(Tenant, "hid", title: "Hidden quarterly", content: "# Hidden\n\nquarterly text", hidden: true);
         await h.SeedAsync(null, "official-hid", title: "Official quarterly", content: "# Official\n\nquarterly text", hidden: true);
         var readOnlyAdmin = Session(admin: true) with { IsReadOnly = true };
-        var otherTenantAdmin = Session(admin: true, tenant: "tenant-b");
+        var otherTenantAdmin = Session(admin: true);
 
         foreach (var session in new[] { readOnlyAdmin, otherTenantAdmin })
         {
@@ -483,10 +481,10 @@ public sealed class LinkedDocumentExposureTests
             (await McpDocTools.ExecuteReadDocumentAsync(h.Store, $$"""{ "appId": "{{App}}", "category": "Runbook", "docId": "official-hid" }""", session)).ShouldContain("NOT_FOUND");
         }
 
-        DocAccessPolicy.ResolveReader(new DocCaller(false, true, Tenant, "S", true, true)).HiddenTenantVisible.ShouldBeFalse();
-        DocAccessPolicy.ResolveReader(new DocCaller(true, false, Tenant, "S", true, true)).HiddenOfficialVisible.ShouldBeFalse();
-        DocAccessPolicy.ResolveReader(new DocCaller(false, true, "tenant-b", "S", true, false)).CanSee(
-            (await h.Search.SnapshotVisibleChunksAsync(DocAccessScope.ForTenant(Tenant, false, true))).First(c => c.TenantId == Tenant)).ShouldBeFalse();
+        DocAccessPolicy.ResolveReader(new DocCaller(false, true, "S", true, true)).HiddenTenantVisible.ShouldBeFalse();
+        DocAccessPolicy.ResolveReader(new DocCaller(true, false, "S", true, true)).HiddenOfficialVisible.ShouldBeFalse();
+        DocAccessPolicy.ResolveReader(new DocCaller(false, true, "S", true, false)).CanSee(
+            (await h.Search.SnapshotVisibleChunksAsync(DocAccessScope.ForTenant(false, true))).First(c => c.TenantId == Tenant)).ShouldBeFalse();
     }
 
     [Fact]
@@ -496,8 +494,8 @@ public sealed class LinkedDocumentExposureTests
         var h = new Harness();
         await h.SeedAsync(Tenant, "shown", content: "# Shown\n\nquarterly text");
         await h.SeedAsync(Tenant, "hid", content: "# Hidden\n\nquarterly text", hidden: true);
-        var nonWriter = DocAccessScope.ForTenant(Tenant);
-        var writer = DocAccessScope.ForTenant(Tenant, hiddenOfficialVisible: false, hiddenTenantVisible: true);
+        var nonWriter = DocAccessScope.ForTenant();
+        var writer = DocAccessScope.ForTenant(hiddenOfficialVisible: false, hiddenTenantVisible: true);
         var hiddenId = new DocChunkIdentifier(App, "Runbook", "hid", "hidden");
 
         (await h.Search.SearchAsync("quarterly", nonWriter, null, 10)).Select(r => r.Id.DocId).ShouldBe(["shown"]);

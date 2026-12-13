@@ -12,14 +12,12 @@ namespace Autheris.Tests.Integration.Governance;
 [Trait("Category", "Security")]
 public sealed class PostgreSqlAuditTimestampTests : IDisposable
 {
-    private static readonly TenantId Tenant = new("tenant-a");
     private readonly PostgreSqlGovernanceRepository _repo = GovernanceTestDatabase.CreateRepository(new EpochValidationService());
 
     public void Dispose() => _repo.Dispose();
 
     private static AuditLogEntry Entry(string table, DateTimeOffset occurredAt) => new()
     {
-        TenantId = Tenant,
         OccurredAt = occurredAt,
         EventType = "TEST_EVENT",
         ActorSid = new Sid("S-1-5-21-AUDITOR"),

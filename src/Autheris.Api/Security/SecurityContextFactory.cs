@@ -52,7 +52,7 @@ public static class SecurityContextFactory
         foreach (var r in rawRoles)
         {
             if (hasAllowedRoles &&
-                GatewayRoleExtensions.TryParseGatewayRoleValue(r, out _, out var parsedRole) &&
+                GatewayRoleExtensions.TryParseGatewayRoleValue(r, out var parsedRole) &&
                 !allowedGatewayRoles.Contains(parsedRole))
             {
                 continue;
@@ -79,15 +79,9 @@ public static class SecurityContextFactory
         var claim = TenantClaimReader.Read(user);
         if (claim.Kind == ClaimTenantKind.Invalid)
         {
-            return BuildContext(context, caller, userSid, groupSids, tenantRoles, clusterRoles, null, true, null, false, null, false);
+            return BuildContext(context, caller, userSid, groupSids, tenantRoles, clusterRoles, true, null, false, false);
         }
-
-        TenantId? claimTenant = claim.Kind == ClaimTenantKind.Valid ? (TenantId?)claim.Tenant : null;
         var claimSource = user.FindFirst(TenantSourceClaim.ClaimType)?.Value;
-
-        // X-Tenant-ID (header names are case-insensitive) is the one explicit tenant override and selects a tenant for a canonical ClusterAdmin
-        // only; it is never a fallback when resolution fails. No registry or store is consulted here: the role check comes first.
-        string? headerTenant = null;
         var multiValue = false;
         if (context.Request.Headers.TryGetValue(TenantHeaderName, out var hv))
         {
@@ -97,18 +91,15 @@ public static class SecurityContextFactory
             }
             else if (!string.IsNullOrWhiteSpace(hv))
             {
-                headerTenant = hv.ToString().Trim();
             }
         }
-
-        TenantId? finalTenant = claimTenant;
         string? source = claimTenant is null ? null : claimSource;
         var tenantSelectedByHeader = false;
         if (multiValue)
         {
             throw isClusterAdmin
                 ? new InvalidTenantHeaderException()
-                : new CrossTenantHeaderException(TenantHeaderDenialReason.MultiValue, claimTenant, userSid);
+                : new CrossTenantHeaderException(TenantHeaderDenialReason.MultiValue, userSid);
         }
 
         if (!string.IsNullOrWhiteSpace(headerTenant) &&
@@ -119,20 +110,18 @@ public static class SecurityContextFactory
                 var reason = claimTenant is null
                     ? TenantHeaderDenialReason.NoHomeTenant
                     : TenantId.TryParse(headerTenant, out _) ? TenantHeaderDenialReason.Differs : TenantHeaderDenialReason.Invalid;
-                throw new CrossTenantHeaderException(reason, claimTenant, userSid);
+                throw new CrossTenantHeaderException(reason, userSid);
             }
 
             if (!TenantId.TryParse(headerTenant, out var selected))
             {
                 throw new InvalidTenantHeaderException();
             }
-
-            finalTenant = selected;
             tenantSelectedByHeader = true;
             source = TenantSourceClaim.Header;
         }
 
-        return BuildContext(context, caller, userSid, groupSids, tenantRoles, clusterRoles, finalTenant, false, source, tenantSelectedByHeader, claimTenant, !string.IsNullOrWhiteSpace(headerTenant));
+        return BuildContext(context, caller, userSid, groupSids, tenantRoles, clusterRoles, false, source, tenantSelectedByHeader, !string.IsNullOrWhiteSpace(headerTenant));
     }
 
     private static SecurityPrincipalContext BuildContext(
@@ -142,11 +131,9 @@ public static class SecurityContextFactory
         IReadOnlySet<Sid> groupSids,
         IReadOnlySet<string> tenantRoles,
         IReadOnlySet<string> clusterRoles,
-        TenantId? tenant,
         bool claimInvalid,
         string? source,
         bool selectedByHeader,
-        TenantId? homeTenant,
         bool headerSupplied)
     {
         var user = context.User;
@@ -169,20 +156,13 @@ public static class SecurityContextFactory
         return new SecurityPrincipalContext
         {
             UserSid = userSid,
-            ResolvedTenant = tenant,
-            TenantClaimInvalid = claimInvalid,
-            TenantSource = source,
             GroupSids = groupSids,
             GroupResolutionStatus = groupStatus,
             GroupsExpireAt = groupsExpireAt,
             TenantRoles = tenantRoles,
-            ClusterRoles = clusterRoles,
             AuthenticationScheme = user.Identity?.AuthenticationType ?? "Unknown",
             IsAuthenticated = true,
             RealmKind = SecurityPrincipalContext.ReadPipelineRealmKind(user),
-            TenantSelectedByHeader = selectedByHeader,
-            HomeTenant = homeTenant,
-            TenantHeaderSupplied = headerSupplied,
             ClientIp = clientIp,
             Caller = caller,
             Claims = user.Claims,

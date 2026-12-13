@@ -19,10 +19,8 @@ public sealed class ProductRoleTests
     private static SecurityPrincipalContext Context(IEnumerable<string> tenantRoles, IEnumerable<string> clusterRoles) => new()
     {
         UserSid = new Sid("S-1-5-21-1"),
-        TenantId = new TenantId("tenant-a"),
         GroupSids = new HashSet<Sid>(),
         TenantRoles = new HashSet<string>(tenantRoles),
-        ClusterRoles = new HashSet<string>(clusterRoles),
         AuthenticationScheme = "Test"
     };
 
@@ -48,14 +46,14 @@ public sealed class ProductRoleTests
     {
         var evaluator = new GatewayRoleEvaluator();
 
-        evaluator.GetEffectiveRoles(PrincipalWith("DataProductAdmin"), "tenant-a").ShouldBeEmpty();
-        evaluator.GetEffectiveRoles(PrincipalWith("*:DataProductAdmin"), "tenant-a").ShouldBeEmpty();
-        evaluator.GetEffectiveRoles(PrincipalWith("tenant-b:DataProductAdmin"), "tenant-a").ShouldBeEmpty();
-        evaluator.GetEffectiveRoles(PrincipalWith("tenant-a:DataProductAdmin"), null).ShouldBeEmpty();
-        evaluator.GetEffectiveRoles(PrincipalWith("tenant-a:DataProductAdmin"), "tenant-a").ShouldContain(GatewayRole.DataProductAdmin);
-        evaluator.HasRole(PrincipalWith("ClusterAdmin", "GovernanceAdmin"), GatewayRole.DataProductAdmin, "tenant-a").ShouldBeFalse();
-        evaluator.HasRole(PrincipalWith("tenant-a:DataProductSync"), GatewayRole.DataProductSync, "tenant-a").ShouldBeTrue();
-        GatewayRoleExtensions.TryParseTenantScopedRole("tenant-a:DataProductAdmin", out var tenant, out var role).ShouldBeTrue();
+        evaluator.GetEffectiveRoles(PrincipalWith("DataProductAdmin")).ShouldBeEmpty();
+        evaluator.GetEffectiveRoles(PrincipalWith("*:DataProductAdmin")).ShouldBeEmpty();
+        evaluator.GetEffectiveRoles(PrincipalWith("tenant-b:DataProductAdmin")).ShouldBeEmpty();
+        evaluator.GetEffectiveRoles(PrincipalWith("tenant-a:DataProductAdmin")).ShouldBeEmpty();
+        evaluator.GetEffectiveRoles(PrincipalWith("tenant-a:DataProductAdmin")).ShouldContain(GatewayRole.DataProductAdmin);
+        evaluator.HasRole(PrincipalWith("ClusterAdmin", "GovernanceAdmin"), GatewayRole.DataProductAdmin).ShouldBeFalse();
+        evaluator.HasRole(PrincipalWith("tenant-a:DataProductSync"), GatewayRole.DataProductSync).ShouldBeTrue();
+        GatewayRoleExtensions.TryParseTenantScopedRole("tenant-a:DataProductAdmin", out var role).ShouldBeTrue();
         (tenant, role).ShouldBe(("tenant-a", GatewayRole.DataProductAdmin));
     }
 
@@ -78,7 +76,7 @@ public sealed class ProductRoleTests
         // Single approval (Amendment 2): a saved mapping is approved, but a privileged right is a capacity no mapping confers.
         Autheris.Application.Governance.Rights.Validators.FunctionalRightMappingValidator.ConfersCapacity(FunctionalRight.DataProductAdmin).ShouldBeTrue();
         var mapping = new FunctionalRightMapping(
-            new TenantId("tenant-a"), "realm", "product-admins", FunctionalRight.DataProductAdmin, "alice",
+"realm", "product-admins", FunctionalRight.DataProductAdmin, "alice",
             DateTimeOffset.UnixEpoch, "standard", "alice", DateTimeOffset.UnixEpoch);
         Should.Throw<System.Security.SecurityException>(() =>
             Autheris.Application.Governance.Rights.Validators.FunctionalRightMappingValidator.ValidateCreation(mapping, realm: null));
@@ -88,10 +86,9 @@ public sealed class ProductRoleTests
     public void Sync_role_limited_to_sync_endpoints()
     {
         var sid = new Sid("S-1-5-21-9002");
-        var tenant = new TenantId("tenant-a");
 
-        ProductAuthorityService.ForRestRoute(sid, tenant, isDataProductAdmin: false, isDataProductSync: true).ShouldBeNull();
-        ProductAuthorityService.ForRestRoute(sid, tenant, isDataProductAdmin: true, isDataProductSync: true).ShouldBeNull();
-        ProductAuthorityService.ForRestRoute(sid, tenant, isDataProductAdmin: true, isDataProductSync: false)!.ViaSyncPath.ShouldBeFalse();
+        ProductAuthorityService.ForRestRoute(sid, isDataProductAdmin: false, isDataProductSync: true).ShouldBeNull();
+        ProductAuthorityService.ForRestRoute(sid, isDataProductAdmin: true, isDataProductSync: true).ShouldBeNull();
+        ProductAuthorityService.ForRestRoute(sid, isDataProductAdmin: true, isDataProductSync: false)!.ViaSyncPath.ShouldBeFalse();
     }
 }

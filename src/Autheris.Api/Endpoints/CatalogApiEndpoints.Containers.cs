@@ -60,7 +60,7 @@ public static partial class CatalogApiEndpoints
             return Results.Ok(new Page<ContainerTile>([], null, 0));
         }
 
-        var result = await service.ListPageAsync(sec.TenantId, http.User, filter, after, page.Limit, ct).ConfigureAwait(false);
+        var result = await service.ListPageAsync(http.User, filter, after, page.Limit, ct).ConfigureAwait(false);
         return Results.Ok(new Page<ContainerTile>(result.Items, http.WrapNextCursor(result.NextKey, binding), result.TotalCount));
     }
 
@@ -83,7 +83,7 @@ public static partial class CatalogApiEndpoints
             return ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "Requested container was not found.", http);
         }
 
-        var tile = await service.GetAsync(sec.TenantId, http.User, parsed, id, ct).ConfigureAwait(false);
+        var tile = await service.GetAsync(http.User, parsed, id, ct).ConfigureAwait(false);
         return tile is null
             ? ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "Requested container was not found.", http)
             : Results.Ok(tile);

@@ -16,7 +16,6 @@ namespace Autheris.Tests.Unit.Products;
 [Trait("Category", "Security")]
 public sealed class ViewDowngradeGuardTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly Sid GovSid = new("S-1-5-21-100-200-300-10");
     private static readonly Sid OwnerSid = new("S-1-5-21-100-200-300-20");
     private static readonly Sid ItSid = new("S-1-5-21-100-200-300-30");
@@ -33,7 +32,6 @@ public sealed class ViewDowngradeGuardTests
         var table = new TableIdentifier("crm", "public", "customers");
         var product = new DataProduct(
             Guid.NewGuid(),
-            TenantA,
             "sales",
             "customer_summary",
             DataProductKind.View,
@@ -70,7 +68,7 @@ public sealed class ViewDowngradeGuardTests
             new(ClaimTypes.Role, role)
         };
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"));
-        return SecurityPrincipalContext.FromPrincipal(principal, overrideTenant: TenantA) with
+        return SecurityPrincipalContext.FromPrincipal(principal) with
         {
             GroupSids = new HashSet<Sid>(groups),
             GroupResolutionStatus = GroupResolutionStatus.Complete

@@ -16,12 +16,11 @@ public sealed class ProcedureCatalog(IProcedureRegistry registry, IProcedureExec
 {
     internal const int MaxParallelVisibilityChecks = 8;
 
-    public Task<IReadOnlyList<RegisteredProcedure>> ListVisibleAsync(ClaimsPrincipal user, TenantId tenantId, CancellationToken ct) =>
-        ListVisibleAsync(user, tenantId, query: null, ct);
+    public Task<IReadOnlyList<RegisteredProcedure>> ListVisibleAsync(ClaimsPrincipal user, CancellationToken ct) =>
+        ListVisibleAsync(user, query: null, ct);
 
     public async Task<IReadOnlyList<RegisteredProcedure>> ListVisibleAsync(
         ClaimsPrincipal user,
-        TenantId tenantId,
         ProcedureVisibilityQuery? query,
         CancellationToken ct)
     {
@@ -35,13 +34,13 @@ public sealed class ProcedureCatalog(IProcedureRegistry registry, IProcedureExec
         var excludeProjectedProductProcedures = query?.ExcludeProjectedProductProcedures ?? false;
 
         IReadOnlyList<RegisteredProcedure> source = nameFilter is not null
-            ? (registry.TryGet(tenantId, nameFilter, out var single) && single is not null ? [single] : [])
-            : registry.GetForTenant(tenantId);
+            ? (registry.TryGet(nameFilter, out var single) && single is not null ? [single] : [])
+            : registry.GetForTenant();
 
         var candidates = new List<RegisteredProcedure>(source.Count);
         foreach (var registered in source)
         {
-            if (MatchesPreFilter(registered, tenantId, domainFilter, nameFilter, modeFilter, knownTables, restrictToKnownTables, excludeProjectedProductProcedures))
+            if (MatchesPreFilter(registered, domainFilter, nameFilter, modeFilter, knownTables, restrictToKnownTables, excludeProjectedProductProcedures))
             {
                 candidates.Add(registered);
             }
@@ -52,7 +51,7 @@ public sealed class ProcedureCatalog(IProcedureRegistry registry, IProcedureExec
             if (nameFilter is not null)
             {
                 // A name lookup that finds nothing costs what an invisible procedure costs (no existence timing oracle).
-                await EvaluateUnknownAsync(user, tenantId, knownTables, ct).ConfigureAwait(false);
+                await EvaluateUnknownAsync(user, knownTables, ct).ConfigureAwait(false);
             }
 
             return [];
@@ -60,7 +59,7 @@ public sealed class ProcedureCatalog(IProcedureRegistry registry, IProcedureExec
 
         if (candidates.Count == 1)
         {
-            return await EvaluateVisibilityAsync(candidates[0], user, tenantId, knownTables, ct).ConfigureAwait(false)
+            return await EvaluateVisibilityAsync(candidates[0], user, knownTables, ct).ConfigureAwait(false)
                 ? [candidates[0]]
                 : [];
         }
@@ -71,7 +70,7 @@ public sealed class ProcedureCatalog(IProcedureRegistry registry, IProcedureExec
             new ParallelOptions { MaxDegreeOfParallelism = MaxParallelVisibilityChecks, CancellationToken = ct },
             async (index, token) =>
             {
-                isVisible[index] = await EvaluateVisibilityAsync(candidates[index], user, tenantId, knownTables, token).ConfigureAwait(false);
+                isVisible[index] = await EvaluateVisibilityAsync(candidates[index], user, knownTables, token).ConfigureAwait(false);
             }).ConfigureAwait(false);
 
         var visible = new List<RegisteredProcedure>(candidates.Count);
@@ -86,13 +85,12 @@ public sealed class ProcedureCatalog(IProcedureRegistry registry, IProcedureExec
         return visible;
     }
 
-    public Task<RegisteredProcedure?> FindVisibleAsync(string name, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct) =>
-        FindVisibleAsync(name, user, tenantId, query: null, ct);
+    public Task<RegisteredProcedure?> FindVisibleAsync(string name, ClaimsPrincipal user, CancellationToken ct) =>
+        FindVisibleAsync(name, user, query: null, ct);
 
     public async Task<RegisteredProcedure?> FindVisibleAsync(
         string name,
         ClaimsPrincipal user,
-        TenantId tenantId,
         ProcedureVisibilityQuery? query,
         CancellationToken ct)
     {
@@ -110,9 +108,9 @@ public sealed class ProcedureCatalog(IProcedureRegistry registry, IProcedureExec
         }
 
         var knownTables = query?.KnownTables;
-        if (!registry.TryGet(tenantId, trimmedName, out var registered) || registered is null)
+        if (!registry.TryGet(trimmedName, out var registered) || registered is null)
         {
-            await EvaluateUnknownAsync(user, tenantId, knownTables, ct).ConfigureAwait(false);
+            await EvaluateUnknownAsync(user, knownTables, ct).ConfigureAwait(false);
             return null;
         }
 
@@ -120,13 +118,13 @@ public sealed class ProcedureCatalog(IProcedureRegistry registry, IProcedureExec
         var restrictToKnownTables = query?.RestrictToKnownTables ?? false;
         var excludeProjectedProductProcedures = query?.ExcludeProjectedProductProcedures ?? false;
 
-        if (!MatchesPreFilter(registered, tenantId, domainFilter, nameFilter: null, query?.Mode, knownTables, restrictToKnownTables, excludeProjectedProductProcedures))
+        if (!MatchesPreFilter(registered, domainFilter, nameFilter: null, query?.Mode, knownTables, restrictToKnownTables, excludeProjectedProductProcedures))
         {
-            await EvaluateUnknownAsync(user, tenantId, knownTables, ct).ConfigureAwait(false);
+            await EvaluateUnknownAsync(user, knownTables, ct).ConfigureAwait(false);
             return null;
         }
 
-        return await EvaluateVisibilityAsync(registered, user, tenantId, knownTables, ct).ConfigureAwait(false)
+        return await EvaluateVisibilityAsync(registered, user, knownTables, ct).ConfigureAwait(false)
             ? registered
             : null;
     }
@@ -160,7 +158,6 @@ public sealed class ProcedureCatalog(IProcedureRegistry registry, IProcedureExec
 
     private static bool MatchesPreFilter(
         RegisteredProcedure registered,
-        TenantId tenantId,
         string? domainFilter,
         string? nameFilter,
         ProcedureMode? modeFilter,
@@ -198,7 +195,7 @@ public sealed class ProcedureCatalog(IProcedureRegistry registry, IProcedureExec
 
         if (knownTables is not null &&
             (restrictToKnownTables || excludeProjectedProductProcedures) &&
-            !MatchesKnownTables(registered, tenantId, knownTables, restrictToKnownTables, excludeProjectedProductProcedures))
+            !MatchesKnownTables(registered, knownTables, restrictToKnownTables, excludeProjectedProductProcedures))
         {
             return false;
         }
@@ -208,7 +205,6 @@ public sealed class ProcedureCatalog(IProcedureRegistry registry, IProcedureExec
 
     private static bool MatchesKnownTables(
         RegisteredProcedure registered,
-        TenantId tenantId,
         IReadOnlyDictionary<TableIdentifier, TableMetadata> knownTables,
         bool restrictToKnownTables,
         bool excludeProjectedProductProcedures)
@@ -222,7 +218,6 @@ public sealed class ProcedureCatalog(IProcedureRegistry registry, IProcedureExec
             }
 
             var productObjectId = ProductSource.ObjectOf(
-                tenantId,
                 def.ProductSchema.Trim().ToLowerInvariant(),
                 def.Name.ToLowerInvariant());
 
@@ -262,15 +257,14 @@ public sealed class ProcedureCatalog(IProcedureRegistry registry, IProcedureExec
     /// </summary>
     private async Task EvaluateUnknownAsync(
         ClaimsPrincipal user,
-        TenantId tenantId,
         IReadOnlyDictionary<TableIdentifier, TableMetadata>? knownTables,
         CancellationToken ct)
     {
         try
         {
             await (knownTables is { Count: > 0 } && execution is ISnapshotAwareProcedureExecutionService snapshotAware
-                ? snapshotAware.EvaluateUnknownAsync(user, tenantId, knownTables, ct)
-                : execution.EvaluateUnknownAsync(user, tenantId, ct)).ConfigureAwait(false);
+                ? snapshotAware.EvaluateUnknownAsync(user, knownTables, ct)
+                : execution.EvaluateUnknownAsync(user, ct)).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -281,15 +275,14 @@ public sealed class ProcedureCatalog(IProcedureRegistry registry, IProcedureExec
     private async Task<bool> EvaluateVisibilityAsync(
         RegisteredProcedure registered,
         ClaimsPrincipal user,
-        TenantId tenantId,
         IReadOnlyDictionary<TableIdentifier, TableMetadata>? knownTables,
         CancellationToken ct)
     {
         try
         {
             return knownTables is { Count: > 0 } && execution is ISnapshotAwareProcedureExecutionService snapshotAware
-                ? await snapshotAware.IsVisibleAsync(registered, user, tenantId, knownTables, ct).ConfigureAwait(false)
-                : await execution.IsVisibleAsync(registered, user, tenantId, ct).ConfigureAwait(false);
+                ? await snapshotAware.IsVisibleAsync(registered, user, knownTables, ct).ConfigureAwait(false)
+                : await execution.IsVisibleAsync(registered, user, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

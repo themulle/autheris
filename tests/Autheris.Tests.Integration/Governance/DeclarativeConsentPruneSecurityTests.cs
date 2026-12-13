@@ -14,7 +14,6 @@ namespace Autheris.Tests.Integration.Governance;
 [Trait("Category", "Security")]
 public sealed class DeclarativeConsentPruneSecurityTests : IDisposable
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly Sid Admin = new("S-1-5-21-ADMIN");
     private static readonly Sid GroupA = new("S-1-5-21-GROUP-A");
 
@@ -47,7 +46,6 @@ public sealed class DeclarativeConsentPruneSecurityTests : IDisposable
     {
         TableId = tableId,
         TableIdentifier = identifier,
-        TenantId = TenantA,
         GranteeType = GranteeType.Group,
         GranteeSid = GroupA,
         Effect = ConsentEffect.Allow,

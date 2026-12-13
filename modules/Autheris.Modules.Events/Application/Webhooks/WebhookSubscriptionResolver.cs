@@ -51,7 +51,7 @@ public sealed class WebhookSubscriptionResolver(IOptions<GatewayOptions> options
                     return null;
                 }
 
-                var subscription = await store.GetSubscriptionAsync(message.OwnerTenantId, message.SubscriptionId, ct).ConfigureAwait(false);
+                var subscription = await store.GetSubscriptionAsync(message.SubscriptionId, ct).ConfigureAwait(false);
                 return subscription is null
                     ? null
                     : new ResolvedWebhookTarget(subscription.TargetUrl, UnprotectSecret(subscription, store), UnprotectHeaders(subscription, store), subscription.IsEnabled);
@@ -82,7 +82,7 @@ public sealed class WebhookSubscriptionResolver(IOptions<GatewayOptions> options
         }
 
         var protector = services.GetService<IWebhookSecretProtector>() ?? throw new WebhookSecretUnavailableException();
-        return protector.Unprotect(subscription.TenantId, subscription.Id, stored);
+        return protector.Unprotect(subscription.Id, stored);
     }
 
     private System.Collections.Generic.IReadOnlyDictionary<string, string>? UnprotectHeaders(
@@ -102,7 +102,7 @@ public sealed class WebhookSubscriptionResolver(IOptions<GatewayOptions> options
         }
 
         var protector = services.GetService<IWebhookSecretProtector>() ?? throw new WebhookSecretUnavailableException();
-        var json = protector.Unprotect(subscription.TenantId, subscription.Id, subscription.CustomHeaders![Autheris.Application.Events.Services.CdcCustomHeaders.ProtectedKey]);
+        var json = protector.Unprotect(subscription.Id, subscription.CustomHeaders![Autheris.Application.Events.Services.CdcCustomHeaders.ProtectedKey]);
         try
         {
             return System.Text.Json.JsonSerializer.Deserialize<System.Collections.Generic.Dictionary<string, string>>(json);

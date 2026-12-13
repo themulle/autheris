@@ -38,8 +38,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class EffectiveAccessReportTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
-    private static readonly TenantId TenantB = new("tenant-b");
     private static readonly Sid AliceSid = new("S-1-5-21-100-1");
     private static readonly Sid BobSid = new("S-1-5-21-100-2");
     private static readonly Sid GroupFinSid = new("S-1-5-21-900-1");
@@ -57,14 +55,13 @@ public sealed class EffectiveAccessReportTests
     [Fact]
     public async Task Report_lists_provenance_group_grant_policy()
     {
-        var orders = BuildTable(Orders, TenantA.Value, col("id"), col("region"), col("ssn", sensitive: true));
-        var invoices = BuildTable(Invoices, TenantA.Value, col("id"), col("region"));
+        var orders = BuildTable(Orders, col("id"), col("region"), col("ssn", sensitive: true));
+        var invoices = BuildTable(Invoices, col("id"), col("region"));
 
         var regionPolicy = BuildRegionPolicy("region_policy", "region", ":region", withParam: true);
         var hardPolicy = BuildRegionPolicy("active_only", "region", "EU", withParam: false);
         var hardProfile = new VirtualFilterAccessProfile
         {
-            TenantId = TenantA,
             Name = "fin_hard_profile",
             GranteeType = GranteeType.Group,
             GranteeSid = GroupFinSid,
@@ -77,7 +74,6 @@ public sealed class EffectiveAccessReportTests
         var userGrant = new Consent
         {
             Id = Guid.Parse("11111111-1111-1111-1111-111111111111"),
-            TenantId = TenantA,
             TableIdentifier = Orders,
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
@@ -90,7 +86,6 @@ public sealed class EffectiveAccessReportTests
         var groupGrant = new Consent
         {
             Id = Guid.Parse("22222222-2222-2222-2222-222222222222"),
-            TenantId = TenantA,
             TableIdentifier = Orders,
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.Group,
@@ -119,8 +114,8 @@ public sealed class EffectiveAccessReportTests
             [userGrant, groupGrant],
             new VirtualFilterSnapshot(3, [regionPolicy, hardPolicy], [hardProfile]));
 
-        var admin = BuildContext(AdminSid, TenantA, clusterRoles: ["GovernanceAdmin"]);
-        var alice = BuildContext(AliceSid, TenantA, groupSids: [GroupFinSid]);
+        var admin = BuildContext(AdminSid, clusterRoles: ["GovernanceAdmin"]);
+        var alice = BuildContext(AliceSid, groupSids: [GroupFinSid]);
         h.Subjects.Register(AliceSid.Value, alice);
 
         var page1 = await h.Service.GetEffectiveAccessAsync(
@@ -162,13 +157,12 @@ public sealed class EffectiveAccessReportTests
     [Fact]
     public async Task Redundant_grant_flagged()
     {
-        var orders = BuildTable(Orders, TenantA.Value, col("id"), col("region"));
+        var orders = BuildTable(Orders, col("id"), col("region"));
         var regionPolicy = BuildRegionPolicy("region_policy", "region", ":region", withParam: true);
 
         var broadSuperset = new Consent
         {
             Id = Guid.Parse("10000000-0000-0000-0000-000000000001"),
-            TenantId = TenantA,
             TableIdentifier = Orders,
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
@@ -195,7 +189,6 @@ public sealed class EffectiveAccessReportTests
         var narrowSubset = new Consent
         {
             Id = Guid.Parse("20000000-0000-0000-0000-000000000002"),
-            TenantId = TenantA,
             TableIdentifier = Orders,
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.Group,
@@ -222,8 +215,8 @@ public sealed class EffectiveAccessReportTests
             [orders],
             [broadSuperset, narrowSubset],
             new VirtualFilterSnapshot(1, [regionPolicy], []));
-        var alice = BuildContext(AliceSid, TenantA, groupSids: [GroupFinSid]);
-        var admin = BuildContext(AdminSid, TenantA, clusterRoles: ["GovernanceAdmin"]);
+        var alice = BuildContext(AliceSid, groupSids: [GroupFinSid]);
+        var admin = BuildContext(AdminSid, clusterRoles: ["GovernanceAdmin"]);
         h.Subjects.Register(AliceSid.Value, alice);
 
         var result = await h.Service.GetEffectiveAccessAsync(
@@ -260,13 +253,12 @@ public sealed class EffectiveAccessReportTests
     [Fact]
     public async Task Empty_hard_intersection_flagged()
     {
-        var orders = BuildTable(Orders, TenantA.Value, col("id"), col("region"));
+        var orders = BuildTable(Orders, col("id"), col("region"));
         var onlyEu = BuildRegionPolicy("hard_eu", "region", "EU", withParam: false);
         var onlyUs = BuildRegionPolicy("hard_us", "region", "US", withParam: false);
 
         var profileEu = new VirtualFilterAccessProfile
         {
-            TenantId = TenantA,
             Name = "profile_eu",
             GranteeType = GranteeType.User,
             GranteeSid = AliceSid,
@@ -277,7 +269,6 @@ public sealed class EffectiveAccessReportTests
         };
         var profileUs = new VirtualFilterAccessProfile
         {
-            TenantId = TenantA,
             Name = "profile_us",
             GranteeType = GranteeType.Group,
             GranteeSid = GroupFinSid,
@@ -290,7 +281,6 @@ public sealed class EffectiveAccessReportTests
         var grant = new Consent
         {
             Id = Guid.NewGuid(),
-            TenantId = TenantA,
             TableIdentifier = Orders,
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
@@ -303,8 +293,8 @@ public sealed class EffectiveAccessReportTests
             [orders],
             [grant],
             new VirtualFilterSnapshot(2, [onlyEu, onlyUs], [profileEu, profileUs]));
-        var alice = BuildContext(AliceSid, TenantA, groupSids: [GroupFinSid]);
-        var admin = BuildContext(AdminSid, TenantA, clusterRoles: ["GovernanceAdmin"]);
+        var alice = BuildContext(AliceSid, groupSids: [GroupFinSid]);
+        var admin = BuildContext(AdminSid, clusterRoles: ["GovernanceAdmin"]);
         h.Subjects.Register(AliceSid.Value, alice);
 
         var result = await h.Service.GetEffectiveAccessAsync(
@@ -320,12 +310,11 @@ public sealed class EffectiveAccessReportTests
     [Fact]
     public async Task Report_never_returns_predicate_or_parameter_values_of_other_subjects()
     {
-        var orders = BuildTable(Orders, TenantA.Value, col("id"), col("region"));
+        var orders = BuildTable(Orders, col("id"), col("region"));
         var regionPolicy = BuildRegionPolicy("region_policy", "region", ":region", withParam: true);
         var hardPolicy = BuildRegionPolicy("hard_secret", "region", "SECRET-HARD-VALUE", withParam: false);
         var hardProfile = new VirtualFilterAccessProfile
         {
-            TenantId = TenantA,
             Name = "bob_hard",
             GranteeType = GranteeType.User,
             GranteeSid = BobSid,
@@ -338,7 +327,6 @@ public sealed class EffectiveAccessReportTests
         var bobGrant = new Consent
         {
             Id = Guid.NewGuid(),
-            TenantId = TenantA,
             TableIdentifier = Orders,
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
@@ -365,8 +353,8 @@ public sealed class EffectiveAccessReportTests
             [orders],
             [bobGrant],
             new VirtualFilterSnapshot(5, [regionPolicy, hardPolicy], [hardProfile]));
-        var bob = BuildContext(BobSid, TenantA);
-        var admin = BuildContext(AdminSid, TenantA, clusterRoles: ["GovernanceAdmin"]);
+        var bob = BuildContext(BobSid);
+        var admin = BuildContext(AdminSid, clusterRoles: ["GovernanceAdmin"]);
         h.Subjects.Register(BobSid.Value, bob);
 
         var result = await h.Service.GetEffectiveAccessAsync(
@@ -394,20 +382,20 @@ public sealed class EffectiveAccessReportTests
     [Fact]
     public async Task Report_authorization_matches_explain()
     {
-        var orders = BuildTable(Orders, TenantA.Value, col("id"));
-        var invoices = BuildTable(Invoices, TenantA.Value, col("id"));
-        var foreignOrders = BuildTable(ForeignOrders, TenantB.Value, col("id"));
+        var orders = BuildTable(Orders, col("id"));
+        var invoices = BuildTable(Invoices, col("id"));
+        var foreignOrders = BuildTable(ForeignOrders, col("id"));
 
         var h = CreateHarness([orders, invoices, foreignOrders], [], VirtualFilterSnapshot.Empty);
         h.Owners.SetOwners(Orders, OwnerSid);
-        h.Subjects.Register(BobSid.Value, BuildContext(BobSid, TenantA));
-        h.Subjects.Register(AliceSid.Value, BuildContext(AliceSid, TenantA));
+        h.Subjects.Register(BobSid.Value, BuildContext(BobSid));
+        h.Subjects.Register(AliceSid.Value, BuildContext(AliceSid));
 
-        var userCaller = BuildContext(AliceSid, TenantA);
-        var ownerCaller = BuildContext(OwnerSid, TenantA);
-        var adminCaller = BuildContext(AdminSid, TenantA, clusterRoles: ["GovernanceAdmin"]);
-        var auditorCaller = BuildContext(AuditorSid, TenantA, clusterRoles: ["SecurityAuditor"]);
-        var foreignCaller = BuildContext(AdminSid, TenantB, clusterRoles: ["GovernanceAdmin"]);
+        var userCaller = BuildContext(AliceSid);
+        var ownerCaller = BuildContext(OwnerSid);
+        var adminCaller = BuildContext(AdminSid, clusterRoles: ["GovernanceAdmin"]);
+        var auditorCaller = BuildContext(AuditorSid, clusterRoles: ["SecurityAuditor"]);
+        var foreignCaller = BuildContext(AdminSid, clusterRoles: ["GovernanceAdmin"]);
 
         // Non-owner user querying another subject -> 403 Forbidden
         var forbidden = await h.Service.GetEffectiveAccessAsync(userCaller, new EffectiveAccessReportQuery(BobSid.Value, "pg.sales.orders"));
@@ -457,12 +445,11 @@ public sealed class EffectiveAccessReportTests
     [Fact]
     public async Task Preview_is_non_blocking_and_audited()
     {
-        var orders = BuildTable(Orders, TenantA.Value, col("id"), col("region"));
+        var orders = BuildTable(Orders, col("id"), col("region"));
         var onlyEu = BuildRegionPolicy("hard_eu", "region", "EU", withParam: false);
         var onlyUs = BuildRegionPolicy("hard_us", "region", "US", withParam: false);
         var profileEu = new VirtualFilterAccessProfile
         {
-            TenantId = TenantA,
             Name = "profile_eu",
             GranteeType = GranteeType.User,
             GranteeSid = AliceSid,
@@ -473,7 +460,6 @@ public sealed class EffectiveAccessReportTests
         };
         var profileUs = new VirtualFilterAccessProfile
         {
-            TenantId = TenantA,
             Name = "profile_us",
             GranteeType = GranteeType.User,
             GranteeSid = AliceSid,
@@ -486,7 +472,6 @@ public sealed class EffectiveAccessReportTests
         var existingBroad = new Consent
         {
             Id = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"),
-            TenantId = TenantA,
             TableIdentifier = Orders,
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
@@ -499,8 +484,8 @@ public sealed class EffectiveAccessReportTests
             [orders],
             [existingBroad],
             new VirtualFilterSnapshot(4, [onlyEu, onlyUs], [profileEu, profileUs]));
-        var alice = BuildContext(AliceSid, TenantA);
-        var approver = BuildContext(OwnerSid, TenantA);
+        var alice = BuildContext(AliceSid);
+        var approver = BuildContext(OwnerSid);
         var itemId = Guid.Parse("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
 
         var preview = await h.Preview.PreviewAsync(
@@ -532,7 +517,7 @@ public sealed class EffectiveAccessReportTests
         var regionsId = new TableIdentifier("pg", "ref", "regions");
         var repoTables = tables.Any(t => t.Identifier == regionsId)
             ? tables
-            : [.. tables, BuildTable(regionsId, TenantA.Value, col("region"))];
+            : [.. tables, BuildTable(regionsId, col("region"))];
         var tableRepo = new FakeTableRepo(repoTables);
         var consentRepo = new FakeConsentRepo(consents);
         var ownerRepo = new FakeOwnershipRepo();
@@ -575,7 +560,6 @@ public sealed class EffectiveAccessReportTests
     private static VirtualFilter BuildRegionPolicy(string name, string column, string value, bool withParam) =>
         new()
         {
-            TenantId = TenantA,
             Name = name,
             Source = "pg",
             KeyColumns = [$"r.{column}"],
@@ -589,7 +573,7 @@ public sealed class EffectiveAccessReportTests
             }
         };
 
-    private static TableMetadata BuildTable(TableIdentifier id, string ownerTenant, params TableColumn[] cols) =>
+    private static TableMetadata BuildTable(TableIdentifier id, params TableColumn[] cols) =>
         new()
         {
             Table = new Table
@@ -602,7 +586,6 @@ public sealed class EffectiveAccessReportTests
                 IsActive = true
             },
             Identifier = id,
-            OwnerTenantId = ownerTenant,
             Columns = cols,
             ColumnClassifications = TableMetadataClassificationTestExtensions.PiiFor(cols.Where(c => c.Meta.ContainsKey("__pii")).Select(c => c.ColumnName).ToArray())
         };
@@ -612,7 +595,6 @@ public sealed class EffectiveAccessReportTests
 
     private static SecurityPrincipalContext BuildContext(
         Sid userSid,
-        TenantId tenant,
         IReadOnlyList<Sid>? groupSids = null,
         IReadOnlyList<string>? clusterRoles = null)
     {
@@ -641,11 +623,9 @@ public sealed class EffectiveAccessReportTests
         {
             Principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "test")),
             UserSid = userSid,
-            TenantId = tenant,
             GroupSids = groupSids is null ? new HashSet<Sid>() : new HashSet<Sid>(groupSids),
             GroupResolutionStatus = GroupResolutionStatus.Complete,
             TenantRoles = new HashSet<string>(),
-            ClusterRoles = clusterRoles is null ? new HashSet<string>() : new HashSet<string>(clusterRoles),
             AuthenticationScheme = "test"
         };
     }
@@ -673,7 +653,7 @@ public sealed class EffectiveAccessReportTests
         private readonly Dictionary<string, SecurityPrincipalContext> _map = new(StringComparer.Ordinal);
         public void Register(string sid, SecurityPrincipalContext ctx) => _map[sid] = ctx;
 
-        public ValueTask<SecurityPrincipalContext?> ResolveAsync(string? sid, string? upn, TenantId tenant, CancellationToken ct) =>
+        public ValueTask<SecurityPrincipalContext?> ResolveAsync(string? sid, string? upn, CancellationToken ct) =>
             ValueTask.FromResult(sid is not null && _map.TryGetValue(sid, out var found) && found.TenantId == tenant ? found : null);
     }
 
@@ -743,7 +723,7 @@ public sealed class EffectiveAccessReportTests
 
     private sealed class FakeConsentRepo(IReadOnlyList<Consent> consents) : IConsentRepository
     {
-        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, TenantId? tenantId, CancellationToken ct = default)
+        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default)
         {
             var set = subjects.ToHashSet();
             return Task.FromResult<IReadOnlyList<Consent>>(consents.Where(c =>
@@ -753,7 +733,7 @@ public sealed class EffectiveAccessReportTests
                 c.GranteeSid is { } gs && set.Contains(gs)).ToList());
         }
 
-        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, TenantId? tenantId, CancellationToken ct = default)
+        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, CancellationToken ct = default)
         {
             var set = subjects.ToHashSet();
             var now = atTime ?? FixedNow;

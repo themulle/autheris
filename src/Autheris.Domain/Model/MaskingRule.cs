@@ -61,10 +61,9 @@ public sealed record MaskingRule
     /// Idempotent: a rule that is already scoped to the requested tenant is returned unchanged.
     /// Rejects rules that are already scoped to a DIFFERENT tenant (prevents cross-tenant correlation).
     /// </summary>
-    public static MaskingRule CreateTenantScopedHmacRule(MaskingRule rule, string tenant, string? defaultKeyId = null)
+    public static MaskingRule CreateTenantScopedHmacRule(MaskingRule rule, string? defaultKeyId = null)
     {
         ArgumentNullException.ThrowIfNull(rule);
-        ArgumentException.ThrowIfNullOrWhiteSpace(tenant);
 
         var expectedSuffix = $"|tenant:{tenant}";
         if (rule.HmacKeyId != null)

@@ -193,7 +193,6 @@ public sealed class WebSqlIndexHintTests
         sqlService.ExecuteGovernedQueryAsync(
             Arg.Any<GovernedSqlQueryRequest>(),
             Arg.Any<ClaimsPrincipal>(),
-            Arg.Any<TenantId>(),
             Arg.Any<Func<System.Data.Common.DbDataReader, GovernedResultInfo, CancellationToken, Task>>(),
             Arg.Any<CancellationToken>())
             .Returns(async ci =>

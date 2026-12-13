@@ -40,8 +40,8 @@ public sealed class DisabledCallerAttributeResolver : ICallerAttributeResolver
 
     public int BindReserve => 0;
 
-    public CallerSubject CreateSubject(ClaimsPrincipal? principal, TenantId tenant, bool longLived = false) =>
-        CallerSubject.NoSubject(tenant);
+    public CallerSubject CreateSubject(ClaimsPrincipal? principal, bool longLived = false) =>
+        CallerSubject.NoSubject();
 
     public ValueTask<CallerAttributeSet> ResolveAsync(CallerSubject subject, IReadOnlyCollection<string> names, CancellationToken ct) =>
         ValueTask.FromResult(CallerAttributeSet.Empty);

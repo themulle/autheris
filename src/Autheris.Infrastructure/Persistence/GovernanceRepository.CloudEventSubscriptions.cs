@@ -86,7 +86,7 @@ public partial class GovernanceRepository : ICloudEventSubscriptionStore
         probe.AddBound("@id", subscription.Id);
         throw await probe.ExecuteScalarAsync(ct).ConfigureAwait(false) is not null
             ? CloudEventSubscriptionMapping.Duplicate()
-            : CloudEventSubscriptionMapping.QuotaExceeded(subscription.TenantId, maxSubscriptionsPerTenant);
+            : CloudEventSubscriptionMapping.QuotaExceeded(maxSubscriptionsPerTenant);
     }
 
     private async Task RegisterSubscriptionSsAsync(CloudEventWebhookSubscription subscription, int maxSubscriptionsPerTenant, CancellationToken ct)
@@ -131,7 +131,7 @@ public partial class GovernanceRepository : ICloudEventSubscriptionStore
         probe.AddBound("@id", subscription.Id);
         throw await probe.ExecuteScalarAsync(ct).ConfigureAwait(false) is not null
             ? CloudEventSubscriptionMapping.Duplicate()
-            : CloudEventSubscriptionMapping.QuotaExceeded(subscription.TenantId, maxSubscriptionsPerTenant);
+            : CloudEventSubscriptionMapping.QuotaExceeded(maxSubscriptionsPerTenant);
     }
 
     private static void BindSubscriptionParameters(DbCommand cmd, CloudEventWebhookSubscription subscription, int maxSubscriptionsPerTenant)
@@ -151,9 +151,8 @@ public partial class GovernanceRepository : ICloudEventSubscriptionStore
         cmd.AddBound("@max", maxSubscriptionsPerTenant);
     }
 
-    public async ValueTask<bool> RemoveSubscriptionAsync(string tenantId, string subscriptionId, CancellationToken ct = default)
+    public async ValueTask<bool> RemoveSubscriptionAsync(string subscriptionId, CancellationToken ct = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
         ArgumentException.ThrowIfNullOrWhiteSpace(subscriptionId);
 
         var isPg = _dialect is PostgreSqlGovernanceDialect;
@@ -169,35 +168,31 @@ public partial class GovernanceRepository : ICloudEventSubscriptionStore
         return await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false) == 1;
     }
 
-    public async ValueTask<CloudEventWebhookSubscription?> GetSubscriptionAsync(string tenantId, string subscriptionId, CancellationToken ct = default)
+    public async ValueTask<CloudEventWebhookSubscription?> GetSubscriptionAsync(string subscriptionId, CancellationToken ct = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
         ArgumentException.ThrowIfNullOrWhiteSpace(subscriptionId);
-        var rows = await QuerySubscriptionsAsync(tenantId, subscriptionId, enabledOnly: false, ct).ConfigureAwait(false);
+        var rows = await QuerySubscriptionsAsync(subscriptionId, enabledOnly: false, ct).ConfigureAwait(false);
         return rows.Count == 0 ? null : rows[0];
     }
 
-    public async ValueTask<IReadOnlyList<CloudEventWebhookSubscription>> ListSubscriptionsAsync(string tenantId, CancellationToken ct = default)
+    public async ValueTask<IReadOnlyList<CloudEventWebhookSubscription>> ListSubscriptionsAsync(CancellationToken ct = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
-        return await QuerySubscriptionsAsync(tenantId, null, enabledOnly: false, ct).ConfigureAwait(false);
+        return await QuerySubscriptionsAsync(null, enabledOnly: false, ct).ConfigureAwait(false);
     }
 
-    public async ValueTask<IReadOnlyList<CloudEventWebhookSubscription>> GetSubscriptionsAsync(string tenantId, string tableName, CdcOperation operation, CancellationToken ct = default)
+    public async ValueTask<IReadOnlyList<CloudEventWebhookSubscription>> GetSubscriptionsAsync(string tableName, CdcOperation operation, CancellationToken ct = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
-        var rows = await QuerySubscriptionsAsync(tenantId, null, enabledOnly: true, ct).ConfigureAwait(false);
+        var rows = await QuerySubscriptionsAsync(null, enabledOnly: true, ct).ConfigureAwait(false);
         return CloudEventSubscriptionMapping.Filter(rows, tableName, operation);
     }
 
-    public async ValueTask<IReadOnlyList<CloudEventWebhookSubscription>> GetSubscriptionsAsync(string tenantId, TableIdentifier table, CdcOperation operation, CancellationToken ct = default)
+    public async ValueTask<IReadOnlyList<CloudEventWebhookSubscription>> GetSubscriptionsAsync(TableIdentifier table, CdcOperation operation, CancellationToken ct = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
-        var rows = await QuerySubscriptionsAsync(tenantId, null, enabledOnly: true, ct).ConfigureAwait(false);
+        var rows = await QuerySubscriptionsAsync(null, enabledOnly: true, ct).ConfigureAwait(false);
         return CloudEventSubscriptionMapping.Filter(rows, table, operation);
     }
 
-    private async Task<IReadOnlyList<CloudEventWebhookSubscription>> QuerySubscriptionsAsync(string tenantId, string? id, bool enabledOnly, CancellationToken ct)
+    private async Task<IReadOnlyList<CloudEventWebhookSubscription>> QuerySubscriptionsAsync(string? id, bool enabledOnly, CancellationToken ct)
     {
         var isPg = _dialect is PostgreSqlGovernanceDialect;
         string sql;

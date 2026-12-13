@@ -15,7 +15,7 @@ public sealed record AccessPolicyWriteResult(
 /// <summary>Tenant-isolated persistence for tenant access policy overrides (<c>access_policy_settings</c>).</summary>
 public interface IAccessPolicySettingsRepository
 {
-    Task<StoredTenantAccessPolicy?> GetAsync(TenantId tenant, CancellationToken ct = default);
-    Task<AccessPolicyWriteResult> UpsertAsync(TenantId tenant, TenantAccessPolicyUpdate settings, int expectedVersion, Sid actor, CancellationToken ct = default);
-    Task<bool> DeleteIfVersionAsync(TenantId tenant, int expectedVersion, CancellationToken ct = default);
+    Task<StoredTenantAccessPolicy?> GetAsync(CancellationToken ct = default);
+    Task<AccessPolicyWriteResult> UpsertAsync(TenantAccessPolicyUpdate settings, int expectedVersion, Sid actor, CancellationToken ct = default);
+    Task<bool> DeleteIfVersionAsync(int expectedVersion, CancellationToken ct = default);
 }

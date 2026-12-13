@@ -32,7 +32,7 @@ public sealed class GroupSidResolverWiringTests
         var realm = new IdentityRealm(
             "wiring-realm",
             kind,
-            new TenantBindingSpecification(TenantBindingKind.Fixed, FixedTenantId: new TenantId("tenant-a")),
+            new TenantBindingSpecification(TenantBindingKind.Fixed),
             groupSource: source,
             resolverChain: chain.Length == 0 ? null : chain);
         registry.GetDefaultRealm().Returns(realm);

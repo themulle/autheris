@@ -35,7 +35,7 @@ public sealed class CatalogFederatedMaskingCatalog : IFederatedMaskingCatalog
     }
 
     /// <summary>Drops the cached classifications (one tenant, or all when null) so a masking rule change applies immediately.</summary>
-    public void Invalidate(TenantId? tenant = null)
+    public void Invalidate()
     {
         if (tenant is { } t)
         {
@@ -47,7 +47,7 @@ public sealed class CatalogFederatedMaskingCatalog : IFederatedMaskingCatalog
         }
     }
 
-    public async ValueTask<IReadOnlyDictionary<string, MaskingRule>> GetClassificationsAsync(TenantId tenant, CancellationToken ct = default)
+    public async ValueTask<IReadOnlyDictionary<string, MaskingRule>> GetClassificationsAsync(CancellationToken ct = default)
     {
         var ttl = TimeSpan.FromSeconds(Math.Max(0, _options.Value.Federation.CatalogMaskingCacheSeconds));
         var now = _time.GetUtcNow();

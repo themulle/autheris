@@ -33,7 +33,7 @@ public static class SubjectLifecycleEndpoints
             IIdentityStoreRepository identityStore,
             CancellationToken ct) =>
         {
-            var isLocked = await identityStore.IsSubjectLockedAsync(EndpointSecurity.GetRequestTenant(httpContext), realmId, userKey, ct).ConfigureAwait(false);
+            var isLocked = await identityStore.IsSubjectLockedAsync(realmId, userKey, ct).ConfigureAwait(false);
             return Results.Ok(new { userKey, realmId, isLocked });
         }).WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
 
@@ -44,7 +44,7 @@ public static class SubjectLifecycleEndpoints
             IIdentityStoreRepository identityStore,
             CancellationToken ct) =>
         {
-            await identityStore.RemoveLockAsync(EndpointSecurity.GetRequestTenant(httpContext), realmId, userKey, ct).ConfigureAwait(false);
+            await identityStore.RemoveLockAsync(realmId, userKey, ct).ConfigureAwait(false);
             return Results.NoContent();
         }).WithAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
 
@@ -68,7 +68,6 @@ public static class SubjectLifecycleEndpoints
 
         var initiatorSid = httpContext.User.GetUserSid() ?? new Sid("ADMIN");
         await deprovisioningService.DeprovisionAsync(
-            EndpointSecurity.GetRequestTenant(httpContext),
             request.RealmId,
             request.UserKey,
             request.Reason ?? "Administrative deprovisioning",

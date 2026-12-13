@@ -66,7 +66,7 @@ public sealed class CrossSourcePlannerSubtreeTests
     {
         var (tables, decisions, metadata) = Setup(sql, withMsDecision);
         return new CrossSourcePlanner(Engine).Plan(sql, metadata, tables, decisions, new CrossSourceOptions { Enabled = true },
-            Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.Tenant);
+            Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User);
     }
 
     private const string ChainAfirst =
@@ -115,7 +115,7 @@ public sealed class CrossSourcePlannerSubtreeTests
 
         Should.Throw<Exception>(() => new CrossSourcePlanner(Engine).Plan(ChainAfirst, metadata, unresolved, decisions,
             new CrossSourceOptions { Enabled = true },
-            Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.Tenant))
+            Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User))
             .ShouldBeAssignableTo<System.Security.SecurityException>();
     }
 }

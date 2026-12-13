@@ -75,7 +75,6 @@ public static partial class WebSqlEndpoints
 
         var user = httpContext.User;
         var securityContext = EndpointSecurity.GetSecurityContext(httpContext);
-        var tenantId = securityContext?.TenantId ?? EndpointSecurity.GetRequestTenant(httpContext);
 
         return await ExecuteMaterializeCoreAsync(
             httpContext,
@@ -85,7 +84,6 @@ public static partial class WebSqlEndpoints
             bodyDto.DataSource,
             transport,
             user,
-            tenantId,
             logger,
             ct).ConfigureAwait(false);
     }
@@ -102,11 +100,10 @@ public static partial class WebSqlEndpoints
 
         var user = httpContext.User;
         var securityContext = EndpointSecurity.GetSecurityContext(httpContext);
-        var tenantId = securityContext?.TenantId ?? EndpointSecurity.GetRequestTenant(httpContext);
 
         try
         {
-            var status = await materializationService.GetStatusAsync(handle, user, tenantId, ct).ConfigureAwait(false);
+            var status = await materializationService.GetStatusAsync(handle, user, ct).ConfigureAwait(false);
             httpContext.Response.StatusCode = StatusCodes.Status200OK;
             httpContext.Response.ContentType = "application/json; charset=utf-8";
             await using var writer = new Utf8JsonWriter(httpContext.Response.Body);
@@ -140,7 +137,6 @@ public static partial class WebSqlEndpoints
         string? dataSource,
         string transport,
         System.Security.Claims.ClaimsPrincipal user,
-        TenantId tenantId,
         ILogger logger,
         CancellationToken ct)
     {
@@ -164,7 +160,7 @@ public static partial class WebSqlEndpoints
             {
                 StepUpTicketId = stepUpContext?.SuppliedTicketId
             };
-            var created = await materializationService.MaterializeAsync(req, user, tenantId, ct).ConfigureAwait(false);
+            var created = await materializationService.MaterializeAsync(req, user, ct).ConfigureAwait(false);
 
             var columns = new List<MaterializedColumnView>(created.Columns.Count);
             foreach (var col in created.Columns)
@@ -214,7 +210,6 @@ public static partial class WebSqlEndpoints
         int? pageSize,
         bool formatArrays,
         System.Security.Claims.ClaimsPrincipal user,
-        TenantId tenantId,
         ILogger logger,
         CancellationToken ct)
     {
@@ -231,7 +226,7 @@ public static partial class WebSqlEndpoints
         try
         {
             var result = await materializationService.ExecuteFollowUpAsync(
-                rewrittenSql, handle, user, tenantId, pageSize, ct).ConfigureAwait(false);
+                rewrittenSql, handle, user, pageSize, ct).ConfigureAwait(false);
 
             httpContext.Response.StatusCode = StatusCodes.Status200OK;
             httpContext.Response.ContentType = "application/json; charset=utf-8";

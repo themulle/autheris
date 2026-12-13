@@ -26,7 +26,6 @@ public sealed class ODataAccessModelTests : IClassFixture<ODataAccessModelTests.
     private static readonly TableIdentifier CustomersTable = new("erp", "main", "customers");
     private static readonly Sid EuAnalystSid = new("S-1-5-21-ODATA-EU-ANALYST");
     private static readonly Sid DeniedUserSid = new("S-1-5-21-ODATA-DENIED-USER");
-    private const string Tenant = "erp";
 
     private readonly Fixture _fixture;
     private WebApplicationFactory<Program> _factory => _fixture.Factory;
@@ -137,7 +136,6 @@ public sealed class ODataAccessModelTests : IClassFixture<ODataAccessModelTests.
 
         await repo.CreateConsentAsync(new Consent
         {
-            TenantId = new TenantId(Tenant),
             TableId = meta.Table.Id,
             TableIdentifier = CustomersTable,
             Effect = ConsentEffect.Allow,

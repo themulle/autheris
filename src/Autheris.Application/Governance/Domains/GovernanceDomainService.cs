@@ -103,7 +103,7 @@ public sealed partial class GovernanceDomainService(
     private readonly GatewayOptions? _gatewayOptions = gatewayOptions?.Value;
     private readonly IColumnClassificationStore? _columnStore = columnStore ?? domains as IColumnClassificationStore;
 
-    internal Task InvalidateWideAsync(TenantId tenant, CancellationToken ct) => _writeInvalidator.InvalidateWideAsync(tenant, ct: ct);
+    internal Task InvalidateWideAsync(CancellationToken ct) => _writeInvalidator.InvalidateWideAsync(ct: ct);
 
     internal IAtomicGovernanceDomainRepository? AtomicRepository => _domains as IAtomicGovernanceDomainRepository;
 
@@ -126,12 +126,11 @@ public sealed partial class GovernanceDomainService(
 
     public async Task<DomainServiceResult<IReadOnlyList<GovernanceDomain>>> ListDomainsAsync(
         SecurityPrincipalContext caller,
-        TenantId tenant,
         int? limit = null,
         int? offset = null,
         CancellationToken ct = default)
     {
-        if (!_capabilities.IsGovernance(caller.Principal, tenant))
+        if (!_capabilities.IsGovernance(caller.Principal))
         {
             return Forbidden<IReadOnlyList<GovernanceDomain>>("Only Data Governance administrators can manage governance domains.");
         }
@@ -146,31 +145,30 @@ public sealed partial class GovernanceDomainService(
             return Invalid<IReadOnlyList<GovernanceDomain>>("INVALID_PAGING", "Limit must be positive.");
         }
 
-        var maxPageSize = await ResolveMaxPageSizeAsync(tenant, ct).ConfigureAwait(false);
+        var maxPageSize = await ResolveMaxPageSizeAsync(ct).ConfigureAwait(false);
         var effectiveLimit = Math.Min(limit ?? 100, Math.Min(maxPageSize, IGovernanceDomainRepository.MaxPageSize));
 
-        await _domains.EnsureUnassignedAsync(tenant, ct).ConfigureAwait(false);
-        var list = await _domains.ListAsync(tenant, effectiveLimit, offset ?? 0, ct).ConfigureAwait(false);
+        await _domains.EnsureUnassignedAsync(ct).ConfigureAwait(false);
+        var list = await _domains.ListAsync(effectiveLimit, offset ?? 0, ct).ConfigureAwait(false);
         return Ok<IReadOnlyList<GovernanceDomain>>(list);
     }
 
     public async Task<DomainServiceResult<GovernanceDomain>> GetDomainAsync(
         SecurityPrincipalContext caller,
-        TenantId tenant,
         Guid domainId,
         CancellationToken ct = default)
     {
-        if (!_capabilities.IsGovernance(caller.Principal, tenant))
+        if (!_capabilities.IsGovernance(caller.Principal))
         {
             return Forbidden<GovernanceDomain>("Only Data Governance administrators can read governance domains.");
         }
 
         if (domainId == Guid.Empty)
         {
-            await _domains.EnsureUnassignedAsync(tenant, ct).ConfigureAwait(false);
+            await _domains.EnsureUnassignedAsync(ct).ConfigureAwait(false);
         }
 
-        var found = await _domains.GetAsync(tenant, domainId, ct).ConfigureAwait(false);
+        var found = await _domains.GetAsync(domainId, ct).ConfigureAwait(false);
         return found is null
             ? NotFound<GovernanceDomain>("DOMAIN_NOT_FOUND", "Governance domain was not found.")
             : Ok(found);
@@ -178,11 +176,10 @@ public sealed partial class GovernanceDomainService(
 
     public async Task<DomainServiceResult<GovernanceDomain>> CreateDomainAsync(
         SecurityPrincipalContext caller,
-        TenantId tenant,
         CreateGovernanceDomainInput cmd,
         CancellationToken ct = default)
     {
-        if (!_capabilities.IsGovernance(caller.Principal, tenant))
+        if (!_capabilities.IsGovernance(caller.Principal))
         {
             return Forbidden<GovernanceDomain>("Only Data Governance administrators can create governance domains.");
         }
@@ -198,10 +195,9 @@ public sealed partial class GovernanceDomainService(
             return Invalid<GovernanceDomain>("INVALID_DOMAIN", err!);
         }
 
-        var effectiveVisibility = parsedVisibility ?? await ResolveDefaultVisibilityAsync(tenant, ct).ConfigureAwait(false);
+        var effectiveVisibility = parsedVisibility ?? await ResolveDefaultVisibilityAsync(ct).ConfigureAwait(false);
         var domain = new GovernanceDomain(
             Id: Guid.NewGuid(),
-            Tenant: tenant,
             Name: name!,
             Description: description,
             Contact: contact,
@@ -221,27 +217,26 @@ public sealed partial class GovernanceDomainService(
             var created = result.Domain;
             return (new(DomainServiceStatus.Created, created), async c =>
             {
-                await RecordDomainAuditAsync(tenant, caller.UserSid, created.Id, "created", null, created, c).ConfigureAwait(false);
+                await RecordDomainAuditAsync(caller.UserSid, created.Id, "created", null, created, c).ConfigureAwait(false);
                 if (created.OwnerGroupSid is { } assignedSid)
-                    await RecordOwnerGroupAuditAsync(tenant, caller.UserSid, created, null, assignedSid, c).ConfigureAwait(false);
+                    await RecordOwnerGroupAuditAsync(caller.UserSid, created, null, assignedSid, c).ConfigureAwait(false);
             });
         }, ct).ConfigureAwait(false);
 
         if (outcome.Status == DomainServiceStatus.Created)
-            await _writeInvalidator.InvalidateWideAsync(tenant, ct: ct).ConfigureAwait(false);
+            await _writeInvalidator.InvalidateWideAsync(ct: ct).ConfigureAwait(false);
         return outcome;
     }
 
     public async Task<DomainServiceResult<GovernanceDomain>> UpdateDomainAsync(
         SecurityPrincipalContext caller,
-        TenantId tenant,
         Guid domainId,
         int expectedVersion,
         UpdateGovernanceDomainInput cmd,
         bool dryRun = false,
         CancellationToken ct = default)
     {
-        if (!_capabilities.IsGovernance(caller.Principal, tenant))
+        if (!_capabilities.IsGovernance(caller.Principal))
         {
             return Forbidden<GovernanceDomain>("Only Data Governance administrators can update governance domains.");
         }
@@ -261,7 +256,7 @@ public sealed partial class GovernanceDomainService(
             return Invalid<GovernanceDomain>("INVALID_DOMAIN", err!);
         }
 
-        var before = await _domains.GetAsync(tenant, domainId, ct).ConfigureAwait(false);
+        var before = await _domains.GetAsync(domainId, ct).ConfigureAwait(false);
         if (before is null)
         {
             return NotFound<GovernanceDomain>("DOMAIN_NOT_FOUND", "Governance domain was not found.");
@@ -289,7 +284,7 @@ public sealed partial class GovernanceDomainService(
             Visibility = parsedVisibility ?? before.Visibility
         };
 
-        if (await ValidateDelegatedDomainUpdateAsync(tenant, updatedModel, ct).ConfigureAwait(false) is { } delegatedError)
+        if (await ValidateDelegatedDomainUpdateAsync(updatedModel, ct).ConfigureAwait(false) is { } delegatedError)
         {
             return delegatedError;
         }
@@ -306,29 +301,28 @@ public sealed partial class GovernanceDomainService(
                 return (NotFound<GovernanceDomain>("DOMAIN_NOT_FOUND", "Governance domain was not found."), null);
             if (!result.Succeeded || result.Domain is null)
             {
-                var current = await _domains.GetAsync(tenant, domainId, innerCt).ConfigureAwait(false);
+                var current = await _domains.GetAsync(domainId, innerCt).ConfigureAwait(false);
                 return current is not null && current.Version != expectedVersion
                     ? (new(DomainServiceStatus.VersionMismatch, ErrorCode: "PRECONDITION_FAILED", ErrorMessage: "Governance domain version does not match If-Match."), null)
                     : (new(DomainServiceStatus.Conflict, ErrorCode: "DOMAIN_CONFLICT", ErrorMessage: "A governance domain with that name already exists."), null);
             }
 
             var updated = result.Domain;
-            return (Ok(updated), c => RecordDomainAuditAsync(tenant, caller.UserSid, updated.Id, "updated", before, updated, c));
+            return (Ok(updated), c => RecordDomainAuditAsync(caller.UserSid, updated.Id, "updated", before, updated, c));
         }, ct).ConfigureAwait(false);
 
         if (outcome.Status == DomainServiceStatus.Ok)
-            await _writeInvalidator.InvalidateWideAsync(tenant, ct: ct).ConfigureAwait(false);
+            await _writeInvalidator.InvalidateWideAsync(ct: ct).ConfigureAwait(false);
         return outcome;
     }
 
     public async Task<DomainServiceResult<bool>> DeleteDomainAsync(
         SecurityPrincipalContext caller,
-        TenantId tenant,
         Guid domainId,
         int expectedVersion,
         CancellationToken ct = default)
     {
-        if (!_capabilities.IsGovernance(caller.Principal, tenant))
+        if (!_capabilities.IsGovernance(caller.Principal))
         {
             return Forbidden<bool>("Only Data Governance administrators can delete governance domains.");
         }
@@ -338,7 +332,7 @@ public sealed partial class GovernanceDomainService(
             return Invalid<bool>("SYSTEM_DOMAIN_IMMUTABLE", "The system Unassigned domain cannot be deleted.");
         }
 
-        var before = await _domains.GetAsync(tenant, domainId, ct).ConfigureAwait(false);
+        var before = await _domains.GetAsync(domainId, ct).ConfigureAwait(false);
         if (before is null)
         {
             return NotFound<bool>("DOMAIN_NOT_FOUND", "Governance domain was not found.");
@@ -358,14 +352,14 @@ public sealed partial class GovernanceDomainService(
         }
 
         var tablesInDomain = before.OwnerGroupSid is not null
-            ? await _domains.ListDomainTablesAsync(tenant, domainId, IGovernanceDomainRepository.MaxPageSize * 10, ct).ConfigureAwait(false) ?? []
+            ? await _domains.ListDomainTablesAsync(domainId, IGovernanceDomainRepository.MaxPageSize * 10, ct).ConfigureAwait(false) ?? []
             : [];
 
         var outcome = await RunAtomicWriteAsync<bool>(async innerCt =>
         {
-            if (!await _domains.DeleteAsync(tenant, domainId, expectedVersion, innerCt).ConfigureAwait(false))
+            if (!await _domains.DeleteAsync(domainId, expectedVersion, innerCt).ConfigureAwait(false))
                 return (new(DomainServiceStatus.VersionMismatch, ErrorCode: "PRECONDITION_FAILED", ErrorMessage: "Governance domain version does not match If-Match."), null);
-            return (new(DomainServiceStatus.Deleted, true), c => RecordDomainAuditAsync(tenant, caller.UserSid, domainId, "deleted", before, null, c));
+            return (new(DomainServiceStatus.Deleted, true), c => RecordDomainAuditAsync(caller.UserSid, domainId, "deleted", before, null, c));
         }, ct).ConfigureAwait(false);
 
         if (outcome.Status == DomainServiceStatus.Deleted)
@@ -373,24 +367,23 @@ public sealed partial class GovernanceDomainService(
             if (before.OwnerGroupSid is not null && tablesInDomain.Count > 0)
             {
                 await _ownerGrants.SyncDomainOwnerChangeAsync(
-                    tenant, before.Name, before.OwnerGroupSid, newOwner: null, tablesInDomain, caller.UserSid, OwnerGrantSynchronizer.DomainDeletedReason, ct).ConfigureAwait(false);
+before.Name, before.OwnerGroupSid, newOwner: null, tablesInDomain, caller.UserSid, OwnerGrantSynchronizer.DomainDeletedReason, ct).ConfigureAwait(false);
             }
 
-            await _writeInvalidator.InvalidateWideAsync(tenant, ct: ct).ConfigureAwait(false);
+            await _writeInvalidator.InvalidateWideAsync(ct: ct).ConfigureAwait(false);
         }
         return outcome;
     }
 
     public async Task<DomainServiceResult<GovernanceDomain>> AssignOwnerGroupAsync(
         SecurityPrincipalContext caller,
-        TenantId tenant,
         Guid domainId,
         string? rawOwnerGroupSid,
         int? expectedVersion = null,
         bool dryRun = false,
         CancellationToken ct = default)
     {
-        if (!_capabilities.IsGovernance(caller.Principal, tenant))
+        if (!_capabilities.IsGovernance(caller.Principal))
         {
             return Forbidden<GovernanceDomain>("Only Data Governance administrators can assign domain owner groups.");
         }
@@ -405,7 +398,7 @@ public sealed partial class GovernanceDomainService(
             return Invalid<GovernanceDomain>("INVALID_OWNER_GROUP_SID", err!);
         }
 
-        var before = await _domains.GetAsync(tenant, domainId, ct).ConfigureAwait(false);
+        var before = await _domains.GetAsync(domainId, ct).ConfigureAwait(false);
         if (before is null)
         {
             return NotFound<GovernanceDomain>("DOMAIN_NOT_FOUND", "Governance domain was not found.");
@@ -433,19 +426,19 @@ public sealed partial class GovernanceDomainService(
             if (!result.Succeeded || result.Domain is null)
                 return (new(DomainServiceStatus.VersionMismatch, ErrorCode: "PRECONDITION_FAILED", ErrorMessage: "Governance domain version conflict while assigning owner group."), null);
             var assigned = result.Domain;
-            return (Ok(assigned), c => RecordOwnerGroupAuditAsync(tenant, caller.UserSid, assigned, before.OwnerGroupSid, ownerGroupSid, c));
+            return (Ok(assigned), c => RecordOwnerGroupAuditAsync(caller.UserSid, assigned, before.OwnerGroupSid, ownerGroupSid, c));
         }, ct).ConfigureAwait(false);
 
         if (outcome.Status == DomainServiceStatus.Ok)
         {
             if (!OwnerGrantSynchronizer.SameOwner(before.OwnerGroupSid, ownerGroupSid))
             {
-                var domainTables = await _domains.ListDomainTablesAsync(tenant, domainId, IGovernanceDomainRepository.MaxPageSize * 10, ct).ConfigureAwait(false) ?? [];
+                var domainTables = await _domains.ListDomainTablesAsync(domainId, IGovernanceDomainRepository.MaxPageSize * 10, ct).ConfigureAwait(false) ?? [];
                 await _ownerGrants.SyncDomainOwnerChangeAsync(
-                    tenant, outcome.Value!.Name, before.OwnerGroupSid, ownerGroupSid, domainTables, caller.UserSid, ct: ct).ConfigureAwait(false);
+outcome.Value!.Name, before.OwnerGroupSid, ownerGroupSid, domainTables, caller.UserSid, ct: ct).ConfigureAwait(false);
             }
 
-            await _writeInvalidator.InvalidateWideAsync(tenant, ct: ct).ConfigureAwait(false);
+            await _writeInvalidator.InvalidateWideAsync(ct: ct).ConfigureAwait(false);
         }
         return outcome;
     }
@@ -454,12 +447,11 @@ public sealed partial class GovernanceDomainService(
 
     public async Task<DomainServiceResult<(IReadOnlyList<string> Tables, bool Truncated)>> ListDomainTablesAsync(
         SecurityPrincipalContext caller,
-        TenantId tenant,
         Guid domainId,
         int? limit = null,
         CancellationToken ct = default)
     {
-        if (!_capabilities.IsGovernance(caller.Principal, tenant))
+        if (!_capabilities.IsGovernance(caller.Principal))
         {
             return Forbidden<(IReadOnlyList<string> Tables, bool Truncated)>("Only Data Governance administrators can read governance domain tables.");
         }
@@ -471,17 +463,17 @@ public sealed partial class GovernanceDomainService(
 
         if (domainId == Guid.Empty)
         {
-            await _domains.EnsureUnassignedAsync(tenant, ct).ConfigureAwait(false);
+            await _domains.EnsureUnassignedAsync(ct).ConfigureAwait(false);
         }
 
-        var domain = await _domains.GetAsync(tenant, domainId, ct).ConfigureAwait(false);
+        var domain = await _domains.GetAsync(domainId, ct).ConfigureAwait(false);
         if (domain is null)
         {
             return NotFound<(IReadOnlyList<string> Tables, bool Truncated)>("DOMAIN_NOT_FOUND", "Governance domain was not found.");
         }
 
         var effectiveLimit = Math.Min(limit ?? MaxListedDomainTables, MaxListedDomainTables);
-        var tables = await _domains.ListDomainTablesAsync(tenant, domainId, effectiveLimit + 1, ct).ConfigureAwait(false) ?? [];
+        var tables = await _domains.ListDomainTablesAsync(domainId, effectiveLimit + 1, ct).ConfigureAwait(false) ?? [];
         var truncated = tables.Count > effectiveLimit;
         var names = (truncated ? tables.Take(effectiveLimit) : tables)
             .Select(static t => t.ToString())
@@ -492,22 +484,20 @@ public sealed partial class GovernanceDomainService(
 
     public Task<DomainServiceResult<int>> AssignTablesAsync(
         SecurityPrincipalContext caller,
-        TenantId tenant,
         Guid domainId,
         IReadOnlyList<Guid>? tableIds,
         CancellationToken ct = default) =>
-        AssignTablesAsync(caller, tenant, domainId, tableIds, datasets: null, ct: ct);
+        AssignTablesAsync(caller, domainId, tableIds, datasets: null, ct: ct);
 
     public async Task<DomainServiceResult<int>> AssignTablesAsync(
         SecurityPrincipalContext caller,
-        TenantId tenant,
         Guid domainId,
         IReadOnlyList<Guid>? tableIds,
         IReadOnlyList<string>? datasets,
         bool dryRun = false,
         CancellationToken ct = default)
     {
-        if (!_capabilities.IsGovernance(caller.Principal, tenant))
+        if (!_capabilities.IsGovernance(caller.Principal))
         {
             return Forbidden<int>("Only Data Governance administrators can assign tables to domains.");
         }
@@ -520,7 +510,7 @@ public sealed partial class GovernanceDomainService(
         var rawIds = tableIds ?? [];
         var rawDatasets = datasets ?? [];
 
-        var maxTables = await ResolveMaxTablesPerAssignmentAsync(tenant, ct).ConfigureAwait(false);
+        var maxTables = await ResolveMaxTablesPerAssignmentAsync(ct).ConfigureAwait(false);
         if (rawIds.Count + rawDatasets.Count > maxTables)
         {
             return Invalid<int>("TABLE_ASSIGNMENT_LIMIT_EXCEEDED", $"At most {maxTables} tables may be assigned per request.");
@@ -544,10 +534,10 @@ public sealed partial class GovernanceDomainService(
 
         if (domainId == Guid.Empty)
         {
-            await _domains.EnsureUnassignedAsync(tenant, ct).ConfigureAwait(false);
+            await _domains.EnsureUnassignedAsync(ct).ConfigureAwait(false);
         }
 
-        var domain = await _domains.GetAsync(tenant, domainId, ct).ConfigureAwait(false);
+        var domain = await _domains.GetAsync(domainId, ct).ConfigureAwait(false);
         if (domain is null)
         {
             return NotFound<int>("DOMAIN_NOT_FOUND", "Governance domain was not found.");
@@ -566,7 +556,7 @@ public sealed partial class GovernanceDomainService(
                 new CatalogTableQuery(IncludeInactive: true),
                 t => wantedIds.Contains(t.Table.Id) || wantedDatasets.Contains(t.Identifier),
                 ct: ct).ConfigureAwait(false);
-            var visibleMatched = matched.Where(meta => IsVisibleInTenant(meta, tenant)).ToList();
+            var visibleMatched = matched.Where(meta => IsVisibleInTenant(meta)).ToList();
             var visibleIds = visibleMatched.Select(static meta => meta.Table.Id).ToHashSet();
             var visibleByDataset = new Dictionary<TableIdentifier, Guid>();
             foreach (var meta in visibleMatched)
@@ -580,7 +570,7 @@ public sealed partial class GovernanceDomainService(
                 return NotFound<int>("RESOURCE_NOT_FOUND", "One or more requested tables were not found.");
             }
 
-            if (await ValidateDelegatedTableAssignmentsAsync(tenant, domain, visibleMatched, ct).ConfigureAwait(false) is { } delegatedError)
+            if (await ValidateDelegatedTableAssignmentsAsync(domain, visibleMatched, ct).ConfigureAwait(false) is { } delegatedError)
             {
                 return delegatedError;
             }
@@ -600,17 +590,16 @@ public sealed partial class GovernanceDomainService(
         }
 
         var previousContainers = distinct.Count > 0
-            ? await _domains.GetContainersForTablesAsync(tenant, distinct, ct).ConfigureAwait(false)
+            ? await _domains.GetContainersForTablesAsync(distinct, ct).ConfigureAwait(false)
             : null;
         await RunAtomicAsync(async innerCt =>
         {
-            await _domains.AssignTablesAsync(tenant, domainId, distinct, caller.UserSid, innerCt).ConfigureAwait(false);
-            await RecordTableAssignmentAuditAsync(tenant, caller.UserSid, domain, distinct, innerCt).ConfigureAwait(false);
+            await _domains.AssignTablesAsync(domainId, distinct, caller.UserSid, innerCt).ConfigureAwait(false);
+            await RecordTableAssignmentAuditAsync(caller.UserSid, domain, distinct, innerCt).ConfigureAwait(false);
         }, ct).ConfigureAwait(false);
         if (resolvedTables.Count > 0)
         {
             await _ownerGrants.SyncTableAssignmentsAsync(
-                tenant,
                 domain,
                 resolvedTables,
                 previousContainers,
@@ -618,19 +607,18 @@ public sealed partial class GovernanceDomainService(
                 ct).ConfigureAwait(false);
         }
 
-        await _writeInvalidator.InvalidateWideAsync(tenant, ct: ct).ConfigureAwait(false);
+        await _writeInvalidator.InvalidateWideAsync(ct: ct).ConfigureAwait(false);
         return Ok(distinct.Count);
     }
 
     private Task RecordDomainAuditAsync(
-        TenantId tenant,
         Sid actor,
         Guid domainId,
         string action,
         GovernanceDomain? before,
         GovernanceDomain? after,
         CancellationToken ct) =>
-        RecordAuditAsync(tenant, actor, AuditEventTypes.GovernanceDomainChanged, $"domain:{domainId:D}", null, new
+        RecordAuditAsync(actor, AuditEventTypes.GovernanceDomainChanged, $"domain:{domainId:D}", null, new
         {
             action,
             domainId,
@@ -639,13 +627,12 @@ public sealed partial class GovernanceDomainService(
         }, ct);
 
     private Task RecordOwnerGroupAuditAsync(
-        TenantId tenant,
         Sid actor,
         GovernanceDomain domain,
         Sid? beforeOwnerGroupSid,
         Sid? afterOwnerGroupSid,
         CancellationToken ct) =>
-        RecordAuditAsync(tenant, actor, AuditEventTypes.OwnerGroupAssigned, $"domain:{domain.Id:D}", null, new
+        RecordAuditAsync(actor, AuditEventTypes.OwnerGroupAssigned, $"domain:{domain.Id:D}", null, new
         {
             domainId = domain.Id,
             domainName = domain.Name,
@@ -654,12 +641,11 @@ public sealed partial class GovernanceDomainService(
         }, ct);
 
     private Task RecordTableAssignmentAuditAsync(
-        TenantId tenant,
         Sid actor,
         GovernanceDomain domain,
         IReadOnlyList<Guid> tableIds,
         CancellationToken ct) =>
-        RecordAuditAsync(tenant, actor, AuditEventTypes.GovernanceDomainChanged, $"domain:{domain.Id:D}", null, new
+        RecordAuditAsync(actor, AuditEventTypes.GovernanceDomainChanged, $"domain:{domain.Id:D}", null, new
         {
             action = "tables_assigned",
             domainId = domain.Id,
@@ -669,7 +655,6 @@ public sealed partial class GovernanceDomainService(
         }, ct);
 
     internal Task RecordAuditAsync(
-        TenantId tenant,
         Sid actor,
         string eventType,
         string targetTable,
@@ -678,7 +663,6 @@ public sealed partial class GovernanceDomainService(
         CancellationToken ct) =>
         _auditWriter.RecordRequiredAsync(new AuditLogEntry
         {
-            TenantId = tenant,
             OccurredAt = _time.GetUtcNow().ToUniversalTime(),
             EventType = eventType,
             ActorSid = actor,
@@ -701,20 +685,20 @@ public sealed partial class GovernanceDomainService(
         version = d.Version
     };
 
-    private async Task<int> ResolveMaxTablesPerAssignmentAsync(TenantId tenant, CancellationToken ct) =>
+    private async Task<int> ResolveMaxTablesPerAssignmentAsync(CancellationToken ct) =>
         _policyProvider is null
             ? IGovernanceDomainRepository.MaxBatchAssignCount
-            : Math.Min((await _policyProvider.GetEffectiveAsync(tenant, ct).ConfigureAwait(false)).MaxTablesPerAssignment, IGovernanceDomainRepository.MaxBatchAssignCount);
+            : Math.Min((await _policyProvider.GetEffectiveAsync(ct).ConfigureAwait(false)).MaxTablesPerAssignment, IGovernanceDomainRepository.MaxBatchAssignCount);
 
-    private async Task<int> ResolveMaxPageSizeAsync(TenantId tenant, CancellationToken ct) =>
+    private async Task<int> ResolveMaxPageSizeAsync(CancellationToken ct) =>
         _policyProvider is null
             ? IGovernanceDomainRepository.MaxPageSize
-            : Math.Min((await _policyProvider.GetEffectiveAsync(tenant, ct).ConfigureAwait(false)).MaxPageSize, IGovernanceDomainRepository.MaxPageSize);
+            : Math.Min((await _policyProvider.GetEffectiveAsync(ct).ConfigureAwait(false)).MaxPageSize, IGovernanceDomainRepository.MaxPageSize);
 
-    private async Task<CatalogVisibilityMode> ResolveDefaultVisibilityAsync(TenantId tenant, CancellationToken ct) =>
+    private async Task<CatalogVisibilityMode> ResolveDefaultVisibilityAsync(CancellationToken ct) =>
         _policyProvider is null
             ? CatalogVisibilityMode.OnRequest
-            : (await _policyProvider.GetEffectiveAsync(tenant, ct).ConfigureAwait(false)).DefaultContainerVisibility;
+            : (await _policyProvider.GetEffectiveAsync(ct).ConfigureAwait(false)).DefaultContainerVisibility;
 
     private static bool TryValidateName(string? raw, out string? name, out string? error)
     {

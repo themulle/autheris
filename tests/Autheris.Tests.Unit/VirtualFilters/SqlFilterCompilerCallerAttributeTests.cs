@@ -19,7 +19,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class SqlFilterCompilerCallerAttributeTests
 {
-    private static readonly TenantId Tenant = CallerAttributeTestSupport.Tenant;
     private static readonly ISqlEngine Engine = new FastSqlEngine();
     private static readonly PolicyPredicateRenderer Renderer = new();
 
@@ -38,7 +37,7 @@ public sealed class SqlFilterCompilerCallerAttributeTests
         CallerAttributeTestSupport.Definition("regions", "claims", CallerAttributeType.Text, CallerAttributeCardinality.List, 50, 60)
     ], []);
 
-    internal static VirtualFilter SqlFilter(string sql) => new() { TenantId = Tenant, Name = "caller_filter", Source = "lwetem_prod", Sql = sql };
+    internal static VirtualFilter SqlFilter(string sql) => new() { Name = "caller_filter", Source = "lwetem_prod", Sql = sql };
 
     private static VirtualFilter Validate(string sql, CallerAttributeSnapshot? attributes = null) =>
         SqlFilterCompiler.Validate(SqlFilter(sql), Catalog, callerAttributes: attributes ?? Attributes());
@@ -115,7 +114,7 @@ public sealed class SqlFilterCompilerCallerAttributeTests
     [Fact]
     public void AttributeOfAnotherTenant_IsRefused()
     {
-        var other = new CallerAttributeSnapshot(1, [CallerAttributeTestSupport.Definition("dept", "claims", CallerAttributeType.Text, CallerAttributeCardinality.Scalar, 1, 60) with { Tenant = new TenantId("tenant_b") }], []);
+        var other = new CallerAttributeSnapshot(1, [CallerAttributeTestSupport.Definition("dept", "claims", CallerAttributeType.Text, CallerAttributeCardinality.Scalar, 1, 60) with { }], []);
         Should.Throw<ArgumentException>(() => Validate(Scalar, other));
     }
 

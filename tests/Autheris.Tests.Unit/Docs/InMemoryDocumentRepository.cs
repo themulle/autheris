@@ -52,12 +52,11 @@ internal sealed class InMemoryDocumentRepository : IDocumentRepository
             foreach (var raw in records)
             {
                 var updatedAt = raw.UpdatedAt == default ? now : raw.UpdatedAt;
-                var tenant = NormalizeTenant(raw.TenantId);
-                var doc = raw with { TenantId = tenant, UpdatedAt = updatedAt, DeletedAt = null };
+                var doc = raw with { UpdatedAt = updatedAt, DeletedAt = null };
 
                 if (tenant is not null)
                 {
-                    var officialKey = new Key(null, doc.AppId, doc.Category, doc.DocId);
+                    var officialKey = new Key(doc.AppId, doc.Category, doc.DocId);
                     if (_rows.TryGetValue(officialKey, out var official) && !official.IsDeleted)
                     {
                         Restore(snapshot);
@@ -65,7 +64,7 @@ internal sealed class InMemoryDocumentRepository : IDocumentRepository
                     }
                 }
 
-                var key = new Key(tenant, doc.AppId, doc.Category, doc.DocId);
+                var key = new Key(doc.AppId, doc.Category, doc.DocId);
                 long nextVersion = 1;
                 if (_rows.TryGetValue(key, out var existing))
                 {
@@ -80,7 +79,7 @@ internal sealed class InMemoryDocumentRepository : IDocumentRepository
 
                 if (tenant is not null)
                 {
-                    var usage = ComputeUsage(tenant);
+                    var usage = ComputeUsage();
                     if (usage.DocCount + 1 > quota.MaxDocumentsPerTenant ||
                         usage.TotalBytes + doc.ByteCount > quota.MaxBytesPerTenant)
                     {
@@ -115,10 +114,10 @@ internal sealed class InMemoryDocumentRepository : IDocumentRepository
                     return Task.FromResult(new DocWriteOutcome(DocWriteStatus.QuotaExceeded));
                 }
 
-                var key = new Key(null, raw.AppId, raw.Category, raw.DocId);
+                var key = new Key(raw.AppId, raw.Category, raw.DocId);
                 var version = _rows.TryGetValue(key, out var existing) ? existing.Version + 1 : 1;
                 var updatedAt = raw.UpdatedAt == default ? _timeProvider.GetUtcNow() : raw.UpdatedAt;
-                last = raw with { TenantId = null, Version = version, UpdatedAt = updatedAt, DeletedAt = null };
+                last = raw with { Version = version, UpdatedAt = updatedAt, DeletedAt = null };
                 _rows[key] = last;
                 written++;
             }
@@ -131,8 +130,7 @@ internal sealed class InMemoryDocumentRepository : IDocumentRepository
     {
         lock (_gate)
         {
-            var tenant = NormalizeTenant(record.TenantId);
-            var key = new Key(tenant, record.AppId, record.Category, record.DocId);
+            var key = new Key(record.AppId, record.Category, record.DocId);
             if (!_rows.TryGetValue(key, out var existing) || existing.IsDeleted)
             {
                 return Task.FromResult(new DocWriteOutcome(DocWriteStatus.NotFound));
@@ -145,7 +143,7 @@ internal sealed class InMemoryDocumentRepository : IDocumentRepository
 
             if (tenant is not null)
             {
-                var usage = ComputeUsage(tenant);
+                var usage = ComputeUsage();
                 var deltaBytes = (long)record.ByteCount - existing.ByteCount;
                 if (usage.TotalBytes + deltaBytes > quota.MaxBytesPerTenant)
                 {
@@ -156,7 +154,6 @@ internal sealed class InMemoryDocumentRepository : IDocumentRepository
             var updatedAt = record.UpdatedAt == default ? _timeProvider.GetUtcNow() : record.UpdatedAt;
             var updated = record with
             {
-                TenantId = tenant,
                 Version = existing.Version + 1,
                 UpdatedAt = updatedAt,
                 DeletedAt = null
@@ -170,8 +167,7 @@ internal sealed class InMemoryDocumentRepository : IDocumentRepository
     {
         lock (_gate)
         {
-            var tenant = NormalizeTenant(key.TenantId);
-            var dictKey = new Key(tenant, key.AppId, key.Category, key.DocId);
+            var dictKey = new Key(key.AppId, key.Category, key.DocId);
             if (!_rows.TryGetValue(dictKey, out var existing) || existing.IsDeleted)
             {
                 return Task.FromResult(new DocWriteOutcome(DocWriteStatus.NotFound));
@@ -184,7 +180,7 @@ internal sealed class InMemoryDocumentRepository : IDocumentRepository
 
             var at = deletedAt == default ? _timeProvider.GetUtcNow() : deletedAt;
             _rows[dictKey] = existing with { Version = existing.Version + 1, UpdatedAt = at, DeletedAt = at };
-            Links?.RemoveForDeletedDocument(key with { TenantId = tenant });
+            Links?.RemoveForDeletedDocument(key with { });
             return Task.FromResult(new DocWriteOutcome(DocWriteStatus.Deleted));
         }
     }
@@ -193,7 +189,7 @@ internal sealed class InMemoryDocumentRepository : IDocumentRepository
     {
         lock (_gate)
         {
-            var dictKey = new Key(NormalizeTenant(key.TenantId), key.AppId, key.Category, key.DocId);
+            var dictKey = new Key(key.AppId, key.Category, key.DocId);
             if (!_rows.TryGetValue(dictKey, out var existing) || existing.IsDeleted)
             {
                 return Task.FromResult<bool?>(null);
@@ -204,10 +200,10 @@ internal sealed class InMemoryDocumentRepository : IDocumentRepository
         }
     }
 
-    public Task<int> PurgeTenantAsync(string tenantId, CancellationToken ct = default)
+    public Task<int> PurgeTenantAsync(CancellationToken ct = default)
     {
         var normalized = tenantId.Trim();
-        Links?.RemoveForTenant(normalized);
+        Links?.RemoveForTenant();
         lock (_gate)
         {
             var toRemove = _rows.Keys.Where(k => string.Equals(k.TenantId, normalized, StringComparison.Ordinal)).ToList();
@@ -223,7 +219,7 @@ internal sealed class InMemoryDocumentRepository : IDocumentRepository
     {
         lock (_gate)
         {
-            var dictKey = new Key(NormalizeTenant(key.TenantId), key.AppId, key.Category, key.DocId);
+            var dictKey = new Key(key.AppId, key.Category, key.DocId);
             return Task.FromResult(_rows.TryGetValue(dictKey, out var row) && !row.IsDeleted ? row : null);
         }
     }
@@ -260,16 +256,16 @@ internal sealed class InMemoryDocumentRepository : IDocumentRepository
         }
     }
 
-    public Task<DocTenantUsage> GetTenantUsageAsync(string tenantId, CancellationToken ct = default)
+    public Task<DocTenantUsage> GetTenantUsageAsync(CancellationToken ct = default)
     {
         lock (_gate)
         {
-            var (count, bytes) = ComputeUsage(tenantId.Trim());
-            return Task.FromResult(new DocTenantUsage(tenantId.Trim(), count, bytes, _timeProvider.GetUtcNow()));
+            var (count, bytes) = ComputeUsage();
+            return Task.FromResult(new DocTenantUsage(count, bytes, _timeProvider.GetUtcNow()));
         }
     }
 
-    private (int DocCount, long TotalBytes) ComputeUsage(string tenantId)
+    private (int DocCount, long TotalBytes) ComputeUsage()
     {
         var active = _rows.Values.Where(r => !r.IsDeleted && string.Equals(r.TenantId, tenantId, StringComparison.Ordinal)).ToList();
         return (active.Count, active.Sum(r => (long)r.ByteCount));
@@ -284,12 +280,11 @@ internal sealed class InMemoryDocumentRepository : IDocumentRepository
         }
     }
 
-    private static string? NormalizeTenant(string? tenantId) =>
+    private static string? NormalizeTenant() =>
         string.IsNullOrWhiteSpace(tenantId) ? null : tenantId.Trim();
 
-    private readonly record struct Key(string? TenantId, string AppId, DocCategory Category, string DocId)
+    private readonly record struct Key(string AppId, DocCategory Category, string DocId)
     {
-        public string TenantKey => TenantId ?? string.Empty;
         public string AppKey => AppId.ToLowerInvariant();
         public string DocKey => DocId.ToLowerInvariant();
 

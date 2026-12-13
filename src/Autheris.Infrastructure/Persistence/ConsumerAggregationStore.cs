@@ -19,7 +19,6 @@ internal static class ConsumerAggregationStore
         ConsumerAggregationDialect dialect,
         DbTransaction? tx,
         TableIdentifier tableId,
-        TenantId tenantId,
         string day,
         string application,
         string queryName,

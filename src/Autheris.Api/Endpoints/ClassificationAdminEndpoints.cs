@@ -189,9 +189,7 @@ public static partial class ClassificationAdminEndpoints
         var user = http.User;
         var sid = user.GetUserSid()?.Value ?? EndpointSecurity.GetCallerIdentity(http) ?? string.Empty;
         return new ClassificationAdminCaller(
-            EndpointSecurity.GetRequestTenant(http),
             sid,
-            EndpointSecurity.IsCanonicalClusterAdmin(user),
             GatewayPolicies.HasRequestRole(http, GatewayRole.GovernanceAdmin));
     }
 
@@ -326,8 +324,7 @@ public static partial class ClassificationAdminEndpoints
     private static IResult? DenyUnlessGovernance(HttpContext http, IGovernanceCapabilities capabilities)
     {
         var security = http.GetSecurityContext();
-        var tenant = security.ResolvedTenant ?? security.TenantId;
-        return capabilities.IsGovernance(security.Principal ?? http.User, tenant)
+        return capabilities.IsGovernance(security.Principal ?? http.User)
             ? null
             : ApiProblems.Forbidden(ApiErrorCodes.AccessDenied, "Only Data Governance may change classification definitions.", http);
     }

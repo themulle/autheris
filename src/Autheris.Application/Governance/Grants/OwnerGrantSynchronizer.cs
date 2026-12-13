@@ -59,7 +59,6 @@ public sealed class OwnerGrantSynchronizer(
     /// Tables whose effective owner group did not change are left untouched so revoked grants are never recreated.
     /// </summary>
     public async Task SyncTableAssignmentsAsync(
-        TenantId tenant,
         GovernanceDomain targetDomain,
         IReadOnlyList<TableMetadata> tables,
         IReadOnlyDictionary<Guid, ContainerDefaults>? previousContainers,
@@ -87,7 +86,6 @@ public sealed class OwnerGrantSynchronizer(
 
             var revokeReason = targetOwner is null ? OwnershipRemovedReason : OwnershipChangedReason;
             await SyncObjectOwnerAsync(
-                tenant,
                 meta.Table.Id,
                 meta.Identifier,
                 previousOwner,
@@ -104,7 +102,6 @@ public sealed class OwnerGrantSynchronizer(
     /// changes or the domain is deleted.
     /// </summary>
     public async Task SyncDomainOwnerChangeAsync(
-        TenantId tenant,
         string domainName,
         Sid? previousOwner,
         Sid? newOwner,
@@ -133,7 +130,6 @@ public sealed class OwnerGrantSynchronizer(
             }
 
             await SyncObjectOwnerAsync(
-                tenant,
                 resolvedTableGuid,
                 tableId,
                 previousOwner,
@@ -150,7 +146,6 @@ public sealed class OwnerGrantSynchronizer(
     /// owner group change, or retirement.
     /// </summary>
     public async Task SyncProductOwnerChangeAsync(
-        TenantId tenant,
         DataProduct product,
         Sid? previousOwner,
         Sid? newOwner,
@@ -164,7 +159,7 @@ public sealed class OwnerGrantSynchronizer(
             return;
         }
 
-        var objectId = ProductSource.ObjectOf(tenant, product.Schema, product.Name);
+        var objectId = ProductSource.ObjectOf(product.Schema, product.Name);
         var tableGuid = Guid.Empty;
         if (newOwner is not null && _tables is not null)
         {
@@ -178,7 +173,6 @@ public sealed class OwnerGrantSynchronizer(
         var effectiveRevokeReason = revokeReason ?? (newOwner is null ? OwnershipRemovedReason : OwnershipChangedReason);
         var description = BuildProductGrantDescription(product.Schema, product.Name);
         await SyncObjectOwnerAsync(
-            tenant,
             tableGuid,
             objectId,
             previousOwner,
@@ -190,7 +184,6 @@ public sealed class OwnerGrantSynchronizer(
     }
 
     private async Task SyncObjectOwnerAsync(
-        TenantId tenant,
         Guid tableId,
         TableIdentifier tableIdentifier,
         Sid? previousOwner,
@@ -205,13 +198,12 @@ public sealed class OwnerGrantSynchronizer(
         if (previousOwner is { } oldOwner)
         {
             var existingOld = await _consents.GetActiveConsentsForSubjectsAsync(
-                [oldOwner], tableIdentifier, now, tenant, ct).ConfigureAwait(false) ?? [];
+                [oldOwner], tableIdentifier, now, ct).ConfigureAwait(false) ?? [];
             foreach (var grant in existingOld)
             {
-                if (IsActiveOwnerGrantFor(grant, tenant, oldOwner))
+                if (IsActiveOwnerGrantFor(grant, oldOwner))
                 {
                     await _consents.RevokeSystemConsentByIdAsync(
-                        tenant,
                         grant.Id,
                         actor,
                         revokeReason,
@@ -221,7 +213,7 @@ public sealed class OwnerGrantSynchronizer(
             }
         }
 
-        await RevokeStaleOwnerGrantsAsync(tenant, tableIdentifier, newOwner, actor, revokeReason, ct: ct).ConfigureAwait(false);
+        await RevokeStaleOwnerGrantsAsync(tableIdentifier, newOwner, actor, revokeReason, ct: ct).ConfigureAwait(false);
 
         if (newOwner is { } targetOwner)
         {
@@ -235,8 +227,8 @@ public sealed class OwnerGrantSynchronizer(
             GrantPolicyViolationException.ThrowIfDenied(policyDecision);
 
             var existingNew = await _consents.GetActiveConsentsForSubjectsAsync(
-                [targetOwner], tableIdentifier, now, tenant, ct).ConfigureAwait(false) ?? [];
-            if (existingNew.Any(g => IsActiveOwnerGrantFor(g, tenant, targetOwner)))
+                [targetOwner], tableIdentifier, now, ct).ConfigureAwait(false) ?? [];
+            if (existingNew.Any(g => IsActiveOwnerGrantFor(g, targetOwner)))
             {
                 return;
             }
@@ -246,7 +238,6 @@ public sealed class OwnerGrantSynchronizer(
                 Id = Guid.NewGuid(),
                 TableId = tableId,
                 TableIdentifier = tableIdentifier,
-                TenantId = tenant,
                 Effect = ConsentEffect.Allow,
                 GranteeType = GranteeType.Group,
                 GranteeSid = targetOwner,
@@ -270,7 +261,6 @@ public sealed class OwnerGrantSynchronizer(
     /// </summary>
     /// <returns>The number of grants revoked.</returns>
     public async Task<int> RevokeStaleOwnerGrantsAsync(
-        TenantId tenant,
         TableIdentifier objectId,
         Sid? currentOwner,
         Sid actor,
@@ -285,7 +275,6 @@ public sealed class OwnerGrantSynchronizer(
         {
             var page = await _consents.GetConsentPageAsync(
                 new ConsentPageQuery(
-                    tenant,
                     Table: objectId,
                     GranteeType: GranteeType.Group,
                     IncludeInactive: false,
@@ -300,7 +289,7 @@ public sealed class OwnerGrantSynchronizer(
 
             foreach (var grant in page.Items)
             {
-                if (!IsActiveOwnerGrant(grant, tenant)
+                if (!IsActiveOwnerGrant(grant)
                     || grant.TableIdentifier != objectId
                     || (currentOwner is { } keep && SameOwner(grant.GranteeSid, keep)))
                 {
@@ -308,7 +297,7 @@ public sealed class OwnerGrantSynchronizer(
                 }
 
                 if (await _consents.RevokeSystemConsentByIdAsync(
-                        tenant, grant.Id, actor, revokeReason, SystemRevocationKind.Revoked, ct: ct).ConfigureAwait(false))
+grant.Id, actor, revokeReason, SystemRevocationKind.Revoked, ct: ct).ConfigureAwait(false))
                 {
                     revoked++;
                     if (progress is not null)
@@ -335,7 +324,6 @@ public sealed class OwnerGrantSynchronizer(
     /// </summary>
     /// <returns>The number of grants revoked.</returns>
     public Task<int> ReconcileProductOwnerGrantsAsync(
-        TenantId tenant,
         DataProduct product,
         Sid actor,
         OwnerGrantReconcileProgress? progress = null,
@@ -346,10 +334,10 @@ public sealed class OwnerGrantSynchronizer(
         var desired = retired ? null : product.OwnerGroupSid;
         var reason = retired ? ProductRetiredReason : desired is null ? OwnershipRemovedReason : OwnershipChangedReason;
         return RevokeStaleOwnerGrantsAsync(
-            tenant, ProductSource.ObjectOf(tenant, product.Schema, product.Name), desired, actor, reason, progress, ct);
+ProductSource.ObjectOf(product.Schema, product.Name), desired, actor, reason, progress, ct);
     }
 
-    private static bool IsActiveOwnerGrant(Consent grant, TenantId tenant) =>
+    private static bool IsActiveOwnerGrant(Consent grant) =>
         grant.TenantId == tenant
         && !grant.IsRevoked
         && !grant.IsPatternGrant
@@ -360,8 +348,8 @@ public sealed class OwnerGrantSynchronizer(
         && grant.GranteeSid is { } sid
         && !string.IsNullOrWhiteSpace(sid.Value);
 
-    private static bool IsActiveOwnerGrantFor(Consent grant, TenantId tenant, Sid ownerGroupSid) =>
-        IsActiveOwnerGrant(grant, tenant)
+    private static bool IsActiveOwnerGrantFor(Consent grant, Sid ownerGroupSid) =>
+        IsActiveOwnerGrant(grant)
         && string.Equals(grant.GranteeSid!.Value.Value, ownerGroupSid.Value, StringComparison.OrdinalIgnoreCase);
 
     private static string BuildDomainGrantDescription(string domainName) =>

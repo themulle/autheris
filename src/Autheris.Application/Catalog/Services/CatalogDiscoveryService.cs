@@ -96,8 +96,6 @@ public sealed partial class CatalogDiscoveryService : ICatalogDiscoveryService
         _graphQlMap = graphQlMap;
     }
 
-    private TenantId? CatalogOwner => TenantResolver.EffectiveDefaultOf(_gatewayOptions.Tenancy);
-
     public async Task<IReadOnlyList<CatalogDatasetSummary>> ListDatasetsAsync(RequestContext context, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -124,7 +122,7 @@ public sealed partial class CatalogDiscoveryService : ICatalogDiscoveryService
                 return null;
             }
 
-            var proc = await _procedureCatalog.FindVisibleAsync(table.TableName, context.User, context.TenantId, ct).ConfigureAwait(false);
+            var proc = await _procedureCatalog.FindVisibleAsync(table.TableName, context.User, ct).ConfigureAwait(false);
             if (proc == null ||
                 proc.Definition.Mode != ProcedureMode.Read ||
                 string.IsNullOrWhiteSpace(proc.Definition.ResultTable))
@@ -194,7 +192,7 @@ public sealed partial class CatalogDiscoveryService : ICatalogDiscoveryService
         {
             var maskingState = MaskingStateOf(metadata, c);
             var (pii, _, classifications, clearRequestable) = Autheris.Application.Catalog.Discovery.DiscoveryAccessMapper
-                .ResolveColumnClassifications(metadata, c, metadata.Table.DiscoveryHidden, context.TenantId.Value);
+                .ResolveColumnClassifications(metadata, c, metadata.Table.DiscoveryHidden);
 
             bool hideText = !callerClear.Contains(c.ColumnName) && hiddenCatalogTextCols.Contains(c.ColumnName);
             var colResolved = !hideText && !string.IsNullOrWhiteSpace(lang) ? c.Texts.Resolve(lang) : null;
@@ -207,7 +205,7 @@ public sealed partial class CatalogDiscoveryService : ICatalogDiscoveryService
                 Classifications: classifications, ClearRequestable: clearRequestable, Role: c.Role?.ToWire());
         }).ToList();
 
-        var tableClass = await ResolveTableSensitivityLabelAsync(context.TenantId, metadata, ct).ConfigureAwait(false);
+        var tableClass = await ResolveTableSensitivityLabelAsync(metadata, ct).ConfigureAwait(false);
         return Autheris.Application.DataSources.Services.RequiredFilterColumnProjection.WithRequiredFilters(metadata, new CatalogDatasetDetail(
             DatasetId: CatalogObjectNames.ShortName(metadata.Identifier), Domain: metadata.Identifier.Domain, Schema: metadata.Identifier.Schema, Table: metadata.Identifier.TableName,
             Columns: columnDetails, PrimaryKeys: keys.PrimaryKeyColumns, Sensitivity: tableClass, IsActive: metadata.Table.IsActive,
@@ -224,11 +222,11 @@ public sealed partial class CatalogDiscoveryService : ICatalogDiscoveryService
                 Autheris.Application.Catalog.Discovery.DiscoveryAccessMapper.BuildOperationArguments(metadata))));
     }
 
-    private async Task<string> ResolveTableSensitivityLabelAsync(TenantId tenant, TableMetadata table, CancellationToken ct)
+    private async Task<string> ResolveTableSensitivityLabelAsync(TableMetadata table, CancellationToken ct)
     {
         if (_protectionProvider is not null)
         {
-            var prot = await _protectionProvider.GetAsync(tenant, table.Identifier, ct).ConfigureAwait(false);
+            var prot = await _protectionProvider.GetAsync(table.Identifier, ct).ConfigureAwait(false);
             return prot.TableClass.ToCanonicalName();
         }
 
@@ -256,7 +254,7 @@ public sealed partial class CatalogDiscoveryService : ICatalogDiscoveryService
         try
         {
             var principal = context.User;
-            var scope = CallerScopeResolver.Resolve(principal, CatalogOwner);
+            var scope = CallerScopeResolver.Resolve(principal);
             var resolution = _consentResolution ?? new ConsentResolutionService(timeProvider: _timeProvider);
             if (CallerScopeResolver.IsAdminView(scope))
             {
@@ -268,8 +266,6 @@ public sealed partial class CatalogDiscoveryService : ICatalogDiscoveryService
             {
                 return null;
             }
-
-            var tenantId = principal.GetTenantId();
             var consents = prefetchedConsents ?? await FetchCallerConsentsAsync(context, userSid.Value, ct).ConfigureAwait(false);
             var granted = consents.Any(c => c.Effect == ConsentEffect.Allow && c.TableIdentifier == metadata.Identifier && c.TenantId == tenantId);
             return CatalogCallerColumnLevels.Resolve(resolution, principal, metadata, consents, isAdmin: false, isGranted: granted, bypass: false, _logger);
@@ -290,7 +286,7 @@ public sealed partial class CatalogDiscoveryService : ICatalogDiscoveryService
         var principal = context.User;
         var subjects = principal.GetGroupSids().Append(userSid).ToList();
         return await _consentRepository!.GetAllActiveConsentsForSubjectsAsync(
-            subjects, principal.GetUserRoles(), _timeProvider.GetUtcNow(), principal.GetTenantId(), ct).ConfigureAwait(false);
+            subjects, principal.GetUserRoles(), _timeProvider.GetUtcNow(), ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -310,7 +306,7 @@ public sealed partial class CatalogDiscoveryService : ICatalogDiscoveryService
         IReadOnlyList<Consent>? consents = null;
         try
         {
-            var scope = CallerScopeResolver.Resolve(context.User, CatalogOwner);
+            var scope = CallerScopeResolver.Resolve(context.User);
             var userSid = context.User.GetUserSid();
             if (!CallerScopeResolver.IsAdminView(scope) && _consentRepository != null && userSid != null && scope != CallerScope.None)
             {
@@ -326,7 +322,7 @@ public sealed partial class CatalogDiscoveryService : ICatalogDiscoveryService
             _logger.LogWarning("Catalog search consent lookup failed ({ExceptionType}); hit columns omitted.", ex.GetType().Name);
         }
 
-        var admin = CallerScopeResolver.IsAdminView(CallerScopeResolver.Resolve(context.User, CatalogOwner));
+        var admin = CallerScopeResolver.IsAdminView(CallerScopeResolver.Resolve(context.User));
         foreach (var id in hitTables.Distinct())
         {
             if (!permitted.TryGetValue(id, out var table))
@@ -365,7 +361,7 @@ public sealed partial class CatalogDiscoveryService : ICatalogDiscoveryService
             return [];
         }
 
-        var visible = await _procedureCatalog.ListVisibleAsync(context.User, context.TenantId, ct).ConfigureAwait(false);
+        var visible = await _procedureCatalog.ListVisibleAsync(context.User, ct).ConfigureAwait(false);
         return visible.Where(p => p.Definition.Mode == ProcedureMode.Read && !string.IsNullOrWhiteSpace(p.Definition.ResultTable)).ToList();
     }
 
@@ -607,7 +603,7 @@ public sealed partial class CatalogDiscoveryService : ICatalogDiscoveryService
         // Administrator metadata (endpoint URLs, authentication state): only the administrator classes get an answer; everybody else
         // (including a GovernanceAdmin without a resolvable tenant) gets the empty list. A tenant-scoped GovernanceAdmin sees the data
         // sources of the tables of its tenant-confined set, grouped per table, so a foreign table in the same domain never leaks its BaseUrl.
-        var scope = CallerScopeResolver.Resolve(context.User, CatalogOwner);
+        var scope = CallerScopeResolver.Resolve(context.User);
         if (!CallerScopeResolver.IsAdminView(scope))
         {
             CallerScopeDiagnostics.ReportIfClaimlessAdmin(_logger, context.User, scope);
@@ -721,7 +717,7 @@ public sealed partial class CatalogDiscoveryService : ICatalogDiscoveryService
     {
         var sid = context.User.GetUserSid();
         var principal = sid != null && string.Equals(sid.Value.Value, context.SubjectId.Value, StringComparison.Ordinal) ? context.User : null;
-        return new CatalogCaller(principal, context.TenantId, CatalogChannel.Rest);
+        return new CatalogCaller(principal, CatalogChannel.Rest);
     }
 
     /// <summary>

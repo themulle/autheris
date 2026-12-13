@@ -42,7 +42,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class Batch4AdvisoriesSecurityTests
 {
-    private static readonly TenantId Tenant = new("tenant-a");
 
     // =========================================================================
     // GHSA-6523-m29q-c397: Small-group suppression & differencing
@@ -82,7 +81,7 @@ public sealed class Batch4AdvisoriesSecurityTests
             Autheris.Tests.Unit.TestSupport.AccessDecisionPointStubs.Returning(r => TableAccessDecision.Allowed(meta.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true)),
             analyticsOptions: Options.Create(new AnalyticsOptions { MinimumGroupSize = 5 }));
 
-        var user = Wp0.User("user-1", Tenant.Value);
+        var user = Wp0.User("user-1");
 
         // MIN on non-group column
         var minQuery = new AggregationQuery(
@@ -167,9 +166,9 @@ public sealed class Batch4AdvisoriesSecurityTests
         var procService = new GovernedProcedureExecutionService(
             registry, invoker, options, audit, tableRepository: tableRepo, transportGate: gate);
 
-        var user = Wp0.User("user-1", Tenant.Value);
+        var user = Wp0.User("user-1");
         await Should.ThrowAsync<TransportNotAllowedException>(() =>
-            procService.ExecuteAsync("get_orders", null, user, Tenant));
+            procService.ExecuteAsync("get_orders", null, user));
     }
 
     [Fact]
@@ -195,7 +194,7 @@ public sealed class Batch4AdvisoriesSecurityTests
             adp,
             transportGate: gate);
 
-        var user = Wp0.User("user-1", Tenant.Value);
+        var user = Wp0.User("user-1");
         await Should.ThrowAsync<TransportNotAllowedException>(() =>
             service.LoadTableAsync(Tenant.Value, "sales", "orders", user).AsTask());
 
@@ -215,10 +214,10 @@ public sealed class Batch4AdvisoriesSecurityTests
             Identifier = new TableIdentifier(Tenant.Value, "public", "orders")
         };
         var accessResolver = new StubTableAccessResolver((_, _) =>
-            new ResolvedTableAccess(meta, TableAccessDecision.Allowed(meta.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true), Tenant, new Sid("user-1"), Wp0.User("user-1", Tenant.Value)));
+            new ResolvedTableAccess(meta, TableAccessDecision.Allowed(meta.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true), new Sid("user-1"), Wp0.User("user-1")));
 
         var governor = new CdcSubscriptionGovernor(Options.Create(new GatewayOptions()), NullLogger<CdcSubscriptionGovernor>.Instance);
-        var user = Wp0.User("user-1", Tenant.Value);
+        var user = Wp0.User("user-1");
         var tableId = new TableIdentifier(Tenant.Value, "public", "orders");
 
         await Should.ThrowAsync<TransportNotAllowedException>(() =>
@@ -246,12 +245,11 @@ public sealed class Batch4AdvisoriesSecurityTests
             new InMemoryConsentCacheService(),
             transportGate: gate);
 
-        var user = Wp0.User("user-1", Tenant.Value);
+        var user = Wp0.User("user-1");
         var cdcEvent = new CdcEvent(
             EventId: "evt-1",
             Table: meta.Identifier,
             Operation: CdcOperation.Insert,
-            TenantId: Tenant.Value,
             Before: null,
             After: new Dictionary<string, object?> { ["id"] = 1 },
             Timestamp: DateTimeOffset.UtcNow);

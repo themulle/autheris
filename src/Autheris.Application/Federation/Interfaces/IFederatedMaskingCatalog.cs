@@ -17,7 +17,7 @@ public interface IFederatedMaskingCatalog
     /// Returns the classification map (normalized field name to masking rule) for the given tenant.
     /// Throws if the catalog cannot be read; callers must fail closed.
     /// </summary>
-    ValueTask<IReadOnlyDictionary<string, MaskingRule>> GetClassificationsAsync(TenantId tenant, CancellationToken ct = default);
+    ValueTask<IReadOnlyDictionary<string, MaskingRule>> GetClassificationsAsync(CancellationToken ct = default);
 }
 
 /// <summary>Name normalization shared by catalog mapping, config overrides and result masking.</summary>

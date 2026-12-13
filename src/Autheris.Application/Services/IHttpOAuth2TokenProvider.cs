@@ -18,7 +18,6 @@ public interface IHttpOAuth2TokenProvider
     /// </summary>
     Task<string> GetAccessTokenAsync(
         HttpEndpointDescriptor descriptor,
-        string? tenantId = null,
         bool forceRefresh = false,
         CancellationToken ct = default);
 
@@ -27,11 +26,10 @@ public interface IHttpOAuth2TokenProvider
     /// </summary>
     Task<string> GetAccessTokenAsync(
         HttpEndpointDescriptor descriptor,
-        string? tenantId,
         bool forceRefresh,
         string? requiredDomain,
         CancellationToken ct = default) =>
-        GetAccessTokenAsync(descriptor, tenantId, forceRefresh, ct);
+        GetAccessTokenAsync(descriptor, forceRefresh, ct);
 }
 
 /// <summary>

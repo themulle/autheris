@@ -170,11 +170,10 @@ internal sealed class AsyncJobScheduler : IDisposable
         }
     }
 
-    private bool UnderCap(string tenant) => _running.GetValueOrDefault(tenant) < _maxPerTenant;
+    private bool UnderCap() => _running.GetValueOrDefault(tenant) < _maxPerTenant;
 
     private void Enqueue(AsyncJobExecutionItem item)
     {
-        var tenant = item.Job.TenantId;
         if (!_pending.TryGetValue(tenant, out var queue))
         {
             _pending[tenant] = queue = new Queue<AsyncJobExecutionItem>();
@@ -190,9 +189,8 @@ internal sealed class AsyncJobScheduler : IDisposable
     {
         for (var i = _rotation.Count; i > 0; i--)
         {
-            var tenant = _rotation.Dequeue();
             var queue = _pending[tenant];
-            if (!UnderCap(tenant))
+            if (!UnderCap())
             {
                 _rotation.Enqueue(tenant);
                 continue;
@@ -243,7 +241,6 @@ internal sealed class AsyncJobScheduler : IDisposable
         }
         finally
         {
-            var tenant = item.Job.TenantId;
             RunningGauge.Add(-1);
             lock (_gate)
             {

@@ -21,7 +21,6 @@ using Xunit;
 /// <summary>Caller attribute administration on a real store: a save applies at once (single approval), generation, audit with hashes only, approver role for data-granting providers.</summary>
 public sealed class CallerAttributeAdministrationServiceTests : IDisposable
 {
-    private static readonly TenantId Tenant = new("tenant_a");
     private static readonly CallerAttributeActor Alice = new("oid-alice", false, [], []);
     private static readonly CallerAttributeActor Bob = new("oid-bob", true, [], []);
 
@@ -41,7 +40,7 @@ public sealed class CallerAttributeAdministrationServiceTests : IDisposable
 
     /// <summary>The caller attribute audit entries the store wrote in the transactions of the writes, oldest first.</summary>
     private async Task<List<AuditLogEntry>> EntriesAsync() =>
-        (await _store.GetAuditLogEntriesAsync(500, Tenant)).Where(e => e.EventType.StartsWith("CALLER_ATTRIBUTE", StringComparison.Ordinal)).Reverse().ToList();
+        (await _store.GetAuditLogEntriesAsync(500)).Where(e => e.EventType.StartsWith("CALLER_ATTRIBUTE", StringComparison.Ordinal)).Reverse().ToList();
 
     private (CallerAttributeAdministrationService Service, CallerAttributeRegistry Registry) Create(bool enabled = true, bool separateRole = true)
     {
@@ -63,7 +62,7 @@ public sealed class CallerAttributeAdministrationServiceTests : IDisposable
     {
         var (service, _) = Create(enabled: false);
         await Should.ThrowAsync<CallerAttributeAdminException>(() => service.SaveDefinitionAsync(Claims(), Bob));
-        await Should.ThrowAsync<CallerAttributeAdminException>(() => service.DeleteDefinitionAsync(Tenant, "cost_center", Bob));
+        await Should.ThrowAsync<CallerAttributeAdminException>(() => service.DeleteDefinitionAsync("cost_center", Bob));
     }
 
     [Theory]
@@ -144,7 +143,7 @@ public sealed class CallerAttributeAdministrationServiceTests : IDisposable
         var def = Claims();
         await service.SaveDefinitionAsync(def, Alice);
 
-        await service.DeleteDefinitionAsync(Tenant, def.Name, Alice);
+        await service.DeleteDefinitionAsync(def.Name, Alice);
 
         (await registry.GetAsync(default)).Definitions.ShouldBeEmpty();
         (await EntriesAsync()).Last().EventType.ShouldBe(AuditEventTypes.CallerAttributeDefinitionDeleted);
@@ -156,13 +155,13 @@ public sealed class CallerAttributeAdministrationServiceTests : IDisposable
     {
         var (service, registry) = Create();
         var app = "11111111-1111-1111-1111-111111111111";
-        await Should.ThrowAsync<CallerAttributeAdminException>(() => service.SaveServiceSetAsync(Tenant, app, "cost_center", ["secret-4711"], Bob));
+        await Should.ThrowAsync<CallerAttributeAdminException>(() => service.SaveServiceSetAsync(app, "cost_center", ["secret-4711"], Bob));
 
         await service.SaveDefinitionAsync(Claims(), Alice);
 
-        await Should.ThrowAsync<CallerAttributeAdminException>(() => service.SaveServiceSetAsync(Tenant, app, "cost_center", ["secret-4711"], Alice));
-        await service.SaveServiceSetAsync(Tenant, app, "cost_center", ["secret-4711"], Bob);
-        (await registry.GetAsync(default)).TryGetServiceSet(Tenant, app.ToUpperInvariant(), "cost_center", out var values).ShouldBeTrue();
+        await Should.ThrowAsync<CallerAttributeAdminException>(() => service.SaveServiceSetAsync(app, "cost_center", ["secret-4711"], Alice));
+        await service.SaveServiceSetAsync(app, "cost_center", ["secret-4711"], Bob);
+        (await registry.GetAsync(default)).TryGetServiceSet(app.ToUpperInvariant(), "cost_center", out var values).ShouldBeTrue();
         values.ShouldBe(["secret-4711"]);
         var setEntry = (await EntriesAsync()).Last();
         setEntry.EventType.ShouldBe(AuditEventTypes.CallerAttributeServiceSetChanged);
@@ -176,7 +175,7 @@ public sealed class CallerAttributeAdministrationServiceTests : IDisposable
         await service.SaveDefinitionAsync(Claims(), Alice);
         var self = new CallerAttributeActor("oid-bob", true, ["app-self"], []);
 
-        var ex = await Should.ThrowAsync<CallerAttributeAdminException>(() => service.SaveServiceSetAsync(Tenant, "app-self", "cost_center", ["1"], self));
+        var ex = await Should.ThrowAsync<CallerAttributeAdminException>(() => service.SaveServiceSetAsync("app-self", "cost_center", ["1"], self));
         ex.Code.ShouldBe("SelfWidening");
     }
 
@@ -186,6 +185,6 @@ public sealed class CallerAttributeAdministrationServiceTests : IDisposable
         var (service, _) = Create();
         var def = Claims() with { MaxValues = 2 };
         await service.SaveDefinitionAsync(def, Alice);
-        await Should.ThrowAsync<CallerAttributeAdminException>(() => service.SaveServiceSetAsync(Tenant, "app", def.Name, ["1", "2", "3"], Bob));
+        await Should.ThrowAsync<CallerAttributeAdminException>(() => service.SaveServiceSetAsync("app", def.Name, ["1", "2", "3"], Bob));
     }
 }

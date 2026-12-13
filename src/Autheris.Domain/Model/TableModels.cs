@@ -315,7 +315,6 @@ public sealed record TableMetadata
     public Autheris.Domain.Options.EnforcementMode EnforcementMode => Table.EnforcementMode;
     public bool IsDelegatedSource => Table.IsDelegatedSource;
     public TableIdentifier Identifier { get; init; }
-    public string? OwnerTenantId { get; init; }
     public IReadOnlyList<TableColumn> Columns { get; init; } = Array.Empty<TableColumn>();
     public IReadOnlyDictionary<string, MaskingRule> ColumnMaskingRules { get; init; } = new Dictionary<string, MaskingRule>();
 

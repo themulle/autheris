@@ -28,7 +28,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class ProtectionEmployeeGroupBaselineTests
 {
-    private static readonly TenantId Tenant = new("t1");
     private static readonly TableIdentifier TableId = new("crm", "public", "matrix_internal");
     private static readonly Sid EmpGroup = new("S-1-5-21-1000-2000-3000-1101");
 
@@ -64,11 +63,9 @@ public sealed class ProtectionEmployeeGroupBaselineTests
         var subject = new SecurityPrincipalContext
         {
             UserSid = new Sid("S-1-5-21-CALLER-1"),
-            ResolvedTenant = Tenant,
             GroupSids = new HashSet<Sid> { EmpGroup },
             GroupResolutionStatus = GroupResolutionStatus.Complete,
             TenantRoles = new HashSet<string>(),
-            ClusterRoles = new HashSet<string>(),
             AuthenticationScheme = "Bearer",
             IsAuthenticated = true
         };
@@ -82,19 +79,19 @@ public sealed class ProtectionEmployeeGroupBaselineTests
 
     private sealed class EmptyPolicyRepo : IAccessPolicySettingsRepository
     {
-        public Task<StoredTenantAccessPolicy?> GetAsync(TenantId tenant, CancellationToken ct = default) =>
+        public Task<StoredTenantAccessPolicy?> GetAsync(CancellationToken ct = default) =>
             Task.FromResult<StoredTenantAccessPolicy?>(null);
 
-        public Task<AccessPolicyWriteResult> UpsertAsync(TenantId tenant, TenantAccessPolicyUpdate settings, int expectedVersion, Sid actor, CancellationToken ct = default) =>
+        public Task<AccessPolicyWriteResult> UpsertAsync(TenantAccessPolicyUpdate settings, int expectedVersion, Sid actor, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
-        public Task<bool> DeleteIfVersionAsync(TenantId tenant, int expectedVersion, CancellationToken ct = default) =>
+        public Task<bool> DeleteIfVersionAsync(int expectedVersion, CancellationToken ct = default) =>
             throw new NotSupportedException();
     }
 
     private sealed class InternalProtectionProvider : IProtectionSnapshotProvider
     {
-        public ValueTask<EffectiveProtection> GetAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default) =>
+        public ValueTask<EffectiveProtection> GetAsync(TableIdentifier table, CancellationToken ct = default) =>
             ValueTask.FromResult(new EffectiveProtection(
                 Container: new ContainerRef(ContainerKind.Domain, Guid.NewGuid()),
                 OwnerGroupSid: null,

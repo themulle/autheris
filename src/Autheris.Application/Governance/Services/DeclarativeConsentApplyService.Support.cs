@@ -273,7 +273,7 @@ public sealed partial class DeclarativeConsentApplyService
         return RowFilterSqlBuilder.IsEvaluatedOperator(filter.Operator);
     }
 
-    private void AuthorizeCaller(ClaimsPrincipal caller, DeclarativeConsentManifest manifest, out Sid actorSid, out TenantId tenantId)
+    private void AuthorizeCaller(ClaimsPrincipal caller, DeclarativeConsentManifest manifest, out Sid actorSid)
     {
         if (caller.Identity?.IsAuthenticated != true)
         {
@@ -283,11 +283,9 @@ public sealed partial class DeclarativeConsentApplyService
         var isCanonicalClusterAdmin = ClusterAdminPolicy.IsCanonicalClusterAdmin(caller);
         try
         {
-            tenantId = caller.GetTenantId();
         }
         catch (TenantUnresolvedException) when (isCanonicalClusterAdmin)
         {
-            tenantId = TenantId.Platform;
         }
         catch (GatewaySecurityException)
         {
@@ -295,14 +293,14 @@ public sealed partial class DeclarativeConsentApplyService
         }
 
         var hasApplyRole = _roleEvaluator is GatewayRoleEvaluator concreteEvaluator
-            ? concreteEvaluator.HasGovernanceAdminRole(caller, tenantId.Value)
-            : _roleEvaluator.HasAnyRole(caller, RequiredApplyRoles, tenantId.Value);
+            ? concreteEvaluator.HasGovernanceAdminRole(caller)
+            : _roleEvaluator.HasAnyRole(caller, RequiredApplyRoles);
         if (!hasApplyRole)
         {
             throw new ConsentApplyForbiddenException();
         }
 
-        RejectForeignManifestTenant(manifest, tenantId);
+        RejectForeignManifestTenant(manifest);
 
         actorSid = caller.GetUserSid()
             ?? throw new System.Security.SecurityException("Caller must carry a user SID to apply declarative consent manifests.");
@@ -312,7 +310,7 @@ public sealed partial class DeclarativeConsentApplyService
     /// Amendment 6: IT administration (TenantAdmin, or ClusterAdmin through the role implication) or Data Governance may submit a manifest
     /// proposal. A proposal is always bound to a real tenant: a reserved or unresolved tenant is refused.
     /// </summary>
-    private void AuthorizeProposalSubmitter(ClaimsPrincipal caller, DeclarativeConsentManifest manifest, out Sid actorSid, out TenantId tenantId)
+    private void AuthorizeProposalSubmitter(ClaimsPrincipal caller, DeclarativeConsentManifest manifest, out Sid actorSid)
     {
         if (caller.Identity?.IsAuthenticated != true)
         {
@@ -321,27 +319,26 @@ public sealed partial class DeclarativeConsentApplyService
 
         try
         {
-            tenantId = caller.GetTenantId();
         }
         catch (GatewaySecurityException)
         {
             throw new ConsentApplyForbiddenException();
         }
 
-        if (!TenantId.TryParse(tenantId.Value, out _) || !_roleEvaluator.HasAnyRole(caller, ProposalSubmitRoles, tenantId.Value))
+        if (!TenantId.TryParse(tenantId.Value, out _) || !_roleEvaluator.HasAnyRole(caller, ProposalSubmitRoles))
         {
             throw new ConsentApplyForbiddenException();
         }
 
-        RejectForeignManifestTenant(manifest, tenantId);
+        RejectForeignManifestTenant(manifest);
 
         actorSid = caller.GetUserSid()
             ?? throw new System.Security.SecurityException("Caller must carry a user SID to submit declarative consent manifests.");
     }
 
-    private static void RejectForeignManifestTenant(DeclarativeConsentManifest manifest, TenantId callerTenant)
+    private static void RejectForeignManifestTenant(DeclarativeConsentManifest manifest)
     {
-        if (!MatchesCallerTenant(manifest.TenantId, callerTenant))
+        if (!MatchesCallerTenant(manifest.TenantId))
         {
             throw new ConsentApplyForbiddenException();
         }
@@ -350,7 +347,7 @@ public sealed partial class DeclarativeConsentApplyService
         {
             foreach (var policy in manifest.Policies)
             {
-                if (!MatchesCallerTenant(policy.TenantId, callerTenant))
+                if (!MatchesCallerTenant(policy.TenantId))
                 {
                     throw new ConsentApplyForbiddenException();
                 }
@@ -361,7 +358,7 @@ public sealed partial class DeclarativeConsentApplyService
         {
             foreach (var dataset in manifest.Datasets)
             {
-                if (!MatchesCallerTenant(dataset.TenantId, callerTenant))
+                if (!MatchesCallerTenant(dataset.TenantId))
                 {
                     throw new ConsentApplyForbiddenException();
                 }
@@ -369,7 +366,7 @@ public sealed partial class DeclarativeConsentApplyService
         }
     }
 
-    private static bool MatchesCallerTenant(string? declaredTenant, TenantId callerTenant)
+    private static bool MatchesCallerTenant(string? declaredTenant)
     {
         if (string.IsNullOrWhiteSpace(declaredTenant))
         {

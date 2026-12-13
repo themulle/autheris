@@ -12,15 +12,15 @@ public sealed partial class VirtualFilterEndpointsTests
     [Fact]
     public async Task PutAndGetFilter_WithKeySetMaxKeys_RoundTripsAndRejectsLiveMode()
     {
-        var liveRejected = Context(Tenant, DavidFilterBody(evaluationMode: "LIVE", keySetMaxKeys: 250), "FilterAdmin");
+        var liveRejected = Context(DavidFilterBody(evaluationMode: "LIVE", keySetMaxKeys: 250), "FilterAdmin");
         (await StatusAsync(await VirtualFilterEndpoints.PutFilterAsync("nicht_ausgelieferte_krane", liveRejected, _service), liveRejected))
             .ShouldBe(StatusCodes.Status400BadRequest);
 
-        var putKeySet = Context(Tenant, DavidFilterBody(evaluationMode: "KEY_SET", keySetMaxKeys: 250), "FilterAdmin");
+        var putKeySet = Context(DavidFilterBody(evaluationMode: "KEY_SET", keySetMaxKeys: 250), "FilterAdmin");
         (await StatusAsync(await VirtualFilterEndpoints.PutFilterAsync("nicht_ausgelieferte_krane", putKeySet, _service), putKeySet))
             .ShouldBe(StatusCodes.Status200OK);
 
-        var get = Context(Tenant, null, "FilterAdmin");
+        var get = Context(null, "FilterAdmin");
         var getResult = await VirtualFilterEndpoints.ListAsync(get, _service);
         await getResult.ExecuteAsync(get);
         get.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);

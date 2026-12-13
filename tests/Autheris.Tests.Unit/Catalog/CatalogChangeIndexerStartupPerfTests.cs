@@ -32,7 +32,6 @@ using Xunit;
 
 public sealed class CatalogChangeIndexerStartupPerfTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly Sid OwnerGroup = new("S-1-5-21-1-2-3-500");
 
     [Fact]
@@ -41,7 +40,6 @@ public sealed class CatalogChangeIndexerStartupPerfTests
         var table = new TableMetadata
         {
             Identifier = new TableIdentifier("sales", "dbo", "orders_äöü"),
-            OwnerTenantId = "tenant-a",
             CatalogTags = ["Finance", "pii", "finance"],
             Columns =
             [
@@ -111,7 +109,7 @@ public sealed class CatalogChangeIndexerStartupPerfTests
             new() { AdSid = new Sid("S-1-5-21-2"), DisplayName = "Ada Owner", Email = "ada@example.com", IsActive = true }
         };
 
-        var artifacts = new DiscoveryArtifacts(table.Table.Id, "tenant-a", null, null, "deadbeef1234", "admin", DateTimeOffset.UtcNow);
+        var artifacts = new DiscoveryArtifacts(table.Table.Id, null, null, "deadbeef1234", "admin", DateTimeOffset.UtcNow);
         var protection = new EffectiveProtection(
             new ContainerRef(ContainerKind.Domain, Guid.NewGuid()),
             OwnerGroup,
@@ -166,11 +164,10 @@ public sealed class CatalogChangeIndexerStartupPerfTests
     [Fact]
     public async Task ContainerOwnership_GetDataOwnersForTableMetadataAsync_SkipsStructuralMetadataBatchRead_WhenTableIdPresent()
     {
-        var withId = DiscoveryTestBuilder.MakeTable("sales", "orders", ownerTenantId: TenantA.Value);
+        var withId = DiscoveryTestBuilder.MakeTable("sales", "orders");
         var withoutId = new TableMetadata
         {
             Identifier = new TableIdentifier("sales", "dbo", "legacy_empty_id"),
-            OwnerTenantId = TenantA.Value,
             Table = new Table { Id = Guid.Empty, SourceName = "sales", SchemaName = "dbo", TableName = "legacy_empty_id", IsActive = true }
         };
 
@@ -183,7 +180,7 @@ public sealed class CatalogChangeIndexerStartupPerfTests
             CatalogVisibilityMode.OnRequest,
             IsValid: true);
         var domains = new StubDomainRepo(container, contact: "owners@example.com");
-        var ownership = new ContainerOwnership(metaRepo, domains, catalogOwnerTenant: TenantA);
+        var ownership = new ContainerOwnership(metaRepo, domains);
 
         var fastOwners = await ownership.GetDataOwnersForTableMetadataAsync([withId]);
         metaRepo.StructuralBatchCalls.ShouldBe(0);
@@ -197,14 +194,14 @@ public sealed class CatalogChangeIndexerStartupPerfTests
     [Fact]
     public async Task CatalogChangeIndexer_IndexOnceAsync_UsesSnapshotAndPreloadedMetadata_WithoutExtraTableReads()
     {
-        var table = DiscoveryTestBuilder.MakeTable("sales", "orders", ownerTenantId: TenantA.Value);
+        var table = DiscoveryTestBuilder.MakeTable("sales", "orders");
         var metaRepo = new SpyMetadataRepository([table]);
-        var domain = new GovernanceDomain(Guid.NewGuid(), TenantA, "sales", "Sales", "owners@example.com", OwnerGroup, ProtectionClass.Internal, CatalogVisibilityMode.Open, false, 1, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+        var domain = new GovernanceDomain(Guid.NewGuid(), "sales", "Sales", "owners@example.com", OwnerGroup, ProtectionClass.Internal, CatalogVisibilityMode.Open, false, 1, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
         var domains = new StubDomainRepo(
             new ContainerDefaults(new ContainerRef(ContainerKind.Domain, domain.Id), OwnerGroup, ProtectionClass.Internal, CatalogVisibilityMode.Open, IsValid: true),
             contact: "owners@example.com",
             domainList: [domain]);
-        var ownership = new ContainerOwnership(metaRepo, domains, catalogOwnerTenant: TenantA);
+        var ownership = new ContainerOwnership(metaRepo, domains);
         var changeStore = new InMemoryCatalogChangeStore();
         var snapshotProvider = new StaticSnapshotProvider([table], new CatalogVersion(2, 1));
         var options = Options.Create(new GatewayOptions { Tenancy = new TenancyOptions { DefaultTenantId = TenantA.Value } });
@@ -228,7 +225,7 @@ public sealed class CatalogChangeIndexerStartupPerfTests
     [Fact]
     public async Task SearchWarmupAndDeniedReporter_UseSnapshotProviderOnStartup_AndFallBackWhenNotReady()
     {
-        var table = DiscoveryTestBuilder.MakeTable("sales", "orders", ownerTenantId: TenantA.Value);
+        var table = DiscoveryTestBuilder.MakeTable("sales", "orders");
         var repo = new SpyMetadataRepository([table]);
         var searchEngine = new SpySearchEngine();
         var snapshotProvider = new StaticSnapshotProvider([table], new CatalogVersion(1, 1));
@@ -364,19 +361,19 @@ public sealed class CatalogChangeIndexerStartupPerfTests
         string? contact = null,
         IReadOnlyList<GovernanceDomain>? domainList = null) : IGovernanceDomainRepository
     {
-        public Task<ContainerDefaults> GetContainerForTableAsync(TenantId tenant, Guid tableId, CancellationToken ct = default) => Task.FromResult(container);
-        public Task<IReadOnlyDictionary<Guid, ContainerDefaults>> GetContainersForTablesAsync(TenantId tenant, IReadOnlyCollection<Guid> tableIds, CancellationToken ct = default)
+        public Task<ContainerDefaults> GetContainerForTableAsync(Guid tableId, CancellationToken ct = default) => Task.FromResult(container);
+        public Task<IReadOnlyDictionary<Guid, ContainerDefaults>> GetContainersForTablesAsync(IReadOnlyCollection<Guid> tableIds, CancellationToken ct = default)
             => Task.FromResult<IReadOnlyDictionary<Guid, ContainerDefaults>>(tableIds.ToDictionary(static id => id, _ => container));
-        public Task<GovernanceDomain?> GetAsync(TenantId tenant, Guid domainId, CancellationToken ct = default)
-            => Task.FromResult(contact is null ? null : new GovernanceDomain(domainId, tenant, "sales", "Sales", contact, OwnerGroup, ProtectionClass.Internal, CatalogVisibilityMode.Open, false, 1, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
-        public Task<IReadOnlyList<GovernanceDomain>> ListAsync(TenantId tenant, int limit = 100, int offset = 0, CancellationToken ct = default)
+        public Task<GovernanceDomain?> GetAsync(Guid domainId, CancellationToken ct = default)
+            => Task.FromResult(contact is null ? null : new GovernanceDomain(domainId, "sales", "Sales", contact, OwnerGroup, ProtectionClass.Internal, CatalogVisibilityMode.Open, false, 1, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
+        public Task<IReadOnlyList<GovernanceDomain>> ListAsync(int limit = 100, int offset = 0, CancellationToken ct = default)
             => Task.FromResult(domainList ?? Array.Empty<GovernanceDomain>());
         public Task<GovernanceDomainUpsertResult> UpsertAsync(GovernanceDomain domain, int expectedVersion, Sid actor, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<bool> DeleteAsync(TenantId tenant, Guid domainId, int expectedVersion, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<GovernanceDomain> EnsureUnassignedAsync(TenantId tenant, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task AssignTablesAsync(TenantId tenant, Guid domainId, IReadOnlyList<Guid> tableIds, Sid actor, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<(ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns)> GetProtectionAsync(TenantId tenant, Guid tableId, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task SetProtectionAsync(TenantId tenant, Guid tableId, string column, ObjectProtection protection, Sid actor, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task SetTableProtectionAsync(TenantId tenant, Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<bool> DeleteAsync(Guid domainId, int expectedVersion, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<GovernanceDomain> EnsureUnassignedAsync(CancellationToken ct = default) => throw new NotSupportedException();
+        public Task AssignTablesAsync(Guid domainId, IReadOnlyList<Guid> tableIds, Sid actor, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<(ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns)> GetProtectionAsync(Guid tableId, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task SetProtectionAsync(Guid tableId, string column, ObjectProtection protection, Sid actor, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task SetTableProtectionAsync(Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default) => throw new NotSupportedException();
     }
 }

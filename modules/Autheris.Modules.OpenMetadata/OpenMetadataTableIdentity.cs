@@ -16,7 +16,7 @@ namespace Autheris.Modules.OpenMetadata;
 /// </summary>
 internal static class OpenMetadataTableIdentity
 {
-    internal readonly record struct ResolvedTable(TableIdentifier Identifier, string Service, string? Database, TenantId TenantId);
+    internal readonly record struct ResolvedTable(TableIdentifier Identifier, string Service, string? Database);
 
     public static string? GetServiceName(OpenMetadataTable table)
     {
@@ -59,7 +59,7 @@ internal static class OpenMetadataTableIdentity
     /// Resolves the gateway identity. Returns false (with a reason) for tables outside the ServiceFilter, tables without
     /// a domain mapping (when the map is configured) and tables whose name parts are not valid identifier components.
     /// </summary>
-    public static bool TryResolve(OpenMetadataTable table, OpenMetadataOptions options, out ResolvedTable resolved, out string reason, TenantId? defaultTenant = null)
+    public static bool TryResolve(OpenMetadataTable table, OpenMetadataOptions options, out ResolvedTable resolved, out string reason)
     {
         resolved = default;
 
@@ -104,7 +104,7 @@ internal static class OpenMetadataTableIdentity
             return false;
         }
 
-        if (!TryResolveTenant(service, database, options, out var tenantId, out var tenantReason, defaultTenant))
+        if (!TryResolveTenant(service, database, options, out var tenantReason))
         {
             reason = tenantReason;
             return false;
@@ -112,7 +112,7 @@ internal static class OpenMetadataTableIdentity
 
         try
         {
-            resolved = new ResolvedTable(new TableIdentifier(domain, schema, tableName), service ?? domain, database, tenantId);
+            resolved = new ResolvedTable(new TableIdentifier(domain, schema, tableName), service ?? domain, database);
         }
         catch (ArgumentException)
         {
@@ -132,12 +132,8 @@ internal static class OpenMetadataTableIdentity
         string? service,
         string? database,
         OpenMetadataOptions options,
-        out TenantId tenantId,
-        out string reason,
-        TenantId? defaultTenant = null)
+        out string reason)
     {
-        tenantId = default;
-        string? tenantStr = null;
 
         if (!string.IsNullOrWhiteSpace(service) && !string.IsNullOrWhiteSpace(database))
         {
@@ -151,13 +147,11 @@ internal static class OpenMetadataTableIdentity
 
         if (string.IsNullOrWhiteSpace(tenantStr) && !string.IsNullOrWhiteSpace(options.DefaultTenantId))
         {
-            tenantStr = options.DefaultTenantId;
         }
 
         // DT-A-9: with neither a mapping nor OpenMetadata.DefaultTenantId the configured default tenant D is used; without D the entry is skipped.
         if (string.IsNullOrWhiteSpace(tenantStr) && defaultTenant is { } d)
         {
-            tenantStr = d.Value;
         }
 
         if (string.IsNullOrWhiteSpace(tenantStr))
@@ -168,7 +162,6 @@ internal static class OpenMetadataTableIdentity
 
         try
         {
-            tenantId = new TenantId(tenantStr.Trim());
             reason = string.Empty;
             return true;
         }

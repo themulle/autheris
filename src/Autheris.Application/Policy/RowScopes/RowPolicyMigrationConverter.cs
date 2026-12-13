@@ -34,7 +34,6 @@ public sealed record LegacySubqueryConsentFilter(
 /// <summary>Legacy consent record with subquery filters awaiting migration.</summary>
 public sealed record LegacyConsentRowFilterInput(
     Guid ConsentId,
-    TenantId TenantId,
     TableIdentifier TargetTable,
     bool IsRevoked,
     ConsentEffect Effect,
@@ -42,21 +41,18 @@ public sealed record LegacyConsentRowFilterInput(
 
 /// <summary>Legacy access profile record with a free-SQL predicate to drop.</summary>
 public sealed record LegacyAccessProfilePredicateInput(
-    TenantId TenantId,
     string ProfileId,
     string? RowFilterPredicate);
 
 /// <summary>A consent row-filter converted into an active generated row policy and a grant row-scope entry.</summary>
 public sealed record ConvertedConsentRowFilter(
     Guid ConsentId,
-    TenantId TenantId,
     VirtualFilter GeneratedPolicy,
     GrantRowScopeEntry RowScopeEntry);
 
 /// <summary>A consent revoked by migration because its legacy subquery filter could not be represented as a row policy.</summary>
 public sealed record MigrationRevokedConsent(
     Guid ConsentId,
-    TenantId TenantId,
     TableIdentifier TargetTable,
     string RevokeReason);
 
@@ -95,7 +91,7 @@ public static class RowPolicyMigrationConverter
 
             if (consent.Effect == ConsentEffect.Deny || consent.SubqueryFilters.Select(f => f.FilterGroup).Distinct().Count() > 1)
             {
-                revoked.Add(new MigrationRevokedConsent(consent.ConsentId, consent.TenantId, consent.TargetTable, UnconvertibleRevokeReason));
+                revoked.Add(new MigrationRevokedConsent(consent.ConsentId, consent.TargetTable, UnconvertibleRevokeReason));
                 continue;
             }
 
@@ -118,7 +114,7 @@ public static class RowPolicyMigrationConverter
             }
             else
             {
-                revoked.Add(new MigrationRevokedConsent(consent.ConsentId, consent.TenantId, consent.TargetTable, UnconvertibleRevokeReason));
+                revoked.Add(new MigrationRevokedConsent(consent.ConsentId, consent.TargetTable, UnconvertibleRevokeReason));
             }
         }
 
@@ -202,7 +198,6 @@ public static class RowPolicyMigrationConverter
         var vf = new VirtualFilter
         {
             Name = policyName,
-            TenantId = consent.TenantId,
             Source = source,
             Structured = new StructuredFilterDefinition
             {
@@ -232,7 +227,6 @@ public static class RowPolicyMigrationConverter
 
         converted = new ConvertedConsentRowFilter(
             consent.ConsentId,
-            consent.TenantId,
             vf,
             new GrantRowScopeEntry(
                 vf.Name,

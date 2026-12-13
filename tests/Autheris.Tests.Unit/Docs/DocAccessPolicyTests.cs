@@ -13,7 +13,6 @@ public sealed class DocAccessPolicyTests
         var caller = new DocCaller(
             IsCanonicalClusterAdmin: false,
             IsGovernanceAdmin: true,
-            TenantId: "tenant-a",
             AuthorSid: "user-1",
             HasSession: false,
             IsReadOnlySession: false);
@@ -32,7 +31,6 @@ public sealed class DocAccessPolicyTests
         var caller = new DocCaller(
             IsCanonicalClusterAdmin: true,
             IsGovernanceAdmin: true,
-            TenantId: "tenant-a",
             AuthorSid: "admin-1",
             HasSession: true,
             IsReadOnlySession: true);
@@ -51,7 +49,6 @@ public sealed class DocAccessPolicyTests
         var caller = new DocCaller(
             IsCanonicalClusterAdmin: true,
             IsGovernanceAdmin: false,
-            TenantId: "tenant-a",
             AuthorSid: "cluster-admin",
             HasSession: true,
             IsReadOnlySession: false);
@@ -79,7 +76,6 @@ public sealed class DocAccessPolicyTests
         var caller = new DocCaller(
             IsCanonicalClusterAdmin: false,
             IsGovernanceAdmin: true,
-            TenantId: "tenant-a",
             AuthorSid: "gov-admin",
             HasSession: true,
             IsReadOnlySession: false);
@@ -100,7 +96,6 @@ public sealed class DocAccessPolicyTests
         var callerNullTenant = new DocCaller(
             IsCanonicalClusterAdmin: false,
             IsGovernanceAdmin: true,
-            TenantId: null,
             AuthorSid: "gov-admin",
             HasSession: true,
             IsReadOnlySession: false);
@@ -112,7 +107,6 @@ public sealed class DocAccessPolicyTests
         var callerEmptyTenant = new DocCaller(
             IsCanonicalClusterAdmin: false,
             IsGovernanceAdmin: true,
-            TenantId: "   ",
             AuthorSid: "gov-admin",
             HasSession: true,
             IsReadOnlySession: false);
@@ -134,7 +128,6 @@ public sealed class DocAccessPolicyTests
         var caller = new DocCaller(
             IsCanonicalClusterAdmin: false,
             IsGovernanceAdmin: true,
-            TenantId: "tenant-a",
             AuthorSid: "gov-admin",
             HasSession: true,
             IsReadOnlySession: false);
@@ -154,7 +147,6 @@ public sealed class DocAccessPolicyTests
         var tenantCaller = new DocCaller(
             IsCanonicalClusterAdmin: false,
             IsGovernanceAdmin: false,
-            TenantId: "tenant-x",
             AuthorSid: "user-1",
             HasSession: true,
             IsReadOnlySession: false);
@@ -165,7 +157,6 @@ public sealed class DocAccessPolicyTests
         var clusterAdminWithTenant = new DocCaller(
             IsCanonicalClusterAdmin: true,
             IsGovernanceAdmin: false,
-            TenantId: "tenant-admin",
             AuthorSid: "admin-1",
             HasSession: true,
             IsReadOnlySession: false);
@@ -176,7 +167,6 @@ public sealed class DocAccessPolicyTests
         var clusterAdminWithoutTenant = new DocCaller(
             IsCanonicalClusterAdmin: true,
             IsGovernanceAdmin: false,
-            TenantId: null,
             AuthorSid: "admin-1",
             HasSession: true,
             IsReadOnlySession: false);

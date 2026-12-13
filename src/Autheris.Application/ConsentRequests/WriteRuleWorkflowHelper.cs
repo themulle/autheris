@@ -17,7 +17,6 @@ public static class WriteRuleWorkflowHelper
         TableMetadata meta,
         IReadOnlyList<WriteRule>? rules,
         TableIdentifier tableId,
-        TenantId tenantId,
         IRowPolicyDependencyIndex? policyDependencyIndex)
     {
         ArgumentNullException.ThrowIfNull(meta);
@@ -26,7 +25,7 @@ public static class WriteRuleWorkflowHelper
             return Array.Empty<WriteRule>();
         }
 
-        if (policyDependencyIndex != null && policyDependencyIndex.IsPolicyDependency(tenantId, tableId))
+        if (policyDependencyIndex != null && policyDependencyIndex.IsPolicyDependency(tableId))
         {
             throw new ConsentRequestException(
                 "VALIDATION_ERROR",

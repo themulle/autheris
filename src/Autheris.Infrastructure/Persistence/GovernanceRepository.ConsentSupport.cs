@@ -7,22 +7,20 @@ using Autheris.Infrastructure.Persistence.Dialects;
 public partial class GovernanceRepository
 {
     public Task DeleteConsentRequestAsync(Guid requestId, CancellationToken ct = default) =>
-        DeleteConsentRequestCoreAsync(tenantId: null, requestId, ct);
+        DeleteConsentRequestCoreAsync(requestId, ct);
 
-    public Task DeleteConsentRequestAsync(TenantId tenantId, Guid requestId, CancellationToken ct = default) =>
-        DeleteConsentRequestCoreAsync(TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.ConsentRequests)), requestId, ct);
+    public Task DeleteConsentRequestAsync(Guid requestId, CancellationToken ct = default) =>
+        DeleteConsentRequestCoreAsync(requestId, ct);
 
-    private async Task DeleteConsentRequestCoreAsync(TenantId? tenantId, Guid requestId, CancellationToken ct)
+    private async Task DeleteConsentRequestCoreAsync(Guid requestId, CancellationToken ct)
     {
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
         try
         {
-            var effectiveTenant = tenantId
-                ?? (await ConsentSqlCore.ReadConsentRequestAsync(conn, tx, ConsentSql.SelectConsentRequestByIdSql, requestId, loadSteps: false, ct).ConfigureAwait(false))?.TenantId;
             if (effectiveTenant is { } validTenant)
             {
-                await ConsentSqlCore.DeleteConsentRequestRowsAsync(conn, tx, validTenant, requestId, ct).ConfigureAwait(false);
+                await ConsentSqlCore.DeleteConsentRequestRowsAsync(conn, tx, requestId, ct).ConfigureAwait(false);
             }
 
             await CommitTransactionAsync(tx, ct).ConfigureAwait(false);
@@ -45,7 +43,7 @@ public partial class GovernanceRepository
     /// the table is explicitly assigned to in <paramref name="tenant"/>. Group membership is not expanded here and the Unassigned domain never
     /// qualifies, so this is never broader than <c>IContainerOwnership</c> (fail closed).
     /// </summary>
-    private async Task<bool> IsContainerOwnerGroupInternalAsync(TenantId tenant, TableIdentifier table, Sid approverSid, CancellationToken ct)
+    private async Task<bool> IsContainerOwnerGroupInternalAsync(TableIdentifier table, Sid approverSid, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(tenant.Value) || TenantId.IsReserved(tenant) || string.IsNullOrWhiteSpace(approverSid.Value))
         {

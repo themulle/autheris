@@ -144,7 +144,6 @@ public sealed class EntraOverageIntegrationTests : IClassFixture<EntraOverageInt
         {
             TableId = openMeta!.Table.Id,
             TableIdentifier = OpenTable,
-            TenantId = new TenantId(RequestTenant),
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.Group,
             GranteeSid = new Sid(GraphGroupSid),
@@ -158,7 +157,6 @@ public sealed class EntraOverageIntegrationTests : IClassFixture<EntraOverageInt
         {
             TableId = userMeta!.Table.Id,
             TableIdentifier = UserGrantedTable,
-            TenantId = new TenantId(RequestTenant),
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid(UserSid),

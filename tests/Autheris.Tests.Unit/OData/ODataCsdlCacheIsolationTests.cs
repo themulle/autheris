@@ -60,7 +60,7 @@ public class ODataCsdlCacheIsolationTests
         return (handler, cache);
     }
 
-    private static ClaimsPrincipal CreateUser(string name, string tenant = "corp") =>
+    private static ClaimsPrincipal CreateUser(string name) =>
         new(new ClaimsIdentity([
             new Claim(ClaimTypes.Name, name),
             new Claim(ClaimTypes.NameIdentifier, name),

@@ -61,8 +61,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class Batch5SecurityTestsA
 {
-    private static readonly TenantId TenantA = new("tenant-a");
-    private static readonly TenantId TenantB = new("tenant-b");
 
     private static async Task<(int Status, string Body)> ExecuteResultAsync(IResult result, HttpContext context)
     {
@@ -84,7 +82,6 @@ public sealed class Batch5SecurityTestsA
     }
 
     private static HttpContext CreateEndpointContext(
-        string tenant = "tenant-a",
         string callerSid = "S-1-5-21-ADMIN",
         string authScheme = "Bearer",
         IAccessProfileCache? profileCache = null,
@@ -120,10 +117,8 @@ public sealed class Batch5SecurityTestsA
         context.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext
         {
             UserSid = new Sid(callerSid),
-            TenantId = new TenantId(tenant),
             GroupSids = new HashSet<Sid>(),
             TenantRoles = new HashSet<string>(effectiveRoles.Where(r => r is not ("ClusterAdmin" or "GovernanceAdmin"))),
-            ClusterRoles = new HashSet<string>(effectiveRoles.Where(r => r is "ClusterAdmin" or "GovernanceAdmin")),
             AuthenticationScheme = authScheme
         };
 
@@ -143,7 +138,6 @@ public sealed class Batch5SecurityTestsA
         var auditRepo = Substitute.For<IAuditLogRepository>();
 
         var context = CreateEndpointContext(
-            tenant: TenantA.Value,
             callerSid: "S-1-5-21-GOVADMIN",
             authScheme: "Bearer",
             profileCache: profileCache,
@@ -155,12 +149,12 @@ public sealed class Batch5SecurityTestsA
         var (status, _) = await ExecuteResultAsync(result, context);
 
         // Assert: Cache invalidation for the tenant was still triggered idempotently
-        await profileCache.Received(1).InvalidateTenantAsync(TenantA, Arg.Any<CancellationToken>());
+        await profileCache.Received(1).InvalidateTenantAsync(Arg.Any<CancellationToken>());
         status.ShouldBe(StatusCodes.Status404NotFound);
 
         // Also verify: if cache invalidation fails during retry, endpoint returns 503 ServiceUnavailable
         profileCache.ClearReceivedCalls();
-        profileCache.When(c => c.InvalidateTenantAsync(Arg.Any<TenantId>(), Arg.Any<CancellationToken>()))
+        profileCache.When(c => c.InvalidateTenantAsync(Arg.Any<CancellationToken>()))
             .Do(_ => throw new InvalidOperationException("Redis unavailable"));
 
         var retryFailResult = await GovernanceEndpoints.DeleteProfileAsync("profile-already-deleted", context, repo, CancellationToken.None);
@@ -205,18 +199,17 @@ public sealed class Batch5SecurityTestsA
 
         var requestTask = service.RequestStepUpApprovalAsync(
             "query_table",
-            "tenant-1",
             "user-alice",
             TableIdentifier.Parse("sales.orders"));
 
         await Autheris.Tests.Common.WaitHelper.WaitUntil(
-            () => service.GetPendingTickets("tenant-1").Count > 0,
+            () => service.GetPendingTickets().Count > 0,
             Autheris.Tests.Common.WaitHelper.HangGuard,
             "the step-up ticket was never registered");
 
-        var ticket = Assert.Single(service.GetPendingTickets("tenant-1"));
+        var ticket = Assert.Single(service.GetPendingTickets());
         var approvalId = ticket.ApprovalId;
-        var approverContext = new HitLApproverContext(approverSid, [approverSid], "tenant-1", IsCrossTenantAdmin: false);
+        var approverContext = new HitLApproverContext(approverSid, [approverSid], IsCrossTenantAdmin: false);
 
         // Act: approver supplies no TOTP code even though they have an enrolled secret
         var result = await service.ApproveStepUpRequestAsync(approvalId, approverContext, totpCode: null);
@@ -274,7 +267,6 @@ public sealed class Batch5SecurityTestsA
         changeService.CheckTableModifiedAsync(
             tableId,
             Arg.Any<ClaimsPrincipal>(),
-            Arg.Any<TenantId>(),
             Arg.Any<string?>(),
             Arg.Any<string?>(),
             Arg.Any<CancellationToken>())
@@ -326,9 +318,7 @@ public sealed class Batch5SecurityTestsA
             callerSid,
             GroupSids: [],
             Roles: ["Reader"], // Not GovernanceAdmin, not PrivacyAdmin
-            Tenant: TenantA,
-            IsGovernanceAdmin: false,
-            IsClusterAdmin: false);
+            IsGovernanceAdmin: false);
 
         // Act & Assert: Denied when attempting to query report for a foreign subject
         await Should.ThrowAsync<UnauthorizedAccessException>(() =>
@@ -350,7 +340,6 @@ public sealed class Batch5SecurityTestsA
         {
             new()
             {
-                TenantId = TenantA,
                 ActorSid = callerSid,
                 TargetTable = table.ToString(),
                 Decision = "ALLOW",
@@ -358,7 +347,6 @@ public sealed class Batch5SecurityTestsA
             },
             new()
             {
-                TenantId = TenantA,
                 ActorSid = otherActorSid,
                 TargetTable = table.ToString(),
                 Decision = "ALLOW",
@@ -367,7 +355,7 @@ public sealed class Batch5SecurityTestsA
         };
 
         var auditRepo = Substitute.For<IAuditLogRepository>();
-        auditRepo.QueryAuditLogsAsync(Arg.Any<string?>(), Arg.Any<Sid?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<int>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        auditRepo.QueryAuditLogsAsync(Arg.Any<string?>(), Arg.Any<Sid?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(auditLogs);
 
         var ownershipRepo = Substitute.For<IContainerOwnership>();
@@ -383,9 +371,7 @@ public sealed class Batch5SecurityTestsA
             callerSid,
             GroupSids: [],
             Roles: ["Reader"],
-            Tenant: TenantA,
-            IsGovernanceAdmin: false,
-            IsClusterAdmin: false);
+            IsGovernanceAdmin: false);
 
         // Act: Caller requests report for themselves
         var report = await gdprService.GetGdprDataDisclosureReportAsync(table, callerSid, 365, callerContext, CancellationToken.None);
@@ -400,7 +386,6 @@ public sealed class Batch5SecurityTestsA
     {
         // ForwardAuth scheme claiming ClusterAdmin role is not canonical ClusterAdmin and must be rejected with 403
         var context = CreateEndpointContext(
-            tenant: "tenant-a",
             callerSid: "S-1-5-21-FWD-ADMIN",
             authScheme: ClusterAdminPolicy.ForwardAuthScheme, // "ForwardAuth"
             roles: ["ClusterAdmin"]);
@@ -455,7 +440,6 @@ public sealed class Batch5SecurityTestsA
             // Add an existing completed job for Tenant B consuming 1500 bytes (over the 1000 limit)
             manager.UpdateJob(new AsyncJobDescriptor(
                 JobId: "job-b-1",
-                TenantId: TenantB.Value,
                 SubmittedByUserId: "user-b",
                 Query: "SELECT 1",
                 Format: "json",
@@ -471,15 +455,13 @@ public sealed class Batch5SecurityTestsA
             // Act & Assert 1: Submitting a job for Tenant A must SUCCEED because Tenant A has 0 bytes used
             var descriptorA = await manager.SubmitJobAsync(
                 new AsyncQueryJobRequest("SELECT secret FROM table_a"),
-                userPrincipalA,
-                TenantA);
+                userPrincipalA);
             descriptorA.ShouldNotBeNull();
             descriptorA.JobId.ShouldNotBeNull();
 
             // Act & Assert 2: Add an existing completed job for Tenant A consuming 1500 bytes
             manager.UpdateJob(new AsyncJobDescriptor(
                 JobId: "job-a-heavy",
-                TenantId: TenantA.Value,
                 SubmittedByUserId: "user-a",
                 Query: "SELECT 2",
                 Format: "json",
@@ -489,7 +471,7 @@ public sealed class Batch5SecurityTestsA
 
             // Now submitting for Tenant A should fail with AsyncJobQueueLimitExceededException
             var ex = await Should.ThrowAsync<AsyncJobQueueLimitExceededException>(() =>
-                manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 3"), userPrincipalA, TenantA));
+                manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 3"), userPrincipalA));
             ex.Message.ShouldContain("scratch disk quota");
         }
         finally
@@ -521,7 +503,6 @@ public sealed class Batch5SecurityTestsA
 
             manager.UpdateJob(new AsyncJobDescriptor(
                 JobId: jobId,
-                TenantId: TenantA.Value,
                 SubmittedByUserId: "user-a",
                 Query: "SELECT 1",
                 Format: "json",
@@ -537,20 +518,20 @@ public sealed class Batch5SecurityTestsA
 
             // While job has 1500 bytes, new submit should fail
             await Should.ThrowAsync<AsyncJobQueueLimitExceededException>(() =>
-                manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 2"), userPrincipalA, TenantA));
+                manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 2"), userPrincipalA));
 
             // Act: Cancel the job
-            var cancelled = await manager.CancelJobAsync(jobId, TenantA, "user-a");
+            var cancelled = await manager.CancelJobAsync(jobId, "user-a");
             cancelled.ShouldBeTrue();
 
             // Assert: BytesProduced is cleared
-            var jobAfterCancel = await manager.GetJobAsync(jobId, TenantA, "user-a");
+            var jobAfterCancel = await manager.GetJobAsync(jobId, "user-a");
             jobAfterCancel.ShouldNotBeNull();
             jobAfterCancel.BytesProduced.ShouldBeNull();
             jobAfterCancel.State.ShouldBe(AsyncJobState.Cancelled);
 
             // Submitting for Tenant A now succeeds because scratch bytes were released
-            var newJob = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 3"), userPrincipalA, TenantA);
+            var newJob = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 3"), userPrincipalA);
             newJob.ShouldNotBeNull();
             newJob.JobId.ShouldNotBeNull();
         }
@@ -588,10 +569,8 @@ public sealed class Batch5SecurityTestsA
         context.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext
         {
             UserSid = new Sid("S-1-5-21-TENANTADMIN"),
-            TenantId = TenantA,
             GroupSids = new HashSet<Sid>(),
             TenantRoles = new HashSet<string>(["GovernanceAdmin"]),
-            ClusterRoles = new HashSet<string>(),
             AuthenticationScheme = "Bearer"
         };
 

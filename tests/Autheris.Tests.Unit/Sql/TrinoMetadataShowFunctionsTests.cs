@@ -20,9 +20,9 @@ public sealed class TrinoMetadataShowFunctionsTests
     {
         var catalog = new[] { Mssql, Secret };
         var repo = Wp0.Tables(catalog);
-        var consents = Wp0.Consents(Wp0.Allow(Mssql.Identifier, "S-1-5-21-USER", Tenant, "id"));
+        var consents = Wp0.Consents(Wp0.Allow(Mssql.Identifier, "S-1-5-21-USER", "id"));
         return TrinoMetadataQueryHandler.TryExecuteAsync(
-            sql, User(), Tenant, repo, consents, Options(), null, TrinoMetadataVisibilityFakes.AllowAll(catalog), null, new AllAvailable());
+            sql, User(), repo, consents, Options(), null, TrinoMetadataVisibilityFakes.AllowAll(catalog), null, new AllAvailable());
     }
 
     [Fact]

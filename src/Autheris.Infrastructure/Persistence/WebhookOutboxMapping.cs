@@ -51,7 +51,6 @@ internal static class WebhookOutboxMapping
             Id: r.GetString(0),
             Source: (WebhookSubscriptionSource)Int(r, 1),
             SubscriptionId: r.GetString(2),
-            OwnerTenantId: Str(r, 3),
             EventTenantId: Str(r, 4),
             EventId: r.GetString(5),
             EventType: r.GetString(6),

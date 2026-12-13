@@ -31,7 +31,7 @@ internal sealed class McpErrorTestRig
         new() { Identifier = Table(name), Table = new Table { TableName = name, IsActive = true } };
 
     public static McpSessionContext Session(string[]? roles = null, bool readOnly = false) =>
-        new("s1", "agent", "tenant-a", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER", Roles: roles ?? ["Analyst"], IsReadOnly: readOnly);
+        new("s1", "agent", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER", Roles: roles ?? ["Analyst"], IsReadOnly: readOnly);
 
     public static McpErrorTestRig Create(
         Func<McpToolDefinition, string, McpSessionContext, string>? execute = null,

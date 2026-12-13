@@ -32,31 +32,29 @@ public sealed class AsyncSubmitIdempotencyTests
         public Task<AsyncJobDescriptor> SubmitJobAsync(
             AsyncQueryJobRequest request,
             ClaimsPrincipal user,
-            TenantId tenantId,
             Autheris.Domain.Options.DataSources.DataSourceTransportFlags ingress = Autheris.Domain.Options.DataSources.DataSourceTransportFlags.None,
             CancellationToken ct = default)
         {
             var n = Interlocked.Increment(ref Submits);
             return Task.FromResult(new AsyncJobDescriptor(
-                $"00000000-0000-0000-0000-{n:D12}", tenantId.Value, "S-1-5-21-1", request.Query, "json", AsyncJobState.Queued, DateTimeOffset.UtcNow));
+                $"00000000-0000-0000-0000-{n:D12}", "S-1-5-21-1", request.Query, "json", AsyncJobState.Queued, DateTimeOffset.UtcNow));
         }
 
-        public Task<AsyncJobDescriptor?> GetJobAsync(string jobId, TenantId tenantId, string userSid, CancellationToken ct = default) =>
+        public Task<AsyncJobDescriptor?> GetJobAsync(string jobId, string userSid, CancellationToken ct = default) =>
             Task.FromResult<AsyncJobDescriptor?>(null);
 
         public Task<Stream?> GetJobResultStreamAsync(
             string jobId,
-            TenantId tenantId,
             ClaimsPrincipal user,
             IAccessDecisionPoint decisionPoint,
             ITableMetadataRepository metadataRepository,
             TrinoSqlEngine.ISqlEngine? sqlEngine = null,
             CancellationToken ct = default) => Task.FromResult<Stream?>(null);
 
-        public Task<IReadOnlyList<AsyncJobDescriptor>> ListOwnJobsAsync(TenantId tenantId, string userSid, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<AsyncJobDescriptor>> ListOwnJobsAsync(string userSid, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<AsyncJobDescriptor>>([]);
 
-        public Task<bool> CancelJobAsync(string jobId, TenantId tenantId, string userSid, CancellationToken ct = default) => Task.FromResult(false);
+        public Task<bool> CancelJobAsync(string jobId, string userSid, CancellationToken ct = default) => Task.FromResult(false);
 
         public Task PurgeExpiredJobsAsync(TimeSpan retentionPeriod, CancellationToken ct = default) => Task.CompletedTask;
     }
@@ -74,10 +72,8 @@ public sealed class AsyncSubmitIdempotencyTests
         ctx.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext
         {
             UserSid = new Sid(sid),
-            TenantId = new TenantId("tenant_a"),
             GroupSids = new HashSet<Sid>(),
             TenantRoles = new HashSet<string>(),
-            ClusterRoles = new HashSet<string>(),
             AuthenticationScheme = "Bearer",
             GroupResolutionStatus = GroupResolutionStatus.Complete
         };

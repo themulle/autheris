@@ -183,7 +183,7 @@ public sealed class IngestionCallersBatchUpsertTests
         }
         """;
 
-        var manifest = await service.ParseAndIngestAsync(manifestJson, TestTenants.Default);
+        var manifest = await service.ParseAndIngestAsync(manifestJson);
 
         manifest.SemanticModels.Count.ShouldBe(2);
         repo.BatchCalls.ShouldBe(1);

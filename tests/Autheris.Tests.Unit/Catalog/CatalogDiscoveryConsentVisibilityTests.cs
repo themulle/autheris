@@ -40,7 +40,7 @@ public sealed class CatalogDiscoveryConsentVisibilityTests
     public async Task List_CallerWithoutConsent_SeesNothing()
     {
         var (svc, _) = Create();
-        var user = Wp0.User("S-B-USER", "tenant-b");
+        var user = Wp0.User("S-B-USER");
 
         (await svc.Inner.ListDatasetsAsync(Wp0.Context(user))).ShouldBeEmpty();
     }
@@ -48,8 +48,8 @@ public sealed class CatalogDiscoveryConsentVisibilityTests
     [Fact]
     public async Task List_ConsentedCaller_SeesOnlyConsentedTables()
     {
-        var (svc, _) = Create(consents: [Wp0.Allow(OrdersA.Identifier, "S-A-USER", Wp0.TenantA)]);
-        var user = Wp0.User("S-A-USER", "tenant-a");
+        var (svc, _) = Create(consents: [Wp0.Allow(OrdersA.Identifier, "S-A-USER")]);
+        var user = Wp0.User("S-A-USER");
 
         Names(await svc.Inner.ListDatasetsAsync(Wp0.Context(user))).ShouldBe(["orders_a"]);
     }
@@ -57,10 +57,10 @@ public sealed class CatalogDiscoveryConsentVisibilityTests
     [Fact]
     public async Task List_AnonymousOrUnauthenticatedContext_SeesNothing_NeverTheOldUnfilteredCatalog()
     {
-        var (svc, _) = Create(consents: [Wp0.Allow(OrdersA.Identifier, "S-A-USER", Wp0.TenantA)]);
+        var (svc, _) = Create(consents: [Wp0.Allow(OrdersA.Identifier, "S-A-USER")]);
 
         (await svc.Inner.ListDatasetsAsync(new RequestContext())).ShouldBeEmpty();
-        (await svc.Inner.ListDatasetsAsync(new RequestContext(Wp0.TenantA, new Sid("S-A-USER"), ["GovernanceAdmin", "ClusterAdmin"]))).ShouldBeEmpty();
+        (await svc.Inner.ListDatasetsAsync(new RequestContext(new Sid("S-A-USER"), ["GovernanceAdmin", "ClusterAdmin"]))).ShouldBeEmpty();
     }
 
     [Fact]
@@ -69,8 +69,8 @@ public sealed class CatalogDiscoveryConsentVisibilityTests
         var (single, _) = Create(Wp0.Options(TenancyShape.Single));
         var (multi, _) = Create(Wp0.Options(TenancyShape.Multi));
 
-        Names(await multi.Inner.ListDatasetsAsync(Wp0.Context(Wp0.User("root", null, ["ClusterAdmin"])))).Length.ShouldBe(3);
-        Names(await single.Inner.ListDatasetsAsync(Wp0.Context(Wp0.User("gov", null, ["GovernanceAdmin"])))).Length.ShouldBe(3);
+        Names(await multi.Inner.ListDatasetsAsync(Wp0.Context(Wp0.User("root", ["ClusterAdmin"])))).Length.ShouldBe(3);
+        Names(await single.Inner.ListDatasetsAsync(Wp0.Context(Wp0.User("gov", ["GovernanceAdmin"])))).Length.ShouldBe(3);
     }
 
     // T-W0-6 (REST part): a tenant-B GovernanceAdmin in Multi mode sees no tenant-A table and no BaseUrl of a tenant-A table of the same domain.
@@ -78,8 +78,8 @@ public sealed class CatalogDiscoveryConsentVisibilityTests
     public async Task TenantScopedGovernanceAdmin_Multi_ListDetailSearchDatasources_ShowNoForeignTenantTable()
     {
         var (svc, _) = Create(Wp0.Options(TenancyShape.Multi, "ref.dbo.countries"),
-            consents: [Wp0.Allow(InvoicesB.Identifier, "S-B-OWNER", Wp0.TenantB), Wp0.Allow(OrdersA.Identifier, "S-A-OWNER", Wp0.TenantA)]);
-        var admin = Wp0.Context(Wp0.User("S-B-ADMIN", "tenant-b", ["GovernanceAdmin"]));
+            consents: [Wp0.Allow(InvoicesB.Identifier, "S-B-OWNER"), Wp0.Allow(OrdersA.Identifier, "S-A-OWNER")]);
+        var admin = Wp0.Context(Wp0.User("S-B-ADMIN", ["GovernanceAdmin"]));
 
         Names(await svc.Inner.ListDatasetsAsync(admin)).ShouldBe(["countries", "invoices_b"]);
         (await svc.Inner.GetDatasetDetailAsync(OrdersA.Identifier, admin)).ShouldBeNull();
@@ -97,12 +97,12 @@ public sealed class CatalogDiscoveryConsentVisibilityTests
         var (multi, _) = Create(Wp0.Options(TenancyShape.Multi));
         var (single, _) = Create(Wp0.Options(TenancyShape.Single));
 
-        (await multi.Inner.ListDatasourcesAsync(Wp0.Context(Wp0.User("S-USER", "tenant-a")))).ShouldBeEmpty();
-        (await multi.Inner.ListDatasourcesAsync(Wp0.Context(Wp0.User("S-ADM", null, ["GovernanceAdmin"])))).ShouldBeEmpty();
+        (await multi.Inner.ListDatasourcesAsync(Wp0.Context(Wp0.User("S-USER")))).ShouldBeEmpty();
+        (await multi.Inner.ListDatasourcesAsync(Wp0.Context(Wp0.User("S-ADM", ["GovernanceAdmin"])))).ShouldBeEmpty();
         (await multi.Inner.ListDatasourcesAsync(new RequestContext())).ShouldBeEmpty();
-        (await multi.Inner.ListDatasourcesAsync(Wp0.Context(Wp0.User("root", null, ["ClusterAdmin"])))).Select(s => s.BaseUrl)
+        (await multi.Inner.ListDatasourcesAsync(Wp0.Context(Wp0.User("root", ["ClusterAdmin"])))).Select(s => s.BaseUrl)
             .ShouldContain("https://a.internal/api");
-        (await single.Inner.ListDatasourcesAsync(Wp0.Context(Wp0.User("S-ADM", null, ["GovernanceAdmin"])))).Count.ShouldBeGreaterThan(0);
+        (await single.Inner.ListDatasourcesAsync(Wp0.Context(Wp0.User("S-ADM", ["GovernanceAdmin"])))).Count.ShouldBeGreaterThan(0);
     }
 
     // T-W0-14
@@ -112,8 +112,8 @@ public sealed class CatalogDiscoveryConsentVisibilityTests
         var logger = Substitute.For<ILogger<Autheris.Application.Catalog.Services.CatalogDiscoveryService>>();
         logger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
         var sid = "S-CLAIMLESS-" + Guid.NewGuid().ToString("N");
-        var (svc, _) = Create(Wp0.Options(TenancyShape.Multi), logger: logger, consents: [Wp0.Allow(Countries.Identifier, sid, Autheris.Tests.Common.TestTenants.Default)]);
-        var admin = Wp0.Context(Wp0.User(sid, null, ["GovernanceAdmin"]));
+        var (svc, _) = Create(Wp0.Options(TenancyShape.Multi), logger: logger, consents: [Wp0.Allow(Countries.Identifier, sid)]);
+        var admin = Wp0.Context(Wp0.User(sid, ["GovernanceAdmin"]));
 
         Names(await svc.Inner.ListDatasetsAsync(admin)).ShouldBeEmpty();
         await svc.Inner.ListDatasetsAsync(admin);
@@ -125,8 +125,8 @@ public sealed class CatalogDiscoveryConsentVisibilityTests
     [Fact]
     public async Task Detail_ColumnLevelConsent_ReportsOnlyConsentedColumns()
     {
-        var (svc, _) = Create(consents: [Wp0.Allow(OrdersA.Identifier, "S-A-USER", Wp0.TenantA, "id", "amount")]);
-        var user = Wp0.Context(Wp0.User("S-A-USER", "tenant-a"));
+        var (svc, _) = Create(consents: [Wp0.Allow(OrdersA.Identifier, "S-A-USER", "id", "amount")]);
+        var user = Wp0.Context(Wp0.User("S-A-USER"));
 
         var detail = await svc.Inner.GetDatasetDetailAsync(OrdersA.Identifier, user);
 
@@ -140,9 +140,9 @@ public sealed class CatalogDiscoveryConsentVisibilityTests
     public async Task Detail_UnknownUnconsentedAndInactiveUnconsentedDataset_AreAllNull()
     {
         var inactive = Wp0.Table("sales", "retired", "Retired", active: false);
-        var repo = Wp0.Consents(Wp0.Allow(OrdersA.Identifier, "S-A-USER", Wp0.TenantA));
+        var repo = Wp0.Consents(Wp0.Allow(OrdersA.Identifier, "S-A-USER"));
         var svc = Wp0.Service(Wp0.Tables(OrdersA, inactive), repo);
-        var user = Wp0.Context(Wp0.User("S-A-USER", "tenant-a"));
+        var user = Wp0.Context(Wp0.User("S-A-USER"));
 
         (await svc.GetDatasetDetailAsync(new TableIdentifier("sales", "dbo", "does_not_exist"), user)).ShouldBeNull();
         (await svc.GetDatasetDetailAsync(inactive.Identifier, user)).ShouldBeNull();
@@ -156,10 +156,10 @@ public sealed class CatalogDiscoveryConsentVisibilityTests
     {
         var consents = Substitute.For<IConsentRepository>();
         consents.GetAllActiveConsentsForSubjectsAsync(
-                Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+                Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
             .Returns<IReadOnlyList<Consent>>(_ => throw new InvalidOperationException("store down"));
         var svc = Wp0.Service(Wp0.Tables(OrdersA), consents);
-        var user = Wp0.Context(Wp0.User("S-A-USER", "tenant-a"));
+        var user = Wp0.Context(Wp0.User("S-A-USER"));
 
         (await svc.ListDatasetsAsync(user)).ShouldBeEmpty();
         (await svc.GetDatasetDetailAsync(OrdersA.Identifier, user)).ShouldBeNull();

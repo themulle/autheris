@@ -570,7 +570,7 @@ public partial class GovernanceRepository : ICdcStreamStore
                 await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
                 while (await r.ReadAsync(ct).ConfigureAwait(false))
                 {
-                    result.Add(new CdcRowImageRecord(B(r, 0), (CdcTenantScope)(int)L(r, 1), S(r, 2), new CdcProtectedBlob(r.GetString(3), B(r, 4)), L(r, 5)));
+                    result.Add(new CdcRowImageRecord(B(r, 0), (CdcTenantScope)(int)L(r, 1), new CdcProtectedBlob(r.GetString(3), B(r, 4)), L(r, 5)));
                 }
             }
 
@@ -596,7 +596,7 @@ public partial class GovernanceRepository : ICdcStreamStore
                 while (await r.ReadAsync(ct).ConfigureAwait(false))
                 {
                     events.Add(new CdcStreamEventRecord(id, L(r, 0), L(r, 1), (CdcStreamEventKind)(int)L(r, 2),
-                        r.IsDBNull(3) ? null : (CdcOperation)(int)L(r, 3), (CdcTenantScope)(int)L(r, 4), S(r, 5), S(r, 6),
+                        r.IsDBNull(3) ? null : (CdcOperation)(int)L(r, 3), (CdcTenantScope)(int)L(r, 4), S(r, 6),
                         new CdcProtectedBlob(r.GetString(7), B(r, 8)), DateTimeOffset.FromUnixTimeMilliseconds(L(r, 9))));
                 }
             }

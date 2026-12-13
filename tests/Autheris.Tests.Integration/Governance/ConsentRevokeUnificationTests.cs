@@ -15,7 +15,6 @@ namespace Autheris.Tests.Integration.Governance;
 /// </summary>
 public sealed class ConsentRevokeUnificationTests : IDisposable
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly Sid Grantee = new("S-1-5-21-Alice");
     private static readonly Sid Admin = new("S-1-5-21-ADMIN");
     private static readonly Guid SyncMarker = Guid.Parse("00000000-0000-0000-0000-0000000000a1");
@@ -70,7 +69,7 @@ public sealed class ConsentRevokeUnificationTests : IDisposable
     private async Task<Consent> CreateConsentAsync(string grantee = "S-1-5-21-Alice") =>
         await _repo.CreateConsentAsync(new Consent
         {
-            TableId = _tableId, TableIdentifier = _table, TenantId = TenantA, GranteeType = GranteeType.User, GranteeSid = new Sid(grantee), Effect = ConsentEffect.Allow,
+            TableId = _tableId, TableIdentifier = _table, GranteeType = GranteeType.User, GranteeSid = new Sid(grantee), Effect = ConsentEffect.Allow,
             ValidFrom = DateTimeOffset.UtcNow.AddDays(-1), ValidTo = DateTimeOffset.UtcNow.AddDays(30), CreatedBySid = Admin
         });
 
@@ -95,7 +94,7 @@ public sealed class ConsentRevokeUnificationTests : IDisposable
     private async Task<List<AuditLogEntry>> AuditAsync(string eventType) =>
         (await _repo.GetAuditLogEntriesAsync(500)).Where(e => e.EventType == eventType).ToList();
 
-    private static Autheris.Domain.Security.ConsentRevocationAuthority TenantAuthority(Sid actor, TenantId tenant) =>
+    private static Autheris.Domain.Security.ConsentRevocationAuthority TenantAuthority(Sid actor) =>
         Autheris.Domain.Security.ConsentRevocationAuthority.FromPrincipal(new System.Security.Claims.ClaimsPrincipal(
             new System.Security.Claims.ClaimsIdentity(
             [
@@ -107,14 +106,14 @@ public sealed class ConsentRevokeUnificationTests : IDisposable
     /// <see cref="Admin"/> stands for a container owner whose revocation the grant revoke authority verified (#1009: the store has no
     /// per-table owner fallback); every other actor only carries its token authority.
     /// </summary>
-    private static Autheris.Domain.Security.ConsentRevocationAuthority CallerAuthority(Sid actor, TenantId tenant) =>
+    private static Autheris.Domain.Security.ConsentRevocationAuthority CallerAuthority(Sid actor) =>
         actor == Admin
-            ? Autheris.Domain.Security.ConsentRevocationAuthority.ForVerifiedRevocation(tenant, "ContainerOwner")
-            : TenantAuthority(actor, tenant);
+            ? Autheris.Domain.Security.ConsentRevocationAuthority.ForVerifiedRevocation("ContainerOwner")
+            : TenantAuthority(actor);
 
     private Task InvokeAsync(string entry, Guid consentId, Sid actor)
     {
-        var caller = CallerAuthority(actor, TenantA);
+        var caller = CallerAuthority(actor);
         return entry switch
         {
             "RevokeConsentAsync" => _repo.RevokeConsentAsync(consentId, actor, "r", caller),
@@ -126,7 +125,7 @@ public sealed class ConsentRevokeUnificationTests : IDisposable
     [Trait("Category", "Security")]
     [Theory]
     [MemberData(nameof(EntryPointsAndInvalidTenants))]
-    public async Task Revoke_Invalid_Tenant_Value_Fails_Closed_All_Dialects(string entry, string rawTenant)
+    public async Task Revoke_Invalid_Tenant_Value_Fails_Closed_All_Dialects(string entry)
     {
         // DEF-T-01 / DEF-SC-01..03 (PostgreSQL): no silent default, no raw value echo, nothing revoked, one refusal audit row.
         await EnsureTableAsync();
@@ -174,7 +173,7 @@ public sealed class ConsentRevokeUnificationTests : IDisposable
         // DEF-T-07 / DEF-SC-02: no audit amplification for ids that do not exist.
         await EnsureTableAsync();
 
-        var caller = CallerAuthority(Admin, TenantA);
+        var caller = CallerAuthority(Admin);
         await Should.ThrowAsync<KeyNotFoundException>(() => _repo.RevokeConsentAsync(Guid.NewGuid(), Admin, "r", caller));
         await Should.ThrowAsync<KeyNotFoundException>(() => _repo.ReplaceConsentsAsync([Guid.NewGuid()], [], Admin, "r", caller));
 
@@ -190,7 +189,7 @@ public sealed class ConsentRevokeUnificationTests : IDisposable
         var consent = await CreateConsentAsync();
         await PlantTenantAsync(consent.Id, "bad tenant!");
 
-        var mallory = TenantAuthority(new Sid("S-1-5-21-MALLORY"), TenantA);
+        var mallory = TenantAuthority(new Sid("S-1-5-21-MALLORY"));
         await Should.ThrowAsync<ConsentRevocationForbiddenException>(() => _repo.RevokeConsentAsync(consent.Id, new Sid("S-1-5-21-MALLORY"), "r", mallory));
 
         (await AuditAsync(AuditEventTypes.ConsentTenantIntegrityRefused)).ShouldBeEmpty();
@@ -210,7 +209,7 @@ public sealed class ConsentRevokeUnificationTests : IDisposable
                           FOR EACH ROW WHEN (NEW.event_type = 'CONSENT_TENANT_INTEGRITY_REFUSED')
                           EXECUTE FUNCTION fail_refusal_audit_fn();");
 
-        var ex = await Should.ThrowAsync<Exception>(() => _repo.RevokeConsentAsync(consent.Id, Grantee, "r", CallerAuthority(Grantee, TenantA)));
+        var ex = await Should.ThrowAsync<Exception>(() => _repo.RevokeConsentAsync(consent.Id, Grantee, "r", CallerAuthority(Grantee)));
 
         ex.ShouldNotBeOfType<ConsentTenantIntegrityException>();
         (await IsRevokedAsync(consent.Id)).ShouldBeFalse();
@@ -286,7 +285,7 @@ public sealed class ConsentRevokeUnificationTests : IDisposable
         (await _repo.GetTableMetadataAsync(_table))!.Table.Description.ShouldBe("before");
         await ExecAsync("UPDATE TABLES SET description = 'evicted-and-reloaded' WHERE id = @id", ("@id", _tableId.ToString()));
 
-        await _repo.ReplaceConsentsAsync([consent.Id], [], Admin, "evict", CallerAuthority(Admin, TenantA));
+        await _repo.ReplaceConsentsAsync([consent.Id], [], Admin, "evict", CallerAuthority(Admin));
 
         (await _repo.GetTableMetadataAsync(_table))!.Table.Description.ShouldBe("evicted-and-reloaded");
     }

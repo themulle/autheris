@@ -38,21 +38,20 @@ public sealed class CatalogVisibilityTierTests
         ColumnMaskingRules = masking ?? new Dictionary<string, MaskingRule>()
     };
 
-    private static Consent Allow(TableIdentifier id, string tenant = TenantA, ConsentEffect effect = ConsentEffect.Allow) => new()
+    private static Consent Allow(TableIdentifier id, ConsentEffect effect = ConsentEffect.Allow) => new()
     {
         TableIdentifier = id,
-        TenantId = new TenantId(tenant),
         Effect = effect,
         ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
         ValidTo = DateTimeOffset.UtcNow.AddDays(1)
     };
 
-    private static Consent Deny(TableIdentifier id, string tenant = TenantA) => Allow(id, tenant, ConsentEffect.Deny);
+    private static Consent Deny(TableIdentifier id) => Allow(id, ConsentEffect.Deny);
 
     private static IReadOnlyList<TableMetadata> Filter(
         IEnumerable<TableMetadata> tables, IEnumerable<Consent>? consents = null,
-        string[]? shared = null, TenancyShape mode = TenancyShape.Multi, string tenant = TenantA) =>
-        CatalogVisibility.FilterForSubject(tables, consents ?? [], new TenantId(tenant), null);
+        string[]? shared = null, TenancyShape mode = TenancyShape.Multi) =>
+        CatalogVisibility.FilterForSubject(tables, consents ?? [], null);
 
     // ---- Discovery column handling ----
 
@@ -82,31 +81,30 @@ public sealed class CatalogVisibilityTierTests
         shared.ShouldContain(Shared);
         shared.ShouldNotContain(Other);
         shared.Count.ShouldBe(2); // "a.b" is the valid two-part form (default.a.b); every other malformed entry is dropped.
-        DiscoveryTenantScope.IsInScope(Table(Shared), new TenantId(TenantA), catalogOwner: null, shared, empty).ShouldBeTrue();
-        DiscoveryTenantScope.IsInScope(Table(Other), new TenantId(TenantA), catalogOwner: null, shared, empty).ShouldBeFalse();
+        DiscoveryTenantScope.IsInScope(Table(Shared), shared, empty).ShouldBeTrue();
+        DiscoveryTenantScope.IsInScope(Table(Other), shared, empty).ShouldBeFalse();
     }
 
     [Fact]
     [Trait("Category", "Security")]
     public void Multi_LegacyTenantId_IsANormalTenant_SharedTablesStillDecideScope()
     {
-        var legacy = Autheris.Tests.Common.TestTenants.Default;
         var shared = DiscoveryTenantScope.ParseSharedTables(SharedList);
         var empty = new HashSet<TableIdentifier>();
 
-        DiscoveryTenantScope.IsInScope(Table(Shared), legacy, catalogOwner: null, shared, empty).ShouldBeTrue();
-        DiscoveryTenantScope.IsInScope(Table(Other), legacy, catalogOwner: null, shared, empty).ShouldBeFalse();
-        DiscoveryTenantScope.IsInScope(Table(Shared), legacy, catalogOwner: null, DiscoveryTenantScope.ParseSharedTables(null), empty).ShouldBeFalse();
+        DiscoveryTenantScope.IsInScope(Table(Shared), shared, empty).ShouldBeTrue();
+        DiscoveryTenantScope.IsInScope(Table(Other), shared, empty).ShouldBeFalse();
+        DiscoveryTenantScope.IsInScope(Table(Shared), DiscoveryTenantScope.ParseSharedTables(null), empty).ShouldBeFalse();
     }
 
     [Fact]
     [Trait("Category", "Security")]
     public async Task VisibleTables_Multi_ClaimlessPrincipal_SeesNothing_EvenWithConsent()
     {
-        var claimless = User(tenant: null);
+        var claimless = User();
 
         var visible = await CatalogVisibility.VisibleTablesAsync(
-            [Table(Shared)], claimless, Autheris.Tests.Common.TestTenants.Default, ConsentRepo([Allow(Shared, Autheris.Tests.Common.TestTenants.Default.Value)]));
+            [Table(Shared)], claimless, ConsentRepo([Allow(Shared)]));
 
         visible.ShouldBeEmpty();
     }
@@ -132,7 +130,7 @@ public sealed class CatalogVisibilityTierTests
         Autheris.Application.Governance.Grants.GrantClassifier.ContainsSensitiveData(tagged).ShouldBeFalse();
     }
 
-    private static ClaimsPrincipal User(string? tenant, params string[] roles)
+    private static ClaimsPrincipal User(params string[] roles)
     {
         var claims = new List<Claim>
         {
@@ -152,9 +150,9 @@ public sealed class CatalogVisibilityTierTests
     {
         var repo = Substitute.For<IConsentRepository>();
         repo.GetAllActiveConsentsForSubjectsAsync(
-                Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+                Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>(consents));
-        repo.GetTablesWithConsentsForTenantAsync(Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        repo.GetTablesWithConsentsForTenantAsync(Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<TableIdentifier>>([]));
         return repo;
     }

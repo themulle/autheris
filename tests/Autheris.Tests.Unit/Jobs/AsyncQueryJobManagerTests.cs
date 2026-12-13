@@ -53,7 +53,7 @@ public sealed class AsyncQueryJobManagerTests : IDisposable
         catch { }
     }
 
-    private static ClaimsPrincipal CreateUser(string userSid, string tenantId = "tenant-a")
+    private static ClaimsPrincipal CreateUser(string userSid)
     {
         var claims = new[]
         {
@@ -69,11 +69,11 @@ public sealed class AsyncQueryJobManagerTests : IDisposable
     {
         // Arrange
         var manager = new AsyncQueryJobManager(_auditLogRepo, environment: _environment);
-        var user = CreateUser("alice", "tenant-a");
+        var user = CreateUser("alice");
         var request = new AsyncQueryJobRequest("SELECT * FROM sales.orders", Format: "json");
 
         // Act
-        var descriptor = await manager.SubmitJobAsync(request, user, new TenantId("tenant-a"));
+        var descriptor = await manager.SubmitJobAsync(request, user);
 
         // Assert
         descriptor.ShouldNotBeNull();
@@ -84,7 +84,7 @@ public sealed class AsyncQueryJobManagerTests : IDisposable
         descriptor.Format.ShouldBe("json");
         descriptor.State.ShouldBe(AsyncJobState.Queued);
 
-        var retrieved = await manager.GetJobAsync(descriptor.JobId, new TenantId("tenant-a"), "alice");
+        var retrieved = await manager.GetJobAsync(descriptor.JobId, "alice");
         retrieved.ShouldNotBeNull();
         retrieved.JobId.ShouldBe(descriptor.JobId);
     }
@@ -94,16 +94,16 @@ public sealed class AsyncQueryJobManagerTests : IDisposable
     {
         // Arrange
         var manager = new AsyncQueryJobManager(_auditLogRepo, environment: _environment);
-        var user = CreateUser("alice", "tenant-a");
+        var user = CreateUser("alice");
         var request = new AsyncQueryJobRequest("SELECT 1");
-        var descriptor = await manager.SubmitJobAsync(request, user, new TenantId("tenant-a"));
+        var descriptor = await manager.SubmitJobAsync(request, user);
 
         // Act & Assert 1: Cross-tenant access returns null (404)
-        var crossTenant = await manager.GetJobAsync(descriptor.JobId, new TenantId("tenant-b"), "alice");
+        var crossTenant = await manager.GetJobAsync(descriptor.JobId, "alice");
         crossTenant.ShouldBeNull();
 
         // Act & Assert 2: Different user within same tenant returns null (404)
-        var crossUser = await manager.GetJobAsync(descriptor.JobId, new TenantId("tenant-a"), "mallory");
+        var crossUser = await manager.GetJobAsync(descriptor.JobId, "mallory");
         crossUser.ShouldBeNull();
     }
 
@@ -115,13 +115,13 @@ public sealed class AsyncQueryJobManagerTests : IDisposable
 
         // Act & Assert
         await Should.ThrowAsync<ArgumentException>(() =>
-            manager.GetJobAsync("../../etc/passwd", new TenantId("tenant-a"), "alice"));
+            manager.GetJobAsync("../../etc/passwd", "alice"));
 
         await Should.ThrowAsync<ArgumentException>(() =>
-            manager.GetJobAsync("job/sub", new TenantId("tenant-a"), "alice"));
+            manager.GetJobAsync("job/sub", "alice"));
 
         await Should.ThrowAsync<ArgumentException>(() =>
-            manager.GetJobAsync("job\\sub", new TenantId("tenant-a"), "alice"));
+            manager.GetJobAsync("job\\sub", "alice"));
     }
 
     [Fact]
@@ -129,23 +129,23 @@ public sealed class AsyncQueryJobManagerTests : IDisposable
     {
         // Arrange
         var manager = new AsyncQueryJobManager(_auditLogRepo, environment: _environment);
-        var user = CreateUser("alice", "tenant-a");
+        var user = CreateUser("alice");
         var request = new AsyncQueryJobRequest("SELECT * FROM huge_table");
-        var descriptor = await manager.SubmitJobAsync(request, user, new TenantId("tenant-a"));
+        var descriptor = await manager.SubmitJobAsync(request, user);
 
         // Act
-        var cancelled = await manager.CancelJobAsync(descriptor.JobId, new TenantId("tenant-a"), "alice");
+        var cancelled = await manager.CancelJobAsync(descriptor.JobId, "alice");
 
         // Assert
         cancelled.ShouldBeTrue();
-        var updated = await manager.GetJobAsync(descriptor.JobId, new TenantId("tenant-a"), "alice");
+        var updated = await manager.GetJobAsync(descriptor.JobId, "alice");
         updated.ShouldNotBeNull();
         updated.State.ShouldBe(AsyncJobState.Cancelled);
         updated.ErrorMessage.ShouldNotBeNull();
         updated.ErrorMessage.ShouldContain("cancelled");
 
         // Calling cancel again on cancelled job returns false
-        var repeatCancel = await manager.CancelJobAsync(descriptor.JobId, new TenantId("tenant-a"), "alice");
+        var repeatCancel = await manager.CancelJobAsync(descriptor.JobId, "alice");
         repeatCancel.ShouldBeFalse();
     }
 
@@ -154,9 +154,9 @@ public sealed class AsyncQueryJobManagerTests : IDisposable
     {
         // Arrange
         var manager = new AsyncQueryJobManager(_auditLogRepo, environment: _environment);
-        var user = CreateUser("alice", "tenant-a");
+        var user = CreateUser("alice");
         var request = new AsyncQueryJobRequest("SELECT 1");
-        var descriptor = await manager.SubmitJobAsync(request, user, new TenantId("tenant-a"));
+        var descriptor = await manager.SubmitJobAsync(request, user);
 
         // Simulate completed job 3 hours ago
         var oldCompleted = descriptor with
@@ -170,7 +170,7 @@ public sealed class AsyncQueryJobManagerTests : IDisposable
         await manager.PurgeExpiredJobsAsync(TimeSpan.FromHours(2));
 
         // Assert
-        var purged = await manager.GetJobAsync(descriptor.JobId, new TenantId("tenant-a"), "alice");
+        var purged = await manager.GetJobAsync(descriptor.JobId, "alice");
         purged.ShouldBeNull();
     }
 
@@ -179,20 +179,20 @@ public sealed class AsyncQueryJobManagerTests : IDisposable
         var manager = new AsyncQueryJobManager(_auditLogRepo, environment: _environment);
         var sqlService = Substitute.For<IGovernedSqlExecutionService>();
         sqlService.ExecuteQueryBufferedAsync(
-            Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+            Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromException<GovernedSqlResult>(failure));
         var services = new ServiceCollection();
         services.AddScoped(_ => sqlService);
         var scopeFactory = services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
         var worker = new AsyncQueryJobBackgroundWorker(manager, manager, scopeFactory, _auditLogRepo, logger: NullLogger<AsyncQueryJobBackgroundWorker>.Instance);
-        var descriptor = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELEC 1", Format: "json"), CreateUser("alice"), new TenantId("tenant-a"));
+        var descriptor = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELEC 1", Format: "json"), CreateUser("alice"));
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         await worker.StartAsync(cts.Token);
         AsyncJobDescriptor? job = null;
         await WaitHelper.WaitUntil(async () =>
         {
-            job = await manager.GetJobAsync(descriptor.JobId, new TenantId("tenant-a"), "alice");
+            job = await manager.GetJobAsync(descriptor.JobId, "alice");
             return job is { State: AsyncJobState.Failed or AsyncJobState.Cancelled or AsyncJobState.Completed };
         }, TimeSpan.FromSeconds(10), pollInterval: TimeSpan.FromMilliseconds(50));
 
@@ -234,7 +234,7 @@ public sealed class AsyncQueryJobManagerTests : IDisposable
     {
         // Arrange
         var manager = new AsyncQueryJobManager(_auditLogRepo, environment: _environment);
-        var user = CreateUser("alice", "tenant-a");
+        var user = CreateUser("alice");
 
         var sqlService = Substitute.For<IGovernedSqlExecutionService>();
         var rows = new List<IReadOnlyDictionary<string, object?>>
@@ -251,7 +251,6 @@ public sealed class AsyncQueryJobManagerTests : IDisposable
         sqlService.ExecuteQueryBufferedAsync(
             Arg.Any<GovernedSqlQueryRequest>(),
             Arg.Any<ClaimsPrincipal>(),
-            Arg.Any<TenantId>(),
             Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(governedResult));
 
@@ -268,7 +267,7 @@ public sealed class AsyncQueryJobManagerTests : IDisposable
             logger: NullLogger<AsyncQueryJobBackgroundWorker>.Instance);
 
         var request = new AsyncQueryJobRequest("SELECT id, email FROM users", Format: "json");
-        var descriptor = await manager.SubmitJobAsync(request, user, new TenantId("tenant-a"));
+        var descriptor = await manager.SubmitJobAsync(request, user);
 
         // Act: run worker loop in background
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
@@ -278,7 +277,7 @@ public sealed class AsyncQueryJobManagerTests : IDisposable
         AsyncJobDescriptor? completedJob = null;
         await WaitHelper.WaitUntil(async () =>
         {
-            var job = await manager.GetJobAsync(descriptor.JobId, new TenantId("tenant-a"), "alice");
+            var job = await manager.GetJobAsync(descriptor.JobId, "alice");
             if (job?.State != AsyncJobState.Completed)
             {
                 return false;
@@ -299,7 +298,7 @@ public sealed class AsyncQueryJobManagerTests : IDisposable
         completedJob.ResultFilePath.ShouldNotBeNull();
 
         // Download result stream
-        using var stream = await manager.GetJobResultStreamAsync(descriptor.JobId, new TenantId("tenant-a"), "alice");
+        using var stream = await manager.GetJobResultStreamAsync(descriptor.JobId, "alice");
         stream.ShouldNotBeNull();
         using var reader = new StreamReader(stream);
         var content = await reader.ReadToEndAsync();
@@ -312,10 +311,10 @@ public sealed class AsyncQueryJobManagerTests : IDisposable
         var recorded = new List<AuditLogEntry>();
         _auditLogRepo.RecordAuditEventAsync(Arg.Do<AuditLogEntry>(recorded.Add), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
         var manager = new AsyncQueryJobManager(_auditLogRepo, environment: _environment);
-        var descriptor = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1"), CreateUser("alice", "tenant-a"), new TenantId("tenant-a"));
+        var descriptor = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1"), CreateUser("alice"));
         recorded.Clear();
 
-        var result = await manager.GetJobAsync(descriptor.JobId, new TenantId("tenant-a"), "mallory");
+        var result = await manager.GetJobAsync(descriptor.JobId, "mallory");
 
         result.ShouldBeNull();
         var deny = recorded.ShouldHaveSingleItem();
@@ -327,7 +326,7 @@ public sealed class AsyncQueryJobManagerTests : IDisposable
         deny.DetailsJson.ShouldNotContain("alice");
 
         recorded.Clear();
-        (await manager.GetJobAsync(descriptor.JobId, new TenantId("tenant-b"), "alice")).ShouldBeNull();
+        (await manager.GetJobAsync(descriptor.JobId, "alice")).ShouldBeNull();
         var crossTenant = recorded.ShouldHaveSingleItem();
         crossTenant.TenantId.Value.ShouldBe("tenant-b");
         crossTenant.DetailsJson.ShouldNotContain("tenant-a");
@@ -337,7 +336,7 @@ public sealed class AsyncQueryJobManagerTests : IDisposable
     public async Task GetJobResultStream_WhenAllowAuditFails_ThrowsAndReturnsNoStream()
     {
         var manager = new AsyncQueryJobManager(_auditLogRepo, environment: _environment);
-        var descriptor = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1"), CreateUser("alice", "tenant-a"), new TenantId("tenant-a"));
+        var descriptor = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1"), CreateUser("alice"));
         var resultFile = Path.Combine(manager.ScratchDirectory, descriptor.JobId + ".json");
         await File.WriteAllTextAsync(resultFile, "[]");
         manager.UpdateJob(descriptor with { State = AsyncJobState.Completed, ResultFilePath = resultFile });
@@ -346,10 +345,10 @@ public sealed class AsyncQueryJobManagerTests : IDisposable
             .Returns(Task.FromException(new InvalidOperationException("audit store down")));
 
         await Should.ThrowAsync<InvalidOperationException>(() =>
-            manager.GetJobResultStreamAsync(descriptor.JobId, new TenantId("tenant-a"), "alice"));
+            manager.GetJobResultStreamAsync(descriptor.JobId, "alice"));
     }
 
-    private static ClaimsPrincipal CreateUserWithSidClaims(string primarySid, string sub, string tenantId = "tenant-a") =>
+    private static ClaimsPrincipal CreateUserWithSidClaims(string primarySid, string sub) =>
         new(new ClaimsIdentity(new[]
         {
             new Claim(ClaimTypes.PrimarySid, primarySid),
@@ -363,13 +362,13 @@ public sealed class AsyncQueryJobManagerTests : IDisposable
         var manager = new AsyncQueryJobManager(_auditLogRepo, environment: _environment);
         var owner = CreateUserWithSidClaims("S-1-5-21-ALICE", "sub-alice");
 
-        var descriptor = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1"), owner, new TenantId("tenant-a"));
+        var descriptor = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1"), owner);
 
         // The endpoints resolve the caller with AsyncJobOwner.Resolve for status/result/cancel.
         descriptor.SubmittedByUserId.ShouldBe("S-1-5-21-ALICE");
         var ownerKey = AsyncJobOwner.Resolve(owner)!;
-        (await manager.GetJobAsync(descriptor.JobId, new TenantId("tenant-a"), ownerKey)).ShouldNotBeNull();
-        (await manager.CancelJobAsync(descriptor.JobId, new TenantId("tenant-a"), ownerKey)).ShouldBeTrue();
+        (await manager.GetJobAsync(descriptor.JobId, ownerKey)).ShouldNotBeNull();
+        (await manager.CancelJobAsync(descriptor.JobId, ownerKey)).ShouldBeTrue();
     }
 
     [Fact]
@@ -379,10 +378,10 @@ public sealed class AsyncQueryJobManagerTests : IDisposable
         var owner = CreateUserWithSidClaims("S-1-5-21-ALICE", "shared-sub");
         var other = CreateUserWithSidClaims("S-1-5-21-MALLORY", "shared-sub");
 
-        var descriptor = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1"), owner, new TenantId("tenant-a"));
+        var descriptor = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1"), owner);
 
-        (await manager.GetJobAsync(descriptor.JobId, new TenantId("tenant-a"), AsyncJobOwner.Resolve(other)!)).ShouldBeNull();
-        (await manager.CancelJobAsync(descriptor.JobId, new TenantId("tenant-a"), AsyncJobOwner.Resolve(other)!)).ShouldBeFalse();
+        (await manager.GetJobAsync(descriptor.JobId, AsyncJobOwner.Resolve(other)!)).ShouldBeNull();
+        (await manager.CancelJobAsync(descriptor.JobId, AsyncJobOwner.Resolve(other)!)).ShouldBeFalse();
     }
 
     [Fact]
@@ -392,7 +391,7 @@ public sealed class AsyncQueryJobManagerTests : IDisposable
         var anonymous = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim("tenant_id", "tenant-a") }, "TestAuth"));
 
         var ex = await Should.ThrowAsync<Autheris.Domain.Exceptions.GatewaySecurityException>(() =>
-            manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1"), anonymous, new TenantId("tenant-a")));
+            manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1"), anonymous));
         ex.ErrorCode.ShouldBe("ASYNC_JOB_OWNER_UNRESOLVABLE");
     }
 
@@ -419,29 +418,29 @@ public sealed class AsyncQueryJobManagerTests : IDisposable
         var cluster = new Autheris.Application.State.InMemoryClusterStateProvider();
         var topology = new Autheris.Application.State.ClusterStateTopology(Autheris.Application.State.ClusterStateMode.External);
         var manager = new AsyncQueryJobManager(_auditLogRepo, environment: _environment, clusterState: cluster, topology: topology);
-        var owner = CreateUser("opaque-Sub-AbC", "tenant-a");
+        var owner = CreateUser("opaque-Sub-AbC");
 
-        var descriptor = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1"), owner, new TenantId("tenant-a"));
+        var descriptor = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1"), owner);
 
         // Different case on an opaque subject ID must be rejected on local lookup, cancellation, and broadcast cancel signals.
-        (await manager.GetJobAsync(descriptor.JobId, new TenantId("tenant-a"), "opaque-sub-abc")).ShouldBeNull();
-        (await manager.CancelJobAsync(descriptor.JobId, new TenantId("tenant-a"), "opaque-sub-abc")).ShouldBeFalse();
+        (await manager.GetJobAsync(descriptor.JobId, "opaque-sub-abc")).ShouldBeNull();
+        (await manager.CancelJobAsync(descriptor.JobId, "opaque-sub-abc")).ShouldBeFalse();
 
         await manager.ApplyCancelSignalAsync(
-            new AsyncJobCancelSignal("tenant-a", descriptor.JobId, "opaque-sub-abc"),
+            new AsyncJobCancelSignal(descriptor.JobId, "opaque-sub-abc"),
             CancellationToken.None);
-        var stillQueued = await manager.GetJobAsync(descriptor.JobId, new TenantId("tenant-a"), "opaque-Sub-AbC");
+        var stillQueued = await manager.GetJobAsync(descriptor.JobId, "opaque-Sub-AbC");
         stillQueued.ShouldNotBeNull();
         stillQueued.State.ShouldBe(AsyncJobState.Queued);
 
         // Cluster-backed record lookup from another replica also enforces Sid.Equals case-sensitivity on opaque IDs.
         var remoteManager = new AsyncQueryJobManager(_auditLogRepo, environment: _environment, clusterState: cluster, topology: topology);
-        (await remoteManager.GetJobAsync(descriptor.JobId, new TenantId("tenant-a"), "opaque-sub-abc")).ShouldBeNull();
-        (await remoteManager.GetJobAsync(descriptor.JobId, new TenantId("tenant-a"), "opaque-Sub-AbC")).ShouldNotBeNull();
+        (await remoteManager.GetJobAsync(descriptor.JobId, "opaque-sub-abc")).ShouldBeNull();
+        (await remoteManager.GetJobAsync(descriptor.JobId, "opaque-Sub-AbC")).ShouldNotBeNull();
 
         // Canonical Windows SIDs still compare case-insensitively per Sid.Equals semantics.
         var windowsOwner = CreateUserWithSidClaims("S-1-5-21-1000-2000-3000-4000", "win-sub");
-        var windowsJob = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 2"), windowsOwner, new TenantId("tenant-a"));
-        (await manager.GetJobAsync(windowsJob.JobId, new TenantId("tenant-a"), "s-1-5-21-1000-2000-3000-4000")).ShouldNotBeNull();
+        var windowsJob = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 2"), windowsOwner);
+        (await manager.GetJobAsync(windowsJob.JobId, "s-1-5-21-1000-2000-3000-4000")).ShouldNotBeNull();
     }
 }

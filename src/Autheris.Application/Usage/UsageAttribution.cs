@@ -183,7 +183,6 @@ public static class UsageAttribution
     }
 
     public static string ResolveBillingGroup(
-        TenantId tenant,
         IReadOnlyCollection<Sid>? userGroupSids,
         IReadOnlyDictionary<string, List<string>>? billingGroups)
     {

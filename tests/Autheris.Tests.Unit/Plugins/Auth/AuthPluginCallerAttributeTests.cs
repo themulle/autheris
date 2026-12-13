@@ -44,7 +44,6 @@ public sealed class AuthPluginCallerAttributeTests : IDisposable
     private static CallerAttributeDefinition CreateDefinition(string name, string kind, int ttlSeconds = 60) =>
         new(
             Guid.NewGuid(),
-            new TenantId("tenant-1"),
             name,
             CallerAttributeType.Text,
             CallerAttributeCardinality.List,
@@ -67,7 +66,7 @@ public sealed class AuthPluginCallerAttributeTests : IDisposable
                 TrustedIssuers = [new CallerAttributeTrustedIssuer { Issuer = "https://login.example/tenant/v2.0", SubjectKeyIsPerson = true }]
             }
         };
-        return CallerSubjectFactory.Create(principal, new TenantId("tenant-1"), options);
+        return CallerSubjectFactory.Create(principal, options);
     }
 
     private static GatewayOptions CreateGatewayOptions(bool authPluginsEnabled = true) => new()

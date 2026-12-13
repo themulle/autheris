@@ -172,7 +172,7 @@ public sealed class IdentityRealmRegistry : IIdentityRealmRegistry
             foreach (var (realmId, config) in realmsOptions.Realms)
             {
                 var binding = config.FixedTenantId != null
-                    ? TenantBindingSpecification.Fixed(new TenantId(config.FixedTenantId))
+                    ? TenantBindingSpecification.Fixed()
                     : (config.TenantClaimName != null && config.TenantClaimMapping != null
                         ? TenantBindingSpecification.ClaimMapped(config.TenantClaimName, config.TenantClaimMapping.ToDictionary(k => k.Key, v => new TenantId(v.Value)))
                         : TenantBindingSpecification.Unbound());

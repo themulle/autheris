@@ -70,7 +70,6 @@ public sealed record CrossSourceRelationRequest(
     TableRelation Relation,
     IReadOnlyList<IReadOnlyDictionary<string, object?>> ParentRows,
     ClaimsPrincipal User,
-    TenantId TenantId,
     IReadOnlyList<string>? SelectColumns = null,
     IReadOnlyList<string>? SortByTargetColumns = null,
     int? PerParentLimit = null,
@@ -98,5 +97,4 @@ public sealed record CrossSourceKeyReadRequest(
     IReadOnlyList<string> JoinKeyColumns,
     IReadOnlyList<string> ProjectedColumns,
     IReadOnlyList<CompositeKey> Keys,
-    TenantId Tenant,
     string? UserSid);

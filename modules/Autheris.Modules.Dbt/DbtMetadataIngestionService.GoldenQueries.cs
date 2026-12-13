@@ -39,7 +39,6 @@ public sealed partial class DbtMetadataIngestionService
 
             var dataset = metadata.Identifier.ToString();
             var tableId = metadata.Table.Id.ToString();
-            var tenant = ResolveGoldenQueryTenant(metadata);
             if (tenant is not { } resolved)
             {
                 if (!meta.HasDeclaration)
@@ -57,7 +56,7 @@ public sealed partial class DbtMetadataIngestionService
                 var entries = BuildGoldenQueryEntries(metadata, tableId, meta, dataset, warnings);
                 if (!existingByTenant.TryGetValue(resolved.Value, out var existing))
                 {
-                    var rows = await _goldenQueryRepository.GetForTenantAsync(resolved, ct).ConfigureAwait(false);
+                    var rows = await _goldenQueryRepository.GetForTenantAsync(ct).ConfigureAwait(false);
                     existing = rows.Where(r => r.Source == GoldenQuerySource.Dbt).ToLookup(r => r.TableId, StringComparer.Ordinal);
                     existingByTenant[resolved.Value] = existing;
                 }
@@ -67,7 +66,7 @@ public sealed partial class DbtMetadataIngestionService
                     continue;
                 }
 
-                await _goldenQueryRepository.ReplaceForTableAsync(resolved, tableId, GoldenQuerySource.Dbt, entries, ct).ConfigureAwait(false);
+                await _goldenQueryRepository.ReplaceForTableAsync(tableId, GoldenQuerySource.Dbt, entries, ct).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
             {
@@ -114,9 +113,4 @@ public sealed partial class DbtMetadataIngestionService
         return current.Count == desired.Count
             && desired.All(d => current.TryGetValue(d.SourceKey, out var hash) && string.Equals(hash, d.ComputeContentHash(), StringComparison.Ordinal));
     }
-
-    private TenantId? ResolveGoldenQueryTenant(TableMetadata metadata) =>
-        !string.IsNullOrWhiteSpace(metadata.OwnerTenantId) && TenantId.TryParse(metadata.OwnerTenantId, out var owner)
-            ? owner
-            : TenantResolver.EffectiveDefaultOf(_gatewayOptions?.Value.Tenancy);
 }

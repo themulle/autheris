@@ -27,7 +27,6 @@ public sealed class TableWritePermissionTests
 {
     private static readonly TableIdentifier OrdersTable = new("sales", "dbo", "orders");
     private static readonly Sid AliceSid = new("S-1-5-21-ALICE");
-    private static readonly TenantId TenantA = new("tenant-a");
 
     [Fact]
     public async Task AccessDecisionPoint_Denies_Write_With_ReadOnly_Allow_Consent()
@@ -36,7 +35,6 @@ public sealed class TableWritePermissionTests
         var allowConsent = new Consent
         {
             TableIdentifier = OrdersTable,
-            TenantId = TenantA,
             GranteeType = GranteeType.User,
             GranteeSid = AliceSid,
             Effect = ConsentEffect.Allow,
@@ -44,7 +42,7 @@ public sealed class TableWritePermissionTests
             ValidTo = DateTimeOffset.UtcNow.AddDays(1),
             ColumnRules = [new ConsentColumnRule { ColumnName = "amount", AccessLevel = ColumnAccessLevel.Clear }]
         };
-        consentRepo.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        consentRepo.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(ci => Task.FromResult<IReadOnlyList<Consent>>(new[] { allowConsent }.Where(c => c.TableIdentifier == ci.ArgAt<TableIdentifier>(1)).ToList()));
 
         var pdp = new AccessDecisionPoint(
@@ -72,7 +70,7 @@ public sealed class TableWritePermissionTests
             ]
         };
 
-        var subject = SecurityPrincipalContext.FromPrincipal(user, TenantA);
+        var subject = SecurityPrincipalContext.FromPrincipal(user);
         var decision = await pdp.DecideAsync(new AccessRequest(subject, tableMeta, AccessOperation.Update, AccessTransport.WebSql, Columns: ["amount"]));
         decision.IsAllowed.ShouldBeFalse();
     }
@@ -84,7 +82,6 @@ public sealed class TableWritePermissionTests
         var writeConsent = new Consent
         {
             TableIdentifier = OrdersTable,
-            TenantId = TenantA,
             GranteeType = GranteeType.User,
             GranteeSid = AliceSid,
             Effect = ConsentEffect.Allow,
@@ -92,7 +89,7 @@ public sealed class TableWritePermissionTests
             ValidTo = DateTimeOffset.UtcNow.AddDays(1),
             WriteRules = [new WriteRule(Guid.NewGuid(), WriteOperation.Update, ["id"], WriteRowScope.AllRows)]
         };
-        consentRepo.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        consentRepo.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>([writeConsent]));
 
         var identity = new ClaimsIdentity(
@@ -119,7 +116,7 @@ public sealed class TableWritePermissionTests
             mandatoryFilters: NullMandatoryRowFilterResolver.Instance,
             contractManager: excludingContractManager);
 
-        var subject = SecurityPrincipalContext.FromPrincipal(user, TenantA);
+        var subject = SecurityPrincipalContext.FromPrincipal(user);
         var disallowed = await pdpDisallowed.DecideAsync(new AccessRequest(subject, tableMeta, AccessOperation.Update, AccessTransport.WebSql, Columns: ["id"]));
         disallowed.IsAllowed.ShouldBeFalse();
 

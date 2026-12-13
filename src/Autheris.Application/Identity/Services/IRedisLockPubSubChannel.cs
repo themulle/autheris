@@ -5,7 +5,6 @@ using System.Threading;
 using System.Threading.Tasks;
 
 public sealed record LockPubSubMessage(
-    string TenantId,
     string RealmId,
     string UserKey,
     string Reason,

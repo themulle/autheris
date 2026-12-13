@@ -42,12 +42,12 @@ public sealed class DeputyRelationServiceTests
     private static IIdentityRealmRegistry Realms(params string[] ids) =>
         NullFake.Create<IIdentityRealmRegistry>((m, args) => m.Name switch
         {
-            nameof(IIdentityRealmRegistry.GetAllRealms) => (IReadOnlyList<IdentityRealm>)ids.Select(id => new IdentityRealm(id, IdentityRealmKind.Customer, TenantBindingSpecification.Fixed(TenantA))).ToList(),
+            nameof(IIdentityRealmRegistry.GetAllRealms) => (IReadOnlyList<IdentityRealm>)ids.Select(id => new IdentityRealm(id, IdentityRealmKind.Customer, TenantBindingSpecification.Fixed())).ToList(),
             nameof(IIdentityRealmRegistry.TryGetRealm) => ids.Contains((string)args![0]!),
             _ => NullFake.UseDefault
         });
 
-    private static SecurityPrincipalContext SyncIdentity(TenantId? tenant = null) => ContextFor("sp:hr-sync", tenant: tenant);
+    private static SecurityPrincipalContext SyncIdentity() => ContextFor("sp:hr-sync");
 
     private static DeputyRelationEntry Entry(string id, Person deputy, Person principal, int fromDays = -1, int toDays = 10) =>
         new(id, principal.Reference, deputy.Reference, Now.AddDays(fromDays), Now.AddDays(toDays));
@@ -56,16 +56,16 @@ public sealed class DeputyRelationServiceTests
     public async Task Full_state_sync_creates_updates_and_ends_only_relations_of_its_source_and_tenant()
     {
         var other = Relation(Carol, Bob, Now.AddDays(-1), Now.AddDays(5), source: "k2", externalId: "x");
-        var foreign = Relation(Alice, Bob, Now.AddDays(-1), Now.AddDays(5), externalId: "1", tenant: TenantB);
+        var foreign = Relation(Alice, Bob, Now.AddDays(-1), Now.AddDays(5), externalId: "1");
         _relations.Rows.AddRange([other, foreign]);
         var service = Service();
 
-        var first = await service.ReconcileAsync(SyncIdentity(), TenantA, holdsSyncRight: true, "hr",
+        var first = await service.ReconcileAsync(SyncIdentity(), holdsSyncRight: true, "hr",
             [Entry("1", Alice, Bob), Entry("2", Dave, Carol)], dryRun: false);
         first.Outcome.ShouldBe(DeputyRelationOutcome.Ok);
         first.Created.Count.ShouldBe(2);
 
-        var second = await service.ReconcileAsync(SyncIdentity(), TenantA, true, "hr", [Entry("1", Alice, Bob, toDays: 20)], dryRun: false);
+        var second = await service.ReconcileAsync(SyncIdentity(), true, "hr", [Entry("1", Alice, Bob, toDays: 20)], dryRun: false);
         second.Updated.ShouldHaveSingleItem().After.ValidTo.ShouldBe(Now.AddDays(20));
         second.Ended.ShouldHaveSingleItem().ExternalId.ShouldBe("2");
 
@@ -73,7 +73,7 @@ public sealed class DeputyRelationServiceTests
         _relations.Rows.ShouldContain(foreign);
         _relations.Rows.Count(r => r.Source == "hr" && r.TenantId == TenantA).ShouldBe(1);
 
-        var again = await service.ReconcileAsync(SyncIdentity(), TenantA, true, "hr", [Entry("1", Alice, Bob, toDays: 20)], dryRun: false);
+        var again = await service.ReconcileAsync(SyncIdentity(), true, "hr", [Entry("1", Alice, Bob, toDays: 20)], dryRun: false);
         (again.Created.Count + again.Updated.Count + again.Ended.Count).ShouldBe(0, "reconciliation is idempotent");
         again.Unchanged.ShouldBe(1);
     }
@@ -81,7 +81,7 @@ public sealed class DeputyRelationServiceTests
     [Fact]
     public async Task Dry_run_returns_the_diff_and_changes_nothing()
     {
-        var result = await Service().ReconcileAsync(SyncIdentity(), TenantA, true, "hr", [Entry("1", Alice, Bob)], dryRun: true);
+        var result = await Service().ReconcileAsync(SyncIdentity(), true, "hr", [Entry("1", Alice, Bob)], dryRun: true);
 
         result.DryRun.ShouldBeTrue();
         result.Created.ShouldHaveSingleItem();
@@ -94,9 +94,9 @@ public sealed class DeputyRelationServiceTests
     public async Task Every_change_is_audited_with_source_external_id_and_before_after()
     {
         var service = Service();
-        await service.ReconcileAsync(SyncIdentity(), TenantA, true, "hr", [Entry("1", Alice, Bob)], dryRun: false);
-        await service.ReconcileAsync(SyncIdentity(), TenantA, true, "hr", [Entry("1", Alice, Bob, toDays: 30)], dryRun: false);
-        await service.ReconcileAsync(SyncIdentity(), TenantA, true, "hr", [], dryRun: false);
+        await service.ReconcileAsync(SyncIdentity(), true, "hr", [Entry("1", Alice, Bob)], dryRun: false);
+        await service.ReconcileAsync(SyncIdentity(), true, "hr", [Entry("1", Alice, Bob, toDays: 30)], dryRun: false);
+        await service.ReconcileAsync(SyncIdentity(), true, "hr", [], dryRun: false);
 
         _relations.Audit.Select(a => a.EventType).ShouldBe(
             [AuditEventTypes.DeputyRelationCreated, AuditEventTypes.DeputyRelationUpdated, AuditEventTypes.DeputyRelationEnded]);
@@ -115,25 +115,25 @@ public sealed class DeputyRelationServiceTests
         var service = Service();
         var entries = new[] { Entry("1", Alice, Bob) };
 
-        (await service.ReconcileAsync(ContextFor("user:it", "TenantAdmin"), TenantA, false, "hr", entries, false)).Outcome.ShouldBe(DeputyRelationOutcome.Forbidden);
-        (await service.ReconcileAsync(ContextFor("user:cluster", "ClusterAdmin"), TenantA, false, "hr", entries, false)).Outcome.ShouldBe(DeputyRelationOutcome.Forbidden);
-        (await service.ReconcileAsync(ContextFor(Bob, groups: [OwnerGroupSid]), TenantA, false, "hr", entries, false)).Outcome
+        (await service.ReconcileAsync(ContextFor("user:it", "TenantAdmin"), false, "hr", entries, false)).Outcome.ShouldBe(DeputyRelationOutcome.Forbidden);
+        (await service.ReconcileAsync(ContextFor("user:cluster", "ClusterAdmin"), false, "hr", entries, false)).Outcome.ShouldBe(DeputyRelationOutcome.Forbidden);
+        (await service.ReconcileAsync(ContextFor(Bob, groups: [OwnerGroupSid]), false, "hr", entries, false)).Outcome
             .ShouldBe(DeputyRelationOutcome.Forbidden, "owners do not maintain deputies");
-        (await service.ReconcileAsync(SyncIdentity(TenantB), TenantA, true, "hr", entries, false)).Outcome
+        (await service.ReconcileAsync(SyncIdentity(), true, "hr", entries, false)).Outcome
             .ShouldBe(DeputyRelationOutcome.Forbidden, "the sync right is bound to the caller's tenant");
-        (await service.ReconcileAsync(ContextFor("user:dg", "GovernanceAdmin", groupStatus: GroupResolutionStatus.Degraded), TenantA, false, "hr", entries, false))
+        (await service.ReconcileAsync(ContextFor("user:dg", "GovernanceAdmin", groupStatus: GroupResolutionStatus.Degraded), false, "hr", entries, false))
             .Outcome.ShouldBe(DeputyRelationOutcome.Forbidden);
-        (await service.DeleteAsync(ContextFor("user:it", "TenantAdmin"), TenantA, false, "hr", "1")).Outcome.ShouldBe(DeputyRelationOutcome.Forbidden);
+        (await service.DeleteAsync(ContextFor("user:it", "TenantAdmin"), false, "hr", "1")).Outcome.ShouldBe(DeputyRelationOutcome.Forbidden);
         _relations.Rows.ShouldBeEmpty();
 
-        (await service.ReconcileAsync(ContextFor("user:dg", "GovernanceAdmin"), TenantA, false, "hr", entries, false)).Outcome.ShouldBe(DeputyRelationOutcome.Ok);
+        (await service.ReconcileAsync(ContextFor("user:dg", "GovernanceAdmin"), false, "hr", entries, false)).Outcome.ShouldBe(DeputyRelationOutcome.Ok);
     }
 
     [Fact]
     public async Task Unresolvable_ambiguous_and_invalid_entries_are_rejected_per_entry()
     {
         var ghost = new Person("ghost", "S-1-5-21-10-20-30-9999");
-        var result = await Service(Directory(inactive: new HashSet<string> { Dave.UserKey })).ReconcileAsync(SyncIdentity(), TenantA, true, "hr",
+        var result = await Service(Directory(inactive: new HashSet<string> { Dave.UserKey })).ReconcileAsync(SyncIdentity(), true, "hr",
         [
             Entry("ok", Alice, Bob),
             Entry("ghost", ghost, Bob),
@@ -165,7 +165,7 @@ public sealed class DeputyRelationServiceTests
         var service = new DeputyRelationService(
             _relations, new ScimDeputyIdentityResolver(store, Realms("corp", "partner"), store), new GovernanceCapabilities(), timeProvider: _time);
 
-        var result = await service.ReconcileAsync(SyncIdentity(), TenantA, true, "hr",
+        var result = await service.ReconcileAsync(SyncIdentity(), true, "hr",
             [new DeputyRelationEntry("1", Bob.ObjectSid, Alice.Reference, Now, Now.AddDays(5))], dryRun: false);
 
         result.Rejected.ShouldHaveSingleItem().Code.ShouldBe(DeputyRelationErrorCodes.PrincipalAmbiguous);
@@ -176,10 +176,10 @@ public sealed class DeputyRelationServiceTests
     public async Task A_rejected_entry_ends_its_existing_relation()
     {
         var service = Service();
-        await service.ReconcileAsync(SyncIdentity(), TenantA, true, "hr", [Entry("1", Dave, Bob)], dryRun: false);
+        await service.ReconcileAsync(SyncIdentity(), true, "hr", [Entry("1", Dave, Bob)], dryRun: false);
 
         var result = await Service(Directory(inactive: new HashSet<string> { Dave.UserKey }))
-            .ReconcileAsync(SyncIdentity(), TenantA, true, "hr", [Entry("1", Dave, Bob)], dryRun: false);
+            .ReconcileAsync(SyncIdentity(), true, "hr", [Entry("1", Dave, Bob)], dryRun: false);
 
         result.Rejected.ShouldHaveSingleItem();
         result.Ended.ShouldHaveSingleItem();
@@ -190,12 +190,12 @@ public sealed class DeputyRelationServiceTests
     public async Task Sync_is_atomic_when_storage_or_audit_fails()
     {
         var service = Service();
-        await service.ReconcileAsync(SyncIdentity(), TenantA, true, "hr", [Entry("1", Alice, Bob)], dryRun: false);
+        await service.ReconcileAsync(SyncIdentity(), true, "hr", [Entry("1", Alice, Bob)], dryRun: false);
         var before = _relations.Rows.ToList();
         _relations.FailApplyWith = new AuditUnavailableException("audit down");
 
         await Should.ThrowAsync<AuditUnavailableException>(() =>
-            service.ReconcileAsync(SyncIdentity(), TenantA, true, "hr", [Entry("2", Carol, Bob)], dryRun: false));
+            service.ReconcileAsync(SyncIdentity(), true, "hr", [Entry("2", Carol, Bob)], dryRun: false));
 
         _relations.Rows.ShouldBe(before);
     }
@@ -204,15 +204,15 @@ public sealed class DeputyRelationServiceTests
     public async Task Incremental_upsert_and_delete_touch_one_relation()
     {
         var service = Service();
-        (await service.UpsertAsync(SyncIdentity(), TenantA, true, "hr", Entry("1", Alice, Bob))).Created.ShouldHaveSingleItem();
-        (await service.UpsertAsync(SyncIdentity(), TenantA, true, "hr", Entry("2", Carol, Bob))).Created.ShouldHaveSingleItem();
-        (await service.UpsertAsync(SyncIdentity(), TenantA, true, "hr", Entry("1", Alice, Bob, toDays: 3))).Updated.ShouldHaveSingleItem();
+        (await service.UpsertAsync(SyncIdentity(), true, "hr", Entry("1", Alice, Bob))).Created.ShouldHaveSingleItem();
+        (await service.UpsertAsync(SyncIdentity(), true, "hr", Entry("2", Carol, Bob))).Created.ShouldHaveSingleItem();
+        (await service.UpsertAsync(SyncIdentity(), true, "hr", Entry("1", Alice, Bob, toDays: 3))).Updated.ShouldHaveSingleItem();
 
-        (await service.DeleteAsync(SyncIdentity(), TenantA, true, "hr", "1")).Ended.ShouldHaveSingleItem();
-        (await service.DeleteAsync(SyncIdentity(), TenantA, true, "hr", "1")).Outcome.ShouldBe(DeputyRelationOutcome.NotFound);
+        (await service.DeleteAsync(SyncIdentity(), true, "hr", "1")).Ended.ShouldHaveSingleItem();
+        (await service.DeleteAsync(SyncIdentity(), true, "hr", "1")).Outcome.ShouldBe(DeputyRelationOutcome.NotFound);
         _relations.Rows.ShouldHaveSingleItem().ExternalId.ShouldBe("2");
 
-        var rejected = await service.UpsertAsync(SyncIdentity(), TenantA, true, "hr", Entry("2", Bob, Bob));
+        var rejected = await service.UpsertAsync(SyncIdentity(), true, "hr", Entry("2", Bob, Bob));
         rejected.Outcome.ShouldBe(DeputyRelationOutcome.Invalid);
         rejected.ErrorCode.ShouldBe(DeputyRelationErrorCodes.SelfRelation);
         _relations.Rows.ShouldHaveSingleItem().DeputyRef.ShouldBe(Carol.Reference);
@@ -222,11 +222,11 @@ public sealed class DeputyRelationServiceTests
     public async Task Deputy_stale_if_match_returns_412_without_write()
     {
         var service = Service();
-        var created = (await service.UpsertAsync(SyncIdentity(), TenantA, true, "hr", Entry("1", Alice, Bob))).Created.ShouldHaveSingleItem();
+        var created = (await service.UpsertAsync(SyncIdentity(), true, "hr", Entry("1", Alice, Bob))).Created.ShouldHaveSingleItem();
         var applyCalls = _relations.ApplyCalls;
 
-        var stale = await service.UpsertAsync(SyncIdentity(), TenantA, true, "hr", Entry("1", Alice, Bob, toDays: 3), ifMatch: ["0123456789abcdef0123456789abcdef"]);
-        var starOnMissing = await service.UpsertAsync(SyncIdentity(), TenantA, true, "hr", Entry("9", Carol, Bob), ifMatch: ["*"]);
+        var stale = await service.UpsertAsync(SyncIdentity(), true, "hr", Entry("1", Alice, Bob, toDays: 3), ifMatch: ["0123456789abcdef0123456789abcdef"]);
+        var starOnMissing = await service.UpsertAsync(SyncIdentity(), true, "hr", Entry("9", Carol, Bob), ifMatch: ["*"]);
 
         stale.Outcome.ShouldBe(DeputyRelationOutcome.PreconditionFailed);
         starOnMissing.Outcome.ShouldBe(DeputyRelationOutcome.PreconditionFailed);
@@ -238,9 +238,9 @@ public sealed class DeputyRelationServiceTests
     public async Task Deputy_matching_if_match_updates_and_the_tag_follows_the_content()
     {
         var service = Service();
-        var created = (await service.UpsertAsync(SyncIdentity(), TenantA, true, "hr", Entry("1", Alice, Bob))).Created.ShouldHaveSingleItem();
+        var created = (await service.UpsertAsync(SyncIdentity(), true, "hr", Entry("1", Alice, Bob))).Created.ShouldHaveSingleItem();
 
-        var updated = await service.UpsertAsync(SyncIdentity(), TenantA, true, "hr", Entry("1", Alice, Bob, toDays: 3), ifMatch: [DeputyRelationService.EntityTag(created)]);
+        var updated = await service.UpsertAsync(SyncIdentity(), true, "hr", Entry("1", Alice, Bob, toDays: 3), ifMatch: [DeputyRelationService.EntityTag(created)]);
 
         var after = updated.Updated.ShouldHaveSingleItem().After;
         DeputyRelationService.EntityTag(after).ShouldNotBe(DeputyRelationService.EntityTag(created));
@@ -249,7 +249,7 @@ public sealed class DeputyRelationServiceTests
     [Fact]
     public async Task Deputy_unauthorized_caller_gets_403_not_412()
     {
-        var result = await Service().UpsertAsync(SyncIdentity(), TenantA, holdsSyncRight: false, "hr", Entry("1", Alice, Bob), ifMatch: ["0123456789abcdef0123456789abcdef"]);
+        var result = await Service().UpsertAsync(SyncIdentity(), holdsSyncRight: false, "hr", Entry("1", Alice, Bob), ifMatch: ["0123456789abcdef0123456789abcdef"]);
 
         result.Outcome.ShouldBe(DeputyRelationOutcome.Forbidden);
     }
@@ -259,8 +259,8 @@ public sealed class DeputyRelationServiceTests
     {
         var service = Service();
 
-        var preview = await service.UpsertAsync(SyncIdentity(), TenantA, true, "hr", Entry("1", Alice, Bob), dryRun: true);
-        var denied = await service.UpsertAsync(SyncIdentity(), TenantA, holdsSyncRight: false, "hr", Entry("1", Alice, Bob), dryRun: true);
+        var preview = await service.UpsertAsync(SyncIdentity(), true, "hr", Entry("1", Alice, Bob), dryRun: true);
+        var denied = await service.UpsertAsync(SyncIdentity(), holdsSyncRight: false, "hr", Entry("1", Alice, Bob), dryRun: true);
 
         preview.DryRun.ShouldBeTrue();
         preview.Created.ShouldHaveSingleItem();
@@ -278,13 +278,13 @@ public sealed class DeputyRelationServiceTests
         var service = Service();
         var container = new ContainerRef(ContainerKind.Domain, DomainId);
 
-        var owner = await service.ListAsync(ContextFor(Carol, groups: [OwnerGroupSid]), TenantA, false, new DeputyRelationQuery(Container: container));
+        var owner = await service.ListAsync(ContextFor(Carol, groups: [OwnerGroupSid]), false, new DeputyRelationQuery(Container: container));
         owner.Relations!.ShouldHaveSingleItem().DeputyRef.ShouldBe(Alice.Reference);
 
-        (await service.ListAsync(ContextFor(Dave), TenantA, false, new DeputyRelationQuery(Container: container))).Outcome.ShouldBe(DeputyRelationOutcome.Forbidden);
-        (await service.ListAsync(ContextFor(Carol, groups: [OwnerGroupSid]), TenantA, false, new DeputyRelationQuery())).Outcome.ShouldBe(DeputyRelationOutcome.Forbidden);
-        (await service.ListAsync(ContextFor("user:dg", "GovernanceAdmin"), TenantA, false, new DeputyRelationQuery())).Relations!.Count.ShouldBe(2);
-        (await service.ListAsync(SyncIdentity(), TenantA, true, new DeputyRelationQuery(Deputy: Alice.ObjectSid))).Relations!.ShouldHaveSingleItem();
+        (await service.ListAsync(ContextFor(Dave), false, new DeputyRelationQuery(Container: container))).Outcome.ShouldBe(DeputyRelationOutcome.Forbidden);
+        (await service.ListAsync(ContextFor(Carol, groups: [OwnerGroupSid]), false, new DeputyRelationQuery())).Outcome.ShouldBe(DeputyRelationOutcome.Forbidden);
+        (await service.ListAsync(ContextFor("user:dg", "GovernanceAdmin"), false, new DeputyRelationQuery())).Relations!.Count.ShouldBe(2);
+        (await service.ListAsync(SyncIdentity(), true, new DeputyRelationQuery(Deputy: Alice.ObjectSid))).Relations!.ShouldHaveSingleItem();
     }
 
     [Fact]
@@ -292,12 +292,12 @@ public sealed class DeputyRelationServiceTests
     {
         _relations.Rows.Add(Relation(Alice, Bob, Now.AddDays(-1), Now.AddDays(5)));
         _relations.Rows.Add(Relation(Carol, Dave, Now.AddDays(-1), Now.AddDays(5)));
-        _relations.Rows.Add(Relation(Dave, Carol, Now.AddDays(-1), Now.AddDays(5), tenant: TenantB));
+        _relations.Rows.Add(Relation(Dave, Carol, Now.AddDays(-1), Now.AddDays(5)));
         var service = Service();
 
-        (await service.EndAllForSubjectAsync(TenantA, new Sid(Alice.Reference), "deprovisioned")).ShouldBe(1);
-        (await service.EndAllForSubjectAsync(TenantA, new Sid(Realm + "|" + Dave.ObjectSid), "deprovisioned")).ShouldBe(1);
-        (await service.EndAllForSubjectAsync(TenantA, new Sid(Dave.UserKey), "bare forms are ignored")).ShouldBe(0);
+        (await service.EndAllForSubjectAsync(new Sid(Alice.Reference), "deprovisioned")).ShouldBe(1);
+        (await service.EndAllForSubjectAsync(new Sid(Realm + "|" + Dave.ObjectSid), "deprovisioned")).ShouldBe(1);
+        (await service.EndAllForSubjectAsync(new Sid(Dave.UserKey), "bare forms are ignored")).ShouldBe(0);
 
         _relations.Rows.ShouldHaveSingleItem().TenantId.ShouldBe(TenantB);
         _relations.Audit.ShouldAllBe(a => a.EventType == AuditEventTypes.DeputyRelationEnded && a.ActorSid.Value == "SYSTEM:DEPROVISIONING");
@@ -310,11 +310,11 @@ public sealed class DeputyRelationServiceTests
         var eligibility = new Autheris.Application.Governance.Requests.ApproverEligibility(
             new GovernanceCapabilities(domainRepository: DomainRepository()), new DeputyAuthority(_relations, Directory(), _time));
         var set = new Autheris.Application.Governance.Requests.ApproverSet(
-            TenantA, ConsentRequestKind.Data, new ContainerRef(ContainerKind.Domain, DomainId), OwnerGroupSid, true, false, false,
+ConsentRequestKind.Data, new ContainerRef(ContainerKind.Domain, DomainId), OwnerGroupSid, true, false, false,
             RequesterRef: "user:x", GranteeRef: "user:x");
         (await eligibility.EvaluateAsync(ContextFor(Alice), set)).ShouldBe(ApproverCapacity.DataOwner);
 
-        await Service().EndAllForSubjectAsync(TenantA, new Sid(Bob.Reference), "deprovisioned");
+        await Service().EndAllForSubjectAsync(new Sid(Bob.Reference), "deprovisioned");
 
         (await eligibility.EvaluateAsync(ContextFor(Alice), set)).ShouldBeNull();
     }
@@ -324,8 +324,8 @@ public sealed class DeputyRelationServiceTests
     {
         var service = Service();
 
-        (await service.ReconcileAsync(SyncIdentity(), TenantA, true, "../hr", [], false)).ErrorCode.ShouldBe(DeputyRelationErrorCodes.SourceInvalid);
+        (await service.ReconcileAsync(SyncIdentity(), true, "../hr", [], false)).ErrorCode.ShouldBe(DeputyRelationErrorCodes.SourceInvalid);
         var many = Enumerable.Range(0, DeputyRelationService.MaxEntriesPerSource + 1).Select(i => Entry(i.ToString(), Alice, Bob)).ToList();
-        (await service.ReconcileAsync(SyncIdentity(), TenantA, true, "hr", many, false)).ErrorCode.ShouldBe(DeputyRelationErrorCodes.TooManyEntries);
+        (await service.ReconcileAsync(SyncIdentity(), true, "hr", many, false)).ErrorCode.ShouldBe(DeputyRelationErrorCodes.TooManyEntries);
     }
 }

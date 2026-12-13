@@ -110,7 +110,7 @@ public sealed class WebSqlSameSourceSubtreeTests
             t => TableAccessDecision.Allowed(t.Metadata.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true));
 
         var planner = new CrossSourcePlanner(Engine);
-        var plan = planner.Plan(sql, metadata, tables, decisions, new CrossSourceOptions { Enabled = true, MaxTablesPerSubtree = 12 }, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.Tenant);
+        var plan = planner.Plan(sql, metadata, tables, decisions, new CrossSourceOptions { Enabled = true, MaxTablesPerSubtree = 12 }, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User);
 
         plan.StagingRequests.Count.ShouldBe(2);
         plan.StagingRequests[0].Subtree.ShouldNotBeNull();
@@ -157,7 +157,7 @@ public sealed class WebSqlSameSourceSubtreeTests
             t => TableAccessDecision.Allowed(t.Metadata.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true));
 
         var planner = new CrossSourcePlanner(Engine);
-        var plan = planner.Plan(sql, metadata, tables, decisions, new CrossSourceOptions { Enabled = true }, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.Tenant);
+        var plan = planner.Plan(sql, metadata, tables, decisions, new CrossSourceOptions { Enabled = true }, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User);
 
         plan.StagingRequests.Count.ShouldBe(2);
         plan.StagingRequests[0].Subtree.ShouldNotBeNull();
@@ -200,7 +200,7 @@ public sealed class WebSqlSameSourceSubtreeTests
             t => TableAccessDecision.Allowed(t.Metadata.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true));
 
         var planner = new CrossSourcePlanner(Engine);
-        var plan = planner.Plan(sql, metadata, tables, decisions, new CrossSourceOptions { Enabled = true }, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.Tenant);
+        var plan = planner.Plan(sql, metadata, tables, decisions, new CrossSourceOptions { Enabled = true }, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User);
 
         plan.GeneratedDuckDbSql.ShouldContain("LEFT OUTER JOIN \"s1\"");
     }
@@ -240,7 +240,7 @@ public sealed class WebSqlSameSourceSubtreeTests
             t => TableAccessDecision.Allowed(t.Metadata.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true));
 
         var planner = new CrossSourcePlanner(Engine);
-        var plan = planner.Plan(sql, metadata, tables, decisions, new CrossSourceOptions { Enabled = true }, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.Tenant);
+        var plan = planner.Plan(sql, metadata, tables, decisions, new CrossSourceOptions { Enabled = true }, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User);
 
         plan.StagingRequests[0].Subtree.ShouldNotBeNull();
         plan.StagingRequests[0].Subtree!.ProjectedColumns.ShouldContain("o_id");
@@ -267,13 +267,12 @@ public sealed class WebSqlSameSourceSubtreeTests
                 Arg.Any<IEnumerable<Sid>>(),
                 Arg.Any<IEnumerable<string>?>(),
                 Arg.Any<DateTimeOffset?>(),
-                Arg.Any<TenantId?>(),
                 Arg.Any<CancellationToken>())
             .Returns(new[]
             {
-                new Consent { TenantId = Autheris.Tests.Common.TestTenants.Default, TableIdentifier = ordersTable.Identifier, Effect = ConsentEffect.Allow, GranteeSid = new Sid("user-1"), ValidFrom = DateTimeOffset.UtcNow.AddDays(-1), ValidTo = DateTimeOffset.UtcNow.AddDays(10) },
-                new Consent { TenantId = Autheris.Tests.Common.TestTenants.Default, TableIdentifier = itemsTable.Identifier, Effect = ConsentEffect.Allow, GranteeSid = new Sid("user-1"), ValidFrom = DateTimeOffset.UtcNow.AddDays(-1), ValidTo = DateTimeOffset.UtcNow.AddDays(10) },
-                new Consent { TenantId = Autheris.Tests.Common.TestTenants.Default, TableIdentifier = stocksTable.Identifier, Effect = ConsentEffect.Allow, GranteeSid = new Sid("user-1"), ValidFrom = DateTimeOffset.UtcNow.AddDays(-1), ValidTo = DateTimeOffset.UtcNow.AddDays(10) }
+                new Consent { TableIdentifier = ordersTable.Identifier, Effect = ConsentEffect.Allow, GranteeSid = new Sid("user-1"), ValidFrom = DateTimeOffset.UtcNow.AddDays(-1), ValidTo = DateTimeOffset.UtcNow.AddDays(10) },
+                new Consent { TableIdentifier = itemsTable.Identifier, Effect = ConsentEffect.Allow, GranteeSid = new Sid("user-1"), ValidFrom = DateTimeOffset.UtcNow.AddDays(-1), ValidTo = DateTimeOffset.UtcNow.AddDays(10) },
+                new Consent { TableIdentifier = stocksTable.Identifier, Effect = ConsentEffect.Allow, GranteeSid = new Sid("user-1"), ValidFrom = DateTimeOffset.UtcNow.AddDays(-1), ValidTo = DateTimeOffset.UtcNow.AddDays(10) }
             });
 
         var analysisService = new QueryAnalysisService(

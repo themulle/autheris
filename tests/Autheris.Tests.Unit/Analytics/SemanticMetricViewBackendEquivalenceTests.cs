@@ -46,7 +46,6 @@ using Xunit;
 /// </summary>
 public sealed partial class SemanticMetricViewBackendEquivalenceTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private const string ReaderSid = "S-1-5-21-EQUIV-READER";
 
     private static readonly TableIdentifier OrdersId = new("sqlsrv", "dbo", "orders");
@@ -315,7 +314,6 @@ public sealed partial class SemanticMetricViewBackendEquivalenceTests
     {
         Id = Guid.NewGuid(),
         TableIdentifier = tableId,
-        TenantId = TenantA,
         Effect = ConsentEffect.Allow,
         GranteeType = GranteeType.User,
         GranteeSid = new Sid(sid),
@@ -363,7 +361,7 @@ public sealed partial class SemanticMetricViewBackendEquivalenceTests
             metaRepo,
             gatewayOptions: opts,
             consentRepository: consentRepo);
-        await ingestion.ParseAndIngestAsync(manifestJson, TenantA);
+        await ingestion.ParseAndIngestAsync(manifestJson);
 
         var analyticsOpts = Options.Create(new AnalyticsOptions());
         var rewriter = new GovernedSqlRewriter(
@@ -536,8 +534,7 @@ public sealed partial class SemanticMetricViewBackendEquivalenceTests
             {
                 OnSemanticMetadata = m => sqlMeta = m
             },
-            caller,
-            TenantA);
+            caller);
         sqlMeta!.Backend.ShouldBe(SemanticBackendKind.SqlEngine);
 
         SemanticExecutionMetadata? mvMeta = null;
@@ -547,8 +544,7 @@ public sealed partial class SemanticMetricViewBackendEquivalenceTests
             {
                 OnSemanticMetadata = m => mvMeta = m
             },
-            caller,
-            TenantA);
+            caller);
         mvMeta!.Backend.ShouldBe(SemanticBackendKind.DatabricksMetricView);
 
         sqlRes.RowCount.ShouldBe(mvRes.RowCount);
@@ -634,13 +630,11 @@ public sealed partial class SemanticMetricViewBackendEquivalenceTests
         public async Task<GovernedSqlResult> ExecuteQueryBufferedAsync(
             GovernedSqlQueryRequest request,
             ClaimsPrincipal user,
-            TenantId tenantId,
             CancellationToken ct = default)
         {
             var rewrite = await rewriter.RewriteCoreAsync(
                 request.Sql,
                 user,
-                tenantId,
                 request.DataSourceName,
                 dmlContext: null,
                 ct,
@@ -654,7 +648,7 @@ public sealed partial class SemanticMetricViewBackendEquivalenceTests
             return EvaluateInMemory(compiled, request.Parameters, rewrite.Compiled.Parameters);
         }
 
-        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) =>
+        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, CancellationToken ct = default) =>
             Task.CompletedTask;
 
         private static bool HasParam(

@@ -16,7 +16,6 @@ namespace Autheris.Tests.Unit.Persistence;
 [Trait("Category", "Security")]
 public sealed class ColumnClassificationStoreSqlTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly DateTimeOffset FixedNow = new(2026, 12, 7, 10, 0, 0, TimeSpan.Zero);
     private const string ColumnId = "col-1";
     private static readonly string TableId = Guid.NewGuid().ToString("D");
@@ -495,7 +494,7 @@ public sealed class ColumnClassificationStoreSqlTests
     }
 
     private static TableProtectionWrite TableWrite(string source, ProtectionClass? declared, bool ownOnly = false, bool dryRun = false) =>
-        new(TenantA, Guid.Parse(TableId), new ObjectProtection(declared), declared ?? ProtectionClass.Confidential, source, "system:test", ownOnly, dryRun, FixedNow);
+        new(Guid.Parse(TableId), new ObjectProtection(declared), declared ?? ProtectionClass.Confidential, source, "system:test", ownOnly, dryRun, FixedNow);
 
     /// <summary>Reader queue of one table write: the locked table row, the Before row, then the cleanup candidates (class column of each override).</summary>
     private static (GovernanceDomainStore Store, RecordingDbConnection Conn, RecordingNotifier Notifier) TableHarness(
@@ -533,7 +532,7 @@ public sealed class ColumnClassificationStoreSqlTests
         ProtectionEdit? protection = null,
         bool ownOnly = false,
         bool dryRun = false) =>
-        new(TenantA, TenantA.Value, ColumnId, source, "system:test", set, add ?? [], remove ?? [], protection, ownOnly, dryRun, FixedNow);
+        new(TenantA.Value, ColumnId, source, "system:test", set, add ?? [], remove ?? [], protection, ownOnly, dryRun, FixedNow);
 
     private static IGovernanceSqlDialect Dialect(string dialect, RecordingDbConnection conn) =>
         dialect == "SqlServer" ? new SqlServerGovernanceDialect(() => conn) : new PostgreSqlGovernanceDialect(() => conn);

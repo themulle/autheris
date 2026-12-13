@@ -33,7 +33,7 @@ public sealed class AuthFailureAggregatorTests
         var options = Microsoft.Extensions.Options.Options.Create(new GatewayOptions());
         var aggregator = new AuthFailureAggregator(_auditRepo, options, NullLogger<AuthFailureAggregator>.Instance);
 
-        await aggregator.RecordFailureAsync("192.168.1.50", "INVALID_CREDENTIALS", "user1", "tenant1");
+        await aggregator.RecordFailureAsync("192.168.1.50", "INVALID_CREDENTIALS", "user1");
 
         _recorded.Count.ShouldBe(1);
         _recorded[0].EventType.ShouldBe(AuditEventTypes.AuthFailed);
@@ -50,7 +50,7 @@ public sealed class AuthFailureAggregatorTests
         // 100 failures in rapid succession
         for (int i = 0; i < 100; i++)
         {
-            await aggregator.RecordFailureAsync("192.168.1.50", "INVALID_CREDENTIALS", "user1", "tenant1");
+            await aggregator.RecordFailureAsync("192.168.1.50", "INVALID_CREDENTIALS", "user1");
         }
 
         // First one was recorded immediately, subsequent ones buffered
@@ -71,7 +71,7 @@ public sealed class AuthFailureAggregatorTests
 
         for (int i = 0; i < 25; i++)
         {
-            await aggregator.RecordFailureAsync("10.0.0.99", "BAD_PASSWORD", "admin", "tenant1");
+            await aggregator.RecordFailureAsync("10.0.0.99", "BAD_PASSWORD", "admin");
         }
 
         await aggregator.FlushAsync();
@@ -105,7 +105,6 @@ public sealed class AuthFailureAggregatorTests
 
     private static AuditLogEntry ForbiddenEntry() => new()
     {
-        TenantId = new TenantId("tenant-alpha"),
         EventType = AuditEventTypes.AuthzEndpointDenied,
         ActorSid = new Sid("S-1-5-21-A"),
         TargetTable = "/api/v1/admin",
@@ -136,7 +135,7 @@ public sealed class AuthFailureAggregatorTests
     {
         var aggregator = CreateAggregator(threshold: int.MaxValue);
 
-        await RunConcurrentlyAsync(() => aggregator.RecordFailureAsync("10.0.0.5", "BAD_PASSWORD", "admin", "tenant1"));
+        await RunConcurrentlyAsync(() => aggregator.RecordFailureAsync("10.0.0.5", "BAD_PASSWORD", "admin"));
 
         _recorded.Count.ShouldBe(1);
         _recorded[0].EventType.ShouldBe(AuditEventTypes.AuthFailed);
@@ -153,7 +152,7 @@ public sealed class AuthFailureAggregatorTests
     {
         var aggregator = CreateAggregator();
 
-        await RunConcurrentlyAsync(() => aggregator.RecordRateLimitAsync("10.0.0.6", "S-1-5-21-A", "tenant1"));
+        await RunConcurrentlyAsync(() => aggregator.RecordRateLimitAsync("10.0.0.6", "S-1-5-21-A"));
 
         _recorded.Count.ShouldBe(1);
         _recorded[0].EventType.ShouldBe(AuditEventTypes.RateLimitExceeded);
@@ -165,7 +164,7 @@ public sealed class AuthFailureAggregatorTests
     {
         var aggregator = CreateAggregator(threshold: 5);
 
-        await RunConcurrentlyAsync(() => aggregator.RecordFailureAsync("10.0.0.7", "BAD_PASSWORD", "admin", "tenant1"));
+        await RunConcurrentlyAsync(() => aggregator.RecordFailureAsync("10.0.0.7", "BAD_PASSWORD", "admin"));
 
         _recorded.FindAll(e => e.EventType == AuditEventTypes.AuthBruteForceDetected).Count.ShouldBe(1);
         _recorded.FindAll(e => e.EventType == AuditEventTypes.AuthFailed).Count.ShouldBe(1);
@@ -177,12 +176,12 @@ public sealed class AuthFailureAggregatorTests
     {
         var aggregator = CreateAggregator(threshold: int.MaxValue);
 
-        await aggregator.RecordFailureAsync("10.0.0.8", "BAD_PASSWORD", "admin", "tenant1");
-        await aggregator.RecordFailureAsync("10.0.0.8", "BAD_PASSWORD", "admin", "tenant1");
+        await aggregator.RecordFailureAsync("10.0.0.8", "BAD_PASSWORD", "admin");
+        await aggregator.RecordFailureAsync("10.0.0.8", "BAD_PASSWORD", "admin");
         await aggregator.FlushAsync();
         var beforeNewWindow = _recorded.Count;
 
-        await aggregator.RecordFailureAsync("10.0.0.8", "BAD_PASSWORD", "admin", "tenant1");
+        await aggregator.RecordFailureAsync("10.0.0.8", "BAD_PASSWORD", "admin");
 
         _recorded.Count.ShouldBe(beforeNewWindow + 1);
         _recorded[^1].DetailsJson.ShouldContain("\"count\":1");

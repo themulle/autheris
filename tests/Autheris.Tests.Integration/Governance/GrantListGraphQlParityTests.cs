@@ -26,7 +26,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class GrantListGraphQlParityTests : IClassFixture<GrantListGraphQlParityTests.HostFixture>
 {
-    private const string Tenant = "tenant-parity";
     private const string Caller = "S-1-5-21-PARITY-ALICE";
     private const string Other = "S-1-5-21-PARITY-BOB";
     private static readonly TableIdentifier Orders = new("dom_p", "main", "orders_p");
@@ -78,7 +77,6 @@ public sealed class GrantListGraphQlParityTests : IClassFixture<GrantListGraphQl
         {
             Table = new Table { Id = Guid.NewGuid(), DisplayName = Orders.TableName, TableName = Orders.TableName, SchemaName = Orders.Schema, SourceType = "PostgreSql", SourceName = Orders.Domain },
             Identifier = Orders,
-            OwnerTenantId = Tenant,
             Columns = [new TableColumn { ColumnName = "id", DataType = "integer" }]
         });
         var meta = await repo.GetTableMetadataAsync(Orders);
@@ -88,7 +86,6 @@ public sealed class GrantListGraphQlParityTests : IClassFixture<GrantListGraphQl
             {
                 TableId = meta!.Table.Id,
                 TableIdentifier = Orders,
-                TenantId = new TenantId(Tenant),
                 Effect = ConsentEffect.Allow,
                 GranteeType = GranteeType.User,
                 GranteeSid = new Sid(sid),

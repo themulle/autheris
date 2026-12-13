@@ -28,7 +28,7 @@ internal static class CatalogChangesCursor
     /// Seals five fixed-width 8-byte big-endian fields, so the cursor length never depends on a value. <paramref name="purgeGap"/> records
     /// that the scan crossed a retention purge gap after <paramref name="since"/>; the chain then answers expired with its first visible change.
     /// </summary>
-    public static string Seal(byte[] masterKey, string tenant, string callerScope, long since, long position, long best, DateTimeOffset now, bool purgeGap = false)
+    public static string Seal(byte[] masterKey, string callerScope, long since, long position, long best, DateTimeOffset now, bool purgeGap = false)
     {
         var plain = new byte[PlainLength];
         BinaryPrimitives.WriteInt64BigEndian(plain.AsSpan(0, 8), now.ToUnixTimeSeconds());
@@ -40,7 +40,7 @@ internal static class CatalogChangesCursor
         var cipher = new byte[plain.Length];
         var tag = new byte[TagLength];
         using var aes = new AesGcm(CursorSigningKeyResolver.DeriveSubKey(masterKey, KeyPurpose), TagLength);
-        aes.Encrypt(nonce, plain, cipher, tag, AssociatedData(tenant, callerScope));
+        aes.Encrypt(nonce, plain, cipher, tag, AssociatedData(callerScope));
 
         var blob = new byte[NonceLength + TagLength + cipher.Length];
         nonce.CopyTo(blob, 0);
@@ -51,18 +51,16 @@ internal static class CatalogChangesCursor
 
     public static bool TryUnseal(
         byte[] masterKey,
-        string tenant,
         string callerScope,
         string? cursor,
         DateTimeOffset now,
         out long since,
         out long position,
-        out long best) => TryUnseal(masterKey, tenant, callerScope, cursor, now, out since, out position, out best, out _);
+        out long best) => TryUnseal(masterKey, callerScope, cursor, now, out since, out position, out best, out _);
 
     /// <summary>Unseals a cursor of either layout; a cursor sealed before the purge-gap field reads as without a gap.</summary>
     public static bool TryUnseal(
         byte[] masterKey,
-        string tenant,
         string callerScope,
         string? cursor,
         DateTimeOffset now,
@@ -107,7 +105,7 @@ internal static class CatalogChangesCursor
                 blob.AsSpan(NonceLength + TagLength),
                 blob.AsSpan(NonceLength, TagLength),
                 plain,
-                AssociatedData(tenant, callerScope));
+                AssociatedData(callerScope));
         }
         catch (CryptographicException)
         {
@@ -133,7 +131,7 @@ internal static class CatalogChangesCursor
         return true;
     }
 
-    private static byte[] AssociatedData(string tenant, string callerScope) =>
+    private static byte[] AssociatedData(string callerScope) =>
         Encoding.UTF8.GetBytes(
             $"{RouteId.Length}:{RouteId}|{tenant.Length}:{tenant}|{callerScope.Length}:{callerScope}");
 }

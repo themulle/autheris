@@ -262,14 +262,11 @@ public sealed class ClientTierResolver : IClientTierResolver
 
     internal static string BuildAuthenticatedSubjectId(ClaimsPrincipal principal, string? canonicalScope)
     {
-        string tenant;
         try
         {
-            tenant = principal.GetTenantId().Value;
         }
         catch (Exception ex) when (ex is System.Security.SecurityException or Autheris.Domain.Exceptions.GatewaySecurityException)
         {
-            tenant = "invalid-tenant";
         }
 
         var userSid = principal.GetUserSid()?.Value;

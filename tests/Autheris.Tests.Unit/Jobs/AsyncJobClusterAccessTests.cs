@@ -35,7 +35,6 @@ public sealed class AsyncJobClusterAccessTests : IDisposable
     private readonly InMemoryAuditLogRepository _auditB = new();
     private readonly FakeTimeProvider _time = new(DateTimeOffset.Parse("2026-10-14T10:00:00Z"));
     private readonly InMemoryClusterStateProvider _state;
-    private readonly TenantId _tenant = new("t");
 
     public AsyncJobClusterAccessTests()
     {
@@ -67,11 +66,11 @@ public sealed class AsyncJobClusterAccessTests : IDisposable
             timeProvider: _time);
     }
 
-    private static ClaimsPrincipal User(string sid = "alice", string tenant = "t") => new(new ClaimsIdentity(
+    private static ClaimsPrincipal User(string sid = "alice") => new(new ClaimsIdentity(
         [new Claim(ClaimTypes.NameIdentifier, sid), new Claim("sub", sid), new Claim("tenant_id", tenant)], "Test"));
 
     private async Task<AsyncJobDescriptor> SubmitAsync(AsyncQueryJobManager node, string query = "SELECT secret_column FROM x")
-        => await node.SubmitJobAsync(new AsyncQueryJobRequest(query), User(), _tenant);
+        => await node.SubmitJobAsync(new AsyncQueryJobRequest(query), User());
 
     [Fact]
     public async Task JobSubmittedOnNodeA_StatusVisibleOnNodeB()
@@ -80,7 +79,7 @@ public sealed class AsyncJobClusterAccessTests : IDisposable
         var b = Node(_auditB, "b");
         var job = await SubmitAsync(a);
 
-        var seen = await b.GetJobAsync(job.JobId, _tenant, "alice");
+        var seen = await b.GetJobAsync(job.JobId, "alice");
 
         seen.ShouldNotBeNull();
         seen.State.ShouldBe(AsyncJobState.Queued);
@@ -95,7 +94,7 @@ public sealed class AsyncJobClusterAccessTests : IDisposable
         var b = Node(_auditB, "b");
         var job = await SubmitAsync(a);
 
-        var seen = await b.GetJobAsync(job.JobId, _tenant, "mallory");
+        var seen = await b.GetJobAsync(job.JobId, "mallory");
 
         seen.ShouldBeNull();
         _auditB.Entries.Count(e => e.EventType == AuditEventTypes.AsyncJobAccessDenied && e.Decision == "DENY" && e.ActorSid.Value == "mallory").ShouldBe(1);
@@ -108,7 +107,7 @@ public sealed class AsyncJobClusterAccessTests : IDisposable
         var b = Node(_auditB, "b");
         var job = await SubmitAsync(a);
 
-        (await b.GetJobAsync(job.JobId, new TenantId("other-tenant"), "alice")).ShouldBeNull();
+        (await b.GetJobAsync(job.JobId, "alice")).ShouldBeNull();
     }
 
     [Fact]
@@ -116,8 +115,8 @@ public sealed class AsyncJobClusterAccessTests : IDisposable
     {
         var b = Node(_auditB, "b");
 
-        (await b.GetJobAsync(Guid.NewGuid().ToString("D"), _tenant, "alice")).ShouldBeNull();
-        (await b.GetJobAsync("not-a-guid", _tenant, "alice")).ShouldBeNull();
+        (await b.GetJobAsync(Guid.NewGuid().ToString("D"), "alice")).ShouldBeNull();
+        (await b.GetJobAsync("not-a-guid", "alice")).ShouldBeNull();
     }
 
     private IDistributedClusterStateProvider ThrowingState(bool onGet = true, bool onSet = true) =>
@@ -133,9 +132,9 @@ public sealed class AsyncJobClusterAccessTests : IDisposable
         var b = Node(_auditB, "b", ThrowingState());
 
         await Should.ThrowAsync<ClusterStateUnavailableException>(
-            () => b.GetJobAsync(Guid.NewGuid().ToString("D"), _tenant, "alice"));
+            () => b.GetJobAsync(Guid.NewGuid().ToString("D"), "alice"));
         await Should.ThrowAsync<ClusterStateUnavailableException>(
-            () => b.GetJobResultStreamAsync(Guid.NewGuid().ToString("D"), _tenant, "alice"));
+            () => b.GetJobResultStreamAsync(Guid.NewGuid().ToString("D"), "alice"));
     }
 
     [Fact]
@@ -202,7 +201,7 @@ public sealed class AsyncJobClusterAccessTests : IDisposable
     {
         var (_, b, job) = await CompletedOnAAsync(shared: false);
 
-        var ex = await Should.ThrowAsync<AsyncJobResultUnavailableException>(() => b.GetJobResultStreamAsync(job.JobId, _tenant, "alice"));
+        var ex = await Should.ThrowAsync<AsyncJobResultUnavailableException>(() => b.GetJobResultStreamAsync(job.JobId, "alice"));
         ex.ErrorCode.ShouldBe("ASYNC_JOB_RESULT_NODE_LOCAL");
     }
 
@@ -211,7 +210,7 @@ public sealed class AsyncJobClusterAccessTests : IDisposable
     {
         var (_, b, job) = await CompletedOnAAsync(shared: true);
 
-        await using var stream = (await b.GetJobResultStreamAsync(job.JobId, _tenant, "alice"))!;
+        await using var stream = (await b.GetJobResultStreamAsync(job.JobId, "alice"))!;
         using var reader = new StreamReader(stream);
         (await reader.ReadToEndAsync()).ShouldBe("[{\"id\":1}]");
     }
@@ -227,7 +226,7 @@ public sealed class AsyncJobClusterAccessTests : IDisposable
         foreach (var tampered in new[] { "../../outside-secret.json", "..\\outside-secret.json", "other-id.json", $"{job.JobId}.exe", Path.Combine(_root, "outside-secret.json") })
         {
             await _state.SetAsync($"asyncjob:t:{job.JobId}", record with { ResultFileName = tampered }, TimeSpan.FromHours(1));
-            await Should.ThrowAsync<GatewaySecurityException>(() => b.GetJobResultStreamAsync(job.JobId, _tenant, "alice"));
+            await Should.ThrowAsync<GatewaySecurityException>(() => b.GetJobResultStreamAsync(job.JobId, "alice"));
         }
 
         _auditB.Entries.ShouldContain(e => e.EventType == AuditEventTypes.AsyncJobDownloaded && e.Decision == "DENY");
@@ -240,10 +239,10 @@ public sealed class AsyncJobClusterAccessTests : IDisposable
         var b = Node(_auditB, "b");
         var job = await SubmitAsync(a);
 
-        (await b.GetJobAsync(job.JobId, _tenant, "alice"))!.State.ShouldBe(AsyncJobState.Queued);
+        (await b.GetJobAsync(job.JobId, "alice"))!.State.ShouldBe(AsyncJobState.Queued);
 
         _time.Advance(TimeSpan.FromSeconds(900 + 61));
-        var lost = await b.GetJobAsync(job.JobId, _tenant, "alice");
+        var lost = await b.GetJobAsync(job.JobId, "alice");
 
         lost!.State.ShouldBe(AsyncJobState.Failed);
         lost.ErrorMessage.ShouldBe("job owner node lost");
@@ -303,7 +302,7 @@ public sealed class AsyncJobClusterAccessTests : IDisposable
         var tokenSeen = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
         var sql = new StubGovernedSqlExecutionService
         {
-            OnBuffered = async (req, _, _, ct) =>
+            OnBuffered = async (req, _, ct) =>
             {
                 tokenSeen.TrySetResult(ct);
                 await Autheris.Tests.Common.Hang.UntilCancelledAsync(ct);
@@ -328,10 +327,10 @@ public sealed class AsyncJobClusterAccessTests : IDisposable
         var ct = await token.Task.WaitAsync(TimeSpan.FromSeconds(10));
         var ownerNode = (await _state.GetAsync<AsyncJobClusterRecord>($"asyncjob:t:{job.JobId}"))!.OwnerNodeId;
 
-        (await b.CancelJobAsync(job.JobId, _tenant, "alice")).ShouldBeTrue();
+        (await b.CancelJobAsync(job.JobId, "alice")).ShouldBeTrue();
 
         ct.IsCancellationRequested.ShouldBeTrue("the owner node must stop the running query");
-        (await a.GetJobAsync(job.JobId, _tenant, "alice"))!.State.ShouldBe(AsyncJobState.Cancelled);
+        (await a.GetJobAsync(job.JobId, "alice"))!.State.ShouldBe(AsyncJobState.Cancelled);
         var record = (await _state.GetAsync<AsyncJobClusterRecord>($"asyncjob:t:{job.JobId}"))!;
         record.State.ShouldBe(AsyncJobState.Cancelled);
         record.OwnerNodeId.ShouldBe(ownerNode);
@@ -346,7 +345,7 @@ public sealed class AsyncJobClusterAccessTests : IDisposable
         var b = Node(_auditB, "b");
         var job = await SubmitAsync(a);
 
-        (await b.CancelJobAsync(job.JobId, _tenant, "mallory")).ShouldBeFalse();
+        (await b.CancelJobAsync(job.JobId, "mallory")).ShouldBeFalse();
 
         (await _state.GetAsync<AsyncJobClusterRecord>($"asyncjob:t:{job.JobId}"))!.State.ShouldBe(AsyncJobState.Queued);
         _auditB.Entries.Count(e => e.EventType == AuditEventTypes.AsyncJobAccessDenied && e.Decision == "DENY").ShouldBe(1);
@@ -360,19 +359,19 @@ public sealed class AsyncJobClusterAccessTests : IDisposable
         var job = await SubmitAsync(a);
         var ct = await token.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
-        await _state.PublishEventAsync("asyncjob:cancel", new AsyncJobCancelSignal("t", job.JobId, "mallory"));
-        await _state.PublishEventAsync("asyncjob:cancel", new AsyncJobCancelSignal("other-tenant", job.JobId, "alice"));
+        await _state.PublishEventAsync("asyncjob:cancel", new AsyncJobCancelSignal(job.JobId, "mallory"));
+        await _state.PublishEventAsync("asyncjob:cancel", new AsyncJobCancelSignal(job.JobId, "alice"));
 
         ct.IsCancellationRequested.ShouldBeFalse();
-        (await a.GetJobAsync(job.JobId, _tenant, "alice"))!.State.ShouldBe(AsyncJobState.Running);
+        (await a.GetJobAsync(job.JobId, "alice"))!.State.ShouldBe(AsyncJobState.Running);
 
         // A signal without a cancel tombstone in the shared state is only a hint and changes nothing.
-        await _state.PublishEventAsync("asyncjob:cancel", new AsyncJobCancelSignal("t", job.JobId, "alice"));
+        await _state.PublishEventAsync("asyncjob:cancel", new AsyncJobCancelSignal(job.JobId, "alice"));
         ct.IsCancellationRequested.ShouldBeFalse();
 
         // With the tombstone in place the owner's signal does cancel.
-        await _state.SetAsync($"asyncjob:t:{job.JobId}:cancel", new AsyncJobCancelTombstone("t", job.JobId, "alice", _time.GetUtcNow()), TimeSpan.FromHours(1));
-        await _state.PublishEventAsync("asyncjob:cancel", new AsyncJobCancelSignal("t", job.JobId, "alice"));
+        await _state.SetAsync($"asyncjob:t:{job.JobId}:cancel", new AsyncJobCancelTombstone(job.JobId, "alice", _time.GetUtcNow()), TimeSpan.FromHours(1));
+        await _state.PublishEventAsync("asyncjob:cancel", new AsyncJobCancelSignal(job.JobId, "alice"));
         ct.IsCancellationRequested.ShouldBeTrue();
         await worker.StopAsync(CancellationToken.None);
     }
@@ -383,7 +382,7 @@ public sealed class AsyncJobClusterAccessTests : IDisposable
         var a = Node(_auditA, "a");
         var b = Node(_auditB, "b");
         var job = await SubmitAsync(a);
-        (await b.CancelJobAsync(job.JobId, _tenant, "alice")).ShouldBeTrue();
+        (await b.CancelJobAsync(job.JobId, "alice")).ShouldBeTrue();
         var file = Path.Combine(a.ScratchDirectory, "t", $"{job.JobId}.json");
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         File.WriteAllText(file, "[]");
@@ -392,7 +391,7 @@ public sealed class AsyncJobClusterAccessTests : IDisposable
 
         accepted.ShouldBeFalse();
         File.Exists(file).ShouldBeFalse();
-        (await a.GetJobAsync(job.JobId, _tenant, "alice"))!.State.ShouldBe(AsyncJobState.Cancelled);
+        (await a.GetJobAsync(job.JobId, "alice"))!.State.ShouldBe(AsyncJobState.Cancelled);
         (await _state.GetAsync<AsyncJobClusterRecord>($"asyncjob:t:{job.JobId}"))!.State.ShouldBe(AsyncJobState.Cancelled);
     }
 
@@ -405,12 +404,12 @@ public sealed class AsyncJobClusterAccessTests : IDisposable
         var b = Node(_auditB, "b");
         var job = await SubmitAsync(a);
         // No worker (hence no subscriber) runs on A yet: the pub/sub signal is lost.
-        (await b.CancelJobAsync(job.JobId, _tenant, "alice")).ShouldBeTrue();
+        (await b.CancelJobAsync(job.JobId, "alice")).ShouldBeTrue();
 
         var sqlCalls = 0;
         var sql = new StubGovernedSqlExecutionService
         {
-            OnBuffered = (_, _, _, _) => { Interlocked.Increment(ref sqlCalls); return Task.FromResult(AsyncJobWorkerConcurrencyTests.EmptyResult()); }
+            OnBuffered = (_, _, _) => { Interlocked.Increment(ref sqlCalls); return Task.FromResult(AsyncJobWorkerConcurrencyTests.EmptyResult()); }
         };
         var worker = new AsyncQueryJobBackgroundWorker(
             a, a, AsyncJobWorkerConcurrencyTests.Scopes(sql), new InMemoryAuditLogRepository(),
@@ -421,9 +420,9 @@ public sealed class AsyncJobClusterAccessTests : IDisposable
         await worker.StopAsync(CancellationToken.None);
 
         sqlCalls.ShouldBe(0, "a cancelled job must never start");
-        (await b.GetJobAsync(job.JobId, _tenant, "alice"))!.State.ShouldBe(AsyncJobState.Cancelled);
-        (await a.GetJobAsync(job.JobId, _tenant, "alice"))!.State.ShouldBe(AsyncJobState.Cancelled);
-        (await b.GetJobResultStreamAsync(job.JobId, _tenant, "alice")).ShouldBeNull();
+        (await b.GetJobAsync(job.JobId, "alice"))!.State.ShouldBe(AsyncJobState.Cancelled);
+        (await a.GetJobAsync(job.JobId, "alice"))!.State.ShouldBe(AsyncJobState.Cancelled);
+        (await b.GetJobResultStreamAsync(job.JobId, "alice")).ShouldBeNull();
     }
 
     private sealed class StaleOnceState(IDistributedClusterStateProvider inner, AsyncJobClusterRecord stale) : IDistributedClusterStateProvider
@@ -467,10 +466,10 @@ public sealed class AsyncJobClusterAccessTests : IDisposable
         await a.TryTransitionAsync(job with { State = AsyncJobState.Completed, CompletedAt = _time.GetUtcNow(), ResultFilePath = file }, CancellationToken.None);
 
         // B decided on a stale Queued read; the job completed in between.
-        (await b.CancelJobAsync(job.JobId, _tenant, "alice")).ShouldBeFalse();
+        (await b.CancelJobAsync(job.JobId, "alice")).ShouldBeFalse();
 
         (await _state.GetAsync<AsyncJobClusterRecord>($"asyncjob:t:{job.JobId}"))!.State.ShouldBe(AsyncJobState.Completed);
-        (await b.GetJobAsync(job.JobId, _tenant, "alice"))!.State.ShouldBe(AsyncJobState.Completed);
+        (await b.GetJobAsync(job.JobId, "alice"))!.State.ShouldBe(AsyncJobState.Completed);
     }
 
     [Fact]
@@ -481,7 +480,7 @@ public sealed class AsyncJobClusterAccessTests : IDisposable
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var sql = new StubGovernedSqlExecutionService
         {
-            OnBuffered = (_, _, _, _) => { done.TrySetResult(); return Task.FromResult(AsyncJobWorkerConcurrencyTests.EmptyResult()); }
+            OnBuffered = (_, _, _) => { done.TrySetResult(); return Task.FromResult(AsyncJobWorkerConcurrencyTests.EmptyResult()); }
         };
         var worker = new AsyncQueryJobBackgroundWorker(
             node, node, AsyncJobWorkerConcurrencyTests.Scopes(sql), new InMemoryAuditLogRepository(),
@@ -502,11 +501,11 @@ public sealed class AsyncJobClusterAccessTests : IDisposable
         var a = Node(_auditA, "a");
         var job = await SubmitAsync(a);
         await a.TryTransitionAsync(job with { State = AsyncJobState.Running, StartedAt = _time.GetUtcNow() }, CancellationToken.None);
-        await _state.SetAsync($"asyncjob:t:{job.JobId}:cancel", new AsyncJobCancelTombstone("t", job.JobId, "bob", _time.GetUtcNow()), TimeSpan.FromHours(1));
+        await _state.SetAsync($"asyncjob:t:{job.JobId}:cancel", new AsyncJobCancelTombstone(job.JobId, "bob", _time.GetUtcNow()), TimeSpan.FromHours(1));
 
-        await a.ApplyCancelSignalAsync(new AsyncJobCancelSignal("t", job.JobId, "alice"), CancellationToken.None);
+        await a.ApplyCancelSignalAsync(new AsyncJobCancelSignal(job.JobId, "alice"), CancellationToken.None);
 
-        (await a.GetJobAsync(job.JobId, _tenant, "alice"))!.State.ShouldNotBe(AsyncJobState.Cancelled);
+        (await a.GetJobAsync(job.JobId, "alice"))!.State.ShouldNotBe(AsyncJobState.Cancelled);
     }
 
     [Fact]
@@ -519,9 +518,9 @@ public sealed class AsyncJobClusterAccessTests : IDisposable
         var a = Node(_auditA, "a", state);
         var job = await SubmitAsync(a);
 
-        await a.ApplyCancelSignalAsync(new AsyncJobCancelSignal("t", job.JobId, "alice"), CancellationToken.None);
+        await a.ApplyCancelSignalAsync(new AsyncJobCancelSignal(job.JobId, "alice"), CancellationToken.None);
 
-        (await a.GetJobAsync(job.JobId, _tenant, "alice"))!.State.ShouldBe(AsyncJobState.Queued);
+        (await a.GetJobAsync(job.JobId, "alice"))!.State.ShouldBe(AsyncJobState.Queued);
     }
 
     [Fact]
@@ -533,7 +532,7 @@ public sealed class AsyncJobClusterAccessTests : IDisposable
         var running = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var sql = new StubGovernedSqlExecutionService
         {
-            OnBuffered = async (_, _, _, _) => { running.TrySetResult(); await release.Task; return AsyncJobWorkerConcurrencyTests.EmptyResult(); }
+            OnBuffered = async (_, _, _) => { running.TrySetResult(); await release.Task; return AsyncJobWorkerConcurrencyTests.EmptyResult(); }
         };
         var worker = new AsyncQueryJobBackgroundWorker(
             a, a, AsyncJobWorkerConcurrencyTests.Scopes(sql), new InMemoryAuditLogRepository(),
@@ -543,12 +542,12 @@ public sealed class AsyncJobClusterAccessTests : IDisposable
         var job = await SubmitAsync(a);
         await running.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
-        (await b.CancelJobAsync(job.JobId, _tenant, "alice")).ShouldBeTrue();
+        (await b.CancelJobAsync(job.JobId, "alice")).ShouldBeTrue();
         release.SetResult(); // the driver ignores the token and finishes anyway
         await Task.Delay(500); // quiet period (500 ms): lets the token-ignoring driver finish before the cancelled-state assertions
         await worker.StopAsync(CancellationToken.None);
 
-        (await b.GetJobAsync(job.JobId, _tenant, "alice"))!.State.ShouldBe(AsyncJobState.Cancelled);
+        (await b.GetJobAsync(job.JobId, "alice"))!.State.ShouldBe(AsyncJobState.Cancelled);
         Directory.Exists(a.ScratchDirectory).ShouldBeTrue();
         Directory.GetFiles(a.ScratchDirectory, "*", SearchOption.AllDirectories).ShouldBeEmpty();
     }
@@ -556,7 +555,7 @@ public sealed class AsyncJobClusterAccessTests : IDisposable
     [Fact]
     public async Task CompletedTransition_RetriesTombstoneRead_BeforeFailingOpen()
     {
-        var tombstone = new AsyncJobCancelTombstone("t", "x", "alice", _time.GetUtcNow());
+        var tombstone = new AsyncJobCancelTombstone("x", "alice", _time.GetUtcNow());
         var reads = 0;
         var state = new DelegatingClusterStateProvider(_state)
         {

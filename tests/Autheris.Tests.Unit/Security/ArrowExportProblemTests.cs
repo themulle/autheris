@@ -48,7 +48,7 @@ public sealed class ArrowExportProblemTests
     private static IGovernedSqlExecutionService Throwing(Exception ex)
     {
         var sql = Substitute.For<IGovernedSqlExecutionService>();
-        sql.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        sql.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
             .Returns<Task<GovernedSqlResult>>(_ => throw ex);
         return sql;
     }
@@ -165,7 +165,7 @@ public sealed class ArrowExportProblemTests
         var result = await ArrowExportEndpoints.HandleArrowExportAsync(
             ctx, Service(), sql, new Autheris.Application.DataSources.Services.GovernedTableReadPlanner(), CancellationToken.None);
 
-        var expanded = Autheris.Application.Products.ProductSource.ObjectOf(new TenantId("t1"), "sales", "orders");
+        var expanded = Autheris.Application.Products.ProductSource.ObjectOf("sales", "orders");
         sql.Requests.ShouldHaveSingleItem().Sql.ShouldContain($"{expanded.Schema}.{expanded.TableName}");
         var file = result.ShouldBeOfType<FileContentHttpResult>();
         file.FileDownloadName.ShouldBe("sales_orders.arrow");

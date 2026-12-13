@@ -163,7 +163,6 @@ public sealed class SecurityContextFactoryTests
         secCtx.TenantId.Value.ShouldBe("tenant-gamma");
 
         httpContext.Items.ContainsKey(SecurityPrincipalContext.TenantIdItemKey).ShouldBeTrue();
-        var legacyTenant = (TenantId)httpContext.Items[SecurityPrincipalContext.TenantIdItemKey]!;
         legacyTenant.Value.ShouldBe("tenant-gamma");
     }
 
@@ -281,7 +280,7 @@ public sealed class SecurityContextFactoryTests
         fromHttp.Claims.ShouldNotBeNull();
     }
 
-    private static DefaultHttpContext HttpWith(string role, string? claimTenant, params string[] headerValues)
+    private static DefaultHttpContext HttpWith(string role, params string[] headerValues)
     {
         var httpContext = new DefaultHttpContext();
         if (headerValues.Length > 0)
@@ -303,7 +302,7 @@ public sealed class SecurityContextFactoryTests
     public void NonClusterAdmin_ForeignHeader_Throws()
     {
         // SEC-1625-05
-        var http = HttpWith("TenantAdmin", "tenant-alpha", "tenant-beta");
+        var http = HttpWith("TenantAdmin", "tenant-beta");
 
         var ex = Should.Throw<CrossTenantHeaderException>(() => SecurityContextFactory.CreateFromHttpContext(http));
 
@@ -316,7 +315,7 @@ public sealed class SecurityContextFactoryTests
     public void NonClusterAdmin_OwnTenantHeader_IsNoOp()
     {
         // SEC-1625-06
-        var ctx = SecurityContextFactory.CreateFromHttpContext(HttpWith("TenantAdmin", "tenant-alpha", "tenant-alpha"));
+        var ctx = SecurityContextFactory.CreateFromHttpContext(HttpWith("TenantAdmin", "tenant-alpha"));
 
         ctx.TenantId.Value.ShouldBe("tenant-alpha");
         ctx.TenantSelectedByHeader.ShouldBeFalse();
@@ -327,7 +326,7 @@ public sealed class SecurityContextFactoryTests
     public void OwnTenantHeader_DifferentCase_KeepsClaimSpelling()
     {
         // SEC-1625-06
-        var ctx = SecurityContextFactory.CreateFromHttpContext(HttpWith("TenantAdmin", "tenant-alpha", "TENANT-Alpha"));
+        var ctx = SecurityContextFactory.CreateFromHttpContext(HttpWith("TenantAdmin", "TENANT-Alpha"));
 
         ctx.TenantId.Value.ShouldBe("tenant-alpha");
         ctx.TenantSelectedByHeader.ShouldBeFalse();
@@ -338,7 +337,7 @@ public sealed class SecurityContextFactoryTests
     {
         // SEC-1625-03: the factory refuses with the argument exception the middleware answers as 400 INVALID_TENANT_ID; never the claim tenant.
         Should.Throw<InvalidTenantHeaderException>(() =>
-            SecurityContextFactory.CreateFromHttpContext(HttpWith("ClusterAdmin", "tenant-alpha", "_platform")));
+            SecurityContextFactory.CreateFromHttpContext(HttpWith("ClusterAdmin", "_platform")));
         typeof(InvalidTenantHeaderException).BaseType.ShouldBe(typeof(ArgumentException));
     }
 
@@ -350,7 +349,7 @@ public sealed class SecurityContextFactoryTests
     {
         // SEC-1625-03
         Should.Throw<InvalidTenantHeaderException>(() =>
-            SecurityContextFactory.CreateFromHttpContext(HttpWith("ClusterAdmin", "tenant-alpha", header)));
+            SecurityContextFactory.CreateFromHttpContext(HttpWith("ClusterAdmin", header)));
     }
 
     [Fact]
@@ -358,10 +357,10 @@ public sealed class SecurityContextFactoryTests
     {
         // SEC-1625-04: no comma-joined value, no first-wins
         Should.Throw<InvalidTenantHeaderException>(() =>
-            SecurityContextFactory.CreateFromHttpContext(HttpWith("ClusterAdmin", "tenant-alpha", "tenant-beta", "tenant-gamma")));
+            SecurityContextFactory.CreateFromHttpContext(HttpWith("ClusterAdmin", "tenant-beta", "tenant-gamma")));
 
         var denied = Should.Throw<CrossTenantHeaderException>(() =>
-            SecurityContextFactory.CreateFromHttpContext(HttpWith("TenantAdmin", "tenant-alpha", "tenant-alpha", "tenant-alpha")));
+            SecurityContextFactory.CreateFromHttpContext(HttpWith("TenantAdmin", "tenant-alpha", "tenant-alpha")));
         denied.Reason.ShouldBe(TenantHeaderDenialReason.MultiValue);
     }
 
@@ -370,18 +369,18 @@ public sealed class SecurityContextFactoryTests
     {
         // SEC-1625-04
         Should.Throw<InvalidTenantHeaderException>(() =>
-            SecurityContextFactory.CreateFromHttpContext(HttpWith("ClusterAdmin", "tenant-alpha", new string('a', 65))));
+            SecurityContextFactory.CreateFromHttpContext(HttpWith("ClusterAdmin", new string('a', 65))));
         Should.Throw<InvalidTenantHeaderException>(() =>
-            SecurityContextFactory.CreateFromHttpContext(HttpWith("ClusterAdmin", "tenant-alpha", "tenant beta")));
+            SecurityContextFactory.CreateFromHttpContext(HttpWith("ClusterAdmin", "tenant beta")));
         Should.Throw<InvalidTenantHeaderException>(() =>
-            SecurityContextFactory.CreateFromHttpContext(HttpWith("ClusterAdmin", "tenant-alpha", "tenant\u0001beta")));
+            SecurityContextFactory.CreateFromHttpContext(HttpWith("ClusterAdmin", "tenant\u0001beta")));
 
         var invalid = Should.Throw<CrossTenantHeaderException>(() =>
-            SecurityContextFactory.CreateFromHttpContext(HttpWith("TenantAdmin", "tenant-alpha", new string('a', 65))));
+            SecurityContextFactory.CreateFromHttpContext(HttpWith("TenantAdmin", new string('a', 65))));
         invalid.Reason.ShouldBe(TenantHeaderDenialReason.Invalid);
 
         // a whitespace-only header is absent
-        var absent = SecurityContextFactory.CreateFromHttpContext(HttpWith("ClusterAdmin", "tenant-alpha", "   "));
+        var absent = SecurityContextFactory.CreateFromHttpContext(HttpWith("ClusterAdmin", "   "));
         absent.TenantId.Value.ShouldBe("tenant-alpha");
         absent.TenantSelectedByHeader.ShouldBeFalse();
     }
@@ -390,12 +389,12 @@ public sealed class SecurityContextFactoryTests
     public void HomeTenant_SetFromClaim()
     {
         // SEC-1625-09
-        var overridden = SecurityContextFactory.CreateFromHttpContext(HttpWith("ClusterAdmin", "tenant-alpha", "tenant-beta"));
+        var overridden = SecurityContextFactory.CreateFromHttpContext(HttpWith("ClusterAdmin", "tenant-beta"));
         overridden.TenantId.Value.ShouldBe("tenant-beta");
         overridden.TenantSelectedByHeader.ShouldBeTrue();
         overridden.HomeTenant!.Value.Value.ShouldBe("tenant-alpha");
 
-        var plain = SecurityContextFactory.CreateFromHttpContext(HttpWith("TenantAdmin", "tenant-alpha"));
+        var plain = SecurityContextFactory.CreateFromHttpContext(HttpWith("TenantAdmin"));
         plain.HomeTenant!.Value.Value.ShouldBe("tenant-alpha");
     }
 }

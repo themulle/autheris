@@ -176,7 +176,6 @@ public sealed class ConsentWebhookDispatcherHostedService : BackgroundService
         }
 
         var system = await _workflowConfig.GetExternalWorkflowSystemAsync(
-            new TenantId(item.TenantId),
             item.ExternalSystemId,
             ct).ConfigureAwait(false);
 
@@ -238,7 +237,6 @@ public sealed class ConsentWebhookDispatcherHostedService : BackgroundService
             Id: item.EventId.ToString("D"),
             Source: WebhookSubscriptionSource.CloudEvent,
             SubscriptionId: system.Id.ToString("D"),
-            OwnerTenantId: item.TenantId,
             EventTenantId: item.TenantId,
             EventId: item.EventId.ToString("D"),
             EventType: item.EventType,
@@ -327,7 +325,6 @@ public sealed class ConsentWebhookDispatcherHostedService : BackgroundService
 
         if (_auditWriter is not null)
         {
-            var tenant = TenantId.TryParse(item.TenantId, out var parsedTenant) ? parsedTenant : TenantId.Platform;
             var detailsJson = JsonSerializer.Serialize(new
             {
                 channel = "consent_event_outbox",
@@ -345,9 +342,7 @@ public sealed class ConsentWebhookDispatcherHostedService : BackgroundService
                 TargetTable = "consent_event_deliveries",
                 Decision = "FAILED",
                 TraceId = Guid.NewGuid().ToString("N"),
-                DetailsJson = detailsJson,
-                TenantId = tenant
-            }, ct).ConfigureAwait(false);
+                DetailsJson = detailsJson            }, ct).ConfigureAwait(false);
         }
     }
 }

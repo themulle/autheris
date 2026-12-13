@@ -43,7 +43,7 @@ public sealed class CdcReviewFindingsTests
         }
 
         var store = Substitute.For<ICloudEventSubscriptionStore>();
-        store.ListSubscriptionsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+        store.ListSubscriptionsAsync(Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult<IReadOnlyList<CloudEventWebhookSubscription>>([]));
         services.AddSingleton(store);
         return new DefaultHttpContext
@@ -78,8 +78,8 @@ public sealed class CdcReviewFindingsTests
     [Fact]
     public void IdenticalBodies_FromTwoTenants_YieldTwoDistinctEventIds()
     {
-        var a = DebeziumCdcParser.Parse(Body, "tenant-a", null);
-        var b = DebeziumCdcParser.Parse(Body, "tenant-b", null);
+        var a = DebeziumCdcParser.Parse(Body, null);
+        var b = DebeziumCdcParser.Parse(Body, null);
 
         a.EventId.ShouldNotBe(b.EventId);
         a.EventId.ShouldStartWith("dbz-");
@@ -90,12 +90,12 @@ public sealed class CdcReviewFindingsTests
     {
         var pretty = JsonSerializer.Serialize(JsonDocument.Parse(Body).RootElement, Indented);
 
-        DebeziumCdcParser.Parse(pretty, "t", null).EventId.ShouldBe(DebeziumCdcParser.Parse(Body, "t", null).EventId);
+        DebeziumCdcParser.Parse(pretty, null).EventId.ShouldBe(DebeziumCdcParser.Parse(Body, null).EventId);
     }
 
     [Fact]
     public void DifferentLsn_YieldsDifferentId() =>
-        DebeziumCdcParser.Parse(Body.Replace("4242", "4243"), "t", null).EventId.ShouldNotBe(DebeziumCdcParser.Parse(Body, "t", null).EventId);
+        DebeziumCdcParser.Parse(Body.Replace("4242", "4243"), null).EventId.ShouldNotBe(DebeziumCdcParser.Parse(Body, null).EventId);
 
     [Fact]
     public void WithoutSourcePosition_ReformattedJsonStillYieldsTheSameId()
@@ -103,15 +103,15 @@ public sealed class CdcReviewFindingsTests
         const string noPos = """{"op":"c","source":{"schema":"public","table":"orders","name":"srv"},"after":{"id":1}}""";
         var spaced = """{ "op" : "c", "source" : {"schema":"public","table":"orders","name":"srv"}, "after":{ "id":1 } }""";
 
-        DebeziumCdcParser.Parse(spaced, "t", null).EventId.ShouldBe(DebeziumCdcParser.Parse(noPos, "t", null).EventId);
+        DebeziumCdcParser.Parse(spaced, null).EventId.ShouldBe(DebeziumCdcParser.Parse(noPos, null).EventId);
     }
 
     [Fact]
     public void WebhookEventId_IsTenantBound()
     {
-        var ev = new CdcEvent("same", new TableIdentifier("d", "s", "t"), CdcOperation.Insert, "tenant-a", null, new Dictionary<string, object?> { ["a"] = 1 }, DateTimeOffset.UtcNow);
+        var ev = new CdcEvent("same", new TableIdentifier("d", "s", "t"), CdcOperation.Insert, null, new Dictionary<string, object?> { ["a"] = 1 }, DateTimeOffset.UtcNow);
 
-        CdcWebhookEventId.From(ev).ShouldNotBe(CdcWebhookEventId.From(ev with { TenantId = "tenant-b" }));
+        CdcWebhookEventId.From(ev).ShouldNotBe(CdcWebhookEventId.From(ev with { }));
         CdcWebhookEventId.From(ev).ShouldBe(CdcWebhookEventId.From(ev));
     }
 
@@ -120,12 +120,12 @@ public sealed class CdcReviewFindingsTests
     [Fact]
     public async Task Resolver_UnprefixedSecretFromDurableStore_FailsClosed()
     {
-        var sub = new CloudEventWebhookSubscription("s1", "t1", "https://e.test", "*", [], "plaintext-secret");
+        var sub = new CloudEventWebhookSubscription("s1", "https://e.test", "*", [], "plaintext-secret");
         var store = Substitute.For<ICloudEventSubscriptionStore>();
-        store.GetSubscriptionAsync("t1", "s1", Arg.Any<CancellationToken>()).Returns(ValueTask.FromResult<CloudEventWebhookSubscription?>(sub));
+        store.GetSubscriptionAsync("s1", Arg.Any<CancellationToken>()).Returns(ValueTask.FromResult<CloudEventWebhookSubscription?>(sub));
         var services = new ServiceCollection().AddSingleton(store).BuildServiceProvider();
         var resolver = new WebhookSubscriptionResolver(Options.Create(new GatewayOptions()), services);
-        var row = CloudEventOutboxMessageFactory.Create(sub, new CloudEventEnvelope("1.0", "cdc-1", "/s", "t", DateTimeOffset.UtcNow, "application/json", "t1", new { }), DateTimeOffset.UtcNow, 3);
+        var row = CloudEventOutboxMessageFactory.Create(sub, new CloudEventEnvelope("1.0", "cdc-1", "/s", "t", DateTimeOffset.UtcNow, "application/json", new { }), DateTimeOffset.UtcNow, 3);
 
         await Should.ThrowAsync<WebhookSecretUnavailableException>(async () => await resolver.ResolveAsync(row, default));
     }
@@ -134,14 +134,14 @@ public sealed class CdcReviewFindingsTests
     public async Task Resolver_ProtectedCustomHeaders_AreUnprotected()
     {
         var protector = Substitute.For<IWebhookSecretProtector>();
-        protector.Unprotect("t1", "s1", "enc:v1:hdr").Returns("""{"X-Api-Key":"k123"}""");
-        var sub = new CloudEventWebhookSubscription("s1", "t1", "https://e.test", "*", [], "",
+        protector.Unprotect("s1", "enc:v1:hdr").Returns("""{"X-Api-Key":"k123"}""");
+        var sub = new CloudEventWebhookSubscription("s1", "https://e.test", "*", [], "",
             CustomHeaders: new Dictionary<string, string> { [CdcCustomHeaders.ProtectedKey] = "enc:v1:hdr" });
         var store = new InMemoryCloudEventSubscriptionStore();
         await store.RegisterSubscriptionAsync(sub);
         var services = new ServiceCollection().AddSingleton<ICloudEventSubscriptionStore>(store).AddSingleton(protector).BuildServiceProvider();
         var resolver = new WebhookSubscriptionResolver(Options.Create(new GatewayOptions()), services);
-        var row = CloudEventOutboxMessageFactory.Create(sub, new CloudEventEnvelope("1.0", "cdc-1", "/s", "t", DateTimeOffset.UtcNow, "application/json", "t1", new { }), DateTimeOffset.UtcNow, 3);
+        var row = CloudEventOutboxMessageFactory.Create(sub, new CloudEventEnvelope("1.0", "cdc-1", "/s", "t", DateTimeOffset.UtcNow, "application/json", new { }), DateTimeOffset.UtcNow, 3);
 
         var target = await resolver.ResolveAsync(row, default);
 

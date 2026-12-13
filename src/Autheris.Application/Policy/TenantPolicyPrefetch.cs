@@ -17,31 +17,27 @@ public sealed class TenantPolicyPrefetch
 {
     private readonly TenantAccessPolicy _policy;
 
-    private TenantPolicyPrefetch(TenantId tenant, DateTimeOffset readAt, TenantAccessPolicy policy)
+    private TenantPolicyPrefetch(DateTimeOffset readAt, TenantAccessPolicy policy)
     {
-        Tenant = tenant;
         ReadAt = readAt;
         _policy = policy;
     }
-
-    public TenantId Tenant { get; }
 
     public DateTimeOffset ReadAt { get; }
 
     /// <summary>Reads the effective policy of <paramref name="tenant"/> at <paramref name="readAt"/>.</summary>
     public static async Task<TenantPolicyPrefetch> LoadAsync(
         IAccessPolicySettingsProvider provider,
-        TenantId tenant,
         DateTimeOffset readAt,
         CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(provider);
-        var policy = await provider.GetEffectiveAsync(tenant, ct).ConfigureAwait(false);
-        return new TenantPolicyPrefetch(tenant, readAt, policy);
+        var policy = await provider.GetEffectiveAsync(ct).ConfigureAwait(false);
+        return new TenantPolicyPrefetch(readAt, policy);
     }
 
     /// <summary>The prefetched policy when it was read for <paramref name="tenant"/> and is still fresh at <paramref name="now"/>.</summary>
-    public bool TryGet(TenantId tenant, DateTimeOffset now, out TenantAccessPolicy policy)
+    public bool TryGet(DateTimeOffset now, out TenantAccessPolicy policy)
     {
         if (tenant == Tenant && now >= ReadAt && now - ReadAt <= ConsentBatchPrefetch.MaxAge)
         {

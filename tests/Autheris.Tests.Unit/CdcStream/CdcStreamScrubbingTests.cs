@@ -76,8 +76,8 @@ public sealed class CdcStreamScrubbingTests
 
         var payload = CdcPayloadCodec.EncodeChange(new CdcChangePayload(
             new Dictionary<string, object?> { ["Id"] = Sentinel }, null, new Dictionary<string, object?> { ["Name"] = Sentinel }, false, false));
-        var blob = await crypto.ProtectEventAsync(id, 1, CdcStreamEventKind.Change, CdcTenantScope.Row, "acme", null, payload);
-        var rec = new CdcStreamEventRecord(id, 2, 1, CdcStreamEventKind.Change, CdcOperation.Insert, CdcTenantScope.Row, "acme", null, blob, DateTimeOffset.UnixEpoch);
+        var blob = await crypto.ProtectEventAsync(id, 1, CdcStreamEventKind.Change, CdcTenantScope.Row, null, payload);
+        var rec = new CdcStreamEventRecord(id, 2, 1, CdcStreamEventKind.Change, CdcOperation.Insert, CdcTenantScope.Row, null, blob, DateTimeOffset.UnixEpoch);
         var ex = await Should.ThrowAsync<CdcStreamKeyUnavailableException>(async () => await crypto.UnprotectEventAsync(rec)); // wrong offset -> integrity failure
 
         var haystack = string.Join("\n", log.Lines.Append(ex.ToString()).Append(string.Join(",", labels)));

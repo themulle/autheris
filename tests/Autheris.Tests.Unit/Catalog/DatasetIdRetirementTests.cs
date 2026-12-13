@@ -263,12 +263,12 @@ public sealed class DatasetIdRetirementTests
     private static ExternalCatalogTestHarness SeedExternal()
     {
         var harness = ExternalCatalogTestHarness.Create(catalogSnapshot: true);
-        harness.AddTable("pg", "customers", ownerTenantId: "tenant-a");
+        harness.AddTable("pg", "customers");
         return harness;
     }
 
     private static ClaimsPrincipal ExternalUser() =>
-        ExternalCatalogTestHarness.BuildDelegatedUserPrincipal("tenant-a", Person, scopes: "Apps.Read");
+        ExternalCatalogTestHarness.BuildDelegatedUserPrincipal(Person, scopes: "Apps.Read");
 
     [Fact]
     public async Task ExternalObject_Guid_Returns400()
@@ -290,7 +290,7 @@ public sealed class DatasetIdRetirementTests
         var guid = harness.Tables.Tables.Single().Table.Id.ToString();
 
         var result = await harness.GetReader().ListRelationsAsync(
-            ExternalUser(), new TenantId("tenant-a"), guid, new ExternalCatalogRelationQuery(null, null, null, 50, null));
+            ExternalUser(), guid, new ExternalCatalogRelationQuery(null, null, null, 50, null));
 
         result.Error.ShouldNotBeNull();
         result.Error.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
@@ -302,8 +302,8 @@ public sealed class DatasetIdRetirementTests
     {
         var (service, domains, _) = GovernanceDomainEndpointsAuthorizationTests.BuildService();
         var domainId = Guid.NewGuid();
-        domains.GetAsync(GovernanceDomainEndpointsAuthorizationTests.TenantA, domainId, Arg.Any<CancellationToken>())
-            .Returns(new GovernanceDomain(domainId, GovernanceDomainEndpointsAuthorizationTests.TenantA, "Sales", null, null, null, ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, false, 1, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch));
+        domains.GetAsync(domainId, Arg.Any<CancellationToken>())
+            .Returns(new GovernanceDomain(domainId, "Sales", null, null, null, ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, false, 1, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch));
         var http = (DefaultHttpContext)GovernanceDomainEndpointsAuthorizationTests.HttpFor(GovernanceDomainEndpointsAuthorizationTests.GovSid.Value, "GovernanceAdmin");
         http.RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider();
         http.Response.Body = new MemoryStream();
@@ -312,7 +312,7 @@ public sealed class DatasetIdRetirementTests
             http, domainId, new GovernanceDomainEndpoints.AssignTablesRequest([TableGuid]), service, CancellationToken.None);
 
         (await RenderAsync(result, http)).Status.ShouldBe(StatusCodes.Status400BadRequest);
-        await domains.DidNotReceiveWithAnyArgs().AssignTablesAsync(default, default, default!, default, default);
+        await domains.DidNotReceiveWithAnyArgs().AssignTablesAsync(default, default!, default, default);
     }
 
     [Fact]
@@ -327,7 +327,7 @@ public sealed class DatasetIdRetirementTests
             http, Guid.NewGuid(), new GovernanceDomainEndpoints.AssignTablesRequest(), service, CancellationToken.None);
 
         (await RenderAsync(result, http)).Status.ShouldBe(StatusCodes.Status400BadRequest);
-        await domains.DidNotReceiveWithAnyArgs().AssignTablesAsync(default, default, default!, default, default);
+        await domains.DidNotReceiveWithAnyArgs().AssignTablesAsync(default, default!, default, default);
     }
 
     [Fact]
@@ -342,7 +342,7 @@ public sealed class DatasetIdRetirementTests
             http, Guid.NewGuid(), new GovernanceDomainEndpoints.AssignTablesRequest(["not-a-dataset", "crm.public.a", "crm.public.b"]), service, CancellationToken.None);
 
         (await RenderAsync(result, http)).Status.ShouldBe(StatusCodes.Status422UnprocessableEntity);
-        await domains.DidNotReceiveWithAnyArgs().AssignTablesAsync(default, default, default!, default, default);
+        await domains.DidNotReceiveWithAnyArgs().AssignTablesAsync(default, default!, default, default);
     }
 
     [Fact]
@@ -357,7 +357,7 @@ public sealed class DatasetIdRetirementTests
             http, Guid.NewGuid(), new GovernanceDomainEndpoints.AssignTablesRequest(["not-a-dataset"]), service, CancellationToken.None);
 
         (await RenderAsync(result, http)).Status.ShouldBe(StatusCodes.Status403Forbidden);
-        await domains.DidNotReceiveWithAnyArgs().AssignTablesAsync(default, default, default!, default, default);
+        await domains.DidNotReceiveWithAnyArgs().AssignTablesAsync(default, default!, default, default);
     }
 
     [Fact]
@@ -365,12 +365,11 @@ public sealed class DatasetIdRetirementTests
     {
         var (service, domains, tables) = GovernanceDomainEndpointsAuthorizationTests.BuildService();
         var domainId = Guid.NewGuid();
-        domains.GetAsync(GovernanceDomainEndpointsAuthorizationTests.TenantA, domainId, Arg.Any<CancellationToken>())
-            .Returns(new GovernanceDomain(domainId, GovernanceDomainEndpointsAuthorizationTests.TenantA, "Sales", null, null, null, ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, false, 1, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch));
+        domains.GetAsync(domainId, Arg.Any<CancellationToken>())
+            .Returns(new GovernanceDomain(domainId, "Sales", null, null, null, ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, false, 1, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch));
         tables.Add(new TableMetadata
         {
             Identifier = new TableIdentifier("crm", "public", "theirs"),
-            OwnerTenantId = "tenant-b",
             Table = new Table { Id = Guid.NewGuid(), SourceName = "crm", SchemaName = "public", TableName = "theirs", IsActive = true },
             Columns = [new TableColumn { ColumnName = "email" }]
         });

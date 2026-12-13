@@ -18,8 +18,6 @@ public static class DiscoveryTenantScope
 
     public static bool NeedsTenantConsentLookup(
         IEnumerable<TableMetadata> candidates,
-        TenantId tenant,
-        TenantId? catalogOwner,
         IReadOnlySet<TableIdentifier> sharedTables)
     {
         ArgumentNullException.ThrowIfNull(candidates);
@@ -33,12 +31,12 @@ public static class DiscoveryTenantScope
             }
 
             if (SemanticVirtualTables.IsInSemanticDomain(table.Identifier) &&
-                !SemanticVirtualTables.BelongsToTenant(table, tenant))
+                !SemanticVirtualTables.BelongsToTenant(table))
             {
                 continue;
             }
 
-            if (!IsInScope(table, tenant, catalogOwner, sharedTables, EmptyTableSet))
+            if (!IsInScope(table, sharedTables, EmptyTableSet))
             {
                 return true;
             }
@@ -59,11 +57,11 @@ public static class DiscoveryTenantScope
             ?? artifacts[0];
     }
 
-    public static IReadOnlyList<TableMetadata> DropForeignVirtualTables(IEnumerable<TableMetadata> tables, TenantId tenant)
+    public static IReadOnlyList<TableMetadata> DropForeignVirtualTables(IEnumerable<TableMetadata> tables)
     {
         ArgumentNullException.ThrowIfNull(tables);
         return tables
-            .Where(t => t != null && (!SemanticVirtualTables.IsInSemanticDomain(t.Identifier) || SemanticVirtualTables.BelongsToTenant(t, tenant)))
+            .Where(t => t != null && (!SemanticVirtualTables.IsInSemanticDomain(t.Identifier) || SemanticVirtualTables.BelongsToTenant(t)))
             .ToList();
     }
 
@@ -88,8 +86,6 @@ public static class DiscoveryTenantScope
 
     public static bool IsInScope(
         TableMetadata table,
-        TenantId tenant,
-        TenantId? catalogOwner,
         IReadOnlySet<TableIdentifier> sharedTables,
         IReadOnlySet<TableIdentifier> tenantAllowConsentTables)
     {
@@ -98,7 +94,7 @@ public static class DiscoveryTenantScope
         ArgumentNullException.ThrowIfNull(tenantAllowConsentTables);
 
         if (SemanticVirtualTables.IsInSemanticDomain(table.Identifier) &&
-            !SemanticVirtualTables.BelongsToTenant(table, tenant))
+            !SemanticVirtualTables.BelongsToTenant(table))
         {
             return false;
         }
@@ -109,7 +105,7 @@ public static class DiscoveryTenantScope
                 || tenantAllowConsentTables.Contains(table.Identifier);
         }
 
-        if (CallerScopeResolver.IsOwner(tenant, catalogOwner) || sharedTables.Contains(table.Identifier))
+        if (CallerScopeResolver.IsOwner() || sharedTables.Contains(table.Identifier))
         {
             return true;
         }
@@ -125,8 +121,6 @@ public static class DiscoveryTenantScope
     public static bool CanSeeHiddenObject(
         TableMetadata table,
         CallerScope scope,
-        TenantId callerTenant,
-        TenantId? catalogOwner,
         IReadOnlySet<TableIdentifier> ownedTables)
     {
         ArgumentNullException.ThrowIfNull(table);
@@ -139,7 +133,7 @@ public static class DiscoveryTenantScope
 
         if (scope == CallerScope.Global ||
             scope == CallerScope.Tenant ||
-            (scope == CallerScope.CatalogOwner && CallerScopeResolver.IsOwner(callerTenant, catalogOwner)))
+            (scope == CallerScope.CatalogOwner && CallerScopeResolver.IsOwner()))
         {
             return true;
         }

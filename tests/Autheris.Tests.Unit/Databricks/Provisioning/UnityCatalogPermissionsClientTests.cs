@@ -118,7 +118,7 @@ public sealed class UnityCatalogPermissionsClientTests
     public async Task Cached_query_principal_token_is_never_used_for_provisioning()
     {
         var cache = new DatabricksTokenCache();
-        cache.Set(Host, null, DatabricksAuthMode.OAuthM2M, "sp-id", string.Empty, "query-principal-token", DateTimeOffset.UtcNow.AddHours(1));
+        cache.Set(Host, DatabricksAuthMode.OAuthM2M, "sp-id", string.Empty, "query-principal-token", DateTimeOffset.UtcNow.AddHours(1));
         var handler = Handler(r => r.Uri.AbsolutePath == TablePath ? Ok("{\"privilege_assignments\":[]}") : null);
 
         await Client(handler, cache).GetPermissionsAsync("dbx", UcSecurableType.Table, "main.sales.orders", CancellationToken.None);
@@ -545,7 +545,6 @@ public sealed class UnityCatalogPermissionsClientTests
                 Provisioning = new DatabricksProvisioningOptions
                 {
                     Mode = DatabricksProvisioningMode.Enforce,
-                    Tenant = "acme",
                     AllowedSchemas = ["main.sales"],
                     Auth = new DatabricksAuthOptions { Mode = DatabricksAuthMode.OAuthM2M, ClientId = "prov-sp", ClientSecretRef = "kv://dbx-prov-secret" }
                 }

@@ -21,7 +21,7 @@ using Xunit;
 public sealed class ProcedurePostgreSqlIntegrationTests : IAsyncLifetime
 {
     private const string LoginPassword = "Proc-Login-1";
-    private static readonly ProcedureSecurityContext Caller = new("tenant-a", "S-1-5-21-1", "analytics");
+    private static readonly ProcedureSecurityContext Caller = new("S-1-5-21-1", "analytics");
     // Roles are cluster-wide and the container is shared, so each test instance uses its own login.
     private readonly string _login = "proc_login_" + Guid.NewGuid().ToString("N")[..12];
     private PostgreSqlTestDatabase? _db;

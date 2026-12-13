@@ -93,9 +93,7 @@ public abstract partial class CatalogContract : GovernanceContractBase
             GranteeType = GranteeType.User,
             GranteeSid = AdminSid,
             ValidFrom = DateTimeOffset.UtcNow.AddMinutes(-5),
-            ValidTo = DateTimeOffset.UtcNow.AddDays(5),
-            TenantId = Store.TenantA
-        });
+            ValidTo = DateTimeOffset.UtcNow.AddDays(5)        });
         _ = await Store.Consents.CreateConsentAsync(new Consent
         {
             Id = Guid.NewGuid(),
@@ -104,14 +102,12 @@ public abstract partial class CatalogContract : GovernanceContractBase
             GranteeType = GranteeType.User,
             GranteeSid = AdminSid,
             ValidFrom = DateTimeOffset.UtcNow.AddMinutes(-5),
-            ValidTo = DateTimeOffset.UtcNow.AddDays(5),
-            TenantId = Store.TenantB
-        });
+            ValidTo = DateTimeOffset.UtcNow.AddDays(5)        });
 
-        var visibleToA = await Store.Consents.GetTablesWithConsentsForTenantAsync(Store.TenantA);
+        var visibleToA = await Store.Consents.GetTablesWithConsentsForTenantAsync();
         visibleToA.Should().Contain(tableA.Identifier).And.NotContain(tableB.Identifier);
 
-        var visibleToB = await Store.Consents.GetTablesWithConsentsForTenantAsync(Store.TenantB);
+        var visibleToB = await Store.Consents.GetTablesWithConsentsForTenantAsync();
         visibleToB.Should().Contain(tableB.Identifier).And.NotContain(tableA.Identifier);
     }
 
@@ -151,7 +147,7 @@ public abstract partial class CatalogContract : GovernanceContractBase
         var reservedAct = () => new TenantId("_platform_reserved");
         reservedAct.Should().Throw<ArgumentException>();
 
-        var writableAct = () => StoredTenant.RequireWritable(default);
+        var writableAct = () => StoredTenant.RequireWritable();
         writableAct.Should().Throw<ArgumentException>();
 
         var parseAct = () => StoredTenant.Parse("   ");
@@ -386,22 +382,20 @@ public abstract partial class CatalogContract : GovernanceContractBase
         var hash2 = new string('b', 64);
 
         var seq1 = await changeStore.ApplyVersionChangesAsync(
-            TestTenants.Default,
             [new Autheris.Application.Catalog.External.CatalogVersionUpsert(objectId, hash1, Removed: false)],
             now);
         seq1.Should().BeGreaterThan(0);
 
-        var versions = await changeStore.GetObjectVersionsAsync(TestTenants.Default);
+        var versions = await changeStore.GetObjectVersionsAsync();
         versions.Should().ContainKey(objectId);
         versions[objectId].Removed.Should().BeFalse();
 
         var seq2 = await changeStore.ApplyVersionChangesAsync(
-            TestTenants.Default,
             [new Autheris.Application.Catalog.External.CatalogVersionUpsert(objectId, hash2, Removed: true)],
             now.AddMinutes(1));
         seq2.Should().BeGreaterThan(seq1);
 
-        var feed = await changeStore.ReadCatalogChangesAsync(TestTenants.Default, seq1 - 1, 10);
+        var feed = await changeStore.ReadCatalogChangesAsync(seq1 - 1, 10);
         feed.Changes.Should().Contain(c => c.ObjectId == objectId && c.Kind == "UPSERT" && c.Seq == seq1);
         feed.Changes.Should().Contain(c => c.ObjectId == objectId && c.Kind == "REMOVED" && c.Seq == seq2);
     }
@@ -476,7 +470,7 @@ public abstract partial class CatalogContract : GovernanceContractBase
     private Autheris.Application.Governance.Classification.DatasetProtectionPart ProtectionPart(Guid tableId, Autheris.Domain.Security.ProtectionClass cls,
         Func<Autheris.Application.Governance.Classification.TableProtectionWriteResult, System.Threading.CancellationToken, Task>? applied = null) =>
         new(new Autheris.Application.Governance.Classification.TableProtectionWrite(
-                Store.TenantA, tableId, new ObjectProtection(cls), cls, "ADMIN", AdminSid.Value,
+tableId, new ObjectProtection(cls), cls, "ADMIN", AdminSid.Value,
                 OwnSourceRemovalsOnly: false, DryRun: false, At: DateTimeOffset.UtcNow),
             applied);
 
@@ -486,7 +480,7 @@ public abstract partial class CatalogContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
         var (id, tableId) = await SeedProtectedTableAsync("settings_with_protection");
-        var epochBefore = await Store.Services.GetRequiredService<Autheris.Application.Governance.Caching.IGovernanceEpochStore>().GetEpochAsync(Store.TenantA);
+        var epochBefore = await Store.Services.GetRequiredService<Autheris.Application.Governance.Caching.IGovernanceEpochStore>().GetEpochAsync();
         var audited = 0;
 
         var result = await Store.TableMetadata.ApplyDatasetSettingsWithProtectionAsync(
@@ -497,10 +491,10 @@ public abstract partial class CatalogContract : GovernanceContractBase
         result.Protection!.Outcome.Should().Be(Autheris.Application.Governance.Classification.ColumnWriteOutcome.Applied);
         audited.Should().Be(1);
         (await SettingsOfAsync(id)).Catalog.Tags.Select(t => t.Tag).Should().Contain("fold");
-        var (table, _) = await Store.GovernanceDomains.GetProtectionAsync(Store.TenantA, tableId);
+        var (table, _) = await Store.GovernanceDomains.GetProtectionAsync(tableId);
         table!.Class.Should().Be(Autheris.Domain.Security.ProtectionClass.Internal);
         table.Source.Should().Be("ADMIN");
-        (await Store.Services.GetRequiredService<Autheris.Application.Governance.Caching.IGovernanceEpochStore>().GetEpochAsync(Store.TenantA)).Should().BeGreaterThan(epochBefore);
+        (await Store.Services.GetRequiredService<Autheris.Application.Governance.Caching.IGovernanceEpochStore>().GetEpochAsync()).Should().BeGreaterThan(epochBefore);
     }
 
     [RequiresContainerRuntimeFact]
@@ -509,7 +503,7 @@ public abstract partial class CatalogContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
         var (id, tableId) = await SeedProtectedTableAsync("settings_with_protection_rollback");
-        var epochBefore = await Store.Services.GetRequiredService<Autheris.Application.Governance.Caching.IGovernanceEpochStore>().GetEpochAsync(Store.TenantA);
+        var epochBefore = await Store.Services.GetRequiredService<Autheris.Application.Governance.Caching.IGovernanceEpochStore>().GetEpochAsync();
 
         var act = () => Store.TableMetadata.ApplyDatasetSettingsWithProtectionAsync(
             SettingsWrite(id, addTags: ["fold"]),
@@ -517,9 +511,9 @@ public abstract partial class CatalogContract : GovernanceContractBase
 
         await act.Should().ThrowAsync<InvalidOperationException>();
         (await SettingsOfAsync(id)).Catalog.Tags.Should().BeEmpty();
-        var (table, _) = await Store.GovernanceDomains.GetProtectionAsync(Store.TenantA, tableId);
+        var (table, _) = await Store.GovernanceDomains.GetProtectionAsync(tableId);
         table.Should().BeNull();
-        (await Store.Services.GetRequiredService<Autheris.Application.Governance.Caching.IGovernanceEpochStore>().GetEpochAsync(Store.TenantA)).Should().Be(epochBefore);
+        (await Store.Services.GetRequiredService<Autheris.Application.Governance.Caching.IGovernanceEpochStore>().GetEpochAsync()).Should().Be(epochBefore);
     }
 
     [RequiresContainerRuntimeFact]
@@ -535,7 +529,7 @@ public abstract partial class CatalogContract : GovernanceContractBase
 
         result.Settings!.Status.Should().Be(DatasetSettingsWriteStatus.PreconditionFailed);
         result.Protection.Should().BeNull();
-        var (table, _) = await Store.GovernanceDomains.GetProtectionAsync(Store.TenantA, tableId);
+        var (table, _) = await Store.GovernanceDomains.GetProtectionAsync(tableId);
         table.Should().BeNull();
     }
 

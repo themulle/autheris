@@ -35,7 +35,7 @@ public sealed class DiscoveryHiddenAndSecurityTests
     [Trait("Category", "Security")]
     public async Task HiddenObject_IsAbsentAcrossAllChannels_WithIdenticalMissingResponse()
     {
-        var hiddenTable = DiscoveryTestBuilder.MakeTable("finance", "payroll", ownerTenantId: "tenant-a", hidden: true);
+        var hiddenTable = DiscoveryTestBuilder.MakeTable("finance", "payroll", hidden: true);
         var missingId = new TableIdentifier("finance", "dbo", "does_not_exist");
 
         var repo = new FakeDiscoveryTableRepository();
@@ -43,8 +43,8 @@ public sealed class DiscoveryHiddenAndSecurityTests
         var audit = new FakeAuditWriter();
         var discovery = DiscoveryTestBuilder.CreateService(tables: repo, audit: audit);
 
-        var callerPrincipal = DiscoveryTestBuilder.User("S-USER", "tenant-a", scopes: "Catalog.ReadAdmin");
-        var reqContext = new RequestContext(callerPrincipal, new TenantId("tenant-a"));
+        var callerPrincipal = DiscoveryTestBuilder.User("S-USER", scopes: "Catalog.ReadAdmin");
+        var reqContext = new RequestContext(callerPrincipal);
         var caller = DiscoveryTestBuilder.Caller(callerPrincipal);
 
         // Discovery core
@@ -93,7 +93,7 @@ public sealed class DiscoveryHiddenAndSecurityTests
             await mcp.DescribeDatasetAsync(callerPrincipal, "finance.dbo.does_not_exist"));
 
         // Owner/GovernanceAdmin sees hidden table with IsHidden = true
-        var admin = DiscoveryTestBuilder.User("S-ADMIN", "tenant-a", roles: ["GovernanceAdmin"]);
+        var admin = DiscoveryTestBuilder.User("S-ADMIN", roles: ["GovernanceAdmin"]);
         var adminFound = await discovery.GetAsync(hiddenTable.Identifier, DiscoveryTestBuilder.Caller(admin));
         adminFound.ShouldNotBeNull();
         adminFound!.IsHidden.ShouldBeTrue();
@@ -121,7 +121,6 @@ public sealed class DiscoveryHiddenAndSecurityTests
                 IsActive = true
             },
             Columns = table.Columns,
-            OwnerTenantId = table.OwnerTenantId,
             CatalogTags = table.CatalogTags
         };
 
@@ -131,7 +130,7 @@ public sealed class DiscoveryHiddenAndSecurityTests
         var audit = new FakeAuditWriter();
         var discovery = DiscoveryTestBuilder.CreateService(tables: repo, pdp: pdp, audit: audit);
 
-        var caller = DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User("S-1", "tenant-a"));
+        var caller = DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User("S-1"));
         var obj = await discovery.GetAsync(table.Identifier, caller);
 
         obj.ShouldNotBeNull();
@@ -168,7 +167,7 @@ public sealed class DiscoveryHiddenAndSecurityTests
         anonEx.Kind.ShouldBe(DiscoveryFailureKind.Unauthenticated);
 
         // Repository failure fails closed without leaking exception
-        var user = DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User("S-1", "tenant-a"));
+        var user = DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User("S-1"));
         repo.FailWith = new InvalidOperationException("connection string leaked here");
         (await discovery.GetAsync(table.Identifier, user)).ShouldBeNull();
         var list = await discovery.ListAsync(new DiscoveryQuery(), user);
@@ -200,7 +199,7 @@ public sealed class DiscoveryHiddenAndSecurityTests
             await discovery.FacetsAsync(null, DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.Anonymous())));
         anonEx2.Kind.ShouldBe(DiscoveryFailureKind.Unauthenticated);
 
-        var user = DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User("S-1", "tenant-a"));
+        var user = DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User("S-1"));
         repo.FailWith = new InvalidOperationException("connection string leaked here");
         var repoFailKeyset = await discovery.ListKeysetAsync(new DiscoveryKeysetQuery(), user);
         repoFailKeyset.Items.ShouldBeEmpty();

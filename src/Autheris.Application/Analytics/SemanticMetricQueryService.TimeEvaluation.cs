@@ -452,8 +452,6 @@ public sealed partial class SemanticMetricQueryService
     private async Task<IReadOnlyList<AggregationGroupRow>> AugmentWithTimeSpineOrOffsetTargetsAsync(
         IReadOnlyList<AggregationGroupRow> groups,
         ClaimsPrincipal principal,
-        TenantId tenantId,
-        TenantId catalogTenant,
         SemanticMetricEvaluationPlan evalPlan,
         Expression postTimeWhereAst,
         IReadOnlyDictionary<string, object?>? parameters,
@@ -514,14 +512,13 @@ public sealed partial class SemanticMetricQueryService
         }
 
         var candidateTimes = new List<(DateTimeOffset Time, object Value)>();
-        var timeSpines = await _catalogService.ListTimeSpinesAsync(catalogTenant, ct).ConfigureAwait(false);
+        var timeSpines = await _catalogService.ListTimeSpinesAsync(ct).ConfigureAwait(false);
         if (timeSpines.Count > 0 && _sqlExecutionService is not null)
         {
             var spineTimes = await TryLoadAuthorizedTimeSpineAsync(
                 timeSpines,
                 effectiveGrain,
                 principal,
-                tenantId,
                 ct).ConfigureAwait(false);
             foreach (var st in spineTimes)
             {
@@ -592,7 +589,6 @@ public sealed partial class SemanticMetricQueryService
         IReadOnlyList<DbtTimeSpine> timeSpines,
         string effectiveGrain,
         ClaimsPrincipal principal,
-        TenantId tenantId,
         CancellationToken ct)
     {
         var spine = timeSpines.FirstOrDefault(s => SemanticTimeGrainHelper.CanRollUp(s.TimeGranularity, effectiveGrain));
@@ -607,7 +603,7 @@ public sealed partial class SemanticMetricQueryService
             return [];
         }
 
-        var secCtx = SecurityPrincipalContext.FromPrincipal(principal, tenantId);
+        var secCtx = SecurityPrincipalContext.FromPrincipal(principal);
         var decision = await _pdp.DecideReadAsync(spineMeta, secCtx, AccessTransport.Analytics, [spine.ColumnName], _logger, ct).ConfigureAwait(false);
         if (!decision.IsAllowed)
         {
@@ -625,7 +621,6 @@ public sealed partial class SemanticMetricQueryService
         var res = await _sqlExecutionService!.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest(sql, DataSourceName: spineMeta.Identifier.Domain, Transport: SqlTransports.WebSql, PlannedTableRead: true),
             principal,
-            tenantId,
             ct).ConfigureAwait(false);
 
         return res.Rows

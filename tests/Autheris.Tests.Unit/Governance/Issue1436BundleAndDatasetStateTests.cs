@@ -29,7 +29,6 @@ using Xunit;
 
 public sealed class Issue1436BundleAndDatasetStateTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly DateTimeOffset Now = new(2026, 5, 10, 12, 0, 0, TimeSpan.Zero);
     private static readonly TableIdentifier OrdersId = new("sales", "dbo", "orders");
     private static readonly TableIdentifier ItemsId = new("sales", "dbo", "order_items");
@@ -40,7 +39,6 @@ public sealed class Issue1436BundleAndDatasetStateTests
     private static TableMetadata MakeTable(TableIdentifier id, bool isActive = true) => new()
     {
         Identifier = id,
-        OwnerTenantId = TenantA.Value,
         Table = new Table
         {
             Id = Guid.NewGuid(),
@@ -70,11 +68,11 @@ public sealed class Issue1436BundleAndDatasetStateTests
 
         var items = new[]
         {
-            new PermissionRequestSubmission(Caller(), TenantA, ConsentRequestKind.Data, PermissionTarget.ForTable(OrdersId, ["id"]), GranteeType.User, "user:alice", "First valid justification.", ValidTo: Now.AddDays(10)),
-            new PermissionRequestSubmission(Caller(), TenantA, ConsentRequestKind.Data, PermissionTarget.ForTable(ItemsId, ["nonexistent_col"]), GranteeType.User, "user:alice", "Second invalid column justification.", ValidTo: Now.AddDays(10))
+            new PermissionRequestSubmission(Caller(), ConsentRequestKind.Data, PermissionTarget.ForTable(OrdersId, ["id"]), GranteeType.User, "user:alice", "First valid justification.", ValidTo: Now.AddDays(10)),
+            new PermissionRequestSubmission(Caller(), ConsentRequestKind.Data, PermissionTarget.ForTable(ItemsId, ["nonexistent_col"]), GranteeType.User, "user:alice", "Second invalid column justification.", ValidTo: Now.AddDays(10))
         };
 
-        var ex = await Should.ThrowAsync<ConsentRequestException>(() => engine.SubmitBundleAsync(Caller(), TenantA, items));
+        var ex = await Should.ThrowAsync<ConsentRequestException>(() => engine.SubmitBundleAsync(Caller(), items));
 
         ex.Code.ShouldBe("TARGET_NOT_FOUND");
         approvals.Requests.ShouldBeEmpty();
@@ -90,11 +88,11 @@ public sealed class Issue1436BundleAndDatasetStateTests
 
         var items = new[]
         {
-            new PermissionRequestSubmission(Caller(), TenantA, ConsentRequestKind.Data, PermissionTarget.ForTable(OrdersId, ["id"]), GranteeType.User, "user:alice", "First bundle item justification.", ValidTo: Now.AddDays(10)),
-            new PermissionRequestSubmission(Caller(), TenantA, ConsentRequestKind.Data, PermissionTarget.ForTable(OrdersId, ["id"]), GranteeType.User, "user:alice", "Duplicate bundle item justification.", ValidTo: Now.AddDays(10))
+            new PermissionRequestSubmission(Caller(), ConsentRequestKind.Data, PermissionTarget.ForTable(OrdersId, ["id"]), GranteeType.User, "user:alice", "First bundle item justification.", ValidTo: Now.AddDays(10)),
+            new PermissionRequestSubmission(Caller(), ConsentRequestKind.Data, PermissionTarget.ForTable(OrdersId, ["id"]), GranteeType.User, "user:alice", "Duplicate bundle item justification.", ValidTo: Now.AddDays(10))
         };
 
-        var ex = await Should.ThrowAsync<ConsentRequestException>(() => engine.SubmitBundleAsync(Caller(), TenantA, items));
+        var ex = await Should.ThrowAsync<ConsentRequestException>(() => engine.SubmitBundleAsync(Caller(), items));
 
         ex.Code.ShouldBe("DUPLICATE_PENDING_REQUEST");
         approvals.Requests.ShouldBeEmpty();
@@ -111,11 +109,11 @@ public sealed class Issue1436BundleAndDatasetStateTests
 
         var items = new[]
         {
-            new PermissionRequestSubmission(Caller(), TenantA, ConsentRequestKind.Data, PermissionTarget.ForTable(OrdersId, ["id"]), GranteeType.User, "user:alice", "First valid justification.", ValidTo: Now.AddDays(10)),
-            new PermissionRequestSubmission(Caller(), TenantA, ConsentRequestKind.Data, PermissionTarget.ForTable(ItemsId, ["amount"]), GranteeType.User, "user:alice", "Second valid justification.", ValidTo: Now.AddDays(10))
+            new PermissionRequestSubmission(Caller(), ConsentRequestKind.Data, PermissionTarget.ForTable(OrdersId, ["id"]), GranteeType.User, "user:alice", "First valid justification.", ValidTo: Now.AddDays(10)),
+            new PermissionRequestSubmission(Caller(), ConsentRequestKind.Data, PermissionTarget.ForTable(ItemsId, ["amount"]), GranteeType.User, "user:alice", "Second valid justification.", ValidTo: Now.AddDays(10))
         };
 
-        await Should.ThrowAsync<InvalidOperationException>(() => engine.SubmitBundleAsync(Caller(), TenantA, items));
+        await Should.ThrowAsync<InvalidOperationException>(() => engine.SubmitBundleAsync(Caller(), items));
 
         approvals.CreateCalls.ShouldBe(2);
         approvals.DeleteCalls.ShouldBe(2);
@@ -147,7 +145,7 @@ public sealed class Issue1436BundleAndDatasetStateTests
         var afterDep = (await tables.GetTableMetadataAsync(OrdersId))!;
         afterDep.ShouldNotBeNull("deprecated datasets remain queryable until disabled/retired");
         afterDep.Table.IsActive.ShouldBeTrue();
-        CatalogTenantOwnership.IsEligibleTargetInTenant(afterDep, TenantA, allowDiscoveryHidden: true).ShouldBeTrue();
+        CatalogTenantOwnership.IsEligibleTargetInTenant(afterDep, allowDiscoveryHidden: true).ShouldBeTrue();
 
         var quar = SetState(tables, OrdersId, "quarantined");
         quar.Previous.ShouldBe("deprecated");
@@ -236,7 +234,6 @@ public sealed class Issue1436BundleAndDatasetStateTests
             {
                 Id = id,
                 Version = 1,
-                TenantId = request.TenantId,
                 RequesterSid = request.RequesterSid,
                 RequestKind = request.RequestKind,
                 TableIdentifier = request.TableIdentifier,
@@ -258,7 +255,7 @@ public sealed class Issue1436BundleAndDatasetStateTests
         public Task<ConsentRequest?> GetConsentRequestAsync(Guid requestId, CancellationToken ct = default) =>
             Task.FromResult(Requests.TryGetValue(requestId, out var r) ? r : null);
 
-        public Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForApproverAsync(Sid approverSid, TenantId tenantId, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForApproverAsync(Sid approverSid, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<ConsentRequest>>([]);
 
         public Task<ConsentRequest> RejectConsentRequestAsync(Guid requestId, Sid approverSid, string reason, CancellationToken ct = default) =>
@@ -266,13 +263,13 @@ public sealed class Issue1436BundleAndDatasetStateTests
 
         public Task<int> ExpirePendingRequestsAsync(DateTimeOffset olderThan, CancellationToken ct = default) => Task.FromResult(0);
         public Task<bool> WithdrawConsentRequestAsync(Guid requestId, Sid requesterSid, CancellationToken ct = default) => Task.FromResult(false);
-        public Task<ConsentRequest?> GetByExternalReferenceAsync(Guid externalSystemId, string externalReference, TenantId tenantId, CancellationToken ct = default) =>
+        public Task<ConsentRequest?> GetByExternalReferenceAsync(Guid externalSystemId, string externalReference, CancellationToken ct = default) =>
             Task.FromResult<ConsentRequest?>(null);
 
-        public Task<int> CountPendingRequestsForRequesterAsync(TenantId tenantId, Sid requesterSid, CancellationToken ct = default) =>
+        public Task<int> CountPendingRequestsForRequesterAsync(Sid requesterSid, CancellationToken ct = default) =>
             Task.FromResult(Requests.Values.Count(r => r.TenantId == tenantId && r.RequesterSid == requesterSid && r.Status.StartsWith("PENDING", StringComparison.OrdinalIgnoreCase)));
 
-        public Task<IReadOnlyList<ConsentRequest>> GetPendingApprovalsForTargetAsync(TenantId tenantId, ConsentRequestKind kind, Sid granteeSid, PermissionTarget target, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<ConsentRequest>> GetPendingApprovalsForTargetAsync(ConsentRequestKind kind, Sid granteeSid, PermissionTarget target, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<ConsentRequest>>([]);
 
         public Task DeleteConsentRequestAsync(Guid requestId, CancellationToken ct = default)

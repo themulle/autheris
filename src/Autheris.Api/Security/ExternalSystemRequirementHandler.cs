@@ -134,7 +134,6 @@ public sealed class ExternalSystemRequirementHandler(
         }
 
         var claim = TenantClaimReader.Read(user);
-        var tenantId = claim.Kind == ClaimTenantKind.Valid ? claim.Tenant : TenantId.Platform;
-        await _denialRecorder.RecordAsync(user, reasonClass, tenantId).ConfigureAwait(false);
+        await _denialRecorder.RecordAsync(user, reasonClass).ConfigureAwait(false);
     }
 }

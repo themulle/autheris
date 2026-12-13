@@ -86,7 +86,7 @@ public static partial class ConsentApiEndpoints
         }
 
         var (caller, tenant, holdsSync) = DeputyCaller(context);
-        var result = await deputies.ReconcileAsync(caller, tenant, holdsSync, source, body.Relations.Select(ToEntry).ToList(), isDryRun, ct).ConfigureAwait(false);
+        var result = await deputies.ReconcileAsync(caller, holdsSync, source, body.Relations.Select(ToEntry).ToList(), isDryRun, ct).ConfigureAwait(false);
         return ToResponse(result, context);
     }
 
@@ -123,7 +123,7 @@ public static partial class ConsentApiEndpoints
         DryRunQuery.MarkAudit(context, dryRun);
         var (caller, tenant, holdsSync) = DeputyCaller(context);
         var result = await deputies.UpsertAsync(
-            caller, tenant, holdsSync, source, ToEntry(body with { ExternalId = externalId }), IfMatchPrecondition.ReadDeferred(context), dryRun, ct).ConfigureAwait(false);
+            caller, holdsSync, source, ToEntry(body with { ExternalId = externalId }), IfMatchPrecondition.ReadDeferred(context), dryRun, ct).ConfigureAwait(false);
         var written = result.Created.Count > 0 ? result.Created[0] : result.Updated.Count > 0 ? result.Updated[0].After : null;
         if (result.Outcome == DeputyRelationOutcome.Ok && written is not null)
         {
@@ -153,7 +153,7 @@ public static partial class ConsentApiEndpoints
         }
 
         var (caller, tenant, holdsSync) = DeputyCaller(context);
-        var result = await deputies.DeleteAsync(caller, tenant, holdsSync, source, externalId, ct).ConfigureAwait(false);
+        var result = await deputies.DeleteAsync(caller, holdsSync, source, externalId, ct).ConfigureAwait(false);
         return ToResponse(result, context);
     }
 
@@ -188,7 +188,7 @@ public static partial class ConsentApiEndpoints
         }
 
         var (caller, tenant, holdsSync) = DeputyCaller(context);
-        var result = await deputies.ListAsync(caller, tenant, holdsSync, new DeputyRelationQuery(principal, deputy, source, active == true, container), ct).ConfigureAwait(false);
+        var result = await deputies.ListAsync(caller, holdsSync, new DeputyRelationQuery(principal, deputy, source, active == true, container), ct).ConfigureAwait(false);
         return ToResponse(result, context);
     }
 

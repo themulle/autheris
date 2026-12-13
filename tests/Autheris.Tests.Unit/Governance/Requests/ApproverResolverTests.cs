@@ -17,13 +17,12 @@ namespace Autheris.Tests.Unit.Governance.Requests;
 [Trait("Category", "Security")]
 public sealed class ApproverResolverTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly TableIdentifier OrdersTable = new("sales", "dbo", "orders");
     private static readonly Guid DomainId = Guid.NewGuid();
     private static readonly Sid OwnerGroupSid = new("group:S-1-5-21-OWNER-GRP");
 
-    private static GovernanceDomain MakeDomain(Guid id, TenantId tenant, string name, Sid? ownerGroupSid) =>
-        new(id, tenant, name, null, null, ownerGroupSid, ProtectionClass.Confidential, CatalogVisibilityMode.Open, false, 1, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch);
+    private static GovernanceDomain MakeDomain(Guid id, string name, Sid? ownerGroupSid) =>
+        new(id, name, null, null, ownerGroupSid, ProtectionClass.Confidential, CatalogVisibilityMode.Open, false, 1, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch);
 
     private static EffectiveProtection MakeProtection(ContainerRef container, Sid? ownerGroupSid, ProtectionClass tableClass = ProtectionClass.Confidential) =>
         new(container, ownerGroupSid, tableClass, tableClass, null, new Dictionary<string, ColumnProtection>(), CatalogVisibilityMode.Open);
@@ -33,12 +32,11 @@ public sealed class ApproverResolverTests
     {
         var domainRepo = NullFake.Create<IGovernanceDomainRepository>((m, _) =>
             m.Name == nameof(IGovernanceDomainRepository.GetAsync)
-                ? Task.FromResult<GovernanceDomain?>(MakeDomain(DomainId, TenantA, "Sales", OwnerGroupSid))
+                ? Task.FromResult<GovernanceDomain?>(MakeDomain(DomainId, "Sales", OwnerGroupSid))
                 : NullFake.UseDefault);
 
         var resolver = new ApproverResolver(domainRepository: domainRepo);
         var set = await resolver.ResolveAsync(
-            TenantA,
             ConsentRequestKind.Catalog,
             PermissionTarget.ForContainer(ContainerKind.Domain, DomainId),
             new Sid("user:alice"),
@@ -57,7 +55,6 @@ public sealed class ApproverResolverTests
 
         var resolver = new ApproverResolver(protectionSnapshotProvider: protection);
         var set = await resolver.ResolveAsync(
-            TenantA,
             ConsentRequestKind.Data,
             PermissionTarget.ForTable(OrdersTable),
             new Sid("user:requester"),
@@ -77,7 +74,6 @@ public sealed class ApproverResolverTests
 
         var resolver = new ApproverResolver(protectionSnapshotProvider: protection);
         var set = await resolver.ResolveAsync(
-            TenantA,
             ConsentRequestKind.Data,
             PermissionTarget.ForTable(OrdersTable),
             new Sid("user:requester"),
@@ -103,7 +99,6 @@ public sealed class ApproverResolverTests
 
         var resolver = new ApproverResolver(protectionSnapshotProvider: protection, groupStore: groupStore);
         var set = await resolver.ResolveAsync(
-            TenantA,
             ConsentRequestKind.Data,
             PermissionTarget.ForTable(OrdersTable),
             new Sid("owner-alice"),
@@ -117,7 +112,7 @@ public sealed class ApproverResolverTests
 
     private sealed class StubProtectionProvider(Func<EffectiveProtection> get) : IProtectionSnapshotProvider
     {
-        public ValueTask<EffectiveProtection> GetAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default) =>
+        public ValueTask<EffectiveProtection> GetAsync(TableIdentifier table, CancellationToken ct = default) =>
             ValueTask.FromResult(get());
     }
 }

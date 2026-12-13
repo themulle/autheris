@@ -26,7 +26,6 @@ public sealed class GrantWriterCallSiteTests
 {
     private static readonly DateTimeOffset FixedNow = new(2026, 11, 15, 10, 0, 0, TimeSpan.Zero);
     private static readonly TableIdentifier OrdersTable = new("sales", "dbo", "orders");
-    private static readonly TenantId Tenant = Autheris.Tests.Common.TestTenants.Default;
 
     [Fact]
     public async Task InsertAndGrantAsync_SignsAppendsAndInsertsConsentWithAssignedSeq()
@@ -42,7 +41,6 @@ public sealed class GrantWriterCallSiteTests
             Id = Guid.NewGuid(),
             TableId = Guid.NewGuid(),
             TableIdentifier = OrdersTable,
-            TenantId = Tenant,
             Effect = ConsentEffect.Deny,
             GranteeType = GranteeType.Group,
             GranteeSid = new Sid("Analysts"),
@@ -51,7 +49,6 @@ public sealed class GrantWriterCallSiteTests
             GrantSource = ConsentGrantSource.Declarative
         };
         var input = new GrantRecordInput(
-            Tenant.Value,
             "{}",
             "approver",
             "{\"Effect\":\"Deny\"}",
@@ -84,7 +81,6 @@ public sealed class GrantWriterCallSiteTests
             Id = Guid.NewGuid(),
             TableId = Guid.NewGuid(),
             TableIdentifier = OrdersTable,
-            TenantId = Tenant,
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.Group,
             GranteeSid = new Sid("Analysts"),
@@ -94,7 +90,7 @@ public sealed class GrantWriterCallSiteTests
         };
 
         var record = await writer.InsertAndGrantAsync(tx, consent, new GrantRecordInput(
-            Tenant.Value, "{}", "approver", "{}", precise, GrantSource: ConsentGrantSource.Declarative, ValidFrom: precise, ValidUntil: precise.AddDays(14)));
+"{}", "approver", "{}", precise, GrantSource: ConsentGrantSource.Declarative, ValidFrom: precise, ValidUntil: precise.AddDays(14)));
 
         (record.DecidedAt.Ticks % 10).ShouldBe(0);
         (record.RecordedAt.Ticks % 10).ShouldBe(0);
@@ -115,7 +111,6 @@ public sealed class GrantWriterCallSiteTests
             Id = Guid.NewGuid(),
             TableId = Guid.NewGuid(),
             TableIdentifier = OrdersTable,
-            TenantId = Tenant,
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("S-1-5-21-TEST"),
@@ -144,7 +139,6 @@ public sealed class GrantWriterCallSiteTests
             Id = Guid.NewGuid(),
             TableId = Guid.NewGuid(),
             TableIdentifier = OrdersTable,
-            TenantId = Tenant,
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("S-1-5-21-TEST"),
@@ -179,7 +173,6 @@ public sealed class GrantWriterCallSiteTests
             Id = Guid.NewGuid(),
             TableId = Guid.NewGuid(),
             TableIdentifier = OrdersTable,
-            TenantId = Tenant,
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("S-1-5-21-TEST"),
@@ -234,7 +227,7 @@ public sealed class GrantWriterCallSiteTests
         public List<long> InsertedConsentSeqs { get; } = [];
         public List<Guid> InsertedConsentIds { get; } = [];
 
-        public Task<(long LastSeq, string LastHash)> LockAndReadHeadAsync(DbTransaction transaction, string tenantId, CancellationToken ct = default)
+        public Task<(long LastSeq, string LastHash)> LockAndReadHeadAsync(DbTransaction transaction, CancellationToken ct = default)
         {
             var last = _records.Count == 0 ? null : _records[^1];
             return Task.FromResult(last is null ? (0L, GrantRecordChain.GenesisHash) : (last.Seq, last.RecordHash));
@@ -247,7 +240,7 @@ public sealed class GrantWriterCallSiteTests
             return Task.CompletedTask;
         }
 
-        public Task UpdateConsentGrantRecordSeqAsync(DbTransaction transaction, string tenantId, Guid consentId, long seq, CancellationToken ct = default)
+        public Task UpdateConsentGrantRecordSeqAsync(DbTransaction transaction, Guid consentId, long seq, CancellationToken ct = default)
             => Task.CompletedTask;
 
         public Task InsertConsentRowAsync(DbTransaction transaction, Consent consent, long grantRecordSeq, CancellationToken ct = default)
@@ -258,7 +251,7 @@ public sealed class GrantWriterCallSiteTests
             return Task.CompletedTask;
         }
 
-        public Task<IReadOnlyList<GrantRecord>> ReadTenantChainAsync(string tenantId, CancellationToken ct = default)
+        public Task<IReadOnlyList<GrantRecord>> ReadTenantChainAsync(CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<GrantRecord>>(_records);
     }
 

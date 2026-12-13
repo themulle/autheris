@@ -24,7 +24,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class GovernedSqlExecutionTenantColumnTests
 {
-    private const string Tenant = "tenant_test";
     private const string DataSource = "pg_source";
 
     private static ClaimsPrincipal CreateUser() =>
@@ -62,7 +61,7 @@ public sealed class GovernedSqlExecutionTenantColumnTests
             .Returns(ci => Task.FromResult<TableMetadata?>(tableMeta));
 
         var consents = Substitute.For<IConsentRepository>();
-        consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>(Array.Empty<Consent>()));
 
         var resolution = Substitute.For<IConsentResolutionService>();
@@ -133,8 +132,7 @@ public sealed class GovernedSqlExecutionTenantColumnTests
         // Three-part query
         await service.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest($"SELECT id, amount FROM {DataSource}.public.invoices", null, DataSource),
-            CreateUser(),
-            new TenantId(Tenant));
+            CreateUser());
 
         cmd.CommandText.ShouldNotBeNull();
         // X1: the tenant is a bound parameter of the compiled statement, never text.
@@ -152,8 +150,7 @@ public sealed class GovernedSqlExecutionTenantColumnTests
         // Two-part query
         await service.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest("SELECT id, amount FROM public.invoices", null, DataSource),
-            CreateUser(),
-            new TenantId(Tenant));
+            CreateUser());
 
         cmd.CommandText.ShouldNotBeNull();
         // X1: the tenant is a bound parameter of the compiled statement, never text.

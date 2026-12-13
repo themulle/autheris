@@ -112,7 +112,6 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
         var before = await _artifacts.GetAsync(table.Table.Id, ArtifactProvenance.Upload, ct).ConfigureAwait(false);
         var updated = new DiscoveryArtifacts(
             TableId: table.Table.Id,
-            TenantId: gate.EffectiveTenant,
             SamplesJson: validation.SamplesJson,
             StatisticsJson: validation.StatisticsJson,
             ContentSha256: validation.ContentSha256,
@@ -132,7 +131,6 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
         try
         {
             await RecordChangeAuditAsync(
-                tenantId: gate.CallerTenant,
                 actorSid: gate.ActorSid,
                 datasetId: table.Identifier.ToString(),
                 operation: "upsert",
@@ -189,7 +187,6 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
         try
         {
             await RecordChangeAuditAsync(
-                tenantId: gate.CallerTenant,
                 actorSid: gate.ActorSid,
                 datasetId: gate.Table.Identifier.ToString(),
                 operation: "delete",
@@ -233,13 +230,10 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
                 "UNAUTHENTICATED",
                 "Authentication is required.");
         }
-
-        var catalogOwner = TenantResolver.EffectiveDefaultOf(_gatewayOptions.Value.Tenancy);
-        var resolution = CallerScopeResolver.ResolutionOf(principal, catalogOwner);
-        var tenantId = resolution.Tenant ?? default;
+        var resolution = CallerScopeResolver.ResolutionOf(principal);
 
         var channel = surface == DiscoverySurface.GraphQl ? CatalogChannel.GraphQl : CatalogChannel.Rest;
-        var caller = new CatalogCaller(principal, tenantId, channel);
+        var caller = new CatalogCaller(principal, channel);
         var settings = _discoveryOptions.Value.Discovery ?? new CatalogDiscoverySettings();
 
         Sid actorSid;
@@ -276,7 +270,7 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
         }
 
         var sharedTables = DiscoveryTenantScope.ParseSharedTables(_gatewayOptions.Value.Catalog.SharedTables);
-        if (!IsTableInCallerTenantScope(table, resolution.Tenant!.Value, catalogOwner, sharedTables))
+        if (!IsTableInCallerTenantScope(table, sharedTables))
         {
             return new DiscoverySamplesReadResult(DiscoveryArtifactOutcome.Ok, unavailablePayload);
         }
@@ -295,7 +289,7 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
         TableAccessDecision? decision = null;
         if (_decisionPoint is not null && (dataArtifact is not null || importArtifact is not null))
         {
-            var subject = SecurityPrincipalContext.FromPrincipal(principal, resolution.Tenant!.Value);
+            var subject = SecurityPrincipalContext.FromPrincipal(principal);
             decision = await _decisionPoint.DecideAsync(
                 new AccessRequest(subject, table, AccessOperation.Discover, AccessTransport.Discovery),
                 ct).ConfigureAwait(false);
@@ -318,7 +312,7 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
                 return new DiscoverySamplesReadResult(DiscoveryArtifactOutcome.Ok, unavailablePayload);
             }
 
-            var (protOk, protection) = await TryLoadProtectionAsync(resolution.Tenant!.Value, id, ct).ConfigureAwait(false);
+            var (protOk, protection) = await TryLoadProtectionAsync(id, ct).ConfigureAwait(false);
             if (!protOk)
             {
                 return new DiscoverySamplesReadResult(DiscoveryArtifactOutcome.Ok, unavailablePayload);
@@ -330,7 +324,7 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
                 return new DiscoverySamplesReadResult(DiscoveryArtifactOutcome.Ok, unavailablePayload);
             }
 
-            await RecordSampleReadAuditBestEffortAsync(resolution.Tenant!.Value, actorSid, id.ToString(), projected.Count, surface, ct).ConfigureAwait(false);
+            await RecordSampleReadAuditBestEffortAsync(actorSid, id.ToString(), projected.Count, surface, ct).ConfigureAwait(false);
             return new DiscoverySamplesReadResult(
                 DiscoveryArtifactOutcome.Ok,
                 new DiscoverySamplesResponse(Available: true, Samples: projected));
@@ -345,7 +339,7 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
 
             var policy = _accessPolicySettings is null
                 ? null
-                : await TryGetPolicyAsync(resolution.Tenant!.Value, ct).ConfigureAwait(false);
+                : await TryGetPolicyAsync(ct).ConfigureAwait(false);
             if (_accessPolicySettings is not null && policy is null)
             {
                 return new DiscoverySamplesReadResult(DiscoveryArtifactOutcome.Ok, unavailablePayload);
@@ -357,7 +351,7 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
             // A caller without an allowed decision carries no row state, so the import preview (unfiltered rows of the whole table) is
             // offered only when the table's configuration restricts no reader's rows; otherwise, or when that cannot be determined, none.
             if (serveImport && decision is not { IsAllowed: true } &&
-                await IsTableRowRestrictedOrUndeterminedAsync(_rowRestrictionProbe, resolution.Tenant!.Value, table, ct).ConfigureAwait(false))
+                await IsTableRowRestrictedOrUndeterminedAsync(_rowRestrictionProbe, table, ct).ConfigureAwait(false))
             {
                 return new DiscoverySamplesReadResult(DiscoveryArtifactOutcome.Ok, unavailablePayload);
             }
@@ -372,7 +366,7 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
                     return new DiscoverySamplesReadResult(DiscoveryArtifactOutcome.Ok, unavailablePayload);
                 }
 
-                var (protOk, protection) = await TryLoadProtectionAsync(resolution.Tenant!.Value, id, ct).ConfigureAwait(false);
+                var (protOk, protection) = await TryLoadProtectionAsync(id, ct).ConfigureAwait(false);
                 if (!protOk)
                 {
                     return new DiscoverySamplesReadResult(DiscoveryArtifactOutcome.Ok, unavailablePayload);
@@ -383,7 +377,7 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
                     : ProjectCatalogImportSamples(importArtifact.SamplesJson!, visible, take, principal, decision, protection);
                 if (importProjected.Count > 0)
                 {
-                    await RecordSampleReadAuditBestEffortAsync(resolution.Tenant!.Value, actorSid, id.ToString(), importProjected.Count, surface, ct).ConfigureAwait(false);
+                    await RecordSampleReadAuditBestEffortAsync(actorSid, id.ToString(), importProjected.Count, surface, ct).ConfigureAwait(false);
                     return new DiscoverySamplesReadResult(
                         DiscoveryArtifactOutcome.Ok,
                         new DiscoverySamplesResponse(Available: true, Samples: importProjected));
@@ -400,15 +394,13 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
     /// </summary>
     internal static async ValueTask<bool> IsTableRowRestrictedOrUndeterminedAsync(
         ITableRowRestrictionProbe? probe,
-        TenantId tenant,
         TableMetadata table,
         CancellationToken ct) =>
         probe is null ||
         DiscoveryAccessMapper.HasTenantColumn(table) ||
-        await probe.IsRowRestrictedOrUndeterminedAsync(tenant, table.Identifier, ct).ConfigureAwait(false);
+        await probe.IsRowRestrictedOrUndeterminedAsync(table.Identifier, ct).ConfigureAwait(false);
 
     private async Task<(bool Ok, EffectiveProtection? Protection)> TryLoadProtectionAsync(
-        TenantId tenantId,
         TableIdentifier id,
         CancellationToken ct)
     {
@@ -419,7 +411,7 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
 
         try
         {
-            return (true, await _protectionProvider.GetAsync(tenantId, id, ct).ConfigureAwait(false));
+            return (true, await _protectionProvider.GetAsync(id, ct).ConfigureAwait(false));
         }
         catch (Exception) when (!ct.IsCancellationRequested)
         {
@@ -427,11 +419,11 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
         }
     }
 
-    private async Task<TenantAccessPolicy?> TryGetPolicyAsync(TenantId tenant, CancellationToken ct)
+    private async Task<TenantAccessPolicy?> TryGetPolicyAsync(CancellationToken ct)
     {
         try
         {
-            return await _accessPolicySettings!.GetEffectiveAsync(tenant, ct).ConfigureAwait(false);
+            return await _accessPolicySettings!.GetEffectiveAsync(ct).ConfigureAwait(false);
         }
         catch (Exception) when (!ct.IsCancellationRequested)
         {
@@ -442,9 +434,7 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
     private sealed record MutationGate(
         DiscoveryArtifactWriteResult? Failure,
         TableMetadata? Table,
-        Sid ActorSid,
-        TenantId CallerTenant,
-        string EffectiveTenant);
+        Sid ActorSid);
 
     private async Task<MutationGate> AuthorizeMutationAsync(ClaimsPrincipal? principal, string? datasetId, CancellationToken ct)
     {
@@ -455,15 +445,13 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
         {
             return new MutationGate(
                 new DiscoveryArtifactWriteResult(DiscoveryArtifactOutcome.Unauthenticated, Message: "Authentication is required."),
-                null, default, default, string.Empty);
+                null, default);
         }
-
-        var catalogOwner = TenantResolver.EffectiveDefaultOf(_gatewayOptions.Value.Tenancy);
-        var resolution = CallerScopeResolver.ResolutionOf(principal, catalogOwner);
-        var scope = CallerScopeResolver.Resolve(principal, resolution, catalogOwner);
+        var resolution = CallerScopeResolver.ResolutionOf(principal);
+        var scope = CallerScopeResolver.Resolve(principal, resolution);
         if (scope == CallerScope.None || resolution.Tenant is not { } callerTenant)
         {
-            return new MutationGate(NotFoundResult(), null, actorSid, default, string.Empty);
+            return new MutationGate(NotFoundResult(), null, actorSid);
         }
 
         var resolvedId = await DatasetIdResolver.ResolveActiveAsync(datasetId, _metadata, ct).ConfigureAwait(false);
@@ -473,12 +461,12 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
 
         if (table is null || !table.Table.IsActive)
         {
-            return new MutationGate(NotFoundResult(), null, actorSid, callerTenant, string.Empty);
+            return new MutationGate(NotFoundResult(), null, actorSid);
         }
 
-        if (scope != CallerScope.Global && !BelongsToTenantForMutation(table, callerTenant, catalogOwner))
+        if (scope != CallerScope.Global && !BelongsToTenantForMutation(table))
         {
-            return new MutationGate(NotFoundResult(), null, actorSid, callerTenant, string.Empty);
+            return new MutationGate(NotFoundResult(), null, actorSid);
         }
 
         var isTenantAdmin = scope is CallerScope.Global or CallerScope.CatalogOwner or CallerScope.Tenant;
@@ -487,11 +475,11 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
 
         if (table.Table.DiscoveryHidden && !isTenantAdmin && !isOwner)
         {
-            return new MutationGate(NotFoundResult(), null, actorSid, callerTenant, string.Empty);
+            return new MutationGate(NotFoundResult(), null, actorSid);
         }
 
         var hasUploaderRole = isTenantAdmin || isOwner ||
-            _roleEvaluator.HasRole(principal, GatewayRole.CatalogArtifactUploader, callerTenant.Value);
+            _roleEvaluator.HasRole(principal, GatewayRole.CatalogArtifactUploader);
 
         if (!hasUploaderRole)
         {
@@ -499,21 +487,17 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
                 new DiscoveryArtifactWriteResult(
                     DiscoveryArtifactOutcome.Forbidden,
                     Message: "Caller is not authorized to modify discovery artifacts for this dataset."),
-                null, actorSid, callerTenant, string.Empty);
+                null, actorSid);
         }
 
-        var effectiveTenant = !string.IsNullOrWhiteSpace(table.OwnerTenantId)
-            ? table.OwnerTenantId!
-            : (catalogOwner?.Value ?? callerTenant.Value);
-
-        return new MutationGate(null, table, actorSid, callerTenant, effectiveTenant);
+        return new MutationGate(null, table, actorSid);
     }
 
-    private static bool BelongsToTenantForMutation(TableMetadata table, TenantId callerTenant, TenantId? catalogOwner)
+    private static bool BelongsToTenantForMutation(TableMetadata table)
     {
         if (SemanticVirtualTables.IsInSemanticDomain(table.Identifier))
         {
-            return SemanticVirtualTables.BelongsToTenant(table, callerTenant);
+            return SemanticVirtualTables.BelongsToTenant(table);
         }
 
         if (!string.IsNullOrWhiteSpace(table.OwnerTenantId))
@@ -521,18 +505,16 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
             return string.Equals(table.OwnerTenantId, callerTenant.Value, StringComparison.OrdinalIgnoreCase);
         }
 
-        return CallerScopeResolver.IsOwner(callerTenant, catalogOwner);
+        return CallerScopeResolver.IsOwner();
     }
 
     private static bool IsTableInCallerTenantScope(
         TableMetadata table,
-        TenantId callerTenant,
-        TenantId? catalogOwner,
         IReadOnlySet<TableIdentifier> sharedTables)
     {
         if (SemanticVirtualTables.IsInSemanticDomain(table.Identifier))
         {
-            return SemanticVirtualTables.BelongsToTenant(table, callerTenant);
+            return SemanticVirtualTables.BelongsToTenant(table);
         }
 
         if (!string.IsNullOrWhiteSpace(table.OwnerTenantId))
@@ -540,7 +522,7 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
             return string.Equals(table.OwnerTenantId, callerTenant.Value, StringComparison.OrdinalIgnoreCase);
         }
 
-        return CallerScopeResolver.IsOwner(callerTenant, catalogOwner) || sharedTables.Contains(table.Identifier);
+        return CallerScopeResolver.IsOwner() || sharedTables.Contains(table.Identifier);
     }
 
     private IReadOnlyList<IReadOnlyDictionary<string, object?>> ProjectCatalogImportSamples(
@@ -843,7 +825,6 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
     }
 
     private Task RecordChangeAuditAsync(
-        TenantId tenantId,
         Sid actorSid,
         string datasetId,
         string operation,
@@ -856,7 +837,6 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
     {
         var entry = new AuditLogEntry
         {
-            TenantId = tenantId,
             OccurredAt = _timeProvider.GetUtcNow(),
             ActorSid = actorSid,
             EventType = AuditEventTypes.CatalogDiscoveryArtifactsChanged,
@@ -877,7 +857,6 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
     }
 
     private async Task RecordSampleReadAuditBestEffortAsync(
-        TenantId tenantId,
         Sid actorSid,
         string datasetId,
         int rowCount,
@@ -888,7 +867,6 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
         {
             var entry = new AuditLogEntry
             {
-                TenantId = tenantId,
                 OccurredAt = _timeProvider.GetUtcNow(),
                 ActorSid = actorSid,
                 EventType = AuditEventTypes.MetadataSampleRead,

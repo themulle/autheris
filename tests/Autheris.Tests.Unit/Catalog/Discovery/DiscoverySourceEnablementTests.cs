@@ -32,8 +32,8 @@ public sealed class DiscoverySourceEnablementTests
 
     private static (FakeDiscoveryTableRepository Repo, Autheris.Domain.Model.TableMetadata Open, Autheris.Domain.Model.TableMetadata Hidden) Seed()
     {
-        var open = DiscoveryTestBuilder.MakeTable("open_src", "t_open", ownerTenantId: "tenant-a");
-        var hidden = DiscoveryTestBuilder.MakeTable("off_src", "t_off", ownerTenantId: "tenant-a");
+        var open = DiscoveryTestBuilder.MakeTable("open_src", "t_open");
+        var hidden = DiscoveryTestBuilder.MakeTable("off_src", "t_off");
         var repo = new FakeDiscoveryTableRepository();
         repo.Tables.AddRange([open, hidden]);
         return (repo, open, hidden);
@@ -49,7 +49,7 @@ public sealed class DiscoverySourceEnablementTests
     {
         var (repo, open, hidden) = Seed();
         var service = Create(repo, Resolver("open_src"));
-        var caller = DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User("S-USER", "tenant-a"));
+        var caller = DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User("S-USER"));
 
         var page = await service.ListAsync(new DiscoveryQuery(First: 50), caller);
 

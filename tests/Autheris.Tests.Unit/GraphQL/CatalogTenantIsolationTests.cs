@@ -43,7 +43,7 @@ public sealed class CatalogTenantIsolationTests
         Columns = [new TableColumn { ColumnName = "id", DataType = "int" }]
     };
 
-    private static IHttpContextAccessor Accessor(string tenant, params string[] roles)
+    private static IHttpContextAccessor Accessor(params string[] roles)
     {
         var claims = new List<Claim>
         {
@@ -63,9 +63,9 @@ public sealed class CatalogTenantIsolationTests
         metadata.StubTables([Meta(OrdersA), Meta(InvoicesB), Meta(Reference)]);
 
         var consents = Substitute.For<IConsentRepository>();
-        consents.GetTablesWithConsentsForTenantAsync(new TenantId("tenant-a"), Arg.Any<CancellationToken>())
+        consents.GetTablesWithConsentsForTenantAsync(Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<TableIdentifier>>([OrdersA]));
-        consents.GetTablesWithConsentsForTenantAsync(new TenantId("tenant-b"), Arg.Any<CancellationToken>())
+        consents.GetTablesWithConsentsForTenantAsync(Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<TableIdentifier>>([InvoicesB]));
         return (metadata, consents);
     }
@@ -83,7 +83,7 @@ public sealed class CatalogTenantIsolationTests
     [Fact]
     public async Task GovernanceAdmin_SeesOnlyTenantTables()
     {
-        var catalog = await Catalog(Accessor("tenant-a", "GovernanceAdmin"), Repositories());
+        var catalog = await Catalog(Accessor("GovernanceAdmin"), Repositories());
 
         catalog.Select(t => t.TableName).ShouldBe(["orders_a"]);
         catalog.ShouldAllBe(t => t.AccessStatus == "GRANTED");
@@ -94,7 +94,7 @@ public sealed class CatalogTenantIsolationTests
     {
         var options = new GatewayOptions { Catalog = new DataCatalogOptions { AllowAuthenticatedCatalogDiscovery = true } };
 
-        var catalog = await Catalog(Accessor("tenant-a"), Repositories(), options);
+        var catalog = await Catalog(Accessor(), Repositories(), options);
 
         // WP-0: the flag is deprecated; no consent means no table, in no tenant.
         catalog.ShouldBeEmpty();
@@ -105,7 +105,7 @@ public sealed class CatalogTenantIsolationTests
     {
         var options = new GatewayOptions { Catalog = new DataCatalogOptions { SharedTables = ["ref.dbo.countries"] } };
 
-        var catalog = await Catalog(Accessor("tenant-a", "GovernanceAdmin"), Repositories(), options);
+        var catalog = await Catalog(Accessor("GovernanceAdmin"), Repositories(), options);
 
         catalog.Select(t => t.TableName).ShouldBe(["orders_a", "countries"], ignoreOrder: true);
     }
@@ -113,7 +113,7 @@ public sealed class CatalogTenantIsolationTests
     [Fact]
     public async Task ClusterAdmin_SeesAll()
     {
-        var catalog = await Catalog(Accessor("tenant-a", "ClusterAdmin"), Repositories());
+        var catalog = await Catalog(Accessor("ClusterAdmin"), Repositories());
 
         catalog.Select(t => t.TableName).ShouldBe(["orders_a", "invoices_b", "countries"], ignoreOrder: true);
     }
@@ -123,7 +123,7 @@ public sealed class CatalogTenantIsolationTests
     {
         // A GovernanceAdmin whose tenant is the configured default tenant sees the default tenant catalog and the shared tables.
         var options = new GatewayOptions { Tenancy = new TenancyOptions { DefaultTenantId = "default-tenant" } };
-        var catalog = await Catalog(Accessor(Autheris.Tests.Common.TestTenants.Default.Value, "GovernanceAdmin"), Repositories(), options);
+        var catalog = await Catalog(Accessor("GovernanceAdmin"), Repositories(), options);
 
         catalog.Count.ShouldBe(3);
     }
@@ -132,7 +132,7 @@ public sealed class CatalogTenantIsolationTests
     public async Task InvalidTenantClaim_IsUnauthorized()
     {
         var ex = await Should.ThrowAsync<HotChocolate.GraphQLException>(
-            () => Catalog(Accessor("bad tenant!", "GovernanceAdmin"), Repositories()));
+            () => Catalog(Accessor("GovernanceAdmin"), Repositories()));
 
         ex.Errors[0].Code.ShouldBe("UNAUTHORIZED");
         ex.Message.ShouldNotContain("bad tenant");

@@ -27,7 +27,6 @@ namespace Autheris.Tests.Unit.Policy;
 public sealed class InMemoryRowPassesDecisionTests : IDisposable
 {
     private static readonly Sid AnalystGroup = new("S-analyst-group");
-    private static readonly TenantId Tenant = new("acme");
     private static readonly TableIdentifier Orders = new("d", "main", "orders");
     private const string OidA = "11111111-1111-1111-1111-111111111111";
     private readonly List<IDisposable> _disposables = [];
@@ -51,24 +50,24 @@ public sealed class InMemoryRowPassesDecisionTests : IDisposable
 
     private async Task<TableAccessDecision> Decide(string[] attributeValues, ConsentEffect effect = ConsentEffect.Allow)
     {
-        var def = CallerAttributeTestSupport.Definition("cost_center", "claims", CallerAttributeType.Text, CallerAttributeCardinality.List, 50, 60) with { Tenant = Tenant };
+        var def = CallerAttributeTestSupport.Definition("cost_center", "claims", CallerAttributeType.Text, CallerAttributeCardinality.List, 50, 60) with { };
         var registry = Substitute.For<ICallerAttributeRegistry>();
         registry.GetAsync(Arg.Any<CancellationToken>()).Returns(new CallerAttributeSnapshot(1, [def], []));
         var resolver = new CallerAttributeResolver(registry, [new FixedProvider(attributeValues)], Microsoft.Extensions.Options.Options.Create(new GatewayOptions { CallerAttributes = CallerAttributeTestSupport.Options() }));
         _disposables.Add(resolver);
         var consent = new Consent
         {
-            TableIdentifier = Orders, TenantId = Tenant, GranteeType = GranteeType.Group, GranteeSid = AnalystGroup, Effect = effect,
+            TableIdentifier = Orders, GranteeType = GranteeType.Group, GranteeSid = AnalystGroup, Effect = effect,
             ValidFrom = DateTimeOffset.UtcNow.AddDays(-1), ValidTo = DateTimeOffset.UtcNow.AddDays(1),
             RowFilters = [new ConsentRowFilter { ColumnName = "cost_center", Operator = "IN", ValueJson = "[]", ValueSource = "USER_ATTRIBUTE", UserAttribute = "cost_center" }]
         };
         var repo = Substitute.For<IConsentRepository>();
-        repo.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<Consent>>(effect == ConsentEffect.Allow ? [consent] : [new Consent { TableIdentifier = Orders, TenantId = Tenant, GranteeType = GranteeType.Group, GranteeSid = AnalystGroup, Effect = ConsentEffect.Allow, ValidFrom = DateTimeOffset.UtcNow.AddDays(-1), ValidTo = DateTimeOffset.UtcNow.AddDays(1) }, consent]));
+        repo.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<Consent>>(effect == ConsentEffect.Allow ? [consent] : [new Consent { TableIdentifier = Orders, GranteeType = GranteeType.Group, GranteeSid = AnalystGroup, Effect = ConsentEffect.Allow, ValidFrom = DateTimeOffset.UtcNow.AddDays(-1), ValidTo = DateTimeOffset.UtcNow.AddDays(1) }, consent]));
         var policy = new TableAccessPolicy(repo, new ConsentResolutionService(), Autheris.Application.Policy.Services.NullConsentCacheService.Instance, new GatewayOptions(), NullMandatoryRowFilterResolver.Instance,
             rowPolicyFactory: new RowPolicyFactory(new PolicyPredicateRenderer()), callerAttributes: resolver);
         var principal = CallerAttributeTestSupport.Principal(CallerAttributeTestSupport.Bearer, [("oid", OidA)]);
-        return await policy.DecideAsync(new TableAccessQuery(new Sid(OidA), Tenant, new HashSet<Sid> { AnalystGroup }, new HashSet<string>(), Meta(), Principal: principal), CancellationToken.None);
+        return await policy.DecideAsync(new TableAccessQuery(new Sid(OidA), new HashSet<Sid> { AnalystGroup }, new HashSet<string>(), Meta(), Principal: principal), CancellationToken.None);
     }
 
     private static IReadOnlyDictionary<string, object?> Row(string costCenter) => new Dictionary<string, object?> { ["id"] = 1, ["cost_center"] = costCenter };

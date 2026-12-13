@@ -33,7 +33,7 @@ public sealed class ProductWorkerFailClosedTests
 
     private async Task<DataProduct> CreateAsync(string name)
     {
-        var admin = new ProductCaller(ProductHarness.Admin, ProductHarness.Tenant, true, false, true);
+        var admin = new ProductCaller(ProductHarness.Admin, true, false, true);
         return await _h.Service.PutAsync(new ProductPutRequest(admin, "sales", name, DataProductKind.View, "SELECT id FROM crm.public.orders", ProductHarness.Bob,
             new LoadSettings(LoadMode.Schedule, Interval: TimeSpan.FromMinutes(5))));
     }

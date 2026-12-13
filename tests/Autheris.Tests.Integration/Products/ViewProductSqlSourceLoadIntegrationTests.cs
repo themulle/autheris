@@ -137,11 +137,9 @@ public sealed class ViewProductSqlSourceLoadIntegrationTests : IClassFixture<Vie
 
         private WebApplicationFactory<Program>? _factory;
 
-        public TenantId Tenant { get; } = new(TenantValue);
-
         private IServiceProvider Services => _factory!.Services;
 
-        private ProductCaller AdminCaller => new(Admin, Tenant, IsDataProductAdmin: true);
+        private ProductCaller AdminCaller => new(Admin, IsDataProductAdmin: true);
 
         public async Task InitializeAsync()
         {
@@ -253,10 +251,10 @@ public sealed class ViewProductSqlSourceLoadIntegrationTests : IClassFixture<Vie
                 await Services.GetRequiredService<ProductLoadService>().LoadAsync(created);
             }
 
-            var handle = new ProductHandle(created, $"{ProductSource.Name}.{SemanticVirtualTables.TenantSchema(Tenant)}.{ProductSchema}{ProductSource.Separator}{name}");
+            var handle = new ProductHandle(created, $"{ProductSource.Name}.{SemanticVirtualTables.TenantSchema()}.{ProductSchema}{ProductSource.Separator}{name}");
             if (grant)
             {
-                await GrantAsync(new TableIdentifier(ProductSource.Name, SemanticVirtualTables.TenantSchema(Tenant), ProductSchema + ProductSource.Separator + name));
+                await GrantAsync(new TableIdentifier(ProductSource.Name, SemanticVirtualTables.TenantSchema(), ProductSchema + ProductSource.Separator + name));
             }
 
             return handle;
@@ -284,7 +282,6 @@ public sealed class ViewProductSqlSourceLoadIntegrationTests : IClassFixture<Vie
                 Id = consentId,
                 TableId = meta.Table.Id,
                 TableIdentifier = target,
-                TenantId = Tenant,
                 Effect = ConsentEffect.Allow,
                 GranteeType = GranteeType.User,
                 GranteeSid = new Sid(ReaderSid),

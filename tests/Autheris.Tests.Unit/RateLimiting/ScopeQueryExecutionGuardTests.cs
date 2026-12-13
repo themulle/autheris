@@ -44,7 +44,6 @@ public sealed class ScopeQueryExecutionGuardTests
 
     internal static ClaimsPrincipal CreatePrincipal(
         string userSid = "S-1-5-21-1053-USER",
-        string tenantId = "tenant-1",
         string? scp = null,
         string? rfcScope = null,
         string? role = null,
@@ -409,7 +408,7 @@ public sealed class ScopeQueryExecutionGuardTests
         };
 
         var appSession = new McpSessionContext(
-            "s-app", "spn-real", "tenant-1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddMinutes(5),
+            "s-app", "spn-real", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddMinutes(5),
             UserSid: null, Roles: ["Reader"], GroupSids: [], AdditionalClaims: additional);
         foreach (var principal in new[] { McpProtocolHandler.BuildPrincipalFromSession(appSession)!, GraphQlCallerPrincipal.BuildMcpSessionPrincipal(appSession) })
         {
@@ -420,7 +419,7 @@ public sealed class ScopeQueryExecutionGuardTests
         }
 
         var userSession = new McpSessionContext(
-            "s-usr", "spn-real", "tenant-1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddMinutes(5),
+            "s-usr", "spn-real", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddMinutes(5),
             UserSid: "S-1-5-21-USER", Roles: ["Reader"], GroupSids: [], AdditionalClaims: additional);
         foreach (var principal in new[] { McpProtocolHandler.BuildPrincipalFromSession(userSession)!, GraphQlCallerPrincipal.BuildMcpSessionPrincipal(userSession) })
         {
@@ -436,7 +435,6 @@ public sealed class ScopeQueryExecutionGuardTests
             string endpointName,
             IReadOnlyDictionary<string, object?>? rawInputs,
             ClaimsPrincipal user,
-            TenantId tenantId,
             SqlEndpointInvocation invocation,
             CancellationToken ct = default) => Task.FromException<GovernedSqlResult>(exception);
     }

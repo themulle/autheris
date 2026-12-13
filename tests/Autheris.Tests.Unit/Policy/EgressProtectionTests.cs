@@ -54,7 +54,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed partial class EgressProtectionTests
 {
-    private static readonly TenantId Tenant = new("tenant-egress-iso");
     private static readonly TableIdentifier TableId = new("sales", "dbo", "orders");
     private static readonly Sid CallerSid = new("S-1-5-21-USER-99");
 
@@ -129,7 +128,6 @@ public sealed partial class EgressProtectionTests
             "evt-1",
             TableId,
             CdcOperation.Insert,
-            Tenant.Value,
             Before: null,
             After: new Dictionary<string, object?> { ["id"] = 42, ["ssn"] = "123-45-6789" },
             DateTimeOffset.UtcNow);
@@ -153,11 +151,10 @@ public sealed partial class EgressProtectionTests
         var syncLock = new Lock();
 
         epochStore.Epoch = 2;
-        epochProvider.InvalidateTenant(Tenant.Value);
+        epochProvider.InvalidateTenant();
         await Subscription.PollEpochChangeAsync(
             streamCts,
             epochProvider,
-            Tenant,
             services,
             principal,
             TableId,
@@ -182,7 +179,6 @@ public sealed partial class EgressProtectionTests
             var grant = new Consent
             {
                 Id = Guid.NewGuid(),
-                TenantId = Tenant,
                 GranteeType = GranteeType.User,
                 GranteeSid = CallerSid,
                 TableIdentifier = TableId,
@@ -210,8 +206,7 @@ public sealed partial class EgressProtectionTests
 
             var job = await manager.SubmitJobAsync(
                 new AsyncQueryJobRequest("SELECT id FROM sales.dbo.orders", Format: "json"),
-                user,
-                Tenant);
+                user);
 
             var tenantDir = Path.Combine(tempDir, Tenant.Value);
             Directory.CreateDirectory(tenantDir);
@@ -228,9 +223,9 @@ public sealed partial class EgressProtectionTests
             await consents.RevokeConsentAsync(grant.Id, CallerSid, "Revoked", ConsentRevocationAuthority.FromPrincipal(user));
 
             await Should.ThrowAsync<GatewayForbiddenException>(async () =>
-                await manager.GetJobResultStreamAsync(job.JobId, Tenant, user, pdp, tables));
+                await manager.GetJobResultStreamAsync(job.JobId, user, pdp, tables));
 
-            var audits = await audit.GetAuditLogEntriesAsync(tenantId: Tenant);
+            var audits = await audit.GetAuditLogEntriesAsync();
             audits.ShouldContain(a => a.EventType == AuditEventTypes.AsyncJobDownloaded && a.Decision == "DENY");
         }
         finally
@@ -273,7 +268,7 @@ public sealed partial class EgressProtectionTests
         var principalA = CallerPrincipal("S-1-5-21-A");
         var principalB = CallerPrincipal("S-1-5-21-B");
 
-        var inputA1 = new GovernedPolicyInput("sales", Tenant, decisions, noRls, GovernedSubqueryStrategy.Correlated)
+        var inputA1 = new GovernedPolicyInput("sales", decisions, noRls, GovernedSubqueryStrategy.Correlated)
         {
             Metadata = new Dictionary<TableIdentity, TableMetadata> { [tableIdentity] = orders },
             PrincipalCacheKey = GovernancePolicyFactory.ComputePrincipalCacheKey(principalA)
@@ -283,7 +278,7 @@ public sealed partial class EgressProtectionTests
         var keyEpoch1 = CompileCacheKey.Material(req1, "SELECT id FROM dbo.orders", DialectCapabilityTable.Default.Get(TargetSqlDialect.PostgreSql));
 
         epochStore.Epoch = 2;
-        epochProvider.InvalidateTenant(Tenant.Value);
+        epochProvider.InvalidateTenant();
 
         var pol2 = await factory.CreateAsync(inputA1, CancellationToken.None);
         var req2 = CompileRequestFactory.Create(pol2, TargetSqlDialect.PostgreSql, new WebSqlOptions(), false, 10, new HashSet<string>());
@@ -314,7 +309,7 @@ public sealed partial class EgressProtectionTests
             protectionProvider: protectionProvider,
             accessPolicySettings: new StubPolicyProvider());
 
-        var subject = SecurityPrincipalContext.FromPrincipal(CallerPrincipal(), Tenant);
+        var subject = SecurityPrincipalContext.FromPrincipal(CallerPrincipal());
         var deniedExplain = await pdp.ExplainAsync(new AccessRequest(subject, orders, AccessOperation.Read, AccessTransport.Rest));
         deniedExplain.Allowed.ShouldBeFalse();
         deniedExplain.Columns.ShouldBeEmpty();
@@ -322,7 +317,6 @@ public sealed partial class EgressProtectionTests
         await consents.CreateConsentAsync(new Consent
         {
             Id = Guid.NewGuid(),
-            TenantId = Tenant,
             GranteeType = GranteeType.User,
             GranteeSid = CallerSid,
             TableIdentifier = TableId,
@@ -347,15 +341,15 @@ public sealed partial class EgressProtectionTests
     {
         public EffectiveProtection Current { get; set; } = initial;
 
-        public ValueTask<EffectiveProtection> GetAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default)
+        public ValueTask<EffectiveProtection> GetAsync(TableIdentifier table, CancellationToken ct = default)
             => ValueTask.FromResult(Current);
     }
 
     private sealed class StubPolicyProvider : IAccessPolicySettingsProvider
     {
-        public Task<TenantAccessPolicy> GetEffectiveAsync(TenantId tenant, CancellationToken ct = default)
-            => Task.FromResult(TenantAccessPolicy.FromDeploymentDefaults(tenant, new AccessPolicyOptions()));
-        public Task<AccessPolicyUpdateResult> UpdateAsync(TenantId tenant, TenantAccessPolicyUpdate update, int expectedVersion, Sid actor, bool dryRun = false, CancellationToken ct = default)
+        public Task<TenantAccessPolicy> GetEffectiveAsync(CancellationToken ct = default)
+            => Task.FromResult(TenantAccessPolicy.FromDeploymentDefaults(new AccessPolicyOptions()));
+        public Task<AccessPolicyUpdateResult> UpdateAsync(TenantAccessPolicyUpdate update, int expectedVersion, Sid actor, bool dryRun = false, CancellationToken ct = default)
             => throw new NotSupportedException();
     }
 
@@ -371,8 +365,8 @@ public sealed partial class EgressProtectionTests
     private sealed class MutableEpochStore(long initial = 1) : IGovernanceEpochStore
     {
         public long Epoch { get; set; } = initial;
-        public Task<long> GetEpochAsync(TenantId tenant, CancellationToken ct = default) => Task.FromResult(Epoch);
-        public Task<long> BumpEpochAsync(TenantId tenant, CancellationToken ct = default) => Task.FromResult(++Epoch);
+        public Task<long> GetEpochAsync(CancellationToken ct = default) => Task.FromResult(Epoch);
+        public Task<long> BumpEpochAsync(CancellationToken ct = default) => Task.FromResult(++Epoch);
     }
 
     private sealed class StubCatalogProvider(ITableCatalog catalog) : IGovernedCatalogProvider

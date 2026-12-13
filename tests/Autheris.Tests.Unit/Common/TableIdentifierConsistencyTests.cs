@@ -25,7 +25,6 @@ public sealed class TableIdentifierConsistencyTests
             eventId: "evt-123",
             table: tid,
             operation: "INSERT",
-            tenantId: "tenant-1",
             payloadJson: "{}",
             timestamp: now);
 
@@ -82,11 +81,9 @@ public sealed class TableIdentifierConsistencyTests
     public async Task CloudEventSubscriptionStore_GetSubscriptionsAsync_MatchesTableIdentifier()
     {
         var store = new InMemoryCloudEventSubscriptionStore();
-        const string tenantId = "tenant-test";
 
         var subWildcard = new CloudEventWebhookSubscription(
             Id: "sub-1",
-            TenantId: tenantId,
             TargetUrl: "https://hook1.com",
             FilterTable: "*",
             FilterOperations: [CdcOperation.Insert],
@@ -94,7 +91,6 @@ public sealed class TableIdentifierConsistencyTests
 
         var subSpecific = new CloudEventWebhookSubscription(
             Id: "sub-2",
-            TenantId: tenantId,
             TargetUrl: "https://hook2.com",
             FilterTable: "orders",
             FilterOperations: [CdcOperation.Insert],
@@ -102,7 +98,6 @@ public sealed class TableIdentifierConsistencyTests
 
         var subQualified = new CloudEventWebhookSubscription(
             Id: "sub-3",
-            TenantId: tenantId,
             TargetUrl: "https://hook3.com",
             FilterTable: "dbo.orders",
             FilterOperations: [CdcOperation.Insert],
@@ -114,11 +109,11 @@ public sealed class TableIdentifierConsistencyTests
 
         var tid = new TableIdentifier("sales", "dbo", "orders");
 
-        var matches = await store.GetSubscriptionsAsync(tenantId, tid, CdcOperation.Insert);
+        var matches = await store.GetSubscriptionsAsync(tid, CdcOperation.Insert);
         matches.Count.ShouldBe(3);
 
         var otherTid = new TableIdentifier("sales", "dbo", "customers");
-        var otherMatches = await store.GetSubscriptionsAsync(tenantId, otherTid, CdcOperation.Insert);
+        var otherMatches = await store.GetSubscriptionsAsync(otherTid, CdcOperation.Insert);
         otherMatches.Count.ShouldBe(1);
         otherMatches[0].Id.ShouldBe("sub-1");
     }

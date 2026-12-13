@@ -31,7 +31,7 @@ internal static class ExternalWorkflowSecretResolver
                 return null;
             }
 
-            return secretProtector.Unprotect(system.TenantId, system.Id.ToString("D"), stored);
+            return secretProtector.Unprotect(system.Id.ToString("D"), stored);
         }
 
         // A plaintext stored secret is only tolerated where explicitly allowed (Development) and no protector is registered.

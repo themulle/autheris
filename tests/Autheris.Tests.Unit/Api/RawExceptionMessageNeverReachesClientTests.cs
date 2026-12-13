@@ -81,10 +81,8 @@ public sealed class RawExceptionMessageNeverReachesClientTests
         ctx.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext
         {
             UserSid = new Sid("S-1-5-21-CALLER"),
-            TenantId = new TenantId("tenant-1"),
             GroupSids = new HashSet<Sid>(),
             TenantRoles = new HashSet<string>(roles ?? []),
-            ClusterRoles = new HashSet<string>(),
             AuthenticationScheme = "Bearer"
         };
         ctx.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(body));
@@ -262,9 +260,9 @@ public sealed class RawExceptionMessageNeverReachesClientTests
     public async Task AuditDetails_ContainTypeNotMessage_DeleteProfile()
     {
         var writer = new InMemoryAuditWriter();
-        var cache = new StubAccessProfileCache { OnInvalidateTenant = (_, _) => Task.FromException(new InvalidOperationException(Sentinel)) };
+        var cache = new StubAccessProfileCache { OnInvalidateTenant = (_) => Task.FromException(new InvalidOperationException(Sentinel)) };
         var repo = new Autheris.Infrastructure.Persistence.InMemoryAccessProfileRepository();
-        await repo.UpsertProfileAsync(new AccessProfile { ProfileId = "p1", Name = "n", TenantId = new TenantId("tenant-1"), TargetTables = ["a.b"], Assignments = TestAssign.Users() });
+        await repo.UpsertProfileAsync(new AccessProfile { ProfileId = "p1", Name = "n", TargetTables = ["a.b"], Assignments = TestAssign.Users() });
         var ctx = Ctx(["GovernanceAdmin"], configure: s => s.AddSingleton<IAuditWriter>(writer).AddSingleton<IAccessProfileCache>(cache));
 
         var result = await GovernanceEndpoints.DeleteProfileAsync("p1", ctx, repo, CancellationToken.None);
@@ -282,7 +280,7 @@ public sealed class RawExceptionMessageNeverReachesClientTests
     public async Task AuditDetails_ContainTypeNotMessage_BulkConsent()
     {
         var writer = new InMemoryAuditWriter();
-        var cache = new StubAccessProfileCache { OnInvalidateTenant = (_, _) => Task.FromException(new InvalidOperationException(Sentinel)) };
+        var cache = new StubAccessProfileCache { OnInvalidateTenant = (_) => Task.FromException(new InvalidOperationException(Sentinel)) };
         var repo = new Autheris.Infrastructure.Persistence.InMemoryAccessProfileRepository();
         var ctx = Ctx(["GovernanceAdmin"], configure: s => s.AddSingleton<IAuditWriter>(writer).AddSingleton<IAccessProfileCache>(cache));
         var req = new BulkConsentRequest { Subject = "alice", Justification = "A sufficiently long justification", ValidDays = 30, MaskingMode = "Default", Tables = ["sales.*"] };
@@ -331,7 +329,7 @@ public sealed class RawExceptionMessageNeverReachesClientTests
     {
         var svc = new StubAccessPlanningService
         {
-            OnApplyAccess = (_, _, _, _) => Task.FromException<AdminApplyAccessResult>(new SecurityException(Sentinel))
+            OnApplyAccess = (_, _, _) => Task.FromException<AdminApplyAccessResult>(new SecurityException(Sentinel))
         };
         var ctx = Ctx(["GovernanceAdmin"]);
 
@@ -479,7 +477,7 @@ public sealed class RawExceptionMessageNeverReachesClientTests
             tableMetadataRepository: Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AnyTable());
 
         var now = DateTimeOffset.UtcNow;
-        var session = new McpSessionContext("http-s1", "client-1", "tenant-1", now, now, "S-1-5-21-CALLER", ["Developer"], []);
+        var session = new McpSessionContext("http-s1", "client-1", now, now, "S-1-5-21-CALLER", ["Developer"], []);
 
         var result = await guardrail.ExecuteToolWithGuardrailAsync(
             new McpToolCallRequest("query_customers", "{\"domain\":\"sales\",\"table\":\"customers\",\"sql\":\"SELECT 1\"}"),
@@ -551,10 +549,10 @@ public sealed class RawExceptionMessageNeverReachesClientTests
 
     private sealed class ThrowingProcedureExecutionService(Func<Exception> create) : IProcedureExecutionService
     {
-        public Task<GovernedProcedureResult> ExecuteAsync(string name, IReadOnlyDictionary<string, object?>? rawInputs, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default)
+        public Task<GovernedProcedureResult> ExecuteAsync(string name, IReadOnlyDictionary<string, object?>? rawInputs, ClaimsPrincipal user, CancellationToken ct = default)
             => Task.FromException<GovernedProcedureResult>(create());
 
-        public Task<bool> IsVisibleAsync(RegisteredProcedure procedure, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default)
+        public Task<bool> IsVisibleAsync(RegisteredProcedure procedure, ClaimsPrincipal user, CancellationToken ct = default)
             => Task.FromResult(false);
     }
 }

@@ -36,18 +36,18 @@ public sealed class LineageGraphStore : ILineageGraphStore
     /// The graph is keyed by tenant group and node id (like the persisted graph), so tenants that ingested the same catalog table each
     /// keep their node; this unscoped lookup is deterministic and independent of ingest order and restarts.
     /// </summary>
-    public LineageNode? GetNode(string nodeId) => Find(_snapshot, nodeId, tenantId: null, scoped: false);
+    public LineageNode? GetNode(string nodeId) => Find(_snapshot, nodeId, scoped: false);
 
     /// <summary>The node of <paramref name="nodeId"/> in the tenant group of <paramref name="tenantId"/>, else the untenanted node.</summary>
-    public LineageNode? GetNode(string nodeId, string? tenantId) => Find(_snapshot, nodeId, tenantId, scoped: true);
+    public LineageNode? GetNode(string nodeId) => Find(_snapshot, nodeId, scoped: true);
 
     public bool ContainsNode(string nodeId) => _snapshot.Groups.ContainsKey(nodeId);
 
     /// <summary>The upstream ids of a node from the reverse index, which never links nodes of different tenant groups.</summary>
-    public IReadOnlyCollection<string> GetUpstreamNodeIds(string nodeId) => Upstream(_snapshot, nodeId, tenantId: null, scoped: false);
+    public IReadOnlyCollection<string> GetUpstreamNodeIds(string nodeId) => Upstream(_snapshot, nodeId, scoped: false);
 
     /// <summary>The upstream ids of the node <see cref="GetNode(string, string?)"/> resolves for <paramref name="tenantId"/>.</summary>
-    public IReadOnlyCollection<string> GetUpstreamNodeIds(string nodeId, string? tenantId) => Upstream(_snapshot, nodeId, tenantId, scoped: true);
+    public IReadOnlyCollection<string> GetUpstreamNodeIds(string nodeId) => Upstream(_snapshot, nodeId, scoped: true);
 
     /// <summary>
     /// SEC SR-L-19: replaces the nodes of the tenants present in <paramref name="nodes"/> (untenanted nodes form their own
@@ -65,9 +65,9 @@ public sealed class LineageGraphStore : ILineageGraphStore
         ArgumentNullException.ThrowIfNull(nodes);
         var incoming = nodes.ToList();
 
-        foreach (var group in incoming.GroupBy(n => LineageTenantGroup.Of(n.TenantId), StringComparer.Ordinal))
+        foreach (var group in incoming.GroupBy(n => LineageTenantGroup.Of(), StringComparer.Ordinal))
         {
-            await _repository.ReplaceTenantGraphAsync(group.Key, group.ToList(), ct).ConfigureAwait(false);
+            await _repository.ReplaceTenantGraphAsync(group.ToList(), ct).ConfigureAwait(false);
         }
 
         Merge(incoming);
@@ -95,11 +95,11 @@ public sealed class LineageGraphStore : ILineageGraphStore
         {
             _loadedVersion = version;
             var current = _snapshot;
-            var ingestedGroups = new HashSet<string?>(current.Nodes.Values.Select(n => LineageTenantGroup.Of(n.TenantId)), StringComparer.Ordinal);
+            var ingestedGroups = new HashSet<string?>(current.Nodes.Values.Select(n => LineageTenantGroup.Of()), StringComparer.Ordinal);
             var merged = new Dictionary<NodeKey, LineageNode>(current.Nodes);
             foreach (var node in persisted)
             {
-                if (!ingestedGroups.Contains(LineageTenantGroup.Of(node.TenantId)))
+                if (!ingestedGroups.Contains(LineageTenantGroup.Of()))
                 {
                     merged.TryAdd(NodeKey.Of(node), node);
                 }
@@ -154,7 +154,7 @@ public sealed class LineageGraphStore : ILineageGraphStore
 
     private void Merge(List<LineageNode> incoming)
     {
-        var replacedTenants = new HashSet<string?>(incoming.Select(n => LineageTenantGroup.Of(n.TenantId)), StringComparer.Ordinal);
+        var replacedTenants = new HashSet<string?>(incoming.Select(n => LineageTenantGroup.Of()), StringComparer.Ordinal);
 
         lock (_gate)
         {
@@ -177,7 +177,7 @@ public sealed class LineageGraphStore : ILineageGraphStore
         }
     }
 
-    private static NodeKey? Resolve(Snapshot snapshot, string nodeId, string? tenantId, bool scoped)
+    private static NodeKey? Resolve(Snapshot snapshot, string nodeId, bool scoped)
     {
         if (nodeId is null || !snapshot.Groups.TryGetValue(nodeId, out var groups))
         {
@@ -186,7 +186,7 @@ public sealed class LineageGraphStore : ILineageGraphStore
 
         if (scoped)
         {
-            var group = LineageTenantGroup.Of(tenantId);
+            var group = LineageTenantGroup.Of();
             if (group is not null && Array.IndexOf(groups, group) >= 0)
             {
                 return new NodeKey(group, nodeId);
@@ -199,16 +199,16 @@ public sealed class LineageGraphStore : ILineageGraphStore
         return new NodeKey(groups[0], nodeId);
     }
 
-    private static LineageNode? Find(Snapshot snapshot, string nodeId, string? tenantId, bool scoped) =>
-        Resolve(snapshot, nodeId, tenantId, scoped) is { } key ? snapshot.Nodes[key] : null;
+    private static LineageNode? Find(Snapshot snapshot, string nodeId, bool scoped) =>
+        Resolve(snapshot, nodeId, scoped) is { } key ? snapshot.Nodes[key] : null;
 
-    private static IReadOnlyCollection<string> Upstream(Snapshot snapshot, string nodeId, string? tenantId, bool scoped) =>
-        Resolve(snapshot, nodeId, tenantId, scoped) is { } key && snapshot.Upstream.TryGetValue(key, out var upstream) ? upstream : [];
+    private static IReadOnlyCollection<string> Upstream(Snapshot snapshot, string nodeId, bool scoped) =>
+        Resolve(snapshot, nodeId, scoped) is { } key && snapshot.Upstream.TryGetValue(key, out var upstream) ? upstream : [];
 
     /// <summary>The identity of a node in the graph: its tenant group (null when untenanted) and its id, the key of the persisted graph.</summary>
     private readonly record struct NodeKey(string? Group, string Id)
     {
-        public static NodeKey Of(LineageNode node) => new(LineageTenantGroup.Of(node.TenantId), node.Id);
+        public static NodeKey Of(LineageNode node) => new(LineageTenantGroup.Of(), node.Id);
     }
 
     /// <summary>

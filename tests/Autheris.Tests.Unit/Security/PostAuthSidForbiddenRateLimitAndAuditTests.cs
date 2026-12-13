@@ -66,7 +66,7 @@ public sealed class PostAuthSidForbiddenRateLimitAndAuditTests
         public Task RecordAuditEventAsync(AuditLogEntry entry, DbTransaction existingTx, CancellationToken ct = default)
             => RecordAuditEventAsync(entry, ct);
 
-        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, TenantId? tenantId = null, CancellationToken ct = default)
+        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<AuditLogEntry>>(Snapshot());
 
         public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(
@@ -74,7 +74,6 @@ public sealed class PostAuthSidForbiddenRateLimitAndAuditTests
             Sid? actorSid = null,
             DateTimeOffset? since = null,
             int limit = 1000,
-            TenantId? tenantId = null,
             CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<AuditLogEntry>>(Snapshot());
 
@@ -234,7 +233,6 @@ public sealed class PostAuthSidForbiddenRateLimitAndAuditTests
 
         static AuditLogEntry BuildForbiddenEntry(string sid, string path) => new()
         {
-            TenantId = new TenantId("tenant-alpha"),
             EventType = AuditEventTypes.AuthzEndpointDenied,
             ActorSid = new Sid(sid),
             TargetTable = path,

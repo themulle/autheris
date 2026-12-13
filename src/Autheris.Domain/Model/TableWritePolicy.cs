@@ -16,7 +16,6 @@ public enum TableWriteMode
 /// <summary>Supported server-side column stamp tokens enforced by the gateway on INSERT and locked on UPDATE.</summary>
 public static class TableWriteServerStampKinds
 {
-    public const string TenantId = "tenant_id";
     public const string CallerSid = "caller_sid";
     public const string PrimaryGroupSid = "primary_group_sid";
     public const string UtcNow = "utc_now";
@@ -34,7 +33,6 @@ public static class TableWriteServerStampKinds
 /// Explicit, tenant-scoped table write policy declaring whether and how a catalog table may accept governed DML.
 /// </summary>
 public sealed record TableWritePolicy(
-    TenantId Tenant,
     Guid TableId,
     TableWriteMode Mode,
     IReadOnlyList<WriteOperation> AllowedOperations,

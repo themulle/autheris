@@ -152,7 +152,7 @@ public sealed class ProcedureRowScopeKeyClosureTests
             decision,
             ["order_id"],
             [["ord-1"], ["ord-2"]],
-            new ProcedureSecurityContext("tenant-a", "S-1-5-21-1", null),
+            new ProcedureSecurityContext("S-1-5-21-1", null),
             CancellationToken.None);
 
         allowed.ShouldBe(new[] { RowScopeKeys.Normalize(["ord-2"])! });
@@ -199,7 +199,7 @@ public sealed class ProcedureRowScopeKeyClosureTests
             decision,
             ["order_id"],
             [["ord-1"], ["ord-2"]],
-            new ProcedureSecurityContext("tenant-a", "S-1-5-21-1", null),
+            new ProcedureSecurityContext("S-1-5-21-1", null),
             CancellationToken.None);
 
         allowed.ShouldBe(new[] { RowScopeKeys.Normalize(["ord-2"])! });

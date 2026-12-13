@@ -71,13 +71,12 @@ public sealed class SqlTableReadExecutorTests
             RequestedFields: fields ?? ["id", "status"],
             Limit: limit,
             Offset: offset,
-            Tenant: new TenantId("t1"),
             Items: items);
 
     private static (SqlTableReadExecutor Executor, IGovernedSqlExecutionService Governed) Create(params IReadOnlyDictionary<string, object?>[] rows)
     {
         var governed = Substitute.For<IGovernedSqlExecutionService>();
-        governed.ExecuteQueryBufferedAsync(default!, default!, default, default)
+        governed.ExecuteQueryBufferedAsync(default!, default!, default)
             .ReturnsForAnyArgs(ci => new GovernedSqlResult(ci.Arg<GovernedSqlQueryRequest>().Sql, [], rows, rows.Length, 0));
         return (new SqlTableReadExecutor(new GovernedTableReadPlanner(), () => governed), governed);
     }
@@ -97,7 +96,7 @@ public sealed class SqlTableReadExecutorTests
         var request = Single(governed);
         request.Sql.ShouldBe("SELECT \"id\", \"status\" FROM shop.main.orders ORDER BY \"id\" OFFSET 5 ROWS LIMIT 25");
         request.Transport.ShouldBe(SqlTransports.Rest);
-        await governed.ReceivedWithAnyArgs(1).ExecuteQueryBufferedAsync(default!, default!, default, default);
+        await governed.ReceivedWithAnyArgs(1).ExecuteQueryBufferedAsync(default!, default!, default);
     }
 
     [Fact]
@@ -124,7 +123,7 @@ public sealed class SqlTableReadExecutorTests
 
         await Should.ThrowAsync<SecurityException>(() => executor.ExecuteAsync(Context(decision: denied)));
 
-        await governed.DidNotReceiveWithAnyArgs().ExecuteQueryBufferedAsync(default!, default!, default, default);
+        await governed.DidNotReceiveWithAnyArgs().ExecuteQueryBufferedAsync(default!, default!, default);
     }
 
     [Fact]
@@ -139,7 +138,7 @@ public sealed class SqlTableReadExecutorTests
         var ex = await Should.ThrowAsync<UnauthorizedAccessException>(() => executor.ExecuteAsync(Context(principal: principal)));
 
         ex.Message.ShouldContain("not canonical");
-        await governed.DidNotReceiveWithAnyArgs().ExecuteQueryBufferedAsync(default!, default!, default, default);
+        await governed.DidNotReceiveWithAnyArgs().ExecuteQueryBufferedAsync(default!, default!, default);
     }
 
     [Fact]
@@ -151,7 +150,7 @@ public sealed class SqlTableReadExecutorTests
         var ex = await Should.ThrowAsync<ArgumentException>(() => executor.ExecuteAsync(context));
 
         ex.Message.ShouldContain("email");
-        await governed.DidNotReceiveWithAnyArgs().ExecuteQueryBufferedAsync(default!, default!, default, default);
+        await governed.DidNotReceiveWithAnyArgs().ExecuteQueryBufferedAsync(default!, default!, default);
     }
 
     [Fact]
@@ -188,7 +187,7 @@ public sealed class SqlTableReadExecutorTests
     public async Task Execute_CountTotal_PlansASecondCountStatement()
     {
         var governed = Substitute.For<IGovernedSqlExecutionService>();
-        governed.ExecuteQueryBufferedAsync(default!, default!, default, default)
+        governed.ExecuteQueryBufferedAsync(default!, default!, default)
             .ReturnsForAnyArgs(ci =>
             {
                 var sql = ci.Arg<GovernedSqlQueryRequest>().Sql;
@@ -203,14 +202,14 @@ public sealed class SqlTableReadExecutorTests
         await executor.ExecuteAsync(context);
 
         context.Items[TableQueryItems.TotalCount].ShouldBe(42L);
-        await governed.ReceivedWithAnyArgs(2).ExecuteQueryBufferedAsync(default!, default!, default, default);
+        await governed.ReceivedWithAnyArgs(2).ExecuteQueryBufferedAsync(default!, default!, default);
     }
 
     [Fact]
     public async Task Execute_TruncatedShortPage_FailsClosed()
     {
         var governed = Substitute.For<IGovernedSqlExecutionService>();
-        governed.ExecuteQueryBufferedAsync(default!, default!, default, default)
+        governed.ExecuteQueryBufferedAsync(default!, default!, default)
             .ReturnsForAnyArgs(new GovernedSqlResult("", [], [new Dictionary<string, object?> { ["id"] = 1L }], 1, 0, Truncated: true));
         var executor = new SqlTableReadExecutor(new GovernedTableReadPlanner(), () => governed);
 
@@ -228,7 +227,7 @@ public sealed class SqlTableReadExecutorTests
             executor.ExecuteAsync(Context(fields: ["id", "shape"], metadata: Metadata(dataType: "geometry"))));
 
         ex.ColumnName.ShouldBe("shape");
-        await governed.DidNotReceiveWithAnyArgs().ExecuteQueryBufferedAsync(default!, default!, default, default);
+        await governed.DidNotReceiveWithAnyArgs().ExecuteQueryBufferedAsync(default!, default!, default);
     }
 
     [Fact]

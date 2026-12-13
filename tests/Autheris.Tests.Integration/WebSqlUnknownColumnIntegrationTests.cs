@@ -63,7 +63,6 @@ public sealed class WebSqlUnknownColumnIntegrationTests : IClassFixture<Governed
         {
             TableId = meta!.Table.Id,
             TableIdentifier = id,
-            TenantId = new TenantId("tenant_alpha"),
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("S-1-5-21-WEBSQL"),

@@ -27,7 +27,6 @@ public class CompileApiTests
         new Dictionary<string, PolicyValue> { ["__pol_region"] = new(value, SqlParameterType.String) });
 
     private CompileRequest Request(
-        string tenant = "acme",
         TargetSqlDialect dialect = TargetSqlDialect.SqlServer,
         InMemoryTableCatalog? catalog = null,
         Func<CompileRequest, CompileRequest>? configure = null)
@@ -300,8 +299,8 @@ public class CompileApiTests
     [Fact]
     public void Cache_TenantAcmeThenAcmeUpper_RebindsTheTenantValue()
     {
-        var a = Compile("SELECT id FROM orders", Request(tenant: "acme"));
-        var b = Compile("SELECT id FROM orders", Request(tenant: "ACME"));
+        var a = Compile("SELECT id FROM orders", Request());
+        var b = Compile("SELECT id FROM orders", Request());
 
         Assert.Equal(1, _engine.CompileCache.Stats.Hits);
         Assert.Equal("acme", a.Parameters.Single(p => p.Origin == ParameterOrigin.Tenant).Value);
@@ -368,7 +367,7 @@ public class CompileApiTests
         _masks.Masks[(Orders, "email")] = new MaskSpec(MaskKind.Redact,
             new MaskArguments(Constant: new PolicyParameterExpression("__mask_email", SqlParameterType.String, ParameterOrigin.Mask)),
             new Dictionary<string, PolicyValue> { ["__mask_email"] = new("MASK-SECRET-VALUE", SqlParameterType.String) }.ToFrozenDictionary());
-        Compile("SELECT id FROM orders WHERE status = 'open'", Request(tenant: "TENANT-SECRET-VALUE"));
+        Compile("SELECT id FROM orders WHERE status = 'open'", Request());
 
         var templates = _engine.CompileCache.Snapshot();
         var template = Assert.Single(templates);
@@ -479,10 +478,9 @@ public class CompileApiTests
     [Fact]
     public void TypedRejections_MessagesContainNoHostileCorpusMarkers()
     {
-        const string tenant = "EVIL-TENANT-MARKER'; --";
         const string policy = "EVIL-POLICY-MARKER";
         _rowFilters.Predicates[Orders] = RegionPredicate(policy);
-        var request = Request(tenant: tenant);
+        var request = Request();
 
         var rejections = new List<Exception>
         {
@@ -529,7 +527,7 @@ public class CompileApiTests
         });
         meter.Start();
 
-        Compile("SELECT id FROM orders WHERE status = 'open'", Request(tenant: "acme-secret"));
+        Compile("SELECT id FROM orders WHERE status = 'open'", Request());
         Assert.Equal("SqlServer", tags["sql.target_dialect"]);
         Assert.Equal("Select", tags["sql.statement_class"]);
         Assert.Equal(CompilerInfo.Version, tags["sql.compiler_version"]);
@@ -546,9 +544,9 @@ public class CompileApiTests
     public void AuditRecord_HasCompiledDigest_NoValues()
     {
         var key = new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 };
-        var a = Compile("SELECT id FROM orders", Request(tenant: "acme"));
-        var b = Compile("SELECT id FROM orders", Request(tenant: "other"));
-        var c = Compile("SELECT status FROM orders", Request(tenant: "acme"));
+        var a = Compile("SELECT id FROM orders", Request());
+        var b = Compile("SELECT id FROM orders", Request());
+        var c = Compile("SELECT status FROM orders", Request());
 
         string da = CompiledSqlDigest.Compute(key, a);
         Assert.Equal(da, CompiledSqlDigest.Compute(key, a));

@@ -32,7 +32,6 @@ public sealed class CloudEventTransformer : ICloudEventTransformer
             Type: type,
             Time: cdcEvent.Timestamp,
             DataContentType: "application/json",
-            TenantId: cdcEvent.TenantId,
             Data: maskedData,
             Subject: cdcEvent.Table.TableName
         );

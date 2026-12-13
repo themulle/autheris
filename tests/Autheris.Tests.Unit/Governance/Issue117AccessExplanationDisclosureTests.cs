@@ -53,9 +53,9 @@ public sealed class Issue117AccessExplanationDisclosureTests
         tableRepo.GetTableMetadataAsync(Unknown, Arg.Any<CancellationToken>()).Returns((TableMetadata?)null);
 
         var consentRepo = Substitute.For<IConsentRepository>();
-        consentRepo.GetActiveConsentsForSubjectsAsync(default!, default, default, default, default)
+        consentRepo.GetActiveConsentsForSubjectsAsync(default!, default, default, default)
             .ReturnsForAnyArgs(Task.FromResult<IReadOnlyList<Consent>>(Array.Empty<Consent>()));
-        consentRepo.GetAllActiveConsentsForSubjectsAsync(default!, default, default, default, default)
+        consentRepo.GetAllActiveConsentsForSubjectsAsync(default!, default, default, default)
             .ReturnsForAnyArgs(Task.FromResult<IReadOnlyList<Consent>>(Array.Empty<Consent>()));
 
         var resolution = Substitute.For<IConsentResolutionService>();
@@ -110,17 +110,16 @@ public sealed class Issue117AccessExplanationDisclosureTests
         var tableRepo = Substitute.For<ITableMetadataRepository>();
         tableRepo.GetTableMetadataAsync(Denied, Arg.Any<CancellationToken>()).Returns(Meta());
         var consentRepo = Substitute.For<IConsentRepository>();
-        consentRepo.GetActiveConsentsForSubjectsAsync(default!, default, default, default, default)
+        consentRepo.GetActiveConsentsForSubjectsAsync(default!, default, default, default)
             .ReturnsForAnyArgs(Task.FromResult<IReadOnlyList<Consent>>(Array.Empty<Consent>()));
         var visibilityConsent = new Consent
         {
             TableIdentifier = Denied,
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             Effect = ConsentEffect.Allow,
             ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
             ValidTo = DateTimeOffset.UtcNow.AddDays(1)
         };
-        consentRepo.GetAllActiveConsentsForSubjectsAsync(default!, default, default, default, default)
+        consentRepo.GetAllActiveConsentsForSubjectsAsync(default!, default, default, default)
             .ReturnsForAnyArgs(Task.FromResult<IReadOnlyList<Consent>>([visibilityConsent]));
         var resolution = Substitute.For<IConsentResolutionService>();
         resolution.ResolveAccess(

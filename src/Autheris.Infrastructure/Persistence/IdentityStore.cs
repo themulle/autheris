@@ -39,12 +39,11 @@ internal sealed partial class IdentityStore(
         _ => SqlDialect.SqlServer
     };
 
-    public Task<ScimUser?> GetUserAsync(TenantId tenantId, string realmId, string userKey, CancellationToken ct = default) =>
+    public Task<ScimUser?> GetUserAsync(string realmId, string userKey, CancellationToken ct = default) =>
         QuerySingleUserAsync(
-            UserSelectColumns + "FROM IDENTITY_USERS WHERE tenant_id = @tenantId AND realm_id = @realmId AND user_key = @userKey",
-            tenantId, realmId, "@userKey", userKey, ct);
+            UserSelectColumns + "FROM IDENTITY_USERS WHERE tenant_id = @tenantId AND realm_id = @realmId AND user_key = @userKey", realmId, "@userKey", userKey, ct);
 
-    public async Task<bool> UserKeyExistsInOtherRealmAsync(TenantId tenantId, string realmId, string userKey, CancellationToken ct = default)
+    public async Task<bool> UserKeyExistsInOtherRealmAsync(string realmId, string userKey, CancellationToken ct = default)
     {
         await using var scope = await open(false, ct).ConfigureAwait(false);
         await using var cmd = scope.Connection.CreateCommand();
@@ -55,56 +54,48 @@ internal sealed partial class IdentityStore(
         return await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false) != null;
     }
 
-    public Task<ScimUser?> GetUserByExternalIdAsync(TenantId tenantId, string realmId, string externalId, CancellationToken ct = default) =>
+    public Task<ScimUser?> GetUserByExternalIdAsync(string realmId, string externalId, CancellationToken ct = default) =>
         QuerySingleUserAsync(
-            UserSelectColumns + "FROM IDENTITY_USERS WHERE tenant_id = @tenantId AND realm_id = @realmId AND external_id = @externalId",
-            tenantId, realmId, "@externalId", externalId, ct);
+            UserSelectColumns + "FROM IDENTITY_USERS WHERE tenant_id = @tenantId AND realm_id = @realmId AND external_id = @externalId", realmId, "@externalId", externalId, ct);
 
-    public Task<ScimUser?> GetUserByUserNameAsync(TenantId tenantId, string realmId, string userName, CancellationToken ct = default) =>
+    public Task<ScimUser?> GetUserByUserNameAsync(string realmId, string userName, CancellationToken ct = default) =>
         QuerySingleUserAsync(
-            UserSelectColumns + "FROM IDENTITY_USERS WHERE tenant_id = @tenantId AND realm_id = @realmId AND user_name = @userName",
-            tenantId, realmId, "@userName", userName, ct);
+            UserSelectColumns + "FROM IDENTITY_USERS WHERE tenant_id = @tenantId AND realm_id = @realmId AND user_name = @userName", realmId, "@userName", userName, ct);
 
-    public Task<ScimUser?> GetUserByObjectSidAsync(TenantId tenantId, string realmId, string objectSid, CancellationToken ct = default) =>
+    public Task<ScimUser?> GetUserByObjectSidAsync(string realmId, string objectSid, CancellationToken ct = default) =>
         QuerySingleUserAsync(
-            UserSelectColumns + "FROM IDENTITY_USERS WHERE tenant_id = @tenantId AND realm_id = @realmId AND object_sid = @objectSid",
-            tenantId, realmId, "@objectSid", objectSid, ct);
+            UserSelectColumns + "FROM IDENTITY_USERS WHERE tenant_id = @tenantId AND realm_id = @realmId AND object_sid = @objectSid", realmId, "@objectSid", objectSid, ct);
 
-    public Task<ScimUser?> GetUserByImmutableIdAsync(TenantId tenantId, string realmId, string onPremisesImmutableId, CancellationToken ct = default) =>
+    public Task<ScimUser?> GetUserByImmutableIdAsync(string realmId, string onPremisesImmutableId, CancellationToken ct = default) =>
         QuerySingleUserAsync(
-            UserSelectColumns + "FROM IDENTITY_USERS WHERE tenant_id = @tenantId AND realm_id = @realmId AND immutable_id = @immutableId",
-            tenantId, realmId, "@immutableId", onPremisesImmutableId, ct);
+            UserSelectColumns + "FROM IDENTITY_USERS WHERE tenant_id = @tenantId AND realm_id = @realmId AND immutable_id = @immutableId", realmId, "@immutableId", onPremisesImmutableId, ct);
 
-    public Task<ScimUser?> GetUserByEntraObjectIdAsync(TenantId tenantId, string realmId, string entraObjectId, CancellationToken ct = default) =>
+    public Task<ScimUser?> GetUserByEntraObjectIdAsync(string realmId, string entraObjectId, CancellationToken ct = default) =>
         QuerySingleUserAsync(
-            UserSelectColumns + "FROM IDENTITY_USERS WHERE tenant_id = @tenantId AND realm_id = @realmId AND entra_object_id = @entraObjectId",
-            tenantId, realmId, "@entraObjectId", entraObjectId, ct);
+            UserSelectColumns + "FROM IDENTITY_USERS WHERE tenant_id = @tenantId AND realm_id = @realmId AND entra_object_id = @entraObjectId", realmId, "@entraObjectId", entraObjectId, ct);
 
-    public Task<ScimUser?> GetUserByUpnAsync(TenantId tenantId, string realmId, string userPrincipalName, CancellationToken ct = default) =>
+    public Task<ScimUser?> GetUserByUpnAsync(string realmId, string userPrincipalName, CancellationToken ct = default) =>
         QuerySingleUserAsync(
-            UserSelectColumns + "FROM IDENTITY_USERS WHERE tenant_id = @tenantId AND realm_id = @realmId AND upn = @upn",
-            tenantId, realmId, "@upn", userPrincipalName.Trim().ToLowerInvariant(), ct);
+            UserSelectColumns + "FROM IDENTITY_USERS WHERE tenant_id = @tenantId AND realm_id = @realmId AND upn = @upn", realmId, "@upn", userPrincipalName.Trim().ToLowerInvariant(), ct);
 
-    public Task<IReadOnlyList<ScimUser>> GetUsersByEntraObjectIdOrExternalIdAsync(TenantId tenantId, string realmId, string identifier, CancellationToken ct = default) =>
+    public Task<IReadOnlyList<ScimUser>> GetUsersByEntraObjectIdOrExternalIdAsync(string realmId, string identifier, CancellationToken ct = default) =>
         QueryUsersAsync(
-            UserSelectColumns + "FROM IDENTITY_USERS WHERE tenant_id = @tenantId AND realm_id = @realmId AND (entra_object_id = @lookup OR LOWER(external_id) = @lookup)",
-            tenantId, realmId, "@lookup", identifier.Trim().ToLowerInvariant(), ct);
+            UserSelectColumns + "FROM IDENTITY_USERS WHERE tenant_id = @tenantId AND realm_id = @realmId AND (entra_object_id = @lookup OR LOWER(external_id) = @lookup)", realmId, "@lookup", identifier.Trim().ToLowerInvariant(), ct);
 
-    public Task<IReadOnlyList<ScimUser>> GetUsersByUpnOrUserNameAsync(TenantId tenantId, string realmId, string userPrincipalName, CancellationToken ct = default) =>
+    public Task<IReadOnlyList<ScimUser>> GetUsersByUpnOrUserNameAsync(string realmId, string userPrincipalName, CancellationToken ct = default) =>
         QueryUsersAsync(
-            UserSelectColumns + "FROM IDENTITY_USERS WHERE tenant_id = @tenantId AND realm_id = @realmId AND (upn = @lookup OR LOWER(user_name) = @lookup)",
-            tenantId, realmId, "@lookup", userPrincipalName.Trim().ToLowerInvariant(), ct);
+            UserSelectColumns + "FROM IDENTITY_USERS WHERE tenant_id = @tenantId AND realm_id = @realmId AND (upn = @lookup OR LOWER(user_name) = @lookup)", realmId, "@lookup", userPrincipalName.Trim().ToLowerInvariant(), ct);
 
-    public async Task CreateUserAsync(TenantId tenantId, string realmId, ScimUser user, CancellationToken ct = default)
+    public async Task CreateUserAsync(string realmId, ScimUser user, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(user);
         await using var scope = await open(true, ct).ConfigureAwait(false);
         var userKey = user.Id ?? user.ExternalId ?? Guid.NewGuid().ToString("N");
         var normalized = NormalizeUserForWrite(user, userKey);
-        await EnsureUserCorrelationUniqueAsync(scope.Connection, tenantId, realmId, userKey, normalized, ct).ConfigureAwait(false);
+        await EnsureUserCorrelationUniqueAsync(scope.Connection, realmId, userKey, normalized, ct).ConfigureAwait(false);
         try
         {
-            await ExecuteUserUpsertAsync(scope.Connection, normalized, tenantId, realmId, userKey, ct).ConfigureAwait(false);
+            await ExecuteUserUpsertAsync(scope.Connection, normalized, realmId, userKey, ct).ConfigureAwait(false);
         }
         catch (DbException ex) when (IsUniqueViolation(ex))
         {
@@ -112,26 +103,26 @@ internal sealed partial class IdentityStore(
         }
     }
 
-    public async Task UpdateUserAsync(TenantId tenantId, string realmId, ScimUser user, CancellationToken ct = default)
+    public async Task UpdateUserAsync(string realmId, ScimUser user, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(user);
         await using var scope = await open(true, ct).ConfigureAwait(false);
         var userKey = user.Id ?? user.ExternalId ?? Guid.NewGuid().ToString("N");
         var normalized = NormalizeUserForWrite(user, userKey);
-        await EnsureUserCorrelationUniqueAsync(scope.Connection, tenantId, realmId, userKey, normalized, ct).ConfigureAwait(false);
+        await EnsureUserCorrelationUniqueAsync(scope.Connection, realmId, userKey, normalized, ct).ConfigureAwait(false);
         try
         {
             if (!normalized.Active)
             {
                 await using var tx = await scope.Connection.BeginTransactionAsync(ct).ConfigureAwait(false);
-                await ExecuteUserUpsertAsync(scope.Connection, normalized, tenantId, realmId, userKey, ct, tx).ConfigureAwait(false);
-                await ExecuteDeleteUserMembershipsAsync(scope.Connection, tx, tenantId, realmId, userKey, ct).ConfigureAwait(false);
-                await ExecuteIncrementEpochAsync(scope.Connection, tx, tenantId, realmId, ct).ConfigureAwait(false);
+                await ExecuteUserUpsertAsync(scope.Connection, normalized, realmId, userKey, ct, tx).ConfigureAwait(false);
+                await ExecuteDeleteUserMembershipsAsync(scope.Connection, tx, realmId, userKey, ct).ConfigureAwait(false);
+                await ExecuteIncrementEpochAsync(scope.Connection, tx, realmId, ct).ConfigureAwait(false);
                 await tx.CommitAsync(ct).ConfigureAwait(false);
             }
             else
             {
-                await ExecuteUserUpsertAsync(scope.Connection, normalized, tenantId, realmId, userKey, ct).ConfigureAwait(false);
+                await ExecuteUserUpsertAsync(scope.Connection, normalized, realmId, userKey, ct).ConfigureAwait(false);
             }
         }
         catch (DbException ex) when (IsUniqueViolation(ex))
@@ -140,16 +131,16 @@ internal sealed partial class IdentityStore(
         }
     }
 
-    public async Task UpsertUserAsync(ScimUser user, TenantId tenantId, string realmId, CancellationToken ct = default)
+    public async Task UpsertUserAsync(ScimUser user, string realmId, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(user);
         await using var scope = await open(true, ct).ConfigureAwait(false);
         var userKey = user.Id ?? user.ExternalId ?? Guid.NewGuid().ToString("N");
         var normalized = NormalizeUserForWrite(user, userKey);
-        await ExecuteUserUpsertAsync(scope.Connection, normalized, tenantId, realmId, userKey, ct).ConfigureAwait(false);
+        await ExecuteUserUpsertAsync(scope.Connection, normalized, realmId, userKey, ct).ConfigureAwait(false);
     }
 
-    public async Task DeactivateUserAsync(TenantId tenantId, string realmId, string userKey, CancellationToken ct = default)
+    public async Task DeactivateUserAsync(string realmId, string userKey, CancellationToken ct = default)
     {
         await using var scope = await open(true, ct).ConfigureAwait(false);
         await using var tx = await scope.Connection.BeginTransactionAsync(ct).ConfigureAwait(false);
@@ -168,17 +159,17 @@ internal sealed partial class IdentityStore(
             await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }
 
-        await ExecuteDeleteUserMembershipsAsync(scope.Connection, tx, tenantId, realmId, userKey, ct).ConfigureAwait(false);
-        await ExecuteIncrementEpochAsync(scope.Connection, tx, tenantId, realmId, ct).ConfigureAwait(false);
+        await ExecuteDeleteUserMembershipsAsync(scope.Connection, tx, realmId, userKey, ct).ConfigureAwait(false);
+        await ExecuteIncrementEpochAsync(scope.Connection, tx, realmId, ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
     }
 
-    public async Task DeleteUserAsync(TenantId tenantId, string realmId, string userKey, CancellationToken ct = default)
+    public async Task DeleteUserAsync(string realmId, string userKey, CancellationToken ct = default)
     {
         await using var scope = await open(true, ct).ConfigureAwait(false);
         await using var tx = await scope.Connection.BeginTransactionAsync(ct).ConfigureAwait(false);
 
-        await ExecuteDeleteUserMembershipsAsync(scope.Connection, tx, tenantId, realmId, userKey, ct).ConfigureAwait(false);
+        await ExecuteDeleteUserMembershipsAsync(scope.Connection, tx, realmId, userKey, ct).ConfigureAwait(false);
 
         await using (var cmd = scope.Connection.CreateCommand())
         {
@@ -190,11 +181,11 @@ internal sealed partial class IdentityStore(
             await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }
 
-        await ExecuteIncrementEpochAsync(scope.Connection, tx, tenantId, realmId, ct).ConfigureAwait(false);
+        await ExecuteIncrementEpochAsync(scope.Connection, tx, realmId, ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
     }
 
-    public async Task<IReadOnlyList<ScimUser>> ListUsersAsync(TenantId tenantId, string realmId, int startIndex = 1, int count = 100, string? filter = null, CancellationToken ct = default)
+    public async Task<IReadOnlyList<ScimUser>> ListUsersAsync(string realmId, int startIndex = 1, int count = 100, string? filter = null, CancellationToken ct = default)
     {
         await using var scope = await open(false, ct).ConfigureAwait(false);
         await using var cmd = scope.Connection.CreateCommand();
@@ -217,24 +208,21 @@ internal sealed partial class IdentityStore(
         return list;
     }
 
-    public Task<ScimGroup?> GetGroupAsync(TenantId tenantId, string realmId, string groupId, CancellationToken ct = default) =>
+    public Task<ScimGroup?> GetGroupAsync(string realmId, string groupId, CancellationToken ct = default) =>
         QuerySingleGroupAsync(
-            GroupSelectColumns + "FROM IDENTITY_GROUPS WHERE tenant_id = @tenantId AND realm_id = @realmId AND group_id = @groupId",
-            tenantId, realmId, "@groupId", groupId, ct);
+            GroupSelectColumns + "FROM IDENTITY_GROUPS WHERE tenant_id = @tenantId AND realm_id = @realmId AND group_id = @groupId", realmId, "@groupId", groupId, ct);
 
-    public Task<ScimGroup?> GetGroupByExternalIdAsync(TenantId tenantId, string realmId, string externalId, CancellationToken ct = default) =>
+    public Task<ScimGroup?> GetGroupByExternalIdAsync(string realmId, string externalId, CancellationToken ct = default) =>
         QuerySingleGroupAsync(
-            GroupSelectColumns + "FROM IDENTITY_GROUPS WHERE tenant_id = @tenantId AND realm_id = @realmId AND external_id = @externalId",
-            tenantId, realmId, "@externalId", externalId, ct);
+            GroupSelectColumns + "FROM IDENTITY_GROUPS WHERE tenant_id = @tenantId AND realm_id = @realmId AND external_id = @externalId", realmId, "@externalId", externalId, ct);
 
-    public Task<ScimGroup?> GetGroupByObjectSidAsync(TenantId tenantId, string realmId, string objectSid, CancellationToken ct = default) =>
+    public Task<ScimGroup?> GetGroupByObjectSidAsync(string realmId, string objectSid, CancellationToken ct = default) =>
         QuerySingleGroupAsync(
-            GroupSelectColumns + "FROM IDENTITY_GROUPS WHERE tenant_id = @tenantId AND realm_id = @realmId AND object_sid = @objectSid",
-            tenantId, realmId, "@objectSid", objectSid, ct);
+            GroupSelectColumns + "FROM IDENTITY_GROUPS WHERE tenant_id = @tenantId AND realm_id = @realmId AND object_sid = @objectSid", realmId, "@objectSid", objectSid, ct);
 
-    public async Task<string?> GetGroupDisplayNameBySidAsync(TenantId tenant, Sid groupSid, CancellationToken ct = default)
+    public async Task<string?> GetGroupDisplayNameBySidAsync(Sid groupSid, CancellationToken ct = default)
     {
-        TenantScope.RequireTenant(tenant, "IDENTITY_GROUPS");
+        TenantScope.RequireTenant("IDENTITY_GROUPS");
         if (!SidFormat.IsGroupSid(groupSid.Value))
         {
             return null;
@@ -251,16 +239,16 @@ internal sealed partial class IdentityStore(
         return result is string name && !string.IsNullOrWhiteSpace(name) ? name : null;
     }
 
-    public async Task CreateGroupAsync(TenantId tenantId, string realmId, ScimGroup group, CancellationToken ct = default)
+    public async Task CreateGroupAsync(string realmId, ScimGroup group, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(group);
         await using var scope = await open(true, ct).ConfigureAwait(false);
         var groupId = group.Id ?? group.ExternalId ?? Guid.NewGuid().ToString("N");
         var normalized = NormalizeGroupForWrite(group, groupId);
-        await EnsureGroupCorrelationUniqueAsync(scope.Connection, tenantId, realmId, groupId, normalized, ct).ConfigureAwait(false);
+        await EnsureGroupCorrelationUniqueAsync(scope.Connection, realmId, groupId, normalized, ct).ConfigureAwait(false);
         try
         {
-            await ExecuteGroupUpsertAsync(scope.Connection, normalized, tenantId, realmId, groupId, ct).ConfigureAwait(false);
+            await ExecuteGroupUpsertAsync(scope.Connection, normalized, realmId, groupId, ct).ConfigureAwait(false);
         }
         catch (DbException ex) when (IsUniqueViolation(ex))
         {
@@ -268,16 +256,16 @@ internal sealed partial class IdentityStore(
         }
     }
 
-    public async Task UpdateGroupAsync(TenantId tenantId, string realmId, ScimGroup group, CancellationToken ct = default)
+    public async Task UpdateGroupAsync(string realmId, ScimGroup group, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(group);
         await using var scope = await open(true, ct).ConfigureAwait(false);
         var groupId = group.Id ?? group.ExternalId ?? Guid.NewGuid().ToString("N");
         var normalized = NormalizeGroupForWrite(group, groupId);
-        await EnsureGroupCorrelationUniqueAsync(scope.Connection, tenantId, realmId, groupId, normalized, ct).ConfigureAwait(false);
+        await EnsureGroupCorrelationUniqueAsync(scope.Connection, realmId, groupId, normalized, ct).ConfigureAwait(false);
         try
         {
-            await ExecuteGroupUpsertAsync(scope.Connection, normalized, tenantId, realmId, groupId, ct).ConfigureAwait(false);
+            await ExecuteGroupUpsertAsync(scope.Connection, normalized, realmId, groupId, ct).ConfigureAwait(false);
         }
         catch (DbException ex) when (IsUniqueViolation(ex))
         {
@@ -285,16 +273,16 @@ internal sealed partial class IdentityStore(
         }
     }
 
-    public async Task UpsertGroupAsync(ScimGroup group, TenantId tenantId, string realmId, CancellationToken ct = default)
+    public async Task UpsertGroupAsync(ScimGroup group, string realmId, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(group);
         await using var scope = await open(true, ct).ConfigureAwait(false);
         var groupId = group.Id ?? group.ExternalId ?? Guid.NewGuid().ToString("N");
         var normalized = NormalizeGroupForWrite(group, groupId);
-        await ExecuteGroupUpsertAsync(scope.Connection, normalized, tenantId, realmId, groupId, ct).ConfigureAwait(false);
+        await ExecuteGroupUpsertAsync(scope.Connection, normalized, realmId, groupId, ct).ConfigureAwait(false);
     }
 
-    public async Task<IReadOnlyList<string>> DeleteGroupAsync(TenantId tenantId, string realmId, string groupId, CancellationToken ct = default)
+    public async Task<IReadOnlyList<string>> DeleteGroupAsync(string realmId, string groupId, CancellationToken ct = default)
     {
         await using var scope = await open(true, ct).ConfigureAwait(false);
         await using var tx = await scope.Connection.BeginTransactionAsync(ct).ConfigureAwait(false);
@@ -348,7 +336,7 @@ internal sealed partial class IdentityStore(
         return memberKeys;
     }
 
-    public async Task<IReadOnlyList<ScimGroup>> ListGroupsAsync(TenantId tenantId, string realmId, int startIndex = 1, int count = 100, string? filter = null, CancellationToken ct = default)
+    public async Task<IReadOnlyList<ScimGroup>> ListGroupsAsync(string realmId, int startIndex = 1, int count = 100, string? filter = null, CancellationToken ct = default)
     {
         await using var scope = await open(false, ct).ConfigureAwait(false);
         await using var cmd = scope.Connection.CreateCommand();
@@ -371,7 +359,7 @@ internal sealed partial class IdentityStore(
         return list;
     }
 
-    public async Task AddGroupMemberAsync(TenantId tenantId, string realmId, string groupId, string userKey, CancellationToken ct = default)
+    public async Task AddGroupMemberAsync(string realmId, string groupId, string userKey, CancellationToken ct = default)
     {
         await using var scope = await open(true, ct).ConfigureAwait(false);
         var now = DialectValueCodec.Ts(Sql, DateTimeOffset.UtcNow);
@@ -404,7 +392,7 @@ INSERT INTO dbo.IDENTITY_GROUP_MEMBERS (tenant_id, realm_id, group_id, user_key,
         }
     }
 
-    public async Task RemoveGroupMemberAsync(TenantId tenantId, string realmId, string groupId, string userKey, CancellationToken ct = default)
+    public async Task RemoveGroupMemberAsync(string realmId, string groupId, string userKey, CancellationToken ct = default)
     {
         await using var scope = await open(true, ct).ConfigureAwait(false);
         await using var cmd = scope.Connection.CreateCommand();
@@ -417,7 +405,7 @@ INSERT INTO dbo.IDENTITY_GROUP_MEMBERS (tenant_id, realm_id, group_id, user_key,
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
-    public async Task<IReadOnlyList<string>> GetGroupMembershipsForUserAsync(TenantId tenantId, string realmId, string userKey, CancellationToken ct = default)
+    public async Task<IReadOnlyList<string>> GetGroupMembershipsForUserAsync(string realmId, string userKey, CancellationToken ct = default)
     {
         await using var scope = await open(false, ct).ConfigureAwait(false);
         await using var cmd = scope.Connection.CreateCommand();
@@ -442,7 +430,6 @@ WHERE m.tenant_id = @tenantId AND m.realm_id = @realmId AND m.user_key = @userKe
     }
 
     public async Task<EffectiveScimGroupsResult> GetEffectiveGroupSidsForUserAsync(
-        TenantId tenantId,
         string realmId,
         string userKey,
         int maxDepth = 32,
@@ -539,7 +526,7 @@ LEFT JOIN IDENTITY_GROUPS g ON g.tenant_id = @tenantId AND g.realm_id = @realmId
         return new EffectiveScimGroupsResult(sids, maxDepthExceeded, hasNonCanonicalSid, groupIds);
     }
 
-    public async Task<IReadOnlyList<string>> GetGroupMembersAsync(TenantId tenantId, string realmId, string groupId, CancellationToken ct = default)
+    public async Task<IReadOnlyList<string>> GetGroupMembersAsync(string realmId, string groupId, CancellationToken ct = default)
     {
         await using var scope = await open(false, ct).ConfigureAwait(false);
         await using var cmd = scope.Connection.CreateCommand();
@@ -557,7 +544,7 @@ LEFT JOIN IDENTITY_GROUPS g ON g.tenant_id = @tenantId AND g.realm_id = @realmId
         return list;
     }
 
-    public async Task AddGroupNestingEdgeAsync(TenantId tenantId, string realmId, string parentGroupId, string childGroupId, CancellationToken ct = default)
+    public async Task AddGroupNestingEdgeAsync(string realmId, string parentGroupId, string childGroupId, CancellationToken ct = default)
     {
         await using var scope = await open(true, ct).ConfigureAwait(false);
         await using var tx = dialect == IdentityStoreDialect.PostgreSql
@@ -588,7 +575,7 @@ INSERT INTO dbo.IDENTITY_GROUP_NESTING (tenant_id, realm_id, parent_group_id, ch
         }
     }
 
-    public async Task RemoveGroupNestingEdgeAsync(TenantId tenantId, string realmId, string parentGroupId, string childGroupId, CancellationToken ct = default)
+    public async Task RemoveGroupNestingEdgeAsync(string realmId, string parentGroupId, string childGroupId, CancellationToken ct = default)
     {
         await using var scope = await open(true, ct).ConfigureAwait(false);
         await using var cmd = scope.Connection.CreateCommand();
@@ -601,7 +588,7 @@ INSERT INTO dbo.IDENTITY_GROUP_NESTING (tenant_id, realm_id, parent_group_id, ch
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
-    public async Task<IReadOnlyList<string>> GetChildGroupIdsAsync(TenantId tenantId, string realmId, string parentGroupId, CancellationToken ct = default)
+    public async Task<IReadOnlyList<string>> GetChildGroupIdsAsync(string realmId, string parentGroupId, CancellationToken ct = default)
     {
         await using var scope = await open(false, ct).ConfigureAwait(false);
         await using var cmd = scope.Connection.CreateCommand();
@@ -619,7 +606,7 @@ INSERT INTO dbo.IDENTITY_GROUP_NESTING (tenant_id, realm_id, parent_group_id, ch
         return list;
     }
 
-    public async Task<IReadOnlyList<ScimGroupNestingEdge>> ListGroupNestingEdgesAsync(TenantId tenantId, string realmId, CancellationToken ct = default)
+    public async Task<IReadOnlyList<ScimGroupNestingEdge>> ListGroupNestingEdgesAsync(string realmId, CancellationToken ct = default)
     {
         await using var scope = await open(false, ct).ConfigureAwait(false);
         await using var cmd = scope.Connection.CreateCommand();
@@ -636,7 +623,7 @@ INSERT INTO dbo.IDENTITY_GROUP_NESTING (tenant_id, realm_id, parent_group_id, ch
         return list;
     }
 
-    public async Task<ScimRealmSyncState?> GetRealmSyncStateAsync(TenantId tenantId, string realmId, CancellationToken ct = default)
+    public async Task<ScimRealmSyncState?> GetRealmSyncStateAsync(string realmId, CancellationToken ct = default)
     {
         await using var scope = await open(false, ct).ConfigureAwait(false);
         await using var cmd = scope.Connection.CreateCommand();
@@ -653,14 +640,13 @@ INSERT INTO dbo.IDENTITY_GROUP_NESTING (tenant_id, realm_id, parent_group_id, ch
         }
 
         return new ScimRealmSyncState(
-            tenantId,
             realmId,
             DialectValueCodec.ReadTs(Sql, reader, 0),
             DialectValueCodec.ReadTs(Sql, reader, 1),
             reader.GetInt64(2));
     }
 
-    public async Task UpsertRealmSyncStateAsync(TenantId tenantId, string realmId, DateTimeOffset lastContactAt, DateTimeOffset? lastWriteAt, CancellationToken ct = default)
+    public async Task UpsertRealmSyncStateAsync(string realmId, DateTimeOffset lastContactAt, DateTimeOffset? lastWriteAt, CancellationToken ct = default)
     {
         await using var scope = await open(true, ct).ConfigureAwait(false);
         await using var cmd = scope.Connection.CreateCommand();
@@ -692,13 +678,13 @@ WHEN NOT MATCHED THEN INSERT (tenant_id, realm_id, last_contact_at, last_write_a
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
-    public async Task<long> IncrementRealmDeprovisionEpochAsync(TenantId tenantId, string realmId, CancellationToken ct = default)
+    public async Task<long> IncrementRealmDeprovisionEpochAsync(string realmId, CancellationToken ct = default)
     {
         await using var scope = await open(true, ct).ConfigureAwait(false);
-        return await ExecuteIncrementEpochAsync(scope.Connection, null, tenantId, realmId, ct).ConfigureAwait(false);
+        return await ExecuteIncrementEpochAsync(scope.Connection, null, realmId, ct).ConfigureAwait(false);
     }
 
-    private async Task ExecuteDeleteUserMembershipsAsync(DbConnection conn, DbTransaction? tx, TenantId tenantId, string realmId, string userKey, CancellationToken ct)
+    private async Task ExecuteDeleteUserMembershipsAsync(DbConnection conn, DbTransaction? tx, string realmId, string userKey, CancellationToken ct)
     {
         await using var members = conn.CreateCommand();
         members.Transaction = tx;
@@ -709,7 +695,7 @@ WHEN NOT MATCHED THEN INSERT (tenant_id, realm_id, last_contact_at, last_write_a
         await members.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
-    private async Task<long> ExecuteIncrementEpochAsync(DbConnection conn, DbTransaction? tx, TenantId tenantId, string realmId, CancellationToken ct)
+    private async Task<long> ExecuteIncrementEpochAsync(DbConnection conn, DbTransaction? tx, string realmId, CancellationToken ct)
     {
         await using var cmd = conn.CreateCommand();
         cmd.Transaction = tx;
@@ -737,7 +723,7 @@ OUTPUT INSERTED.deprovision_epoch;";
         return Convert.ToInt64(result, System.Globalization.CultureInfo.InvariantCulture);
     }
 
-    private async Task ExecuteUserUpsertAsync(DbConnection conn, ScimUser user, TenantId tenantId, string realmId, string userKey, CancellationToken ct, DbTransaction? tx = null)
+    private async Task ExecuteUserUpsertAsync(DbConnection conn, ScimUser user, string realmId, string userKey, CancellationToken ct, DbTransaction? tx = null)
     {
         await using var cmd = conn.CreateCommand();
         cmd.Transaction = tx;
@@ -803,7 +789,7 @@ WHEN NOT MATCHED THEN INSERT (tenant_id, realm_id, user_key, external_id, user_n
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
-    private async Task ExecuteGroupUpsertAsync(DbConnection conn, ScimGroup group, TenantId tenantId, string realmId, string groupId, CancellationToken ct)
+    private async Task ExecuteGroupUpsertAsync(DbConnection conn, ScimGroup group, string realmId, string groupId, CancellationToken ct)
     {
         await using var cmd = conn.CreateCommand();
         var createdAt = group.CreatedAt ?? DateTimeOffset.UtcNow;

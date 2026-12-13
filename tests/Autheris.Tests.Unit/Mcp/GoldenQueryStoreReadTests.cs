@@ -21,14 +21,12 @@ using Xunit;
 /// <summary>Store read path of <see cref="GoldenQueryService"/>: merge with configured entries, per-caller filtering before the cap and cache scoping.</summary>
 public sealed class GoldenQueryStoreReadTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
-    private static readonly TenantId TenantB = new("tenant-b");
 
     [Fact]
     public async Task Describe_dataset_examples_after_sync_without_restart()
     {
         var fixture = new Fixture();
-        var context = GoldenQueryReadContext.AllVisible(TenantA);
+        var context = GoldenQueryReadContext.AllVisible();
 
         (await fixture.Service.GetGoldenQueriesAsync(context, "warehouse", "orders", CancellationToken.None)).ShouldBeEmpty();
 
@@ -49,12 +47,12 @@ public sealed class GoldenQueryStoreReadTests
     public async Task Store_is_read_once_per_tenant_and_catalog_version()
     {
         var fixture = new Fixture { Rows = [Row("orders", "dbt-1", "orders { id }")] };
-        var context = GoldenQueryReadContext.AllVisible(TenantA);
+        var context = GoldenQueryReadContext.AllVisible();
 
         await fixture.Service.GetGoldenQueriesAsync(context, null, null, CancellationToken.None);
         await fixture.Service.GetGoldenQueriesAsync(context, "warehouse", "orders", CancellationToken.None);
 
-        await fixture.Repository.Received(1).GetForTenantAsync(TenantA, Arg.Any<CancellationToken>());
+        await fixture.Repository.Received(1).GetForTenantAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -65,7 +63,7 @@ public sealed class GoldenQueryStoreReadTests
             Rows = [Row("orders", "dbt-1", "orders { amount }")]
         };
 
-        var served = await fixture.Service.GetGoldenQueriesAsync(GoldenQueryReadContext.AllVisible(TenantA), "warehouse", "orders", CancellationToken.None);
+        var served = await fixture.Service.GetGoldenQueriesAsync(GoldenQueryReadContext.AllVisible(), "warehouse", "orders", CancellationToken.None);
 
         served.Select(q => q.Id).ShouldBe(["cfg-1", "dbt-1"]);
     }
@@ -86,7 +84,7 @@ public sealed class GoldenQueryStoreReadTests
             ]
         };
 
-        var served = (await fixture.Service.GetGoldenQueriesAsync(GoldenQueryReadContext.AllVisible(TenantA), null, null, CancellationToken.None))
+        var served = (await fixture.Service.GetGoldenQueriesAsync(GoldenQueryReadContext.AllVisible(), null, null, CancellationToken.None))
             .ToDictionary(q => q.Id);
 
         served["same"].Title.ShouldBe("Configured");
@@ -106,7 +104,6 @@ public sealed class GoldenQueryStoreReadTests
             ]
         };
         var context = new GoldenQueryReadContext(
-            TenantA,
             IsDatasetVisible: (_, table) => table != "customers",
             ReferencedDatasets: q => q.QueryText.Contains("customer", StringComparison.Ordinal) ? [("warehouse", "customers")] : []);
 
@@ -120,7 +117,7 @@ public sealed class GoldenQueryStoreReadTests
     public async Task Entry_for_invisible_owning_dataset_hidden()
     {
         var fixture = new Fixture { Rows = [Row("payroll", "dbt-1", "payroll { id }"), Row("orders", "dbt-2", "orders { id }")] };
-        var context = new GoldenQueryReadContext(TenantA, IsDatasetVisible: (_, table) => table == "orders");
+        var context = new GoldenQueryReadContext(IsDatasetVisible: (_, table) => table == "orders");
 
         var served = await fixture.Service.GetGoldenQueriesAsync(context, null, null, CancellationToken.None);
 
@@ -141,7 +138,6 @@ public sealed class GoldenQueryStoreReadTests
             ]
         };
         var context = new GoldenQueryReadContext(
-            TenantA,
             IsDatasetVisible: (_, _) => true,
             HiddenIdentifiers: (_, _) => new HashSet<string>(["salary"], StringComparer.OrdinalIgnoreCase));
 
@@ -157,7 +153,6 @@ public sealed class GoldenQueryStoreReadTests
         var rows = Enumerable.Range(0, 5).Select(i => Row("orders", $"a-hidden-{i}", "orders { secret }")).Append(Row("orders", "z-visible", "orders { id }")).ToList();
         var fixture = new Fixture(maxResults: 2) { Rows = rows };
         var context = new GoldenQueryReadContext(
-            TenantA,
             IsDatasetVisible: (_, _) => true,
             HiddenIdentifiers: (_, _) => new HashSet<string>(["secret"], StringComparer.OrdinalIgnoreCase));
 
@@ -171,7 +166,7 @@ public sealed class GoldenQueryStoreReadTests
     public async Task Throwing_caller_delegate_drops_the_entry()
     {
         var fixture = new Fixture { Rows = [Row("orders", "dbt-1", "orders { id }")] };
-        var context = new GoldenQueryReadContext(TenantA, IsDatasetVisible: (_, _) => true, HiddenIdentifiers: (_, _) => throw new InvalidOperationException("boom"));
+        var context = new GoldenQueryReadContext(IsDatasetVisible: (_, _) => true, HiddenIdentifiers: (_, _) => throw new InvalidOperationException("boom"));
 
         (await fixture.Service.GetGoldenQueriesAsync(context, null, null, CancellationToken.None)).ShouldBeEmpty();
     }
@@ -181,8 +176,8 @@ public sealed class GoldenQueryStoreReadTests
     public async Task Cached_entry_set_is_filtered_per_caller()
     {
         var fixture = new Fixture { Rows = [Row("orders", "dbt-1", "orders { id salary }"), Row("orders", "dbt-2", "orders { id }")] };
-        var restricted = new GoldenQueryReadContext(TenantA, IsDatasetVisible: (_, _) => true, HiddenIdentifiers: (_, _) => new HashSet<string>(["salary"], StringComparer.OrdinalIgnoreCase));
-        var open = GoldenQueryReadContext.AllVisible(TenantA);
+        var restricted = new GoldenQueryReadContext(IsDatasetVisible: (_, _) => true, HiddenIdentifiers: (_, _) => new HashSet<string>(["salary"], StringComparer.OrdinalIgnoreCase));
+        var open = GoldenQueryReadContext.AllVisible();
 
         var first = await fixture.Service.GetGoldenQueriesAsync(restricted, null, null, CancellationToken.None);
         var second = await fixture.Service.GetGoldenQueriesAsync(open, null, null, CancellationToken.None);
@@ -191,7 +186,7 @@ public sealed class GoldenQueryStoreReadTests
         first.Select(q => q.Id).ShouldBe(["dbt-2"]);
         second.Select(q => q.Id).ShouldBe(["dbt-1", "dbt-2"]);
         third.Select(q => q.Id).ShouldBe(["dbt-2"]);
-        await fixture.Repository.Received(1).GetForTenantAsync(TenantA, Arg.Any<CancellationToken>());
+        await fixture.Repository.Received(1).GetForTenantAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -202,8 +197,8 @@ public sealed class GoldenQueryStoreReadTests
         fixture.RowsByTenant[TenantA.Value] = [Row("orders", "dbt-a", "orders { id }")];
         fixture.RowsByTenant[TenantB.Value] = [Row("orders", "dbt-b", "orders { id }")];
 
-        var a = await fixture.Service.GetGoldenQueriesAsync(GoldenQueryReadContext.AllVisible(TenantA), null, null, CancellationToken.None);
-        var b = await fixture.Service.GetGoldenQueriesAsync(GoldenQueryReadContext.AllVisible(TenantB), null, null, CancellationToken.None);
+        var a = await fixture.Service.GetGoldenQueriesAsync(GoldenQueryReadContext.AllVisible(), null, null, CancellationToken.None);
+        var b = await fixture.Service.GetGoldenQueriesAsync(GoldenQueryReadContext.AllVisible(), null, null, CancellationToken.None);
 
         a.Select(q => q.Id).ShouldBe(["dbt-a"]);
         b.Select(q => q.Id).ShouldBe(["dbt-b"]);
@@ -215,9 +210,9 @@ public sealed class GoldenQueryStoreReadTests
     {
         var fixture = new Fixture { Rows = [Row("orders", "dbt-1", "orders { id }")] };
 
-        (await fixture.Service.GetGoldenQueriesAsync(GoldenQueryReadContext.AllVisible(default(TenantId)), null, null, CancellationToken.None)).ShouldBeEmpty();
+        (await fixture.Service.GetGoldenQueriesAsync(GoldenQueryReadContext.AllVisible(), null, null, CancellationToken.None)).ShouldBeEmpty();
 
-        await fixture.Repository.DidNotReceiveWithAnyArgs().GetForTenantAsync(default, CancellationToken.None);
+        await fixture.Repository.DidNotReceiveWithAnyArgs().GetForTenantAsync(CancellationToken.None);
     }
 
     [Fact]
@@ -225,10 +220,10 @@ public sealed class GoldenQueryStoreReadTests
     public async Task Store_failure_serves_configured_entries_only()
     {
         var fixture = new Fixture(configured: [new GoldenQueryDefinition("cfg-1", "warehouse", "orders", "Configured", "d", "orders { id }", null, [])]);
-        fixture.Repository.GetForTenantAsync(Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        fixture.Repository.GetForTenantAsync(Arg.Any<CancellationToken>())
             .Returns<Task<IReadOnlyList<GoldenQueryStoreRecord>>>(_ => throw new InvalidOperationException("store down"));
 
-        var served = await fixture.Service.GetGoldenQueriesAsync(GoldenQueryReadContext.AllVisible(TenantA), null, null, CancellationToken.None);
+        var served = await fixture.Service.GetGoldenQueriesAsync(GoldenQueryReadContext.AllVisible(), null, null, CancellationToken.None);
 
         served.Select(q => q.Id).ShouldBe(["cfg-1"]);
     }
@@ -239,10 +234,10 @@ public sealed class GoldenQueryStoreReadTests
     {
         var fixture = new Fixture { Rows = [Row("orders", "dbt-1", "{ orders { id } }")] };
 
-        (await fixture.Service.GetGoldenQueriesAsync(GoldenQueryReadContext.AllVisible(null), null, null, CancellationToken.None)).ShouldBeEmpty();
-        (await fixture.Service.GetGoldenQueriesAsync(GoldenQueryReadContext.AllVisible(TenantId.Platform), null, null, CancellationToken.None)).ShouldBeEmpty();
+        (await fixture.Service.GetGoldenQueriesAsync(GoldenQueryReadContext.AllVisible(), null, null, CancellationToken.None)).ShouldBeEmpty();
+        (await fixture.Service.GetGoldenQueriesAsync(GoldenQueryReadContext.AllVisible(), null, null, CancellationToken.None)).ShouldBeEmpty();
 
-        await fixture.Repository.DidNotReceiveWithAnyArgs().GetForTenantAsync(default, CancellationToken.None);
+        await fixture.Repository.DidNotReceiveWithAnyArgs().GetForTenantAsync(CancellationToken.None);
     }
 
     [Fact]
@@ -254,7 +249,7 @@ public sealed class GoldenQueryStoreReadTests
             Rows = [Row("orders", "dbt-1", "{ orders { id } }")]
         };
 
-        (await fixture.Service.GetGoldenQueriesAsync(new GoldenQueryReadContext(TenantA), null, null, CancellationToken.None)).ShouldBeEmpty();
+        (await fixture.Service.GetGoldenQueriesAsync(new GoldenQueryReadContext(), null, null, CancellationToken.None)).ShouldBeEmpty();
     }
 
     [Fact]
@@ -262,7 +257,7 @@ public sealed class GoldenQueryStoreReadTests
     public async Task Entry_that_cannot_be_proven_safe_is_dropped()
     {
         var fixture = new Fixture { Rows = [Row("orders", "dbt-1", "{ orders { id } }")] };
-        var context = new GoldenQueryReadContext(TenantA, IsDatasetVisible: (_, _) => true, ReferencedDatasets: _ => null);
+        var context = new GoldenQueryReadContext(IsDatasetVisible: (_, _) => true, ReferencedDatasets: _ => null);
 
         (await fixture.Service.GetGoldenQueriesAsync(context, null, null, CancellationToken.None)).ShouldBeEmpty();
     }
@@ -276,7 +271,7 @@ public sealed class GoldenQueryStoreReadTests
         public Fixture(IReadOnlyList<GoldenQueryDefinition>? configured = null, int maxResults = 20)
         {
             Repository = Substitute.For<IGoldenQueryRepository>();
-            Repository.GetForTenantAsync(Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+            Repository.GetForTenantAsync(Arg.Any<CancellationToken>())
                 .Returns(call => Task.FromResult<IReadOnlyList<GoldenQueryStoreRecord>>(
                     RowsByTenant.TryGetValue(call.Arg<TenantId>().Value, out var perTenant) ? perTenant : Rows));
             var versions = Substitute.For<ICatalogVersionProvider>();

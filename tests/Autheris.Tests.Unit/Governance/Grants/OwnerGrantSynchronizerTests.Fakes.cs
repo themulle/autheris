@@ -36,7 +36,7 @@ public sealed partial class OwnerGrantSynchronizerTests
         }
 
         public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(
-            IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, TenantId? tenantId, CancellationToken ct = default)
+            IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default)
         {
             var set = subjects.ToHashSet();
             var list = _consents
@@ -50,7 +50,7 @@ public sealed partial class OwnerGrantSynchronizerTests
         }
 
         public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(
-            IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, TenantId? tenantId, CancellationToken ct = default)
+            IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, CancellationToken ct = default)
         {
             var set = subjects.ToHashSet();
             var at = atTime ?? time.GetUtcNow();
@@ -64,7 +64,7 @@ public sealed partial class OwnerGrantSynchronizerTests
             Task.FromResult(_consents.FirstOrDefault(c => c.Id == consentId));
 
         public Task<bool> RevokeSystemConsentByIdAsync(
-            TenantId tenantId, Guid consentId, Sid revokedBySid, string reason, SystemRevocationKind kind = SystemRevocationKind.Revoked, Guid? renewedConsentId = null, CancellationToken ct = default)
+Guid consentId, Sid revokedBySid, string reason, SystemRevocationKind kind = SystemRevocationKind.Revoked, Guid? renewedConsentId = null, CancellationToken ct = default)
         {
             if (FailNextRevokes > 0)
             {
@@ -94,7 +94,6 @@ public sealed partial class OwnerGrantSynchronizerTests
                 Id = current.Id,
                 TableId = current.TableId,
                 TableIdentifier = current.TableIdentifier,
-                TenantId = current.TenantId,
                 Effect = current.Effect,
                 GranteeType = current.GranteeType,
                 GranteeSid = current.GranteeSid,
@@ -115,7 +114,7 @@ public sealed partial class OwnerGrantSynchronizerTests
         }
 
         public Task RevokeConsentAsync(Guid consentId, Sid revokedBySid, string reason, ConsentRevocationAuthority authority, CancellationToken ct = default) =>
-            RevokeSystemConsentByIdAsync(TenantA, consentId, revokedBySid, reason, ct: ct);
+            RevokeSystemConsentByIdAsync(consentId, revokedBySid, reason, ct: ct);
 
         public Task<IReadOnlyList<Consent>> GetExpiringConsentsAsync(DateTimeOffset threshold, int maxResults = 1000, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<Consent>>([]);

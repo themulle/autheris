@@ -145,7 +145,7 @@ public class OracleIntegrationTests : IDisposable
         var compiled = SingleTableGovernedCompile.Compile(
             TargetSqlDialect.Oracle, AstCompilerOracleFixture.AppUser, "X0Z_LEGACY_ORDERS",
             [("ID", "NUMBER(10)"), ("TENANT_ID", "VARCHAR2(50)"), ("CUSTOMER_NAME", "VARCHAR2(100)"), ("TOTAL_AMOUNT", "NUMBER(18,2)")],
-            "TENANT_ID", "tenant-alpha", sourceSql);
+            "TENANT_ID", sourceSql);
 
         // Oracle specifics: quoted upper-case names, no AS before a subquery alias, 12c pagination, the tenant value bound
         compiled.Sql.ShouldContain("\"X0Z_LEGACY_ORDERS\"");

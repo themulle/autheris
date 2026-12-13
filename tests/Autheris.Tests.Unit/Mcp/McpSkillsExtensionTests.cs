@@ -41,7 +41,6 @@ using Xunit;
 
 public sealed class McpSkillsExtensionTests
 {
-    private const string Tenant = "00000000-0000-0000-0000-000000000001";
 
     [Fact]
     public async Task Initialize_SkillsList_SkillsGet_AndResourcesRead_MatchDigestsThroughGuardrail()
@@ -529,7 +528,7 @@ public sealed class McpSkillsExtensionTests
     {
         var http = new DefaultHttpContext();
         http.Items[Autheris.Domain.Security.SecurityPrincipalContext.ItemKey] =
-            Autheris.Domain.Security.SecurityPrincipalContext.Anonymous() with { ResolvedTenant = new TenantId(Tenant) };
+            Autheris.Domain.Security.SecurityPrincipalContext.Anonymous() with { };
         http.Items[Autheris.Domain.Security.SecurityPrincipalContext.TenantIdItemKey] = new TenantId(Tenant);
         return http;
     }
@@ -538,7 +537,7 @@ public sealed class McpSkillsExtensionTests
     {
         var http = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity()) };
         http.Items[Autheris.Domain.Security.SecurityPrincipalContext.ItemKey] =
-            Autheris.Domain.Security.SecurityPrincipalContext.Anonymous() with { ResolvedTenant = new TenantId(Tenant) };
+            Autheris.Domain.Security.SecurityPrincipalContext.Anonymous() with { };
         http.Items[Autheris.Domain.Security.SecurityPrincipalContext.TenantIdItemKey] = new TenantId(Tenant);
         return http;
     }

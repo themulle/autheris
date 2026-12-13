@@ -57,7 +57,7 @@ public partial class ProcedureExecutionSecurityTests
             procedureExecutionService: service);
         var tool = global::Autheris.Application.Mcp.Services.McpDatasetTools.Definitions()
             .Single(t => t.Name == global::Autheris.Application.Mcp.Services.McpDatasetTools.CallProcedure);
-        var session = new McpSessionContext("s", "u", Tenant.Value, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-5-21-1001");
+        var session = new McpSessionContext("s", "u", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-5-21-1001");
         return await handler.ExecuteToolAsync(tool, "{\"procedure_name\":\"" + name + "\",\"arguments\":{\"customer_id\":7}}", session, CancellationToken.None);
     }
 

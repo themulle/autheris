@@ -122,7 +122,6 @@ public sealed class GrantPolicyApproverCapacityTests
         var policy = new GrantPolicy(
             accessPolicyOptions: Options.Create(new AccessPolicyOptions { MaxItAdminDays = 90 }));
         var tenantPolicy = new TenantAccessPolicy(
-            new TenantId("tenant-a"),
             MaxDataOwnerDays: 3650,
             MaxGovernanceDays: 3650,
             MaxItAdminDays: 500,

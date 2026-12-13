@@ -29,7 +29,6 @@ using Xunit;
 /// <summary>#112 P2 WP-4 (T-4.1..T-4.5, SEC-112-16 d, SEC-112-18, A1-3, A1-6): tenant-explicit, typed-where and kinds of the metric service.</summary>
 public sealed class SemanticMetricQueryServiceP2Tests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
 
     private sealed class Rig
     {
@@ -39,7 +38,7 @@ public sealed class SemanticMetricQueryServiceP2Tests
         public AggregationQuery? Captured { get; set; }
     }
 
-    private static ClaimsPrincipal Principal(string? tenant = "tenant-a", bool sid = true, string role = "Analyst")
+    private static ClaimsPrincipal Principal(bool sid = true, string role = "Analyst")
     {
         var claims = new List<Claim> { new(ClaimTypes.Name, "u"), new(ClaimTypes.Role, role) };
         if (sid) claims.Add(new Claim(ClaimTypes.PrimarySid, "S-1-5-21-U1"));
@@ -66,7 +65,7 @@ public sealed class SemanticMetricQueryServiceP2Tests
             [new DbtDimension("status", "categorical", null)]);
         if (catalogOverride is null)
         {
-            await catalog.RegisterManifestAsync(new DbtSemanticManifest([model], (metrics ?? [Metric("revenue")]).ToList(), "tv-1"), TenantA);
+            await catalog.RegisterManifestAsync(new DbtSemanticManifest([model], (metrics ?? [Metric("revenue")]).ToList(), "tv-1"));
         }
 
         var table = SemanticManifestValidatorTests.Orders();
@@ -111,19 +110,19 @@ public sealed class SemanticMetricQueryServiceP2Tests
     {
         var catalog = Substitute.For<ISemanticCatalogService>();
         var rig = await NewRigAsync(catalogOverride: catalog);
-        catalog.GetMetricAsync("revenue", Arg.Any<TenantId>(), Arg.Any<CancellationToken>()).Returns(Metric("revenue"));
-        catalog.GetManifestVersionAsync(Arg.Any<TenantId>(), Arg.Any<CancellationToken>()).Returns("tv-1");
-        catalog.ListSemanticModelsAsync(Arg.Any<TenantId>(), Arg.Any<CancellationToken>()).Returns(
+        catalog.GetMetricAsync("revenue", Arg.Any<CancellationToken>()).Returns(Metric("revenue"));
+        catalog.GetManifestVersionAsync(Arg.Any<CancellationToken>()).Returns("tv-1");
+        catalog.ListSemanticModelsAsync(Arg.Any<CancellationToken>()).Returns(
         [
             new DbtSemanticModel("orders", "d", "analytics.public.orders", [], [new DbtMeasure("order_total", "sum", "amount", null)], [new DbtDimension("status", "categorical", null)])
         ]);
 
         await rig.Service.QueryMetricsAsync(Principal(), new MetricQueryRequest(["revenue"]));
 
-        await catalog.Received().GetMetricAsync("revenue", TenantA, Arg.Any<CancellationToken>());
-        await catalog.Received().ListSemanticModelsAsync(TenantA, Arg.Any<CancellationToken>());
-        await catalog.Received().GetManifestVersionAsync(TenantA, Arg.Any<CancellationToken>());
-        await catalog.DidNotReceive().GetMetricAsync(Arg.Any<string>(), Arg.Is<TenantId>(t => t != TenantA), Arg.Any<CancellationToken>());
+        await catalog.Received().GetMetricAsync("revenue", Arg.Any<CancellationToken>());
+        await catalog.Received().ListSemanticModelsAsync(Arg.Any<CancellationToken>());
+        await catalog.Received().GetManifestVersionAsync(Arg.Any<CancellationToken>());
+        await catalog.DidNotReceive().GetMetricAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -219,9 +218,9 @@ public sealed class SemanticMetricQueryServiceP2Tests
         var denied = await NewRigAsync(allow: false);
 
         var unknown = await Should.ThrowAsync<KeyNotFoundException>(() => granted.Service.QueryMetricsAsync(Principal(), new MetricQueryRequest(["nope"])));
-        var foreignTenant = await Should.ThrowAsync<KeyNotFoundException>(() => granted.Service.QueryMetricsAsync(Principal("tenant-b"), new MetricQueryRequest(["revenue"])));
+        var foreignTenant = await Should.ThrowAsync<KeyNotFoundException>(() => granted.Service.QueryMetricsAsync(Principal(), new MetricQueryRequest(["revenue"])));
         // DT-A-3: a caller without a tenant claim has no tenant at all (no default): refused before any lookup, so it learns nothing about metrics.
-        await Should.ThrowAsync<Autheris.Domain.Exceptions.TenantUnresolvedException>(() => granted.Service.QueryMetricsAsync(Principal(tenant: null), new MetricQueryRequest(["nope"])));
+        await Should.ThrowAsync<Autheris.Domain.Exceptions.TenantUnresolvedException>(() => granted.Service.QueryMetricsAsync(Principal(), new MetricQueryRequest(["nope"])));
         var noConsent = await Should.ThrowAsync<GatewayForbiddenException>(() => denied.Service.QueryMetricsAsync(Principal(), new MetricQueryRequest(["revenue"])));
 
         foreignTenant.Message.ShouldBe(unknown.Message.Replace("nope", "revenue"));
@@ -284,7 +283,7 @@ public sealed class SemanticMetricQueryServiceP2Tests
     public async Task ManifestVersion_OfTheResult_IsTheCallersTenantVersion()
     {
         var rig = await NewRigAsync([Metric("revenue")]);
-        await rig.Catalog.RegisterManifestAsync(new DbtSemanticManifest([], [], "tenant-b-99"), new TenantId("tenant-b"));
+        await rig.Catalog.RegisterManifestAsync(new DbtSemanticManifest([], [], "tenant-b-99"));
 
         var result = await rig.Service.QueryMetricsAsync(Principal(), new MetricQueryRequest(["revenue"]));
 

@@ -58,9 +58,8 @@ public sealed class DiscoveryAccessMapperTests
 
         var full = DiscoveryAccessMapper.Map(
             table, decision, [owner], false, false, null, language, isHidden: false,
-            TableAccessDecision.Denied(table.Identifier, "read-only"), null, null,
-            tenantId: "tenant-a", hideMaskedTextForRestrictedScopes: hideMaskedText);
-        var view = DiscoveryAccessMapper.MapSearchView(table, decision, language, "tenant-a", hideMaskedText);
+            TableAccessDecision.Denied(table.Identifier, "read-only"), null, null, hideMaskedTextForRestrictedScopes: hideMaskedText);
+        var view = DiscoveryAccessMapper.MapSearchView(table, decision, language, hideMaskedText);
 
         view.DisplayName.ShouldBe(full.DisplayName);
         view.Description.ShouldBe(full.Description);
@@ -141,7 +140,6 @@ public sealed class DiscoveryAccessMapperTests
 
         var artifacts = new DiscoveryArtifacts(
             table.Table.Id,
-            "tenant-a",
             SamplesJson: "[{\"id\":1}]",
             StatisticsJson: "{\"table\":{\"approxRowCount\":42,\"partitionColumns\":[\"id\",\"secret_internal\"]}}",
             ContentSha256: "abc",
@@ -191,7 +189,6 @@ public sealed class DiscoveryAccessMapperTests
         var decision = TableAccessDecision.Denied(table.Identifier, "No grant");
         var artifacts = new DiscoveryArtifacts(
             table.Table.Id,
-            "tenant-a",
             SamplesJson: "[{\"id\":1}]",
             StatisticsJson: null,
             ContentSha256: "abc",

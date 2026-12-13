@@ -22,16 +22,13 @@ public sealed class ColumnPolicyRowPrefetch
     private readonly ClassificationPolicyCatalog? _catalog;
 
     public ColumnPolicyRowPrefetch(
-        string tenantId,
         DateTimeOffset readAt,
         IReadOnlyCollection<string> coveredColumnIds,
         IReadOnlyDictionary<string, IReadOnlyList<ColumnClassification>> classifications,
         IReadOnlyDictionary<string, IReadOnlyList<ColumnMaskOverride>> overrides,
         ClassificationPolicyCatalog? catalog = null)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
         ArgumentNullException.ThrowIfNull(coveredColumnIds);
-        TenantId = tenantId;
         ReadAt = readAt;
         _covered = new HashSet<string>(coveredColumnIds, StringComparer.OrdinalIgnoreCase);
         _classifications = classifications ?? throw new ArgumentNullException(nameof(classifications));
@@ -39,12 +36,10 @@ public sealed class ColumnPolicyRowPrefetch
         _catalog = catalog;
     }
 
-    public string TenantId { get; }
-
     public DateTimeOffset ReadAt { get; }
 
     /// <summary>Returns the tenant classification catalog captured for this prefetch while it covers <paramref name="tenantId"/> and is fresh at <paramref name="now"/>.</summary>
-    public ClassificationPolicyCatalog? CatalogFor(string tenantId, DateTimeOffset now) =>
+    public ClassificationPolicyCatalog? CatalogFor(DateTimeOffset now) =>
         _catalog is not null &&
         string.Equals(TenantId, tenantId, StringComparison.Ordinal) &&
         now >= ReadAt && now - ReadAt <= Autheris.Application.Policy.ConsentBatchPrefetch.MaxAge
@@ -52,7 +47,7 @@ public sealed class ColumnPolicyRowPrefetch
             : null;
 
     /// <summary>True when the prefetch was read for <paramref name="tenantId"/>, is fresh at <paramref name="now"/> and covers every one of <paramref name="columnIds"/>.</summary>
-    public bool Covers(string tenantId, IReadOnlyCollection<string> columnIds, DateTimeOffset now)
+    public bool Covers(IReadOnlyCollection<string> columnIds, DateTimeOffset now)
     {
         if (!string.Equals(TenantId, tenantId, StringComparison.Ordinal) ||
             now < ReadAt || now - ReadAt > Autheris.Application.Policy.ConsentBatchPrefetch.MaxAge)

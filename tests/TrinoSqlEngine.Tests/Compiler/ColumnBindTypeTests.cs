@@ -26,7 +26,7 @@ public class ColumnBindTypeTests
             new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", entitlementsTenantType), new CatalogColumn("OrderId", "int")), "TenantId", 1)
     }, "dbo");
 
-    private CompiledSql Compile(string sql, InMemoryTableCatalog catalog, string tenant = "acme", TargetSqlDialect dialect = TargetSqlDialect.SqlServer) =>
+    private CompiledSql Compile(string sql, InMemoryTableCatalog catalog, TargetSqlDialect dialect = TargetSqlDialect.SqlServer) =>
         _engine.Compile(sql.AsMemory(), new CompileRequest
         {
             TargetDialect = dialect,
@@ -75,7 +75,7 @@ public class ColumnBindTypeTests
     public void AnsiBind_NeverTruncatesALongTenantValue()
     {
         string longTenant = new('a', 70);
-        var compiled = Compile("SELECT id FROM orders", Catalog("varchar(64)"), tenant: longTenant);
+        var compiled = Compile("SELECT id FROM orders", Catalog("varchar(64)"));
         var bound = Bind(compiled, Assert.Single(compiled.Parameters, p => p.Origin == ParameterOrigin.Tenant).Ordinal);
         Assert.Equal(DbType.AnsiString, bound.DbType);
         Assert.True(bound.Size >= 70 || bound.Size == -1, "the parameter must not be smaller than the value (a provider truncates)");
@@ -133,8 +133,8 @@ public class ColumnBindTypeTests
     [Fact]
     public void CacheHit_KeepsTheColumnTypeAndRebindsTheValue()
     {
-        var first = Compile("SELECT id FROM orders", Catalog("varchar(64)"), tenant: "acme");
-        var hit = Compile("SELECT id FROM orders", Catalog("varchar(64)"), tenant: "other");
+        var first = Compile("SELECT id FROM orders", Catalog("varchar(64)"));
+        var hit = Compile("SELECT id FROM orders", Catalog("varchar(64)"));
         Assert.True(_engine.CompileCache.Stats.Hits >= 1);
         var tenant = Assert.Single(hit.Parameters, p => p.Origin == ParameterOrigin.Tenant);
         Assert.Equal("varchar(64)", tenant.ColumnType);
@@ -221,7 +221,7 @@ public class ColumnBindTypeTests
     public void PostgreSql_TenantBindAgainstACitextColumn_IsNeverServerInferred()
     {
         // The tenant comparison on a citext column must stay a text comparison: an inferred citext bind would be case-insensitive.
-        var compiled = Compile("SELECT id FROM orders", Catalog("citext"), "acme", TargetSqlDialect.PostgreSql);
+        var compiled = Compile("SELECT id FROM orders", Catalog("citext"), TargetSqlDialect.PostgreSql);
         using var command = new TrinoSqlEngine.Tests.Compiler.BinderMutationTests.RecCommand();
         new PostgreSqlCompiledSqlBinder().Bind(command, compiled, new Dictionary<string, object?>());
         Assert.All(command.Parameters.Cast<System.Data.Common.DbParameter>(), p => Assert.Equal(DbType.String, p.DbType));

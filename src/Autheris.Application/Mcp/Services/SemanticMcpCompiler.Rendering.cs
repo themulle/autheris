@@ -212,8 +212,7 @@ public sealed partial class SemanticMcpCompiler
 
         var domain = t.Identifier.Domain;
         var table = t.Identifier.TableName;
-        var callerTenant = principal is null ? (TenantId?)null : McpCatalogVisibility.TryTenantId(principal);
-        var candidateSet = await _goldenQueryService.GetCandidateQueriesAsync(callerTenant, domain, table, ct).ConfigureAwait(false);
+        var candidateSet = await _goldenQueryService.GetCandidateQueriesAsync(domain, table, ct).ConfigureAwait(false);
         if (candidateSet.HasKnownCandidates && candidateSet.Queries.Count == 0)
         {
             return null;
@@ -224,7 +223,7 @@ public sealed partial class SemanticMcpCompiler
         if (_options?.Value.IsMcpAuthBypassed == true)
         {
             goldens = await _goldenQueryService.GetGoldenQueriesAsync(
-                GoldenQueryReadContext.AllVisible(callerTenant), domain, table, ct).ConfigureAwait(false);
+                GoldenQueryReadContext.AllVisible(), domain, table, ct).ConfigureAwait(false);
         }
         else if (principal is null || _consentRepo is null)
         {
@@ -258,7 +257,7 @@ public sealed partial class SemanticMcpCompiler
                 try
                 {
                     var decisions = await decisionPoint.DecideManyAsync(
-                        Autheris.Domain.Security.SecurityPrincipalContext.FromPrincipal(principal, McpCatalogVisibility.TryTenantId(principal)),
+                        Autheris.Domain.Security.SecurityPrincipalContext.FromPrincipal(principal),
                         allVisibleTables,
                         Autheris.Application.Policy.Pdp.AccessOperation.Discover,
                         Autheris.Application.Policy.Pdp.AccessTransport.Mcp,
@@ -305,7 +304,7 @@ public sealed partial class SemanticMcpCompiler
                 candidateSet.HasKnownCandidates ? candidateSet.Queries : null,
                 ct).ConfigureAwait(false);
             goldens = await _goldenQueryService.GetGoldenQueriesAsync(
-                view.ToContext(callerTenant), domain, table, ct).ConfigureAwait(false);
+                view.ToContext(), domain, table, ct).ConfigureAwait(false);
         }
 
         if (goldens.Count == 0)

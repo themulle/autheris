@@ -38,7 +38,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class DatasetIndexVisibilityLeakTests
 {
-    private const string Tenant = "tenant-a";
     private static readonly TableIdentifier Orders = new("sales", "public", "orders");
 
     private static TableMetadata Table() => new()
@@ -70,7 +69,6 @@ public sealed class DatasetIndexVisibilityLeakTests
             new Consent
             {
                 TableIdentifier = Orders,
-                TenantId = new TenantId(Tenant),
                 Effect = ConsentEffect.Allow,
                 GranteeSid = new Sid("S-1-USER"),
                 ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
@@ -107,7 +105,7 @@ public sealed class DatasetIndexVisibilityLeakTests
             NullLogger<CatalogDiscoveryService>.Instance);
     }
 
-    private static RequestContext Admin() => new(new TenantId("t"), new Sid("user:x"), User: Wp0.User("user:x", null, ["GovernanceAdmin"]));
+    private static RequestContext Admin() => new(new Sid("user:x"), User: Wp0.User("user:x", ["GovernanceAdmin"]));
 
     private static string Columns(IReadOnlyList<DatasetIndexInfo>? indexes) =>
         string.Join("|", (indexes ?? []).Select(i => string.Join(",", i.Columns)));
@@ -230,7 +228,6 @@ public sealed class DatasetIndexVisibilityLeakTests
         var consent = new Consent
         {
             TableIdentifier = Plain,
-            TenantId = Wp0.TenantA,
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("S-USER"),
@@ -257,7 +254,7 @@ public sealed class DatasetIndexVisibilityLeakTests
             consentResolution: resolution,
             consentRepository: consents);
 
-        var detail = await service.GetDatasetDetailAsync(Plain, Wp0.Context(Wp0.User("S-USER", "tenant-a")));
+        var detail = await service.GetDatasetDetailAsync(Plain, Wp0.Context(Wp0.User("S-USER")));
         detail.ShouldNotBeNull();
         return new DatasetIndexInfoView(Columns(detail.Indexes), detail.PrimaryKeys.Count, detail.Columns.Any(c => c.IsPrimaryKey));
     }
@@ -546,9 +543,9 @@ public sealed class DatasetIndexVisibilityLeakTests
             => Task.FromResult<GraphQlTableMapping?>(null);
         public Task<string?> GetRootFieldAsync(TableIdentifier table, CancellationToken ct = default)
             => Task.FromResult<string?>(null);
-        public Task<TableIdentifier?> ResolveRootFieldAsync(string field, Autheris.Domain.Common.TenantId tenant, CancellationToken ct = default)
+        public Task<TableIdentifier?> ResolveRootFieldAsync(string field, CancellationToken ct = default)
             => Task.FromResult<TableIdentifier?>(null);
-        public Task<IReadOnlyList<TableIdentifier>?> ResolveDocumentTablesAsync(string document, Autheris.Domain.Common.TenantId tenant, CancellationToken ct = default)
+        public Task<IReadOnlyList<TableIdentifier>?> ResolveDocumentTablesAsync(string document, CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<TableIdentifier>?>(null);
     }
 }

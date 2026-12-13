@@ -36,7 +36,6 @@ using Xunit;
 
 public sealed class SemanticMinGroupSizeAndAggregateOnlyTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private const string RowReaderSid = "S-1-5-21-ROW-READER";
     private const string AggOnlySid = "S-1-5-21-AGG-ONLY";
     private const string UnauthorizedSid = "S-1-5-21-NO-GRANT";
@@ -159,7 +158,6 @@ public sealed class SemanticMinGroupSizeAndAggregateOnlyTests
     {
         Id = Guid.NewGuid(),
         TableIdentifier = targetId,
-        TenantId = TenantA,
         Effect = ConsentEffect.Allow,
         GranteeType = GranteeType.User,
         GranteeSid = new Sid(sid),
@@ -176,7 +174,7 @@ public sealed class SemanticMinGroupSizeAndAggregateOnlyTests
         BuildConsent(new TableIdentifier("metric", "default", $"metric:{metricName}"), sid, clearCols, rowFilterCol, rowFilterVal);
 
     private static Consent AllowSemanticObjectConsent(string modelName, string sid, params string[] clearCols) =>
-        BuildConsent(SemanticVirtualTables.IdentifierFor(TenantA, modelName), sid, clearCols);
+        BuildConsent(SemanticVirtualTables.IdentifierFor(modelName), sid, clearCols);
 
     private static EffectiveProtection Protection(ProtectionClass tableClass, string? maskCategory = null) =>
         new(
@@ -263,7 +261,7 @@ public sealed class SemanticMinGroupSizeAndAggregateOnlyTests
         });
 
         var catalog = new InMemorySemanticCatalog(opts);
-        await catalog.RegisterManifestAsync(BuildManifest(includeMetricView), TenantA);
+        await catalog.RegisterManifestAsync(BuildManifest(includeMetricView));
 
         var metaRepo = new InMemoryTableMetadataRepository(tables.ToArray());
         var consentRepo = new InMemoryConsentRepository(consents.ToArray());
@@ -333,7 +331,7 @@ public sealed class SemanticMinGroupSizeAndAggregateOnlyTests
 
     private sealed class FakeProtectionProvider(Func<TableIdentifier, EffectiveProtection> resolve) : IProtectionSnapshotProvider
     {
-        public ValueTask<EffectiveProtection> GetAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default) =>
+        public ValueTask<EffectiveProtection> GetAsync(TableIdentifier table, CancellationToken ct = default) =>
             ValueTask.FromResult(resolve(table));
     }
 
@@ -346,13 +344,11 @@ public sealed class SemanticMinGroupSizeAndAggregateOnlyTests
         public async Task<GovernedSqlResult> ExecuteQueryBufferedAsync(
             GovernedSqlQueryRequest request,
             ClaimsPrincipal user,
-            TenantId tenantId,
             CancellationToken ct = default)
         {
             var rewrite = await rewriter.RewriteCoreAsync(
                 request.Sql,
                 user,
-                tenantId,
                 request.DataSourceName,
                 dmlContext: null,
                 ct,
@@ -365,7 +361,7 @@ public sealed class SemanticMinGroupSizeAndAggregateOnlyTests
             return responder(rewrite.Compiled.Sql);
         }
 
-        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) =>
+        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, CancellationToken ct = default) =>
             Task.CompletedTask;
     }
 
@@ -556,9 +552,9 @@ public sealed class SemanticMinGroupSizeAndAggregateOnlyTests
 
         // Same aggregate-only caller cannot read raw rows over WebSQL on either joined table.
         await Should.ThrowAsync<WebSqlTableDeniedException>(() =>
-            harness.SqlRewriter.RewriteCoreAsync("SELECT * FROM analytics.public.company_product_mart", caller, TenantA, "analytics", null, CancellationToken.None));
+            harness.SqlRewriter.RewriteCoreAsync("SELECT * FROM analytics.public.company_product_mart", caller, "analytics", null, CancellationToken.None));
         await Should.ThrowAsync<WebSqlTableDeniedException>(() =>
-            harness.SqlRewriter.RewriteCoreAsync("SELECT * FROM analytics.public.dim_products", caller, TenantA, "analytics", null, CancellationToken.None));
+            harness.SqlRewriter.RewriteCoreAsync("SELECT * FROM analytics.public.dim_products", caller, "analytics", null, CancellationToken.None));
     }
 
     [Fact]
@@ -604,7 +600,6 @@ public sealed class SemanticMinGroupSizeAndAggregateOnlyTests
             harness.SqlRewriter.RewriteCoreAsync(
                 "SELECT company_id, SUM(revenue) AS total FROM analytics.public.company_product_mart GROUP BY company_id",
                 MakePrincipal(UnauthorizedSid),
-                TenantA,
                 "analytics",
                 dmlContext: null,
                 CancellationToken.None,

@@ -96,11 +96,11 @@ public sealed class AggregationPlannerRoutingTests
 
         public Task RecordAuditEventAsync(AuditLogEntry entry, System.Data.Common.DbTransaction existingTx, CancellationToken ct = default) => Task.CompletedTask;
 
-        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, TenantId? tenantId = null, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<AuditLogEntry>>([]);
 
         public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(
-            string? targetTable = null, Sid? actorSid = null, DateTimeOffset? since = null, int limit = 1000, TenantId? tenantId = null, CancellationToken ct = default) =>
+            string? targetTable = null, Sid? actorSid = null, DateTimeOffset? since = null, int limit = 1000, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<AuditLogEntry>>([]);
 
         public Task<bool> VerifyAuditHashChainAsync(CancellationToken ct = default) => Task.FromResult(true);
@@ -121,7 +121,7 @@ public sealed class AggregationPlannerRoutingTests
         metaRepo.GetTableMetadataAsync(TableId, Arg.Any<CancellationToken>()).Returns(Metadata(type, sourceType, deptType));
         var requests = new List<GovernedSqlQueryRequest>();
         var sql = Substitute.For<IGovernedSqlExecutionService>();
-        sql.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        sql.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
                 requests.Add(call.Arg<GovernedSqlQueryRequest>());
@@ -158,7 +158,7 @@ public sealed class AggregationPlannerRoutingTests
         result.Groups.Single().Aggregates["cnt"].ShouldBe(100_001L);
         executor.Calls.ShouldBe(0);
         await sql.Received(1).ExecuteQueryBufferedAsync(
-            Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>());
+            Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -171,7 +171,7 @@ public sealed class AggregationPlannerRoutingTests
 
         executor.Calls.ShouldBe(1);
         result.Groups.Single().Aggregates["cnt"].ShouldBe(3L);
-        await sql.DidNotReceiveWithAnyArgs().ExecuteQueryBufferedAsync(default!, default!, default, default);
+        await sql.DidNotReceiveWithAnyArgs().ExecuteQueryBufferedAsync(default!, default!, default);
     }
 
     [Fact]

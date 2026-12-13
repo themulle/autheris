@@ -147,7 +147,6 @@ public sealed class DatasetSettingsApplyTests
     [Trait("Category", "Security")]
     public async Task Apply_ForeignTenantTable_Structural_NotFound_IdenticalBody()
     {
-        _h.Store.OwnerTenantId = "tenant-b";
         var svc = _h.Service();
 
         var foreign = await svc.ApplyAsync(Root(), Id, Edit("deprecated"), "admin", default);

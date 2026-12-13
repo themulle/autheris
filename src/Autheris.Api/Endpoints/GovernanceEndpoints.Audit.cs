@@ -31,8 +31,6 @@ using Microsoft.Extensions.DependencyInjection;
 
 public static partial class GovernanceEndpoints
 {
-    // DT-A-3: no sentinel; an unresolved request tenant throws TENANT_UNRESOLVED (mapped to 403) at the tenant read.
-    private static TenantId ResolveRequestTenant(HttpContext context) => EndpointSecurity.GetRequestTenant(context);
 
     /// <summary>
     /// keyset-paged audit listing. Data Governance, Security Auditor and (for a foreign tenant) canonical ClusterAdmin read the tenant; an
@@ -50,11 +48,7 @@ public static partial class GovernanceEndpoints
             return ApiProblems.Forbidden(httpContext: context);
         }
 
-        // The request tenant only: the claim tenant, or the X-Tenant-ID tenant of a canonical ClusterAdmin.
-        var reqTenant = EndpointSecurity.GetRequestTenant(context);
-        var tenantId = !string.IsNullOrWhiteSpace(reqTenant.Value) ? reqTenant.Value : throw new Autheris.Domain.Exceptions.TenantUnresolvedException();
-
-        var cert = await exporter.GenerateCertificateAsync(tenantId, context.RequestAborted).ConfigureAwait(false);
+        var cert = await exporter.GenerateCertificateAsync(context.RequestAborted).ConfigureAwait(false);
         context.Response.Headers["X-Certificate-Id"] = cert.CertificateId;
         context.Response.Headers["X-Integrity-Seal"] = cert.IntegritySealSha256;
         return Results.Ok(cert);
@@ -75,8 +69,6 @@ public static partial class GovernanceEndpoints
         {
             return selectionRequired;
         }
-
-        var effectiveTenant = ResolveRequestTenant(context);
         var tenantWide = GatewayPolicies.HasAnyRequestRole(context, [GatewayRole.GovernanceAdmin, GatewayRole.TenantAdmin, GatewayRole.SecurityAuditor]);
         if (scope is not null)
         {
@@ -85,8 +77,6 @@ public static partial class GovernanceEndpoints
             {
                 return scopeProblem;
             }
-
-            effectiveTenant = TenantId.Platform;
             tenantWide = true;
         }
         else if (EndpointSecurity.IsTenantOverride(context))
@@ -127,7 +117,7 @@ public static partial class GovernanceEndpoints
 
             // An owner scope is authorized by the reader (owned objects); ask only that question before answering a 400.
             var allowed = await reader.CanReadAsync(
-                new AuditReadRequest(caller, effectiveTenant, false, objectId, actor, null, view, null, null),
+                new AuditReadRequest(caller, false, objectId, actor, null, view, null, null),
                 context.RequestAborted).ConfigureAwait(false);
             return allowed ? problem : ApiProblems.Forbidden(httpContext: context);
         }
@@ -139,14 +129,14 @@ public static partial class GovernanceEndpoints
             return bindingProblem!;
         }
 
-        binding = binding with { TenantId = effectiveTenant.Value };
+        binding = binding with { };
         if (!context.TryUnwrapCursor(pageRequest.Cursor, binding, out var position, out var cursorProblem))
         {
             return cursorProblem!;
         }
 
         var result = await reader.ReadAsync(
-            new AuditReadRequest(caller, effectiveTenant, tenantWide, objectId, actor, since, view, position, pageRequest.Limit),
+            new AuditReadRequest(caller, tenantWide, objectId, actor, since, view, position, pageRequest.Limit),
             context.RequestAborted).ConfigureAwait(false);
 
         switch (result.Outcome)
@@ -174,9 +164,7 @@ public static partial class GovernanceEndpoints
                 actorKind = AuditActorKindReader.Read(e),
                 objectId = e.TargetTable,
                 targetColumn = e.TargetColumn,
-                traceId = e.TraceId,
-                tenantId = e.TenantId.Value
-            }),
+                traceId = e.TraceId            }),
             nextCursor = context.WrapNextCursor(result.NextCursor, binding),
             scopeTruncated = result.ScopeTruncated
         });
@@ -258,8 +246,6 @@ public static partial class GovernanceEndpoints
         var groupSids = principal.GetGroupSids().ToList();
         var roles = principal.GetUserRoles().ToList();
 
-        var tenantId = EndpointSecurity.GetRequestTenant(context);
-
         bool isGovAdmin = GatewayPolicies.HasRequestRole(context, GatewayRole.GovernanceAdmin);
         bool isClusterAdmin = ClusterAdminPolicy.IsCanonicalClusterAdmin(principal);
 
@@ -267,9 +253,7 @@ public static partial class GovernanceEndpoints
             userSid.Value,
             groupSids,
             roles,
-            tenantId,
-            isGovAdmin,
-            isClusterAdmin);
+            isGovAdmin);
 
         TableIdentifier? tableId = !string.IsNullOrWhiteSpace(domain) && !string.IsNullOrWhiteSpace(schema) && !string.IsNullOrWhiteSpace(table)
             ? new TableIdentifier(domain, schema, table)

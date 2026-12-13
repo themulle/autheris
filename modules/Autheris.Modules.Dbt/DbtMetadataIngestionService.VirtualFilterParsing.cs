@@ -13,14 +13,14 @@ using Autheris.Domain.Model;
 /// <summary>Parsing of the virtual filters and access profiles of a dbt governance import payload (moved out of the main file unchanged).</summary>
 public sealed partial class DbtMetadataIngestionService
 {
-    private static List<VirtualFilter> ParseVirtualFilters(JsonElement element, TenantId defaultTenant)
+    private static List<VirtualFilter> ParseVirtualFilters(JsonElement element)
     {
         var result = new List<VirtualFilter>();
         if (element.ValueKind == JsonValueKind.Object)
         {
             foreach (var prop in element.EnumerateObject())
             {
-                var filter = ParseSingleFilter(prop.Name, prop.Value, defaultTenant);
+                var filter = ParseSingleFilter(prop.Name, prop.Value);
                 if (filter != null) result.Add(filter);
             }
         }
@@ -30,18 +30,15 @@ public sealed partial class DbtMetadataIngestionService
             {
                 var name = item.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "";
                 if (string.IsNullOrWhiteSpace(name)) continue;
-                var filter = ParseSingleFilter(name, item, defaultTenant);
+                var filter = ParseSingleFilter(name, item);
                 if (filter != null) result.Add(filter);
             }
         }
         return result;
     }
 
-    private static VirtualFilter? ParseSingleFilter(string name, JsonElement val, TenantId defaultTenant)
+    private static VirtualFilter? ParseSingleFilter(string name, JsonElement val)
     {
-        // A missing tenant is the caller's request tenant (never the legacy tenant); the caller checks explicit ones.
-        var tenantStr = val.TryGetProperty("tenant", out var tProp) ? tProp.GetString() : null;
-        var tenant = !string.IsNullOrWhiteSpace(tenantStr) ? new TenantId(tenantStr) : defaultTenant;
         var source = val.TryGetProperty("source", out var sProp) ? sProp.GetString() ?? "" : "";
         var sql = val.TryGetProperty("sql", out var sqlProp) ? sqlProp.GetString() : null;
         var validFrom = val.TryGetProperty("valid_from", out var vfProp) ? vfProp.GetString() : null;
@@ -112,7 +109,6 @@ public sealed partial class DbtMetadataIngestionService
 
         return new VirtualFilter
         {
-            TenantId = tenant,
             Name = name,
             Source = source,
             Sql = sql,
@@ -124,14 +120,14 @@ public sealed partial class DbtMetadataIngestionService
         };
     }
 
-    private static List<VirtualFilterAccessProfile> ParseAccessProfiles(JsonElement element, TenantId defaultTenant, List<string> warnings)
+    private static List<VirtualFilterAccessProfile> ParseAccessProfiles(JsonElement element, List<string> warnings)
     {
         var result = new List<VirtualFilterAccessProfile>();
         if (element.ValueKind == JsonValueKind.Object)
         {
             foreach (var prop in element.EnumerateObject())
             {
-                var profile = ParseSingleProfile(prop.Name, prop.Value, defaultTenant, warnings);
+                var profile = ParseSingleProfile(prop.Name, prop.Value, warnings);
                 if (profile != null) result.Add(profile);
             }
         }
@@ -141,18 +137,15 @@ public sealed partial class DbtMetadataIngestionService
             {
                 var name = item.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "";
                 if (string.IsNullOrWhiteSpace(name)) continue;
-                var profile = ParseSingleProfile(name, item, defaultTenant, warnings);
+                var profile = ParseSingleProfile(name, item, warnings);
                 if (profile != null) result.Add(profile);
             }
         }
         return result;
     }
 
-    private static VirtualFilterAccessProfile? ParseSingleProfile(string name, JsonElement val, TenantId defaultTenant, List<string> warnings)
+    private static VirtualFilterAccessProfile? ParseSingleProfile(string name, JsonElement val, List<string> warnings)
     {
-        // A missing tenant is the caller's request tenant (never the legacy tenant); the caller checks explicit ones.
-        var tenantStr = val.TryGetProperty("tenant", out var tProp) ? tProp.GetString() : null;
-        var tenant = !string.IsNullOrWhiteSpace(tenantStr) ? new TenantId(tenantStr) : defaultTenant;
         var scope = val.TryGetProperty("scope", out var scProp) ? scProp.GetString() ?? "*" : "*";
 
         UncoveredPolicy? uncovered = null;
@@ -217,7 +210,6 @@ public sealed partial class DbtMetadataIngestionService
 
         return new VirtualFilterAccessProfile
         {
-            TenantId = tenant,
             Name = name,
             GranteeType = granteeType,
             GranteeSid = granteeSid,

@@ -25,7 +25,6 @@ public sealed partial class RowScopeCompiler
         VirtualFilter filter,
         IReadOnlyDictionary<string, string>? columnMap,
         TableMetadata target,
-        TenantId tenant,
         TargetSqlDialect dialect,
         string parameterPrefix,
         CancellationToken ct)
@@ -42,7 +41,7 @@ public sealed partial class RowScopeCompiler
             .Select(c => VirtualFilterKeyCanonicalizer.ForColumnType(c.DataType, c.ColumnName))
             .ToArray();
 
-        var keySet = await _keySetProvider.GetAsync(filter, keyTypes, tenant, ct).ConfigureAwait(false);
+        var keySet = await _keySetProvider.GetAsync(filter, keyTypes, ct).ConfigureAwait(false);
         return BuildKeySetPredicate(filter, mappedColumns, keySet, dialect, parameterPrefix);
     }
 

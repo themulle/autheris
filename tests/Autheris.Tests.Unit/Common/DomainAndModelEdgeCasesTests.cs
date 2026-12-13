@@ -256,7 +256,6 @@ public class DomainAndModelEdgeCasesTests
 
         var invalidEqual = new Consent
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             TableIdentifier = new TableIdentifier("finance", "dbo", "invoices"),
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("S-1-5-21-USER"),
@@ -268,7 +267,6 @@ public class DomainAndModelEdgeCasesTests
 
         var invalidLess = new Consent
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             TableIdentifier = new TableIdentifier("finance", "dbo", "invoices"),
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("S-1-5-21-USER"),
@@ -284,7 +282,6 @@ public class DomainAndModelEdgeCasesTests
     {
         var consent = new Consent
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             TableIdentifier = new TableIdentifier("finance", "dbo", "invoices"),
             GranteeType = (GranteeType)3,
             GranteeSid = new Sid("S-1-5-21-X"),
@@ -301,7 +298,6 @@ public class DomainAndModelEdgeCasesTests
     {
         var consentUser = new Consent
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             TableIdentifier = new TableIdentifier("finance", "dbo", "invoices"),
             GranteeType = GranteeType.User,
             GranteeSid = null,
@@ -312,7 +308,6 @@ public class DomainAndModelEdgeCasesTests
 
         var consentEmptySid = new Consent
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             TableIdentifier = new TableIdentifier("finance", "dbo", "invoices"),
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("   "),
@@ -330,7 +325,6 @@ public class DomainAndModelEdgeCasesTests
 
         var consent = new Consent
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             ValidFrom = from,
             ValidTo = to,
             IsRevoked = false
@@ -354,7 +348,6 @@ public class DomainAndModelEdgeCasesTests
         // If revoked, always inactive even within valid window
         var revokedConsent = new Consent
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             ValidFrom = from,
             ValidTo = to,
             IsRevoked = true
@@ -391,7 +384,7 @@ public class DomainAndModelEdgeCasesTests
     public void MaskingRule_CreateTenantScopedHmacRule_WhenUnscoped_AppendsTenant()
     {
         var rule = new MaskingRule { RuleType = "HMAC_SHA256", HmacKeyId = "master_key" };
-        var scoped = MaskingRule.CreateTenantScopedHmacRule(rule, "tenant_a");
+        var scoped = MaskingRule.CreateTenantScopedHmacRule(rule);
 
         scoped.HmacKeyId.ShouldBe("master_key|tenant:tenant_a");
     }
@@ -400,7 +393,7 @@ public class DomainAndModelEdgeCasesTests
     public void MaskingRule_CreateTenantScopedHmacRule_WhenAlreadyScopedToSameTenant_IsIdempotent()
     {
         var rule = new MaskingRule { RuleType = "HMAC_SHA256", HmacKeyId = "master_key|tenant:tenant_a" };
-        var scoped = MaskingRule.CreateTenantScopedHmacRule(rule, "tenant_a");
+        var scoped = MaskingRule.CreateTenantScopedHmacRule(rule);
 
         scoped.ShouldBeSameAs(rule);
     }
@@ -412,7 +405,7 @@ public class DomainAndModelEdgeCasesTests
         var ruleTenantA = new MaskingRule { RuleType = "HMAC_SHA256", HmacKeyId = "master_key|tenant:tenant_a" };
 
         var ex = Should.Throw<InvalidOperationException>(() =>
-            MaskingRule.CreateTenantScopedHmacRule(ruleTenantA, "tenant_b"));
+            MaskingRule.CreateTenantScopedHmacRule(ruleTenantA));
 
         ex.Message.ShouldContain("tenant_a");
         ex.Message.ShouldContain("tenant_b");
@@ -437,7 +430,6 @@ public class DomainAndModelEdgeCasesTests
     [InlineData("default-tenant")]
     public void TenantId_ValidInputs_PassValidationAndPreserveValue(string validVal)
     {
-        var tenant = new TenantId(validVal);
         tenant.Value.ShouldBe(validVal);
         tenant.ToString().ShouldBe(validVal);
         TenantId.TryParse(validVal, out var parsed).ShouldBeTrue();

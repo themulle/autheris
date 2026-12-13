@@ -78,7 +78,7 @@ public interface IUniversalDocStore
     /// <summary>
     /// Purges all documents and quota records belonging to <paramref name="tenantId"/>.
     /// </summary>
-    Task<int> PurgeTenantAsync(string tenantId, CancellationToken ct = default);
+    Task<int> PurgeTenantAsync(CancellationToken ct = default);
 
     /// <summary>
     /// Reloads all persisted active documents into the search index and returns indexed section count.

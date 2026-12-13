@@ -213,7 +213,7 @@ public sealed class DbtPhysicalNameTests : IDisposable
         public Task<DbtSyncResult> Sync(Stream manifest, bool dryRun = false) =>
             Service.IngestManifestStreamAsync(
                 manifest,
-                new DbtGovernanceImportCaller(new Autheris.Application.VirtualFilters.VirtualFilterActor(new Sid("system:dbt-sync"), IsSync: true, null), Autheris.Tests.Common.TestTenants.Default, true),
+                new DbtGovernanceImportCaller(new Autheris.Application.VirtualFilters.VirtualFilterActor(new Sid("system:dbt-sync"), IsSync: true, null)),
                 dryRun);
     }
 

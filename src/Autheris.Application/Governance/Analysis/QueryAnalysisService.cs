@@ -220,8 +220,6 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
             effectivePrincipal = scopedPrincipal;
             compilePrincipal = scopedPrincipal;
         }
-
-        var callerTenant = callerPrincipal.GetTenantId();
         var activeConsents = await LoadActiveConsentsAsync(effectivePrincipal, effectiveSid.Value, resolvedSimulatedGroups, ct).ConfigureAwait(false);
         var sunsetRules = await LoadSunsettingRulesAsync(ct).ConfigureAwait(false);
 
@@ -248,7 +246,6 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
         // like a name that does not exist, also for unqualified names, so the answer never tells a hidden dataset from a missing one.
         var tableLookup = await ResolveReferencedTablesAsync(
             queries,
-            callerTenant,
             async table =>
             {
                 if (!table.Table.DiscoveryHidden || isAdmin)
@@ -657,7 +654,6 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
         {
             await _auditLogRepository.RecordAuditEventAsync(new AuditLogEntry
             {
-                TenantId = callerPrincipal.GetTenantId(),
                 OccurredAt = DateTimeOffset.UtcNow,
                 EventType = AuditEventTypes.QueryAnalysisEvaluated,
                 ActorSid = callerSid.Value,
@@ -848,7 +844,7 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
     /// <see cref="IsAdminPrincipal"/>, <see cref="Autheris.Domain.Security.ClusterAdminPolicy.IsCanonicalClusterAdmin"/> or
     /// <see cref="HasSimulatePrivilege"/>; the service additionally never applies administrator semantics to a target.
     /// </summary>
-    public static ClaimsPrincipal CreateSimulatedTargetPrincipal(string subjectId, IEnumerable<string>? roles, string? callerTenant = null)
+    public static ClaimsPrincipal CreateSimulatedTargetPrincipal(string subjectId, IEnumerable<string>? roles)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(subjectId);
 
@@ -913,14 +909,12 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
         CancellationToken ct)
     {
         var roles = principal.GetUserRoles();
-        var tenantId = principal.GetTenantId();
         var groupSids = resolvedGroupSids ?? principal.GetGroupSids();
         var subjects = groupSids.Append(subjectSid).Distinct().ToList();
         return await _consentRepository.GetAllActiveConsentsForSubjectsAsync(
             subjects,
             roles,
             DateTimeOffset.UtcNow,
-            tenantId,
             ct).ConfigureAwait(false);
     }
 

@@ -87,7 +87,7 @@ public static class SqlDatasetFacts
             }
 
             var visibleTables = visibleEntries.Select(static x => x.Table).ToList();
-            var containers = await ResolveContainersAsync(context?.ProtectionProvider, caller.Tenant, visibleTables, ct).ConfigureAwait(false);
+            var containers = await ResolveContainersAsync(context?.ProtectionProvider, visibleTables, ct).ConfigureAwait(false);
             var origins = await ResolveOriginsAsync(context, visibility, caller, visibleTables, ct).ConfigureAwait(false);
 
             var result = new List<SqlDatasetFact>(visibleEntries.Count);
@@ -119,7 +119,6 @@ public static class SqlDatasetFacts
 
     private static async Task<Dictionary<TableIdentifier, SqlDatasetFactContainer>> ResolveContainersAsync(
         IProtectionSnapshotProvider? protectionProvider,
-        TenantId tenant,
         IReadOnlyList<TableMetadata> visibleTables,
         CancellationToken ct)
     {
@@ -132,7 +131,7 @@ public static class SqlDatasetFacts
         IReadOnlyDictionary<TableIdentifier, EffectiveProtection>? batch = null;
         try
         {
-            batch = await protectionProvider.ResolveManyAsync(tenant, visibleTables, ct).ConfigureAwait(false);
+            batch = await protectionProvider.ResolveManyAsync(visibleTables, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -154,7 +153,7 @@ public static class SqlDatasetFacts
             {
                 try
                 {
-                    protection = await protectionProvider.GetAsync(tenant, table.Identifier, ct).ConfigureAwait(false);
+                    protection = await protectionProvider.GetAsync(table.Identifier, ct).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException)
                 {
@@ -186,7 +185,6 @@ public static class SqlDatasetFacts
         IReadOnlyList<TableMetadata> visibleTables,
         CancellationToken ct)
     {
-        var tenant = caller.Tenant;
         var originVisibility = OriginVisibility.FromProbe(async (candidates, token) =>
         {
             var batch = await visibility.FindVisibleManyAsync(caller, candidates, token).ConfigureAwait(false);
@@ -216,7 +214,7 @@ public static class SqlDatasetFacts
             try
             {
                 var productOrigins = await ProductOriginResolver
-                    .ResolveBatchAsync(visibleTables, tenant, context.ProcedureRegistry, context.ProductRepository, originVisibility, ct)
+                    .ResolveBatchAsync(visibleTables, context.ProcedureRegistry, context.ProductRepository, originVisibility, ct)
                     .ConfigureAwait(false);
                 foreach (var (id, resolved) in productOrigins)
                 {
@@ -242,7 +240,7 @@ public static class SqlDatasetFacts
             try
             {
                 var semanticOrigins = await SemanticOriginResolver
-                    .ResolveBatchAsync(visibleTables, tenant, originVisibility, context.SemanticCatalog, context.MetadataRepository, context.ProductRepository, ct)
+                    .ResolveBatchAsync(visibleTables, originVisibility, context.SemanticCatalog, context.MetadataRepository, context.ProductRepository, ct)
                     .ConfigureAwait(false);
                 foreach (var (id, baseTables) in semanticOrigins)
                 {

@@ -149,7 +149,7 @@ public sealed class ExternalDecisionGuard(
 
         var approver = approverResolver is null
             ? null
-            : await approverResolver.ResolveAsync(request.TenantId, envelope.Approver, ct).ConfigureAwait(false);
+            : await approverResolver.ResolveAsync(envelope.Approver, ct).ConfigureAwait(false);
         if (approver is null || !approver.IsAuthenticated)
         {
             // Unmapped identity: nothing is decided and the request stays pending.

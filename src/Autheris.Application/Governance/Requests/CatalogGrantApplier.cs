@@ -40,7 +40,6 @@ public sealed class CatalogGrantApplier(ICatalogVisibilityGrantRepository catalo
         var grant = new CatalogVisibilityGrant
         {
             Id = Guid.NewGuid(),
-            TenantId = req.TenantId,
             ContainerKind = req.ContainerKind.Value,
             ContainerId = req.ContainerId.Value,
             GranteeType = req.RequestedGranteeType,

@@ -55,7 +55,7 @@ internal sealed class ProductDefinerReadScope : IDisposable
         return scope;
     }
 
-    internal static bool TryGetDecision(ClaimsPrincipal user, TenantId tenantId, TableMetadata table, [NotNullWhen(true)] out TableAccessDecision? decision)
+    internal static bool TryGetDecision(ClaimsPrincipal user, TableMetadata table, [NotNullWhen(true)] out TableAccessDecision? decision)
     {
         decision = null;
         var scope = Current.Value;

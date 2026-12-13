@@ -58,7 +58,7 @@ public sealed class DataCatalogSyncService : IDataCatalogSyncService
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
-    public async Task<CatalogSyncResult> SyncCatalogAsync(bool dryRun = false, TenantId? restrictToTenant = null, CancellationToken ct = default)
+    public async Task<CatalogSyncResult> SyncCatalogAsync(bool dryRun = false, CancellationToken ct = default)
     {
         var client = _client ?? throw new InvalidOperationException("No data catalog client is registered. Enable the 'openmetadata' module.");
         await using var catalogWriteScope = Autheris.Application.Catalog.CatalogWriteScopeFactoryExtensions.BeginOrNoop(_catalogWriteScopes, "data-catalog-sync");

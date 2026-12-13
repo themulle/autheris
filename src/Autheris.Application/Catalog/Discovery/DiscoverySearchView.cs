@@ -63,7 +63,6 @@ internal sealed class DiscoverySearchView
         TableAccessDecision decision,
         string? language,
         bool hideMaskedTextForRestrictedScopes,
-        TenantId tenant,
         IProcedureRegistry? procedureRegistry)
     {
         ArgumentNullException.ThrowIfNull(table);
@@ -72,7 +71,7 @@ internal sealed class DiscoverySearchView
         var columns = table.Columns;
         if (!HidesAnything(table, decision, hideMaskedTextForRestrictedScopes))
         {
-            var description = ResolveProcedureDescription(table, language, tenant, procedureRegistry);
+            var description = ResolveProcedureDescription(table, language, procedureRegistry);
             return description is null && string.IsNullOrWhiteSpace(language)
                 ? UnrestrictedView
                 : new DiscoverySearchView(restricted: false, projection: null, columnFlags: null, language, description);
@@ -114,7 +113,7 @@ internal sealed class DiscoverySearchView
             projection: null,
             flags,
             language,
-            ResolveProcedureDescription(table, language, tenant, procedureRegistry));
+            ResolveProcedureDescription(table, language, procedureRegistry));
     }
 
     // Nothing hidden: every column is projected, visible and keeps its text. Then every table column has a visible projected column of
@@ -194,14 +193,14 @@ internal sealed class DiscoverySearchView
     }
 
     // ProcedureProductMetadataResolver.ApplyTo: a procedure without a catalog description shows its registered description or summary.
-    private static string? ResolveProcedureDescription(TableMetadata table, string? language, TenantId tenant, IProcedureRegistry? registry)
+    private static string? ResolveProcedureDescription(TableMetadata table, string? language, IProcedureRegistry? registry)
     {
         if (table.Table.ObjectKind != DiscoveryObjectKind.Procedure || DiscoveryVisibleTextMatcher.ProjectedTableDescription(table, language) is not null)
         {
             return null;
         }
 
-        var definition = ProcedureProductMetadataResolver.TryResolve(registry, table, tenant);
+        var definition = ProcedureProductMetadataResolver.TryResolve(registry, table);
         return DiscoveryTextSanitizer.SanitizeText(definition?.Description ?? definition?.Summary, DiscoveryTextSanitizer.MaxDescriptionRunes);
     }
 }

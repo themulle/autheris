@@ -71,8 +71,8 @@ public sealed class ProductGraphQlNames
         ProductSource.IsProductSource(id.Domain) && SemanticVirtualTables.IsTenantSchemaName(id.Schema);
 
     /// <summary>The names of <paramref name="tenant"/>'s products; empty for no tenant or a tenant without products.</summary>
-    public ProductGraphQlTenantNames ForTenant(TenantId tenant) =>
-        string.IsNullOrWhiteSpace(tenant.Value) ? ProductGraphQlTenantNames.Empty : ForTenantSchema(SemanticVirtualTables.TenantSchema(tenant));
+    public ProductGraphQlTenantNames ForTenant() =>
+        string.IsNullOrWhiteSpace(tenant.Value) ? ProductGraphQlTenantNames.Empty : ForTenantSchema(SemanticVirtualTables.TenantSchema());
 
     /// <summary>The names of the products in tenant schema <paramref name="tenantSchema"/> (<c>t_&lt;hash&gt;</c>).</summary>
     public ProductGraphQlTenantNames ForTenantSchema(string tenantSchema)

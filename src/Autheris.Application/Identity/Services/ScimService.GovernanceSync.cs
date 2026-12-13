@@ -15,7 +15,6 @@ using Autheris.Domain.Model;
 public sealed partial class ScimService
 {
     private async Task<PrivilegedGroupClassification?> PreparePrivilegedGroupAuditAsync(
-        TenantId tenantId,
         string realmId,
         string groupId,
         string? groupObjectSid,
@@ -31,19 +30,18 @@ public sealed partial class ScimService
         }
 
         var classification = await _privilegedGroupAuditor.ClassifyGroupAsync(
-            tenantId, realmId, groupId, groupObjectSid, previousGroupObjectSid, ct).ConfigureAwait(false);
+realmId, groupId, groupObjectSid, previousGroupObjectSid, ct).ConfigureAwait(false);
         if (!classification.IsPrivileged)
         {
             return classification;
         }
 
         await _privilegedGroupAuditor.AuditBeforeMutationAsync(
-            tenantId, realmId, groupId, groupObjectSid ?? previousGroupObjectSid, changes, classification, operation, now, ct).ConfigureAwait(false);
+realmId, groupId, groupObjectSid ?? previousGroupObjectSid, changes, classification, operation, now, ct).ConfigureAwait(false);
         return classification;
     }
 
     private async Task CompleteGroupChangeNotificationsAsync(
-        TenantId tenantId,
         string realmId,
         string groupId,
         string operation,
@@ -51,17 +49,16 @@ public sealed partial class ScimService
         DateTimeOffset now,
         CancellationToken ct)
     {
-        await NotifyIdentityGovernanceChangeAsync(tenantId, realmId, subjectKey: null, groupId: groupId, now, ct).ConfigureAwait(false);
+        await NotifyIdentityGovernanceChangeAsync(realmId, subjectKey: null, groupId: groupId, now, ct).ConfigureAwait(false);
 
         if (_privilegedGroupAuditor is not null && classification is { IsPrivileged: true })
         {
             await _privilegedGroupAuditor.DispatchNotificationAsync(
-                tenantId, realmId, groupId, operation, classification, now, ct).ConfigureAwait(false);
+realmId, groupId, operation, classification, now, ct).ConfigureAwait(false);
         }
     }
 
     private Task NotifyIdentityGovernanceChangeAsync(
-        TenantId tenantId,
         string realmId,
         string? subjectKey,
         string? groupId,
@@ -74,7 +71,7 @@ public sealed partial class ScimService
         }
 
         return _governanceChangeNotifier.NotifyAsync(
-            GovernanceChangeEvent.ForIdentity(tenantId.Value, realmId, now, subjectKey: subjectKey, groupId: groupId),
+            GovernanceChangeEvent.ForIdentity(realmId, now, subjectKey: subjectKey, groupId: groupId),
             ct);
     }
 

@@ -49,14 +49,14 @@ public sealed class McpDatasetDisplayNameTests
     {
         var options = Opts(rows);
         var tables = Wp0.Tables(rows);
-        var consents = Wp0.Consents(rows.Take(consented).Select(r => Wp0.Allow(r.Identifier, "S-USER", Wp0.TenantA)).ToArray());
+        var consents = Wp0.Consents(rows.Take(consented).Select(r => Wp0.Allow(r.Identifier, "S-USER")).ToArray());
         return new McpDatasetCatalog(
             tables, consents, Substitute.For<IGatewayExecutionService>(), Substitute.For<IAuditLogRepository>(),
             options: Options.Create(options), logger: logger,
             visibilityService: CatalogVisibilityTestFactory.Create(tables, consents, options, visLogger));
     }
 
-    private static ClaimsPrincipal Subject() => Wp0.User("S-USER", "tenant-a");
+    private static ClaimsPrincipal Subject() => Wp0.User("S-USER");
 
     private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
 

@@ -131,7 +131,7 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
             {
                 try
                 {
-                    tombstone = await _cluster.GetAsync<AsyncJobCancelTombstone>(TombstoneKey(next.TenantId, next.JobId), ct).ConfigureAwait(false);
+                    tombstone = await _cluster.GetAsync<AsyncJobCancelTombstone>(TombstoneKey(next.JobId), ct).ConfigureAwait(false);
                     break;
                 }
                 catch (ClusterStateUnavailableException ex)
@@ -176,7 +176,7 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
         return true;
     }
 
-    private static string TombstoneKey(string tenantId, string jobId) => $"asyncjob:{tenantId}:{jobId}:cancel";
+    private static string TombstoneKey(string jobId) => $"asyncjob:{tenantId}:{jobId}:cancel";
 
     private static void DeleteQuietly(string? path)
     {
@@ -186,7 +186,7 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
         }
     }
 
-    private static string RecordKey(string tenantId, string jobId) => $"asyncjob:{tenantId}:{jobId}";
+    private static string RecordKey(string jobId) => $"asyncjob:{tenantId}:{jobId}";
 
     private TimeSpan RecordTtl
     {
@@ -207,7 +207,7 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
 
         try
         {
-            await _cluster.SetAsync(RecordKey(descriptor.TenantId, descriptor.JobId), ToRecord(descriptor), RecordTtl, ct).ConfigureAwait(false);
+            await _cluster.SetAsync(RecordKey(descriptor.JobId), ToRecord(descriptor), RecordTtl, ct).ConfigureAwait(false);
         }
         catch (ClusterStateUnavailableException ex)
         {
@@ -269,7 +269,6 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
     public async Task<AsyncJobDescriptor> SubmitJobAsync(
         AsyncQueryJobRequest request,
         ClaimsPrincipal user,
-        TenantId tenantId,
         Autheris.Domain.Options.DataSources.DataSourceTransportFlags ingress = Autheris.Domain.Options.DataSources.DataSourceTransportFlags.None,
         CancellationToken ct = default)
     {
@@ -306,18 +305,17 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
             throw new AsyncJobInvalidFormatException();
         }
 
-        var secCtx = Autheris.Domain.Security.SecurityPrincipalContext.FromPrincipal(user, tenantId);
+        var secCtx = Autheris.Domain.Security.SecurityPrincipalContext.FromPrincipal(user);
         var groupSids = secCtx.GroupSids.Select(static s => s.Value).ToArray();
         var roles = user.GetUserRoles().ToArray();
         var scopes = Autheris.Domain.Security.TokenAccessScope.GetScopeSet(user.Claims).ToArray();
         long? submittedEpoch = _epochProvider is not null
-            ? await _epochProvider.GetEpochAsync(tenantId, ct).ConfigureAwait(false)
+            ? await _epochProvider.GetEpochAsync(ct).ConfigureAwait(false)
             : null;
         var targetTables = TryExtractQueryTables(request.Query);
 
         var descriptor = new AsyncJobDescriptor(
             JobId: jobId,
-            TenantId: tenantId.Value,
             SubmittedByUserId: userSid,
             Query: request.Query,
             Format: format,
@@ -341,7 +339,7 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
 
         try
         {
-            ReserveBacklog(descriptor, tenantId, userSid);
+            ReserveBacklog(descriptor, userSid);
         }
         catch
         {
@@ -387,7 +385,7 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
             _jobs.TryRemove(jobId, out _);
             if (recordWritten)
             {
-                try { await _cluster!.RemoveAsync(RecordKey(descriptor.TenantId, jobId), CancellationToken.None).ConfigureAwait(false); }
+                try { await _cluster!.RemoveAsync(RecordKey(jobId), CancellationToken.None).ConfigureAwait(false); }
                 catch (Exception ex) when (ex is not OperationCanceledException) { _logger.LogWarning(ex, "Could not remove the cluster record of rejected job {JobId}.", LogSanitizer.Sanitize(jobId)); }
             }
 
@@ -404,11 +402,10 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
 
     public async Task<AsyncJobDescriptor?> GetJobAsync(
         string jobId,
-        TenantId tenantId,
         string userSid,
         CancellationToken ct = default)
     {
-        var resolved = await ResolveAsync(jobId, tenantId, userSid, ct).ConfigureAwait(false);
+        var resolved = await ResolveAsync(jobId, userSid, ct).ConfigureAwait(false);
         return resolved?.Descriptor;
     }
 
@@ -418,7 +415,7 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
     /// Finds a job visible to the requester: the local entry wins, otherwise the cluster record under the requester's
     /// tenant key. Tenant and owner are verified in both cases (Zero-IDOR: a mismatch is indistinguishable from "absent").
     /// </summary>
-    private async Task<ResolvedJob?> ResolveAsync(string jobId, TenantId tenantId, string userSid, CancellationToken ct)
+    private async Task<ResolvedJob?> ResolveAsync(string jobId, string userSid, CancellationToken ct)
     {
         ValidateJobId(jobId);
 
@@ -429,7 +426,7 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
                 !IsSameOwnerSid(job.SubmittedByUserId, userSid))
             {
                 _logger.LogWarning("Zero-IDOR access violation blocked for job {JobId}. Tenant mismatch or user mismatch.", LogSanitizer.Sanitize(job.JobId));
-                await RecordAccessDeniedAsync(jobId, tenantId, userSid, ct).ConfigureAwait(false);
+                await RecordAccessDeniedAsync(jobId, userSid, ct).ConfigureAwait(false);
                 return null;
             }
 
@@ -442,7 +439,7 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
         }
 
         // A failure of the shared state propagates: "unknown" must never be reported as "not found".
-        var record = await _cluster.GetAsync<AsyncJobClusterRecord>(RecordKey(tenantId.Value, jobId), ct).ConfigureAwait(false);
+        var record = await _cluster.GetAsync<AsyncJobClusterRecord>(RecordKey(jobId), ct).ConfigureAwait(false);
         if (record is null)
         {
             return null;
@@ -452,12 +449,12 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
             !IsSameOwnerSid(record.OwnerSid, userSid))
         {
             _logger.LogWarning("Zero-IDOR access violation blocked for job {JobId}. Tenant mismatch or user mismatch.", LogSanitizer.Sanitize(record.JobId));
-            await RecordAccessDeniedAsync(jobId, tenantId, userSid, ct).ConfigureAwait(false);
+            await RecordAccessDeniedAsync(jobId, userSid, ct).ConfigureAwait(false);
             return null;
         }
 
         // The cancel tombstone is authoritative while the job has not reached a terminal state: owner writes cannot mask it.
-        var tombstone = await _cluster.GetAsync<AsyncJobCancelTombstone>(TombstoneKey(tenantId.Value, jobId), ct).ConfigureAwait(false);
+        var tombstone = await _cluster.GetAsync<AsyncJobCancelTombstone>(TombstoneKey(jobId), ct).ConfigureAwait(false);
         if (tombstone is not null && record.State is AsyncJobState.Queued or AsyncJobState.Running)
         {
             record = record with
@@ -479,11 +476,10 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
 
     internal async Task<Stream?> GetJobResultStreamAsync(
         string jobId,
-        TenantId tenantId,
         string userSid,
         CancellationToken ct = default)
     {
-        var resolved = await ResolveAsync(jobId, tenantId, userSid, ct).ConfigureAwait(false);
+        var resolved = await ResolveAsync(jobId, userSid, ct).ConfigureAwait(false);
         var job = resolved?.Descriptor;
         if (job == null || job.State != AsyncJobState.Completed)
         {
@@ -511,7 +507,7 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
             if (!string.Equals(record.ResultFileName, expectedJson, StringComparison.Ordinal) &&
                 !string.Equals(record.ResultFileName, expectedCsv, StringComparison.Ordinal))
             {
-                await DenyResultAsync(job, tenantId, userSid, "Job result file name in the cluster record is invalid.", ct).ConfigureAwait(false);
+                await DenyResultAsync(job, userSid, "Job result file name in the cluster record is invalid.", ct).ConfigureAwait(false);
                 throw new Autheris.Domain.Exceptions.GatewaySecurityException("Unauthorized path traversal detected in job result retrieval.", "JOB_RESULT_PATH_FORBIDDEN");
             }
 
@@ -533,7 +529,7 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         if (!fullResultPath.StartsWith(scratchPrefix, comparison))
         {
-            await DenyResultAsync(job, tenantId, userSid, "Job result path is outside the scratch directory.", ct).ConfigureAwait(false);
+            await DenyResultAsync(job, userSid, "Job result path is outside the scratch directory.", ct).ConfigureAwait(false);
             throw new Autheris.Domain.Exceptions.GatewaySecurityException("Unauthorized path traversal detected in job result retrieval.", "JOB_RESULT_PATH_FORBIDDEN");
         }
 
@@ -553,7 +549,7 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
         return new FileStream(fullResultPath, FileMode.Open, FileAccess.Read, FileShare.Read);
     }
 
-    private Task DenyResultAsync(AsyncJobDescriptor job, TenantId tenantId, string userSid, string message, CancellationToken ct) =>
+    private Task DenyResultAsync(AsyncJobDescriptor job, string userSid, string message, CancellationToken ct) =>
         RecordAuditAsync(
             job,
             new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, userSid), new Claim("tenant_id", tenantId.Value)], "JobAuth")),
@@ -564,12 +560,11 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
 
     public async Task<bool> CancelJobAsync(
         string jobId,
-        TenantId tenantId,
         string userSid,
         CancellationToken ct = default)
     {
         // Owner and tenant are verified first (local entry or cluster record), exactly like the status route.
-        var resolved = await ResolveAsync(jobId, tenantId, userSid, ct).ConfigureAwait(false);
+        var resolved = await ResolveAsync(jobId, userSid, ct).ConfigureAwait(false);
         if (resolved == null)
         {
             return false;
@@ -583,7 +578,7 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
 
         if (resolved.Record is { } remote)
         {
-            return await CancelRemoteAsync(remote, tenantId, userSid, ct).ConfigureAwait(false);
+            return await CancelRemoteAsync(remote, userSid, ct).ConfigureAwait(false);
         }
 
         var updated = job with
@@ -649,8 +644,6 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
             {
                 continue;
             }
-
-            var tenantId = Path.GetFileName(tenantDir);
             foreach (var file in Directory.EnumerateFiles(tenantDir))
             {
                 ct.ThrowIfCancellationRequested();
@@ -670,7 +663,7 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
                     var delete = age > maxAge;
                     if (!delete && age > orphanAge)
                     {
-                        delete = !await IsJobKnownAsync(tenantId, stem, ct).ConfigureAwait(false);
+                        delete = !await IsJobKnownAsync(stem, ct).ConfigureAwait(false);
                     }
 
                     if (delete)
@@ -698,7 +691,7 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
         }
     }
 
-    private async ValueTask<bool> IsJobKnownAsync(string tenantId, string jobId, CancellationToken ct)
+    private async ValueTask<bool> IsJobKnownAsync(string jobId, CancellationToken ct)
     {
         if (_jobs.TryGetValue(jobId, out var job) && string.Equals(job.TenantId, tenantId, StringComparison.Ordinal))
         {
@@ -712,7 +705,7 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
 
         try
         {
-            return await _cluster.GetAsync<AsyncJobClusterRecord>(RecordKey(tenantId, jobId), ct).ConfigureAwait(false) is not null;
+            return await _cluster.GetAsync<AsyncJobClusterRecord>(RecordKey(jobId), ct).ConfigureAwait(false) is not null;
         }
         catch (ClusterStateUnavailableException)
         {
@@ -722,21 +715,21 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
     }
 
     /// <summary>Cancels a job owned by another node: a tombstone is written and the owner is signalled.</summary>
-    private async Task<bool> CancelRemoteAsync(AsyncJobClusterRecord record, TenantId tenantId, string userSid, CancellationToken ct)
+    private async Task<bool> CancelRemoteAsync(AsyncJobClusterRecord record, string userSid, CancellationToken ct)
     {
         // The record handed in may be stale: re-read right before deciding, and never cancel a finished job.
-        var current = await _cluster!.GetAsync<AsyncJobClusterRecord>(RecordKey(record.TenantId, record.JobId), ct).ConfigureAwait(false);
+        var current = await _cluster!.GetAsync<AsyncJobClusterRecord>(RecordKey(record.JobId), ct).ConfigureAwait(false);
         if (current is null || current.State is AsyncJobState.Completed or AsyncJobState.Failed or AsyncJobState.Cancelled)
         {
             return false;
         }
 
         // Authoritative state first (fail closed: an unreachable state surfaces as 503), then the best-effort signal.
-        var tombstone = new AsyncJobCancelTombstone(record.TenantId, record.JobId, userSid, _time.GetUtcNow());
-        await _cluster.SetAsync(TombstoneKey(record.TenantId, record.JobId), tombstone, RecordTtl, ct).ConfigureAwait(false);
+        var tombstone = new AsyncJobCancelTombstone(record.JobId, userSid, _time.GetUtcNow());
+        await _cluster.SetAsync(TombstoneKey(record.JobId), tombstone, RecordTtl, ct).ConfigureAwait(false);
         try
         {
-            await _cluster.PublishEventAsync(AsyncJobCancelSignal.Channel, new AsyncJobCancelSignal(record.TenantId, record.JobId, userSid), ct).ConfigureAwait(false);
+            await _cluster.PublishEventAsync(AsyncJobCancelSignal.Channel, new AsyncJobCancelSignal(record.JobId, userSid), ct).ConfigureAwait(false);
         }
         catch (ClusterStateUnavailableException ex)
         {
@@ -784,7 +777,7 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
         // The signal is only a hint: act solely when the shared state confirms the cancel (unavailable state = ignore).
         try
         {
-            var tombstone = await _cluster.GetAsync<AsyncJobCancelTombstone>(TombstoneKey(signal.TenantId, signal.JobId), ct).ConfigureAwait(false);
+            var tombstone = await _cluster.GetAsync<AsyncJobCancelTombstone>(TombstoneKey(signal.JobId), ct).ConfigureAwait(false);
             if (tombstone is null || !IsSameOwnerSid(tombstone.RequesterSid, signal.RequesterSid))
             {
                 _logger.LogWarning("Ignored async job cancel signal for job {JobId}: no matching cancel tombstone.", LogSanitizer.Sanitize(signal.JobId));
@@ -865,7 +858,6 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
             var entry = new AuditLogEntry
             {
                 Id = Guid.NewGuid(),
-                TenantId = new TenantId(job.TenantId),
                 OccurredAt = DateTimeOffset.UtcNow,
                 EventType = eventType,
                 ActorSid = new Sid(sidStr),
@@ -896,14 +888,13 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
     /// Records a DENY event for a Zero-IDOR mismatch. Attributed to the requesting tenant/actor only;
     /// the foreign owner and tenant of the job are never written. Best effort: the denial itself is already enforced.
     /// </summary>
-    private async Task RecordAccessDeniedAsync(string jobId, TenantId requesterTenant, string requesterSid, CancellationToken ct)
+    private async Task RecordAccessDeniedAsync(string jobId, string requesterSid, CancellationToken ct)
     {
         try
         {
             var entry = new AuditLogEntry
             {
                 Id = Guid.NewGuid(),
-                TenantId = requesterTenant,
                 OccurredAt = DateTimeOffset.UtcNow,
                 EventType = AuditEventTypes.AsyncJobAccessDenied,
                 ActorSid = new Sid(string.IsNullOrWhiteSpace(requesterSid) ? "anonymous" : requesterSid),

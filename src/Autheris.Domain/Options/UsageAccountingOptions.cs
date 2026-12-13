@@ -135,9 +135,6 @@ public sealed class UsageQuota
     /// <summary>Subject identifier (user SID, group SID, billing group name, tenant id, or <c>*</c>).</summary>
     public string Subject { get; set; } = string.Empty;
 
-    /// <summary>Tenant identifier scope for the quota rule, or <c>*</c> for all tenants.</summary>
-    public string Tenant { get; set; } = "*";
-
     /// <summary>UTC reset window over which usage is accumulated.</summary>
     public UsageQuotaPeriod Period { get; set; }
 
@@ -157,8 +154,6 @@ public sealed class UsageQuota
 /// <summary>Bootstrap tariff entry configured under <c>Gateway:UsageAccounting:InitialTariffs</c>.</summary>
 public sealed class InitialTariffConfig
 {
-    /// <summary>Tenant identifier or <c>*</c> for cluster-wide default tariff.</summary>
-    public string TenantId { get; set; } = "*";
 
     /// <summary>Configured data source name or <c>*</c> for wildcard source tariff.</summary>
     public string DataSource { get; set; } = "*";

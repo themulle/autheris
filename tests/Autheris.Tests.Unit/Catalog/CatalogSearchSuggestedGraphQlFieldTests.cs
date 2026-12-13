@@ -48,7 +48,7 @@ public sealed class CatalogSearchSuggestedGraphQlFieldTests
         Columns = [new TableColumn { ColumnName = "id", DataType = "int" }]
     };
 
-    private static RequestContext Context() => Wp0.Context(Wp0.User("S-1-USER", "tenant-a", ["GovernanceAdmin"]));
+    private static RequestContext Context() => Wp0.Context(Wp0.User("S-1-USER", ["GovernanceAdmin"]));
 
     private CatalogDiscoveryService Service(bool indexReady)
     {

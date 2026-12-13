@@ -32,8 +32,6 @@ public sealed class McpQuerySqlPageFitTests
     private const string DataSource = "sales";
     private const int Size = 10_000;
 
-    private static readonly TenantId Tenant = new("tenant-a");
-
     /// <summary>A page of <paramref name="rows"/> rows with 40 text characters each (400,000 in all, above the inspection budget).</summary>
     private static string Page(int rows, string? next)
     {
@@ -77,10 +75,10 @@ public sealed class McpQuerySqlPageFitTests
         new(new ClaimsIdentity([new Claim("sub", subject), new Claim("azp", "agent-client")], "TestAuth"));
 
     private static string Mint(WebSqlPageTokenCodec codec, ClaimsPrincipal user, long offset) =>
-        codec.EncodeToken(Sql, null, user, Tenant, DataSource, SqlTransports.Mcp, offset, Size, checked((int)(offset / Size) + 1), TimeSpan.FromMinutes(15));
+        codec.EncodeToken(Sql, null, user, DataSource, SqlTransports.Mcp, offset, Size, checked((int)(offset / Size) + 1), TimeSpan.FromMinutes(15));
 
     private static WebSqlDecodedPageToken Decode(WebSqlPageTokenCodec codec, ClaimsPrincipal user, string token) =>
-        codec.DecodeToken(token, Sql, null, user, Tenant, DataSource, SqlTransports.Mcp, 100_000);
+        codec.DecodeToken(token, Sql, null, user, DataSource, SqlTransports.Mcp, 100_000);
 
     [Fact]
     public async Task QuerySql_PageAboveTheInspectionBudget_IsCutAtAWholeRow_WithANextAfterTheLastRowKept()
@@ -150,7 +148,7 @@ public sealed class McpQuerySqlPageFitTests
         Decode(codec, owner, next).Offset.ShouldBe(kept);
         Should.Throw<SqlPagingTokenInvalidException>(() => Decode(codec, Caller("user-2"), next));
         Should.Throw<SqlPagingTokenInvalidException>(() =>
-            codec.DecodeToken(next, Sql, null, owner, Tenant, DataSource, "WebSql", 100_000));
+            codec.DecodeToken(next, Sql, null, owner, DataSource, "WebSql", 100_000));
     }
 
     [Fact]

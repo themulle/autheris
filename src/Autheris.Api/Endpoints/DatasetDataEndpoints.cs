@@ -211,10 +211,8 @@ public static class DatasetDataEndpoints
             limit = parsedLimit;
             offset = parsedOffset;
         }
-
-        var tenant = EndpointSecurity.GetRequestTenant(httpContext);
         var clientIp = httpContext.Connection.RemoteIpAddress?.ToString();
-        var requestContext = new RequestContext(httpContext.User, tenant, clientIp);
+        var requestContext = new RequestContext(httpContext.User, clientIp);
 
         IReadOnlyList<string>? selectCols = null;
         if (!string.IsNullOrWhiteSpace(select))

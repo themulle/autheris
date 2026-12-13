@@ -11,7 +11,6 @@ using Autheris.Domain.Common;
 public sealed record DelegationContext(
     string? CallerToken = null,
     ClaimsPrincipal? Principal = null,
-    TenantId? TenantId = null,
     string? CorrelationId = null,
     string? TraceId = null);
 

@@ -37,7 +37,7 @@ public sealed class SubscriptionHitLStepUpSecurityTests
     {
         public async IAsyncEnumerable<CdcEvent> SubscribeAsync(string topic, [EnumeratorCancellation] CancellationToken ct = default)
         {
-            yield return new CdcEvent("e1", table, CdcOperation.Insert, "default", null, new Dictionary<string, object?> { ["id"] = 1 }, DateTimeOffset.UtcNow);
+            yield return new CdcEvent("e1", table, CdcOperation.Insert, null, new Dictionary<string, object?> { ["id"] = 1 }, DateTimeOffset.UtcNow);
             await Autheris.Tests.Common.Hang.UntilCancelledAsync(ct).ConfigureAwait(false);
         }
 
@@ -82,7 +82,7 @@ public sealed class SubscriptionHitLStepUpSecurityTests
             var decision = ungranted
                 ? TableAccessDecision.Denied(table, "no consent")
                 : TableAccessDecision.Allowed(table, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true);
-            return new ResolvedTableAccess(meta, decision, new TenantId("default"), principal!.GetUserSid() ?? new Sid("anonymous"), principal!);
+            return new ResolvedTableAccess(meta, decision, principal!.GetUserSid() ?? new Sid("anonymous"), principal!);
         });
         var httpContext = new DefaultHttpContext();
         var services = new ServiceCollection()
@@ -100,7 +100,7 @@ public sealed class SubscriptionHitLStepUpSecurityTests
 
     private static IAsyncEnumerator<StreamCdcEvent> Subscribe(Harness h, ClaimsPrincipal user, TableIdentifier table, CancellationToken ct = default) =>
         new Subscription()
-            .SubscribeToTableEventsAsync($"{table.Domain}.{table.Schema}.{table.TableName}", null, new OneEventChannel(table), new AllowAllRlsEnforcer(), h.Services, user, ct)
+            .SubscribeToTableEventsAsync($"{table.Domain}.{table.Schema}.{table.TableName}", new OneEventChannel(table), new AllowAllRlsEnforcer(), h.Services, user, ct)
             .GetAsyncEnumerator(ct);
 
     [Fact]
@@ -159,7 +159,7 @@ public sealed class SubscriptionHitLStepUpSecurityTests
 
     private static IAsyncEnumerator<StreamCdcEvent> SubscribeAll(Harness h, ClaimsPrincipal user, CancellationToken ct = default) =>
         new Subscription()
-            .SubscribeToTableEventsAsync("cdc_all", null, new OneEventChannel(HitLHttpTestFixture.SecretTable), new AllowAllRlsEnforcer(), h.Services, user, ct)
+            .SubscribeToTableEventsAsync("cdc_all", new OneEventChannel(HitLHttpTestFixture.SecretTable), new AllowAllRlsEnforcer(), h.Services, user, ct)
             .GetAsyncEnumerator(ct);
 
     private static ClaimsPrincipal WithRole(ClaimsPrincipal user, string role)
@@ -175,7 +175,7 @@ public sealed class SubscriptionHitLStepUpSecurityTests
         private readonly System.Threading.Channels.Channel<CdcEvent> _events = System.Threading.Channels.Channel.CreateUnbounded<CdcEvent>();
 
         public void Emit(string eventId, TableIdentifier table) =>
-            _events.Writer.TryWrite(new CdcEvent(eventId, table, CdcOperation.Insert, "default", null, new Dictionary<string, object?> { ["id"] = 1 }, DateTimeOffset.UtcNow)).ShouldBeTrue();
+            _events.Writer.TryWrite(new CdcEvent(eventId, table, CdcOperation.Insert, null, new Dictionary<string, object?> { ["id"] = 1 }, DateTimeOffset.UtcNow)).ShouldBeTrue();
 
         public async IAsyncEnumerable<CdcEvent> SubscribeAsync(string topic, [EnumeratorCancellation] CancellationToken ct = default)
         {
@@ -190,7 +190,7 @@ public sealed class SubscriptionHitLStepUpSecurityTests
 
     private static IAsyncEnumerator<StreamCdcEvent> SubscribeAll(Harness h, ClaimsPrincipal user, ICdcEventChannel channel, CancellationToken ct) =>
         new Subscription()
-            .SubscribeToTableEventsAsync("cdc_all", null, channel, new AllowAllRlsEnforcer(), h.Services, user, ct)
+            .SubscribeToTableEventsAsync("cdc_all", channel, new AllowAllRlsEnforcer(), h.Services, user, ct)
             .GetAsyncEnumerator(ct);
 
     private static async Task<StreamCdcEvent> NextAsync(IAsyncEnumerator<StreamCdcEvent> stream)
@@ -250,7 +250,7 @@ public sealed class SubscriptionHitLStepUpSecurityTests
 
     private static IAsyncEnumerator<StreamCdcEvent> SubscribeTable(Harness h, ClaimsPrincipal user, string table, ICdcEventChannel channel, CancellationToken ct) =>
         new Subscription()
-            .SubscribeToTableEventsAsync(table, null, channel, new AllowAllRlsEnforcer(), h.Services, user, ct)
+            .SubscribeToTableEventsAsync(table, channel, new AllowAllRlsEnforcer(), h.Services, user, ct)
             .GetAsyncEnumerator(ct);
 
     [Fact]
@@ -320,7 +320,7 @@ public sealed class SubscriptionHitLStepUpSecurityTests
     [Fact]
     public void IsAdmittedTable_ComparesSourceSchemaAndName()
     {
-        CdcEvent Event(TableIdentifier t) => new("e", t, CdcOperation.Insert, "default", null, null, DateTimeOffset.UtcNow);
+        CdcEvent Event(TableIdentifier t) => new("e", t, CdcOperation.Insert, null, null, DateTimeOffset.UtcNow);
 
         Subscription.IsAdmittedTable(DefaultOrders, Event(new TableIdentifier("DEFAULT", "Public", "Orders"))).ShouldBeTrue();
         Subscription.IsAdmittedTable(DefaultOrders, Event(SalesOrdersStepUp)).ShouldBeFalse();

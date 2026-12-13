@@ -295,7 +295,7 @@ public sealed class AuditChainIntegrityMonitorTests
     [Fact]
     public void BuildStepAudit_UsesApproverAsActor_AndRequestTenant()
     {
-        var req = new ConsentRequest { RequesterSid = new Sid("S-REQ"), TenantId = new TenantId("tenant-a") };
+        var req = new ConsentRequest { RequesterSid = new Sid("S-REQ")};
 
         var entry = ConsentApprovalPolicy.BuildStepAudit(req, new Sid("S-APPROVER"), "CONSENT_APPROVAL_STEP", "APPROVED", "APPROVED", null, "EXT-123");
 
@@ -308,7 +308,7 @@ public sealed class AuditChainIntegrityMonitorTests
     [Fact]
     public void BuildStepAudit_TruncatesVeryLongReason()
     {
-        var req = new ConsentRequest { TenantId = Autheris.Tests.Common.TestTenants.Default, RequesterSid = new Sid("S-REQ") };
+        var req = new ConsentRequest { RequesterSid = new Sid("S-REQ") };
 
         var entry = ConsentApprovalPolicy.BuildStepAudit(req, new Sid("S-A"), "CONSENT_REQUEST_REJECTED", "REJECTED", "REJECTED", new string('x', 5000));
 

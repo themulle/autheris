@@ -39,7 +39,7 @@ public sealed class DiscoveryAccessRequestTests
                 _submitted = ci.Arg<ConsentRequestSubmission>();
                 return new SubmitConsentRequestResult { RequestId = Guid.NewGuid(), Status = "PENDING", Message = "ok" };
             });
-        _approvals.GetRequestsByRequesterSidAsync(Arg.Any<Sid>(), Arg.Any<TenantId>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+        _approvals.GetRequestsByRequesterSidAsync(Arg.Any<Sid>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(Array.Empty<ConsentRequest>());
     }
 
@@ -56,7 +56,7 @@ public sealed class DiscoveryAccessRequestTests
             Options.Create(new CatalogDiscoveryOptions { Discovery = settings ?? new CatalogDiscoverySettings() }));
 
     private static CatalogCaller Caller(string sid = "S-1") =>
-        DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User(sid, "tenant-a"));
+        DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User(sid));
 
     private static DiscoveryAccessRequest Request(params string[] clear) =>
         new("sales", "dbo", "orders", "Quarterly audit of orders", 7, null, clear.Length == 0 ? null : clear, null);
@@ -132,12 +132,11 @@ public sealed class DiscoveryAccessRequestTests
         var existing = new ConsentRequest
         {
             TableIdentifier = Orders,
-            TenantId = new TenantId("tenant-a"),
             Status = "PENDING",
             RequestKind = ConsentRequestKind.Unmask,
             TargetColumns = ["email"]
         };
-        _approvals.GetRequestsByRequesterSidAsync(Arg.Any<Sid>(), Arg.Any<TenantId>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+        _approvals.GetRequestsByRequesterSidAsync(Arg.Any<Sid>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(new[] { existing });
 
         var result = await Service().RequestAsync(Request("Email"), Caller());

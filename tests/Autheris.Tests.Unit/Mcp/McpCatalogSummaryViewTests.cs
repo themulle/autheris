@@ -62,7 +62,7 @@ public sealed class McpCatalogSummaryViewTests
             visibilityService: Autheris.Tests.Unit.TestSupport.CatalogVisibilityTestFactory.Create(tableRepo, consentRepo, options));
     }
 
-    private static ClaimsPrincipal Subject(string tenant = "tenant-a") => Wp0.User("S-USER", tenant);
+    private static ClaimsPrincipal Subject() => Wp0.User("S-USER");
 
     // --- Summary allow-list ---
 
@@ -81,12 +81,12 @@ public sealed class McpCatalogSummaryViewTests
     {
         var (mode, principal) = admin switch
         {
-            "global" => (TenancyShape.Multi, Wp0.User("root", "tenant-a", ["ClusterAdmin"])),
-            "tenant" => (TenancyShape.Multi, Wp0.User("gov", "tenant-a", ["GovernanceAdmin"])),
-            _ => (TenancyShape.Single, Wp0.User("gov", null, ["GovernanceAdmin"]))
+            "global" => (TenancyShape.Multi, Wp0.User("root", ["ClusterAdmin"])),
+            "tenant" => (TenancyShape.Multi, Wp0.User("gov", ["GovernanceAdmin"])),
+            _ => (TenancyShape.Single, Wp0.User("gov", ["GovernanceAdmin"]))
         };
         // The persisted tier is Summary, but an administrator view is never narrowed (accepted behaviour, pinned).
-        var catalog = Catalog(Opts(mode), [Tier("shared_t")], consents: Wp0.Allow(new TableIdentifier("sales", "dbo", "shared_t"), "x", Wp0.TenantA));
+        var catalog = Catalog(Opts(mode), [Tier("shared_t")], consents: Wp0.Allow(new TableIdentifier("sales", "dbo", "shared_t"), "x"));
 
         var d = await catalog.DescribeDatasetAsync(principal, SharedId);
 
@@ -106,7 +106,7 @@ public sealed class McpCatalogSummaryViewTests
         var principal = caller switch
         {
             "subject" => Subject(),
-            "claimless" => Wp0.User("S-USER", null),
+            "claimless" => Wp0.User("S-USER"),
             _ => new ClaimsPrincipal(new ClaimsIdentity())
         };
         var catalog = Catalog(Opts(TenancyShape.Multi), [Tier("shared_t")]);
@@ -128,7 +128,7 @@ public sealed class McpCatalogSummaryViewTests
     [Fact]
     public async Task Claimless_GovernanceAdmin_Multi_NeverFullOutput()
     {
-        var claimless = Wp0.User("gov", null, ["GovernanceAdmin"]);
+        var claimless = Wp0.User("gov", ["GovernanceAdmin"]);
         var catalog = Catalog(Opts(TenancyShape.Multi), [Tier("shared_t"), Tier("other_t")]);
 
         // No tier for a claim-less caller in Multi, no administrator view: nothing at all.
@@ -142,7 +142,7 @@ public sealed class McpCatalogSummaryViewTests
     public async Task Shaping_IsAdmin_ComesFromSameResolverAsListFilter(TenancyShape mode, bool expectFull)
     {
         // The same principal (claim-less GovernanceAdmin) is Claimless in Multi and Unrestricted in Single; list and shaping agree.
-        var principal = Wp0.User("gov", null, ["GovernanceAdmin"]);
+        var principal = Wp0.User("gov", ["GovernanceAdmin"]);
         var catalog = Catalog(Opts(mode), [Tier("shared_t")]);
 
         var list = await catalog.ListDatasetsAsync(principal);

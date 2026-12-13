@@ -76,20 +76,19 @@ public sealed class ExternalCatalogRowScopeDescriptionIntegrationTests : IClassF
             Columns = new List<TableColumn> { new() { ColumnName = "id", DataType = "integer" } }
         });
         var meta = await repo.GetTableMetadataAsync(Orders);
-        await GrantAsync(repo, meta!.Table.Id, TenantA, GranteeType.User, "S-A-USER", "Your own user grant text.");
-        await GrantAsync(repo, meta.Table.Id, TenantA, GranteeType.Group, GroupSid, "Group grant text.");
-        await GrantAsync(repo, meta.Table.Id, TenantA, GranteeType.User, "S-A-GROUPONLY-OTHER", "Someone else's text.");
+        await GrantAsync(repo, meta!.Table.Id, GranteeType.User, "S-A-USER", "Your own user grant text.");
+        await GrantAsync(repo, meta.Table.Id, GranteeType.Group, GroupSid, "Group grant text.");
+        await GrantAsync(repo, meta.Table.Id, GranteeType.User, "S-A-GROUPONLY-OTHER", "Someone else's text.");
         await Autheris.Tests.Integration.Governance.OpenDomainSeeder.AssignToOpenDomainAsync(
-            _fixture.Factory.Services, new TenantId(TenantA), Orders);
+            _fixture.Factory.Services, Orders);
         _fixture.Seeded = true;
     }
 
-    private static Task GrantAsync(IGovernanceRepository repo, Guid tableId, string tenant, GranteeType type, string sid, string description) =>
+    private static Task GrantAsync(IGovernanceRepository repo, Guid tableId, GranteeType type, string sid, string description) =>
         repo.CreateConsentAsync(new Consent
         {
             TableId = tableId,
             TableIdentifier = Orders,
-            TenantId = new TenantId(tenant),
             Effect = ConsentEffect.Allow,
             GranteeType = type,
             GranteeSid = new Sid(sid),
@@ -99,7 +98,7 @@ public sealed class ExternalCatalogRowScopeDescriptionIntegrationTests : IClassF
             ColumnRules = [new ConsentColumnRule { ColumnName = "id", AccessLevel = ColumnAccessLevel.Clear }]
         });
 
-    private async Task<JsonElement> CallerStateAsync(string sid, string tenant, string? groupSids = null)
+    private async Task<JsonElement> CallerStateAsync(string sid, string? groupSids = null)
     {
         await SeedAsync();
         var client = _fixture.Factory.CreateClient();
@@ -138,14 +137,14 @@ public sealed class ExternalCatalogRowScopeDescriptionIntegrationTests : IClassF
         response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
         body.ShouldNotContain("Your own user grant text.");
 
-        Description(await CallerStateAsync("S-A-USER", TenantA)).ShouldBe("Your own user grant text.");
+        Description(await CallerStateAsync("S-A-USER")).ShouldBe("Your own user grant text.");
     }
 
     [Fact]
     public async Task ExternalCatalog_RowScopeDescription_UserVsGroupGrant_EndToEnd()
     {
-        Description(await CallerStateAsync("S-A-USER", TenantA, GroupSid)).ShouldBe("Your own user grant text.");
-        Description(await CallerStateAsync("S-A-MEMBER", TenantA, GroupSid)).ShouldBe("Group grant text.");
-        Description(await CallerStateAsync("S-A-STRANGER", TenantA)).ShouldBeNull();
+        Description(await CallerStateAsync("S-A-USER", GroupSid)).ShouldBe("Your own user grant text.");
+        Description(await CallerStateAsync("S-A-MEMBER", GroupSid)).ShouldBe("Group grant text.");
+        Description(await CallerStateAsync("S-A-STRANGER")).ShouldBeNull();
     }
 }

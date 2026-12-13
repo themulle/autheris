@@ -52,7 +52,7 @@ public sealed class ProductSyncEmptyYamlTests
         applyEx.Reason.ShouldBe(ProductSyncReasons.FieldInvalid);
         applyEx.FileIndex.ShouldBe(1);
 
-        (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view")).ShouldBeNull();
+        (await _h.Store.GetProductAsync("sales", "orders_view")).ShouldBeNull();
         _h.Audit.Entries.Count(e =>
             e.EventType == AuditEventTypes.ProductSyncRejected &&
             e.Decision == "DENY" &&

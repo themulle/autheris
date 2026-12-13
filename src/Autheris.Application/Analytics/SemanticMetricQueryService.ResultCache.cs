@@ -22,7 +22,6 @@ public sealed partial class SemanticMetricQueryService
 
     private SemanticResultCacheCodec.SemanticCachePlan? PlanResultCache(
         ClaimsPrincipal principal,
-        TenantId tenantId,
         MetricQueryRequest request,
         DbtSemanticModel anchorModel,
         IReadOnlyList<DbtSemanticModel> allInvolvedModels,
@@ -40,7 +39,6 @@ public sealed partial class SemanticMetricQueryService
             CurrentGatewayOptions,
             _analyticsOptions,
             principal,
-            tenantId,
             request,
             anchorModel,
             allInvolvedModels,

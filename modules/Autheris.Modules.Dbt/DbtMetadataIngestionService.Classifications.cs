@@ -26,7 +26,7 @@ public sealed partial class DbtMetadataIngestionService
     private readonly Autheris.Application.Governance.Caching.IGovernanceCacheInvalidator? _governanceCacheInvalidator;
 
     /// <summary>A column protection change planned by the protection pass; it is applied together with the column's codes in one service call.</summary>
-    private sealed record PendingColumnProtection(TableMetadata Metadata, TableColumn Column, TenantId Tenant, ProtectionEdit Edit);
+    private sealed record PendingColumnProtection(TableMetadata Metadata, TableColumn Column, ProtectionEdit Edit);
 
     /// <summary>State of the column classification part of one sync run.</summary>
     private sealed class ColumnSyncRun
@@ -39,13 +39,6 @@ public sealed partial class DbtMetadataIngestionService
 
         public bool TableServiceMissingReported { get; set; }
     }
-
-    private TenantId ResolveIngestionTenant(TableMetadata metadata, TenantId fallbackTenant) =>
-        !string.IsNullOrWhiteSpace(metadata.OwnerTenantId) && TenantId.TryParse(metadata.OwnerTenantId, out var parsedOwner)
-            ? parsedOwner
-            : (!string.IsNullOrWhiteSpace(fallbackTenant.Value)
-                ? fallbackTenant
-                : TenantResolver.EffectiveDefaultOf(_gatewayOptions?.Value.Tenancy) ?? fallbackTenant);
 
     private sealed class LegacyProtectionDeprecationCollector
     {
@@ -105,7 +98,6 @@ public sealed partial class DbtMetadataIngestionService
 
     private async Task SyncProtectionClassesAsync(
         IReadOnlyList<(TableMetadata Metadata, DbtModelDefinition Model)> items,
-        TenantId fallbackTenant,
         List<string> warnings,
         bool dryRun,
         LegacyProtectionDeprecationCollector deprecationCollector,
@@ -116,7 +108,7 @@ public sealed partial class DbtMetadataIngestionService
 
         IReadOnlySet<string> activeCategoryCodes = _classificationRepository is not null
             ? await IngestionClassificationMapper.LoadActiveCodesAsync(_classificationRepository, ct).ConfigureAwait(false)
-            : new HashSet<string>(ClassificationAccessResolver.BuiltInCatalog(ClassificationScopes.Global).Definitions.Keys, StringComparer.OrdinalIgnoreCase);
+            : new HashSet<string>(ClassificationAccessResolver.BuiltInCatalog().Definitions.Keys, StringComparer.OrdinalIgnoreCase);
 
         if (_governanceDomainRepository is null)
         {
@@ -155,11 +147,9 @@ public sealed partial class DbtMetadataIngestionService
         {
             if (metadata.Table.Id == Guid.Empty) continue;
 
-            var tenant = ResolveIngestionTenant(metadata, fallbackTenant);
-
             if (string.IsNullOrWhiteSpace(tenant.Value)) continue;
 
-            var (storedTable, storedCols) = await _governanceDomainRepository.GetProtectionAsync(tenant, metadata.Table.Id, ct).ConfigureAwait(false);
+            var (storedTable, storedCols) = await _governanceDomainRepository.GetProtectionAsync(metadata.Table.Id, ct).ConfigureAwait(false);
             var tableMutated = false;
 
             // 1. Table-level ProtectionClass (Axis 1: public / internal / confidential / secret)
@@ -193,7 +183,7 @@ public sealed partial class DbtMetadataIngestionService
                 else if (storedTable?.Class != targetTableClass)
                 {
                     tableMutated = await WriteTableProtectionAsync(
-                        metadata, tenant, targetTableClass, storedTable?.MaskCategory, warnings, dryRun, run, ct).ConfigureAwait(false);
+                        metadata, targetTableClass, storedTable?.MaskCategory, warnings, dryRun, run, ct).ConfigureAwait(false);
                 }
             }
 
@@ -236,13 +226,13 @@ public sealed partial class DbtMetadataIngestionService
                     }
                     else if (storedCol?.Class != targetColClass)
                     {
-                        run.Protections.Add(new PendingColumnProtection(metadata, col, tenant, new ProtectionEdit(targetColClass, storedCol?.MaskCategory)));
+                        run.Protections.Add(new PendingColumnProtection(metadata, col, new ProtectionEdit(targetColClass, storedCol?.MaskCategory)));
                     }
                 }
                 else if (storedCol?.Class is { } existingColClass && existingColClass < ProtectionClass.Secret)
                 {
                     // Intended: a column override the manifest no longer declares is cleared for any caller, so the table default applies again.
-                    run.Protections.Add(new PendingColumnProtection(metadata, col, tenant, new ProtectionEdit(null, storedCol.MaskCategory)));
+                    run.Protections.Add(new PendingColumnProtection(metadata, col, new ProtectionEdit(null, storedCol.MaskCategory)));
                 }
             }
 
@@ -257,7 +247,7 @@ public sealed partial class DbtMetadataIngestionService
         {
             foreach (var mutatedTenant in mutatedTenants)
             {
-                _governanceCacheInvalidator.InvalidateTenant(mutatedTenant);
+                _governanceCacheInvalidator.InvalidateTenant();
             }
         }
     }
@@ -268,7 +258,6 @@ public sealed partial class DbtMetadataIngestionService
     /// </summary>
     private async Task SyncColumnClassificationsAsync(
         IReadOnlyList<TableMetadata> tables,
-        TenantId fallbackTenant,
         List<string> warnings,
         List<DbtRemovedColumnClassification> removedClassifications,
         List<DbtSuppressedRelaxation> suppressedRelaxations,
@@ -286,7 +275,6 @@ public sealed partial class DbtMetadataIngestionService
         var suppressedForCol = new List<string>();
         foreach (var metadata in tables)
         {
-            var tenant = ResolveIngestionTenant(metadata, fallbackTenant);
             foreach (var col in metadata.Columns)
             {
                 removedForCol.Clear();
@@ -326,7 +314,7 @@ public sealed partial class DbtMetadataIngestionService
                     continue;
                 }
 
-                var result = await IngestionClassificationWrite(edit, col.Id, tenant, metadata, col.ColumnName, warnings, dryRun, ct).ConfigureAwait(false);
+                var result = await IngestionClassificationWrite(edit, col.Id, metadata, col.ColumnName, warnings, dryRun, ct).ConfigureAwait(false);
                 if (result.SkippedByPrecedence)
                 {
                     run.SkippedByPrecedence++;
@@ -354,7 +342,7 @@ public sealed partial class DbtMetadataIngestionService
             }
 
             var result = await IngestionClassificationWrite(
-                MergeColumnEdit(null, protection.Edit)!, protection.Column.Id, protection.Tenant, protection.Metadata, protection.Column.ColumnName, warnings, dryRun, ct).ConfigureAwait(false);
+                MergeColumnEdit(null, protection.Edit)!, protection.Column.Id, protection.Metadata, protection.Column.ColumnName, warnings, dryRun, ct).ConfigureAwait(false);
             if (result.SkippedByPrecedence)
             {
                 run.SkippedByPrecedence++;
@@ -369,7 +357,6 @@ public sealed partial class DbtMetadataIngestionService
     /// </summary>
     private async Task<bool> WriteTableProtectionAsync(
         TableMetadata metadata,
-        TenantId tenant,
         ProtectionClass targetClass,
         string? storedMaskCategory,
         List<string> warnings,
@@ -393,7 +380,6 @@ public sealed partial class DbtMetadataIngestionService
         {
             var result = await tableWriter.SetTableProtectionAsync(
                 IngestionActor,
-                tenant,
                 metadata.Identifier.ToString(),
                 targetClass,
                 storedMaskCategory,
@@ -446,10 +432,9 @@ public sealed partial class DbtMetadataIngestionService
     }
 
     private Task<Autheris.Application.Policy.Classification.IngestionColumnWriteResult> IngestionClassificationWrite(
-        ColumnClassificationEdit edit, Guid columnId, TenantId tenant, TableMetadata metadata, string column, List<string> warnings, bool dryRun, CancellationToken ct) =>
+        ColumnClassificationEdit edit, Guid columnId, TableMetadata metadata, string column, List<string> warnings, bool dryRun, CancellationToken ct) =>
         _ingestionColumnWriter!.ApplyAsync(
             IngestionActor,
-            string.IsNullOrWhiteSpace(tenant.Value) ? (TenantId?)null : tenant,
             columnId,
             edit,
             dryRun,

@@ -175,7 +175,7 @@ public sealed class TableStreamEndpointsTests
         var planner = new GovernedTableReadPlanner();
         var sqlExecution = new StubGovernedSqlExecutionService
         {
-            OnStream = async (_, _, _, writer, _) =>
+            OnStream = async (_, _, writer, _) =>
             {
                 using var dataReader = CreateDataTableReader(5);
                 await writer(dataReader, CancellationToken.None);
@@ -203,7 +203,7 @@ public sealed class TableStreamEndpointsTests
         firstDoc.RootElement.GetProperty("item").GetString().ShouldBe("Item 1");
     }
 
-    private static ClaimsPrincipal CreatePrincipal(string sub, string tenant) =>
+    private static ClaimsPrincipal CreatePrincipal(string sub) =>
         new(new ClaimsIdentity([new Claim("sub", sub), new Claim("tenant", tenant)], "Bearer"));
 
     private static void SetJsonBody(DefaultHttpContext context, string json)
@@ -227,7 +227,7 @@ public sealed class TableStreamEndpointsTests
 
         var sqlExecution = new StubGovernedSqlExecutionService
         {
-            OnStream = async (_, _, _, writer, _) =>
+            OnStream = async (_, _, writer, _) =>
             {
                 using var reader = CreateDataTableReader(5);
                 await writer(reader, CancellationToken.None);
@@ -237,7 +237,7 @@ public sealed class TableStreamEndpointsTests
         var masking = StubColumnMaskingProvider.Null;
 
         // Page 1: the endpoint issues nextCursor for the last emitted row (id = 2).
-        var first = CreateHttpContext(CreatePrincipal("alice", "tenant-a"));
+        var first = CreateHttpContext(CreatePrincipal("alice"));
         SetJsonBody(first, "{\"limit\":2,\"select\":[\"id\",\"item\"]}");
         await TableStreamEndpoints.HandleBulkStreamAsync(
             "sales", "dbo", "orders",
@@ -263,29 +263,29 @@ public sealed class TableStreamEndpointsTests
         var cursorJson = JsonSerializer.Serialize(nextCursor);
 
         // Page 2: same tenant, caller, table, filter and projection -> the planner decodes the endpoint's cursor.
-        var second = await ContinueAsync(CreatePrincipal("alice", "tenant-a"), $"{{\"limit\":2,\"select\":[\"id\",\"item\"],\"cursor\":{cursorJson}}}");
+        var second = await ContinueAsync(CreatePrincipal("alice"), $"{{\"limit\":2,\"select\":[\"id\",\"item\"],\"cursor\":{cursorJson}}}");
         second.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
         captured.Count.ShouldBe(2);
         captured[1].Parameters!["@cursor_0"].ShouldBe(2);
 
         // Other caller
-        var otherCaller = await ContinueAsync(CreatePrincipal("mallory", "tenant-a"), $"{{\"limit\":2,\"select\":[\"id\",\"item\"],\"cursor\":{cursorJson}}}");
+        var otherCaller = await ContinueAsync(CreatePrincipal("mallory"), $"{{\"limit\":2,\"select\":[\"id\",\"item\"],\"cursor\":{cursorJson}}}");
         otherCaller.Response.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
 
         // Other tenant
-        var otherTenant = await ContinueAsync(CreatePrincipal("alice", "tenant-b"), $"{{\"limit\":2,\"select\":[\"id\",\"item\"],\"cursor\":{cursorJson}}}");
+        var otherTenant = await ContinueAsync(CreatePrincipal("alice"), $"{{\"limit\":2,\"select\":[\"id\",\"item\"],\"cursor\":{cursorJson}}}");
         otherTenant.Response.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
 
         // Other filter
-        var otherFilter = await ContinueAsync(CreatePrincipal("alice", "tenant-a"), $"{{\"limit\":2,\"select\":[\"id\",\"item\"],\"filter\":{{\"field\":\"item\",\"op\":\"eq\",\"value\":\"x\"}},\"cursor\":{cursorJson}}}");
+        var otherFilter = await ContinueAsync(CreatePrincipal("alice"), $"{{\"limit\":2,\"select\":[\"id\",\"item\"],\"filter\":{{\"field\":\"item\",\"op\":\"eq\",\"value\":\"x\"}},\"cursor\":{cursorJson}}}");
         otherFilter.Response.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
 
         // Other projection
-        var otherSelect = await ContinueAsync(CreatePrincipal("alice", "tenant-a"), $"{{\"limit\":2,\"select\":[\"id\",\"price\"],\"cursor\":{cursorJson}}}");
+        var otherSelect = await ContinueAsync(CreatePrincipal("alice"), $"{{\"limit\":2,\"select\":[\"id\",\"price\"],\"cursor\":{cursorJson}}}");
         otherSelect.Response.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
 
         // Other table (same key shape)
-        var otherTable = await ContinueAsync(CreatePrincipal("alice", "tenant-a"), $"{{\"limit\":2,\"select\":[\"id\",\"item\"],\"cursor\":{cursorJson}}}", "invoices");
+        var otherTable = await ContinueAsync(CreatePrincipal("alice"), $"{{\"limit\":2,\"select\":[\"id\",\"item\"],\"cursor\":{cursorJson}}}", "invoices");
         otherTable.Response.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
 
         // None of the rejected continuations reached the database.
@@ -316,7 +316,7 @@ public sealed class TableStreamEndpointsTests
         using var aborted = new CancellationTokenSource();
         var sqlExecution = new StubGovernedSqlExecutionService
         {
-            OnStream = (_, _, _, _, _) =>
+            OnStream = (_, _, _, _) =>
             {
                 aborted.Cancel();
                 return Task.FromException(new IOException("client aborted"));
@@ -339,7 +339,7 @@ public sealed class TableStreamEndpointsTests
     {
         public List<(UsageFact Fact, TenantId Tenant, Sid Actor)> Recorded { get; } = [];
 
-        public void Record(in UsageFact fact, TenantId tenant, Sid actor) => Recorded.Add((fact, tenant, actor));
+        public void Record(in UsageFact fact, Sid actor) => Recorded.Add((fact, tenant, actor));
     }
 
     private sealed record SliceRun(DefaultHttpContext Context, StubRateLimiterService Limiter, RecordingUsageRecorder Recorder, StubClientTierResolver Resolver, ClaimsPrincipal Principal, string Body, List<int> Reserved);
@@ -405,7 +405,7 @@ public sealed class TableStreamEndpointsTests
 
         var sqlExecution = new StubGovernedSqlExecutionService
         {
-            OnStream = async (req, _, _, writer, _) =>
+            OnStream = async (req, _, writer, _) =>
             {
                 capturedQueries?.Add(req);
                 using var reader = CreateDataTableReader(3);
@@ -628,9 +628,9 @@ public sealed class TableStreamEndpointsTests
     public void KeysetCursorContext_IsIndependentOfThePlannedLimit()
     {
         var metadata = CreateTableMetadata();
-        var a = KeysetCursorContextFactory.ForBulkStream("t", metadata, metadata.PrimaryKeyColumns, "caller", new BulkTableStreamRequest { });
-        var b = KeysetCursorContextFactory.ForBulkStream("t", metadata, metadata.PrimaryKeyColumns, "caller", new BulkTableStreamRequest(Limit: 90));
-        var c = KeysetCursorContextFactory.ForBulkStream("t", metadata, metadata.PrimaryKeyColumns, "caller", new BulkTableStreamRequest(Limit: 9990));
+        var a = KeysetCursorContextFactory.ForBulkStream(metadata, metadata.PrimaryKeyColumns, "caller", new BulkTableStreamRequest { });
+        var b = KeysetCursorContextFactory.ForBulkStream(metadata, metadata.PrimaryKeyColumns, "caller", new BulkTableStreamRequest(Limit: 90));
+        var c = KeysetCursorContextFactory.ForBulkStream(metadata, metadata.PrimaryKeyColumns, "caller", new BulkTableStreamRequest(Limit: 9990));
 
         b.ShouldBe(a);
         c.ShouldBe(a);

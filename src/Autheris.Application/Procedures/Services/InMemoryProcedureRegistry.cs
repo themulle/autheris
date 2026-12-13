@@ -10,7 +10,7 @@ using Autheris.Domain.Model;
 
 public sealed class InMemoryProcedureRegistry : IProcedureRegistry
 {
-    private readonly record struct RegistryKey(string TenantKey, string Name)
+    private readonly record struct RegistryKey(string Name)
     {
         public bool Equals(RegistryKey other) =>
             string.Equals(TenantKey, other.TenantKey, StringComparison.OrdinalIgnoreCase) &&
@@ -28,8 +28,8 @@ public sealed class InMemoryProcedureRegistry : IProcedureRegistry
     private readonly ConcurrentDictionary<string, RegisteredProcedure> _items = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<RegistryKey, RegisteredProcedure> _tenantItems = new();
 
-    private static RegistryKey KeyFor(string tenantId, string name) =>
-        new(tenantId.Trim(), name);
+    private static RegistryKey KeyFor(string name) =>
+        new(name);
 
     public void Register(ProcedureDefinition definition)
     {
@@ -42,16 +42,16 @@ public sealed class InMemoryProcedureRegistry : IProcedureRegistry
         }
         else
         {
-            _tenantItems[KeyFor(definition.TenantId, definition.Name)] = entry;
+            _tenantItems[KeyFor(definition.Name)] = entry;
         }
     }
 
-    public void Register(TenantId tenant, ProcedureDefinition definition)
+    public void Register(ProcedureDefinition definition)
     {
         ArgumentNullException.ThrowIfNull(definition);
         var scoped = string.Equals(definition.TenantId, tenant.Value, StringComparison.Ordinal)
             ? definition
-            : definition with { TenantId = tenant.Value };
+            : definition with { };
         Register(scoped);
     }
 
@@ -90,7 +90,7 @@ public sealed class InMemoryProcedureRegistry : IProcedureRegistry
         return single is not null;
     }
 
-    public bool TryGet(TenantId tenant, string name, out RegisteredProcedure? procedure)
+    public bool TryGet(string name, out RegisteredProcedure? procedure)
     {
         if (string.IsNullOrWhiteSpace(name))
         {
@@ -104,7 +104,7 @@ public sealed class InMemoryProcedureRegistry : IProcedureRegistry
         }
 
         if (!string.IsNullOrWhiteSpace(tenant.Value) &&
-            _tenantItems.TryGetValue(KeyFor(tenant.Value, name), out procedure))
+            _tenantItems.TryGetValue(KeyFor(name), out procedure))
         {
             return true;
         }
@@ -116,7 +116,7 @@ public sealed class InMemoryProcedureRegistry : IProcedureRegistry
     public IReadOnlyList<RegisteredProcedure> GetAll() =>
         [.. _items.Values, .. _tenantItems.Values];
 
-    public IReadOnlyList<RegisteredProcedure> GetForTenant(TenantId tenant)
+    public IReadOnlyList<RegisteredProcedure> GetForTenant()
     {
         if (string.IsNullOrWhiteSpace(tenant.Value))
         {
@@ -140,10 +140,10 @@ public sealed class InMemoryProcedureRegistry : IProcedureRegistry
     public bool Unregister(string name) =>
         !string.IsNullOrWhiteSpace(name) && _items.TryRemove(name, out _);
 
-    public bool Unregister(TenantId tenant, string name) =>
+    public bool Unregister(string name) =>
         !string.IsNullOrWhiteSpace(name) &&
         !string.IsNullOrWhiteSpace(tenant.Value) &&
-        _tenantItems.TryRemove(KeyFor(tenant.Value, name), out _);
+        _tenantItems.TryRemove(KeyFor(name), out _);
 
     private static DateTimeOffset UtcNow() => DateTimeOffset.UtcNow;
 
@@ -266,7 +266,7 @@ public sealed class InMemoryProcedureRegistry : IProcedureRegistry
             return false;
         }
 
-        var key = KeyFor(expected.TenantId, expected.Name);
+        var key = KeyFor(expected.Name);
         while (_tenantItems.TryGetValue(key, out var current))
         {
             if (!ReferenceEquals(current.Definition, expected))

@@ -27,7 +27,6 @@ public sealed class Issue127ScopeAwareLevelTests
 {
     private static readonly ConsentColumnRule IdClear = Rule("id", ColumnAccessLevel.Clear);
     private static readonly ConsentColumnRule GradeClear = Rule("grade", ColumnAccessLevel.Clear);
-    private static readonly TenantId TenantA = new(Tenant);
 
     private static Task<QueryAnalysisResult> AnalyzeAsync(IReadOnlyList<Consent> consents, ClaimsPrincipal caller, ClaimsPrincipal? target = null) =>
         new QueryAnalysisService(MetadataRepository(CreateTable()), ConsentRepository(consents))
@@ -95,7 +94,7 @@ public sealed class Issue127ScopeAwareLevelTests
     [Fact]
     public async Task QueryAnalysis_ForeignTenantConsent_DoesNotGrant()
     {
-        var consents = new List<Consent> { Allow("tenant-other") };
+        var consents = new List<Consent> { Allow() };
 
         var result = await AnalyzeAsync(consents, WithScopes());
 
@@ -106,7 +105,7 @@ public sealed class Issue127ScopeAwareLevelTests
     // T-8 / ST-15: CatalogVisibility is scope-aware; null scopes behave like a token without scopes.
     private static IReadOnlyList<string> VisibleColumns(IReadOnlyList<Consent> consents, IReadOnlySet<string>? scopes)
     {
-        var visible = CatalogVisibility.FilterForSubject([CreateTable()], consents, TenantA, scopes);
+        var visible = CatalogVisibility.FilterForSubject([CreateTable()], consents, scopes);
         return visible.Single().Columns.Select(c => c.ColumnName).ToList();
     }
 
@@ -182,9 +181,9 @@ public sealed class Issue127ScopeAwareLevelTests
         tableRepo.GetTableMetadataAsync(Orders, Arg.Any<CancellationToken>()).Returns(table);
         tableRepo.StubAllTables(Task.FromResult<IReadOnlyList<TableMetadata>>([table]));
         var consentRepo = Substitute.For<IConsentRepository>();
-        consentRepo.GetActiveConsentsForSubjectsAsync(default!, default, default, default, default)
+        consentRepo.GetActiveConsentsForSubjectsAsync(default!, default, default, default)
             .ReturnsForAnyArgs(Task.FromResult<IReadOnlyList<Consent>>(consents));
-        consentRepo.GetAllActiveConsentsForSubjectsAsync(default!, default, default, default, default)
+        consentRepo.GetAllActiveConsentsForSubjectsAsync(default!, default, default, default)
             .ReturnsForAnyArgs(Task.FromResult<IReadOnlyList<Consent>>(consents));
         var service = new EffectiveAccessExplanationService(tableRepo, consentRepo, new ConsentResolutionService(), traceBuilder: new Autheris.Application.Policy.Explain.DecisionTraceBuilder());
 

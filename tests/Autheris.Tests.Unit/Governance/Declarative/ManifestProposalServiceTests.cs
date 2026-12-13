@@ -440,7 +440,6 @@ public sealed class ManifestProposalServiceTests
             tasks.Add(_proposals.CreateAsync(new ManifestProposal
             {
                 Id = Guid.NewGuid(),
-                TenantId = Autheris.Tests.Common.TestTenants.Default,
                 ScopeName = $"{prefix}-{i}",
                 SubmittedBy = new Sid(submitter),
                 SubmittedAt = _time.GetUtcNow().AddMinutes(-(firstAgeMinutes + i)),
@@ -514,7 +513,7 @@ public sealed class ManifestProposalServiceTests
         var sut = new ManifestProposalService(Planner(), withItem, _audit, timeProvider: _time);
         await withItem.CreateAsync(new ManifestProposal
         {
-            Id = Guid.NewGuid(), TenantId = Autheris.Tests.Common.TestTenants.Default, ScopeName = "foreign", SubmittedBy = new Sid(ItSid),
+            Id = Guid.NewGuid(), ScopeName = "foreign", SubmittedBy = new Sid(ItSid),
             SubmittedAt = _time.GetUtcNow(), ManifestJson = "{}", DiffJson = "[]", StateHash = new string('a', 64),
             Status = ManifestProposalStatus.Pending, ExpiresAt = _time.GetUtcNow().AddDays(30)
         });
@@ -522,7 +521,7 @@ public sealed class ManifestProposalServiceTests
         {
             await withItem.CreateAsync(new ManifestProposal
             {
-                Id = Guid.NewGuid(), TenantId = Autheris.Tests.Common.TestTenants.Default, ScopeName = $"own-{i}", SubmittedBy = new Sid(DgSid),
+                Id = Guid.NewGuid(), ScopeName = $"own-{i}", SubmittedBy = new Sid(DgSid),
                 SubmittedAt = _time.GetUtcNow().AddMinutes(-(i + 1)), ManifestJson = "{}", DiffJson = "[]", StateHash = new string('a', 64),
                 Status = ManifestProposalStatus.Pending, ExpiresAt = _time.GetUtcNow().AddDays(30)
             });
@@ -578,11 +577,11 @@ internal sealed class InMemoryManifestProposalRepository : IManifestProposalRepo
         return Task.FromResult<IReadOnlyList<Guid>>(superseded.Select(p => p.Id).ToList());
     }
 
-    public Task<ManifestProposal?> GetAsync(TenantId tenantId, Guid id, CancellationToken ct = default) =>
+    public Task<ManifestProposal?> GetAsync(Guid id, CancellationToken ct = default) =>
         Task.FromResult(_rows.TryGetValue(id, out var p) && p.TenantId == tenantId ? Copy(p) : null);
 
     public Task<bool> TryTransitionAsync(
-        TenantId tenantId, Guid id, ManifestProposalStatus from, ManifestProposalStatus to, Sid? decidedBy, DateTimeOffset? decidedAt, string? rejectReason, CancellationToken ct = default)
+Guid id, ManifestProposalStatus from, ManifestProposalStatus to, Sid? decidedBy, DateTimeOffset? decidedAt, string? rejectReason, CancellationToken ct = default)
     {
         var hook = BeforeTransition;
         BeforeTransition = null;
@@ -599,7 +598,7 @@ internal sealed class InMemoryManifestProposalRepository : IManifestProposalRepo
         return Task.FromResult(true);
     }
 
-    public Task<bool> UpdateDiffAsync(TenantId tenantId, Guid id, string diffJson, string stateHash, CancellationToken ct = default)
+    public Task<bool> UpdateDiffAsync(Guid id, string diffJson, string stateHash, CancellationToken ct = default)
     {
         if (!_rows.TryGetValue(id, out var p) || p.TenantId != tenantId || p.Status != ManifestProposalStatus.Pending)
         {
@@ -622,7 +621,7 @@ internal sealed class InMemoryManifestProposalRepository : IManifestProposalRepo
     public int ListPendingCalls { get; private set; }
 
     public Task<IReadOnlyList<ManifestProposalSummary>> ListPendingAsync(
-        TenantId tenantId, DateTimeOffset now, int max, (DateTimeOffset SubmittedAt, Guid Id)? after = null, CancellationToken ct = default)
+DateTimeOffset now, int max, (DateTimeOffset SubmittedAt, Guid Id)? after = null, CancellationToken ct = default)
     {
         ListPendingCalls++;
         return Task.FromResult<IReadOnlyList<ManifestProposalSummary>>(_rows.Values
@@ -638,7 +637,6 @@ internal sealed class InMemoryManifestProposalRepository : IManifestProposalRepo
     private static ManifestProposal Copy(ManifestProposal p) => new()
     {
         Id = p.Id,
-        TenantId = p.TenantId,
         ScopeName = p.ScopeName,
         SubmittedBy = p.SubmittedBy,
         SubmittedAt = p.SubmittedAt,

@@ -62,7 +62,6 @@ public interface IGovernedChangeDetectionService
     Task<ChangeCheckResult> CheckTableModifiedAsync(
         TableIdentifier table,
         ClaimsPrincipal user,
-        TenantId tenantId,
         string? ifNoneMatchToken = null,
         string? clientIp = null,
         CancellationToken ct = default);
@@ -73,7 +72,6 @@ public interface IGovernedChangeDetectionService
     string IssueCursor(
         TableIdentifier table,
         ClaimsPrincipal user,
-        TenantId tenantId,
         long syncVersion,
         DateTimeOffset? issuedAtUtc = null);
 
@@ -85,7 +83,6 @@ public interface IGovernedChangeDetectionService
         string cursor,
         TableIdentifier expectedTable,
         ClaimsPrincipal user,
-        TenantId tenantId,
         long? minValidVersion = null);
 
     /// <summary>

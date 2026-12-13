@@ -93,7 +93,7 @@ public sealed class DataSourceAllowlistSrH06Tests
         var router = Router(TenantAllowlist("ds1"), Table("ds1", "a"), Table("ds2", "b"));
 
         await Should.ThrowAsync<WebSqlPolicyException>(async () =>
-            await router.RouteAsync(Query(Target("ds1", "a"), Target("ds2", "b")), null, new TenantId(TenantA), isDml: false));
+            await router.RouteAsync(Query(Target("ds1", "a"), Target("ds2", "b")), null, isDml: false));
     }
 
     [Fact]
@@ -101,7 +101,7 @@ public sealed class DataSourceAllowlistSrH06Tests
     {
         var router = Router(TenantAllowlist("ds1", "ds2"), Table("ds1", "a"), Table("ds2", "b"));
 
-        var decision = await router.RouteAsync(Query(Target("ds1", "a"), Target("ds2", "b")), null, new TenantId(TenantA), isDml: false);
+        var decision = await router.RouteAsync(Query(Target("ds1", "a"), Target("ds2", "b")), null, isDml: false);
 
         decision.SourceClass.ShouldBe(QuerySourceClass.CrossSource);
     }
@@ -124,7 +124,7 @@ public sealed class DataSourceAllowlistSrH06Tests
         };
         var router = Router(web, Table("ds1", "a"), Table("ds2", "b"));
 
-        var decision = await router.RouteAsync(Query(Target("ds1", "a"), Target("ds2", "b")), null, new TenantId("tenant_b"), isDml: false);
+        var decision = await router.RouteAsync(Query(Target("ds1", "a"), Target("ds2", "b")), null, isDml: false);
 
         decision.SourceClass.ShouldBe(QuerySourceClass.CrossSource);
     }
@@ -135,10 +135,10 @@ public sealed class DataSourceAllowlistSrH06Tests
         var router = Router(TenantAllowlist("ds1"), Table("ds1", "a"), Table("ds2", "b"));
 
         await Should.ThrowAsync<WebSqlPolicyException>(async () =>
-            await router.RouteAsync(Query(Target("ds1", "a"), Target("ds2", "b")), null, new TenantId("tenant_b"), isDml: false));
+            await router.RouteAsync(Query(Target("ds1", "a"), Target("ds2", "b")), null, isDml: false));
 
         await Should.ThrowAsync<WebSqlPolicyException>(async () =>
-            await router.RouteAsync(Query(Target("ds1", "a"), Target("ds2", "b")), null, default(TenantId), isDml: false));
+            await router.RouteAsync(Query(Target("ds1", "a"), Target("ds2", "b")), null, isDml: false));
     }
 
     [Fact]
@@ -160,16 +160,16 @@ public sealed class DataSourceAllowlistSrH06Tests
         var router = Router(web, Table("ds1", "a"), Table("ds2", "b"));
 
         // Unlisted tenant uses wildcard fallback
-        var unlistedDecision = await router.RouteAsync(Query(Target("ds1", "a"), Target("ds2", "b")), null, new TenantId("tenant_b"), isDml: false);
+        var unlistedDecision = await router.RouteAsync(Query(Target("ds1", "a"), Target("ds2", "b")), null, isDml: false);
         unlistedDecision.SourceClass.ShouldBe(QuerySourceClass.CrossSource);
 
         // Explicit tenant remains restricted to its own list (wildcard does not widen explicit entry)
         await Should.ThrowAsync<WebSqlPolicyException>(async () =>
-            await router.RouteAsync(Query(Target("ds1", "a"), Target("ds2", "b")), null, new TenantId(TenantA), isDml: false));
+            await router.RouteAsync(Query(Target("ds1", "a"), Target("ds2", "b")), null, isDml: false));
 
         // Empty tenant remains denied under DenyUnlisted even when wildcard is configured
         await Should.ThrowAsync<WebSqlPolicyException>(async () =>
-            await router.RouteAsync(Query(Target("ds1", "a"), Target("ds2", "b")), null, default(TenantId), isDml: false));
+            await router.RouteAsync(Query(Target("ds1", "a"), Target("ds2", "b")), null, isDml: false));
     }
 
     [Fact]
@@ -181,9 +181,9 @@ public sealed class DataSourceAllowlistSrH06Tests
         var router = Router(web, Table("default", "a"), Table("ds9", "z"));
 
         await Should.ThrowAsync<WebSqlPolicyException>(async () =>
-            await router.RouteAsync(Query(Target("default", "a"), Target("ds9", "z")), null, new TenantId(TenantA), isDml: false));
-        DataSourceAllowlistGuard.IsAllowed(web, new TenantId(TenantA), "ds9").ShouldBeFalse();
-        DataSourceAllowlistGuard.IsAllowed(web, new TenantId(TenantA), "default").ShouldBeTrue();
+            await router.RouteAsync(Query(Target("default", "a"), Target("ds9", "z")), null, isDml: false));
+        DataSourceAllowlistGuard.IsAllowed(web, "ds9").ShouldBeFalse();
+        DataSourceAllowlistGuard.IsAllowed(web, "default").ShouldBeTrue();
     }
 
     [Fact]
@@ -193,7 +193,7 @@ public sealed class DataSourceAllowlistSrH06Tests
         var router = Router(web, Table("ds1", "a"), Table("ds9", "z"));
 
         await Should.ThrowAsync<WebSqlPolicyException>(async () =>
-            await router.RouteAsync(Query(Target("ds1", "a"), Target("ds9", "z")), null, new TenantId(TenantA), isDml: false));
+            await router.RouteAsync(Query(Target("ds1", "a"), Target("ds9", "z")), null, isDml: false));
     }
 
     [Fact]
@@ -202,7 +202,7 @@ public sealed class DataSourceAllowlistSrH06Tests
         var router = Router(TenantAllowlist("ds1"), Table("ds1", "a"), Table("ds2", "api", DataSourceType.HttpDeclarative));
 
         await Should.ThrowAsync<WebSqlPolicyException>(async () =>
-            await router.RouteAsync(Query(Target("ds1", "a"), Target("ds2", "api")), null, new TenantId(TenantA), isDml: false));
+            await router.RouteAsync(Query(Target("ds1", "a"), Target("ds2", "api")), null, isDml: false));
     }
 
     [Fact]
@@ -210,7 +210,7 @@ public sealed class DataSourceAllowlistSrH06Tests
     {
         var router = Router(TenantAllowlist("ds1", "ds2"), Table("ds1", "a"), Table("ds2", "api", DataSourceType.HttpDeclarative));
 
-        var decision = await router.RouteAsync(Query(Target("ds1", "a"), Target("ds2", "api")), null, new TenantId(TenantA), isDml: false);
+        var decision = await router.RouteAsync(Query(Target("ds1", "a"), Target("ds2", "api")), null, isDml: false);
 
         decision.SourceClass.ShouldBe(QuerySourceClass.CrossSource);
     }
@@ -247,7 +247,7 @@ public sealed class DataSourceAllowlistSrH06Tests
         var (service, registry) = Staging(TenantAllowlist("ds1"));
 
         await Should.ThrowAsync<WebSqlPolicyException>(async () =>
-            await service.StageAsync([StagingRequest(Table("ds2", "b", type))], User(), new TenantId(TenantA), Budget));
+            await service.StageAsync([StagingRequest(Table("ds2", "b", type))], User(), Budget));
 
         registry.ReceivedCalls().ShouldBeEmpty();
     }
@@ -259,7 +259,7 @@ public sealed class DataSourceAllowlistSrH06Tests
 
         // Passes the allowlist and stops at the read phase (no connector registered in the stub registry).
         var ex = await Should.ThrowAsync<Autheris.Domain.Exceptions.GatewaySecurityException>(async () =>
-            await service.StageAsync([StagingRequest(Table("ds1", "a"))], User(), new TenantId(TenantA), Budget));
+            await service.StageAsync([StagingRequest(Table("ds1", "a"))], User(), Budget));
         ex.ErrorCode.ShouldBe("CONNECTOR_UNAVAILABLE");
     }
 
@@ -283,7 +283,7 @@ public sealed class DataSourceAllowlistSrH06Tests
         repo.GetTableMetadataAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>()).Returns(meta);
         var registry = Substitute.For<IAutherisConnectorRegistry>();
         var access = Substitute.For<ICrossDomainAccessResolver>();
-        access.ResolveAccessAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<TableIdentifier>(), Arg.Any<TableMetadata>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        access.ResolveAccessAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<TableIdentifier>(), Arg.Any<TableMetadata>(), Arg.Any<CancellationToken>())
             .Returns(TableAccessDecision.Allowed(meta.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true));
 
         var options = Options.Create(new GatewayOptions

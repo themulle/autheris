@@ -297,7 +297,7 @@ public partial class GovernanceRepository : IAuditLogRepository, IAuditChainExpo
     public async Task RecordAuditEventAsync(AuditLogEntry entry, CancellationToken ct = default)
     {
         ThrowIfNotReady();
-        StoredTenant.RequireWritable(entry.TenantId);
+        StoredTenant.RequireWritable();
 
         if (entry.Caller == null && _callerContextProvider != null)
         {
@@ -356,7 +356,7 @@ public partial class GovernanceRepository : IAuditLogRepository, IAuditChainExpo
         ThrowIfNotReady();
         foreach (var candidate in entries ?? throw new ArgumentNullException(nameof(entries)))
         {
-            StoredTenant.RequireWritable(candidate.TenantId);
+            StoredTenant.RequireWritable();
         }
 
         if (entries.Count == 0)
@@ -764,12 +764,12 @@ public partial class GovernanceRepository : IAuditLogRepository, IAuditChainExpo
         }
     }
 
-    public async Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, TenantId? tenantId = null, CancellationToken ct = default)
+    public async Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, CancellationToken ct = default)
     {
         await FlushAuditChannelAsync(ct).ConfigureAwait(false);
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         var sql = IsPostgreSql ? AuditSql.GetAuditLogEntriesPg(tenantId != null) : AuditSql.GetAuditLogEntriesSs(tenantId != null);
-        return await AuditSqlCore.GetAuditLogEntriesAsync(conn, sql, limit, tenantId, ct).ConfigureAwait(false);
+        return await AuditSqlCore.GetAuditLogEntriesAsync(conn, sql, limit, ct).ConfigureAwait(false);
     }
 
     public async Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(
@@ -777,13 +777,12 @@ public partial class GovernanceRepository : IAuditLogRepository, IAuditChainExpo
         Sid? actorSid = null,
         DateTimeOffset? since = null,
         int limit = 1000,
-        TenantId? tenantId = null,
         CancellationToken ct = default)
     {
         await FlushAuditChannelAsync(ct).ConfigureAwait(false);
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         Func<string, string> formatter = IsPostgreSql ? AuditSql.FormatQueryAuditLogsPg : AuditSql.FormatQueryAuditLogsSs;
-        return await AuditSqlCore.QueryAuditLogsAsync(conn, formatter, targetTable, actorSid, since, limit, tenantId, ct).ConfigureAwait(false);
+        return await AuditSqlCore.QueryAuditLogsAsync(conn, formatter, targetTable, actorSid, since, limit, ct).ConfigureAwait(false);
     }
 
     public async Task<AuditLogPage> QueryAuditLogPageAsync(
@@ -918,8 +917,8 @@ public partial class GovernanceRepository : IAuditLogRepository, IAuditChainExpo
         }
     }
 
-    private string ComputeAuditEntryHash(long? sequence, string id, string prevHash, DateTimeOffset occurredAt, string? eventType, string? actorSid, string? targetTable, string? targetColumn, string? decision, string? traceId, string? detailsJson, string? tenantId) =>
-        AuditSqlCore.ComputeAuditEntryHash(_auditHmacKey, sequence, id, prevHash, occurredAt, eventType, actorSid, targetTable, targetColumn, decision, traceId, detailsJson, tenantId);
+    private string ComputeAuditEntryHash(long? sequence, string id, string prevHash, DateTimeOffset occurredAt, string? eventType, string? actorSid, string? targetTable, string? targetColumn, string? decision, string? traceId, string? detailsJson) =>
+        AuditSqlCore.ComputeAuditEntryHash(_auditHmacKey, sequence, id, prevHash, occurredAt, eventType, actorSid, targetTable, targetColumn, decision, traceId, detailsJson);
 
     private List<AuditInsertRow> BuildChainedRows(IReadOnlyList<AuditLogEntry> batch, ref long lastSequence, ref string lastEntryHash)
     {
@@ -929,13 +928,12 @@ public partial class GovernanceRepository : IAuditLogRepository, IAuditChainExpo
             var entry = batch[i];
             long currentSequence = ++lastSequence;
             var currentPrevHash = lastEntryHash;
-            var effectiveTenantId = StoredTenant.RequireWritable(entry.TenantId);
             // Hash covers the stored redacted DetailsJson (canonical 12-field layout unchanged).
             string redactedDetails = AuditDetailsBuilder.RedactJson(entry.DetailsJson);
-            var entryHash = ComputeAuditEntryHash(currentSequence, entry.Id.ToString(), currentPrevHash, entry.OccurredAt, entry.EventType, entry.ActorSid.Value, entry.TargetTable, entry.TargetColumn, entry.Decision, entry.TraceId, redactedDetails, effectiveTenantId);
+            var entryHash = ComputeAuditEntryHash(currentSequence, entry.Id.ToString(), currentPrevHash, entry.OccurredAt, entry.EventType, entry.ActorSid.Value, entry.TargetTable, entry.TargetColumn, entry.Decision, entry.TraceId, redactedDetails);
             entry.PrevHash = currentPrevHash;
             entry.EntryHash = entryHash;
-            rows.Add(new AuditInsertRow(entry.Id.ToString(), UtcTimestamp.ToText(entry.OccurredAt), entry.EventType, entry.ActorSid.Value, entry.TargetTable, entry.TargetColumn, entry.Decision, entry.TraceId, redactedDetails, currentPrevHash, entryHash, effectiveTenantId, currentSequence));
+            rows.Add(new AuditInsertRow(entry.Id.ToString(), UtcTimestamp.ToText(entry.OccurredAt), entry.EventType, entry.ActorSid.Value, entry.TargetTable, entry.TargetColumn, entry.Decision, entry.TraceId, redactedDetails, currentPrevHash, entryHash, currentSequence));
             lastEntryHash = entryHash;
         }
 

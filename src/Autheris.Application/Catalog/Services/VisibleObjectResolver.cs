@@ -19,7 +19,6 @@ internal static class VisibleObjectResolver
         ITableMetadataRepository tables,
         ICatalogVisibilityService visibility,
         SecurityPrincipalContext caller,
-        TenantId tenant,
         TableIdentifier id,
         CancellationToken ct)
     {
@@ -41,7 +40,7 @@ internal static class VisibleObjectResolver
                 return (false, null, null);
             }
 
-            var visible = await visibility.FindVisibleAsync(new CatalogCaller(caller.Principal, tenant, CatalogChannel.Rest), id, ct).ConfigureAwait(false);
+            var visible = await visibility.FindVisibleAsync(new CatalogCaller(caller.Principal, CatalogChannel.Rest), id, ct).ConfigureAwait(false);
             return visible is { Table: { } visibleTable }
                 ? (true, visibleTable, metadata)
                 : (false, null, null);

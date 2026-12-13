@@ -65,10 +65,9 @@ public sealed class AuthPluginRoleProviderTests
         return (host, options, timeProvider);
     }
 
-    private static PluginSecurityContext CreateTestContext(string tenant = "tenant-alpha", string user = "user-1") =>
+    private static PluginSecurityContext CreateTestContext(string user = "user-1") =>
         new()
         {
-            TenantId = new TenantId(tenant),
             UserSid = new Sid(user),
             GroupSids = new HashSet<Sid> { new("group-base") },
             ExistingTenantRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Analyst" },

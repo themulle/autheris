@@ -68,7 +68,6 @@ public interface IWriteBudgetStore
     /// Checks remaining hourly row capacity and consumes one statement slot in the current minute window when allowed.
     /// </summary>
     Task<WriteBudgetAcquisition> TryAcquireStatementAsync(
-        TenantId tenantId,
         string subjectSid,
         WriteBudgetLimit limit,
         CancellationToken ct = default);
@@ -78,7 +77,6 @@ public interface IWriteBudgetStore
     /// Returns false without consuming rows when recording would exceed <paramref name="rowsPerHourLimit"/>.
     /// </summary>
     Task<bool> TryRecordAffectedRowsAsync(
-        TenantId tenantId,
         string subjectSid,
         long affectedRows,
         long rowsPerHourLimit,

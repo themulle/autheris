@@ -30,7 +30,7 @@ public sealed class McpGetTableSchemaRelationsTests
     private static readonly TableIdentifier Customers = new("sales", "public", "customers");
     private static readonly TableIdentifier Regions = new("sales", "public", "regions");
     private static readonly JsonSerializerOptions JsonOpts = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
-    private static readonly McpSessionContext Session = new("s1", "agent", "tenant-a", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER");
+    private static readonly McpSessionContext Session = new("s1", "agent", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER");
 
     private readonly ICatalogDiscoveryService _discovery = Substitute.For<ICatalogDiscoveryService>();
     private readonly IGraphQlCatalogMap _map = Substitute.For<IGraphQlCatalogMap>();

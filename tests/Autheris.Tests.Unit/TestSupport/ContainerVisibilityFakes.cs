@@ -18,7 +18,6 @@ internal sealed class FakeContainerDomainRepository : IGovernanceDomainRepositor
     public int ListCalls { get; private set; }
 
     public GovernanceDomain Add(
-        TenantId tenant,
         string name,
         CatalogVisibilityMode visibility,
         Sid? owner = null,
@@ -26,7 +25,7 @@ internal sealed class FakeContainerDomainRepository : IGovernanceDomainRepositor
     {
         var now = DateTimeOffset.UtcNow;
         var domain = new GovernanceDomain(
-            Guid.NewGuid(), tenant, name, $"{name} description", $"https://contact.example/{name}", owner,
+            Guid.NewGuid(), name, $"{name} description", $"https://contact.example/{name}", owner,
             ProtectionClass.Internal, visibility, unassigned, 1, now, now);
         _domains.Add(domain);
         return domain;
@@ -34,11 +33,11 @@ internal sealed class FakeContainerDomainRepository : IGovernanceDomainRepositor
 
     public void BumpEpoch() => Interlocked.Increment(ref _epoch);
 
-    public Task<long> GetEpochAsync(TenantId tenant, CancellationToken ct = default) => Task.FromResult(Interlocked.Read(ref _epoch));
+    public Task<long> GetEpochAsync(CancellationToken ct = default) => Task.FromResult(Interlocked.Read(ref _epoch));
 
-    public Task<long> BumpEpochAsync(TenantId tenant, CancellationToken ct = default) => Task.FromResult(Interlocked.Increment(ref _epoch));
+    public Task<long> BumpEpochAsync(CancellationToken ct = default) => Task.FromResult(Interlocked.Increment(ref _epoch));
 
-    public Task<IReadOnlyList<GovernanceDomain>> ListAsync(TenantId tenant, int limit = 100, int offset = 0, CancellationToken ct = default)
+    public Task<IReadOnlyList<GovernanceDomain>> ListAsync(int limit = 100, int offset = 0, CancellationToken ct = default)
     {
         ListCalls++;
         if (ListFailure is { } failure)
@@ -50,37 +49,37 @@ internal sealed class FakeContainerDomainRepository : IGovernanceDomainRepositor
         return Task.FromResult(result);
     }
 
-    public Task<GovernanceDomain?> GetAsync(TenantId tenant, Guid domainId, CancellationToken ct = default) =>
+    public Task<GovernanceDomain?> GetAsync(Guid domainId, CancellationToken ct = default) =>
         Task.FromResult(_domains.FirstOrDefault(d => d.Tenant == tenant && d.Id == domainId));
 
     public Task<GovernanceDomainUpsertResult> UpsertAsync(GovernanceDomain domain, int expectedVersion, Sid actor, CancellationToken ct = default) =>
         throw new NotSupportedException();
 
-    public Task<bool> DeleteAsync(TenantId tenant, Guid domainId, int expectedVersion, CancellationToken ct = default) =>
+    public Task<bool> DeleteAsync(Guid domainId, int expectedVersion, CancellationToken ct = default) =>
         throw new NotSupportedException();
 
-    public Task<GovernanceDomain> EnsureUnassignedAsync(TenantId tenant, CancellationToken ct = default)
+    public Task<GovernanceDomain> EnsureUnassignedAsync(CancellationToken ct = default)
     {
         var now = DateTimeOffset.UtcNow;
         return Task.FromResult(_domains.FirstOrDefault(d => d.Tenant == tenant && d.IsSystemUnassigned)
             ?? new GovernanceDomain(
-                Guid.NewGuid(), tenant, "Unassigned", null, null, null, ProtectionClass.Internal, CatalogVisibilityMode.OnRequest, true, 1, now, now));
+                Guid.NewGuid(), "Unassigned", null, null, null, ProtectionClass.Internal, CatalogVisibilityMode.OnRequest, true, 1, now, now));
     }
 
-    public Task AssignTablesAsync(TenantId tenant, Guid domainId, IReadOnlyList<Guid> tableIds, Sid actor, CancellationToken ct = default) =>
+    public Task AssignTablesAsync(Guid domainId, IReadOnlyList<Guid> tableIds, Sid actor, CancellationToken ct = default) =>
         throw new NotSupportedException();
 
     public Task<(ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns)> GetProtectionAsync(
-        TenantId tenant, Guid tableId, CancellationToken ct = default) => throw new NotSupportedException();
+Guid tableId, CancellationToken ct = default) => throw new NotSupportedException();
 
-    public Task SetProtectionAsync(TenantId tenant, Guid tableId, string column, ObjectProtection protection, Sid actor, CancellationToken ct = default) =>
+    public Task SetProtectionAsync(Guid tableId, string column, ObjectProtection protection, Sid actor, CancellationToken ct = default) =>
         throw new NotSupportedException();
 
     public Task SetTableProtectionAsync(
-        TenantId tenant, Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default) =>
+Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default) =>
         throw new NotSupportedException();
 
-    public Task<ContainerDefaults> GetContainerForTableAsync(TenantId tenant, Guid tableId, CancellationToken ct = default) =>
+    public Task<ContainerDefaults> GetContainerForTableAsync(Guid tableId, CancellationToken ct = default) =>
         throw new NotSupportedException();
 }
 
@@ -91,12 +90,11 @@ internal sealed class FakeCatalogGrantRepository : ICatalogVisibilityGrantReposi
     public Exception? ListFailure { get; set; }
     public int ListCalls { get; private set; }
 
-    public void Add(TenantId tenant, ContainerRef container, Sid grantee, DateTimeOffset? validTo = null)
+    public void Add(ContainerRef container, Sid grantee, DateTimeOffset? validTo = null)
     {
         var now = DateTimeOffset.UtcNow;
         _grants.Add(new CatalogVisibilityGrant
         {
-            TenantId = tenant,
             ContainerKind = container.Kind,
             ContainerId = container.Id,
             GranteeSid = grantee,
@@ -109,7 +107,7 @@ internal sealed class FakeCatalogGrantRepository : ICatalogVisibilityGrantReposi
     public void RevokeAll() => _grants.Clear();
 
     public Task<IReadOnlyList<CatalogVisibilityGrant>> ListActiveForSubjectsAsync(
-        TenantId tenantId, IReadOnlyCollection<Sid> subjects, DateTimeOffset atTime, CancellationToken ct = default)
+IReadOnlyCollection<Sid> subjects, DateTimeOffset atTime, CancellationToken ct = default)
     {
         ListCalls++;
         if (ListFailure is { } failure)
@@ -127,33 +125,33 @@ internal sealed class FakeCatalogGrantRepository : ICatalogVisibilityGrantReposi
     public Task<CatalogVisibilityGrant> CreateAsync(CatalogVisibilityGrant grant, DbTransaction? transaction = null, CancellationToken ct = default) =>
         throw new NotSupportedException();
 
-    public Task<CatalogVisibilityGrant?> GetByIdAsync(TenantId tenantId, Guid grantId, CancellationToken ct = default) =>
+    public Task<CatalogVisibilityGrant?> GetByIdAsync(Guid grantId, CancellationToken ct = default) =>
         throw new NotSupportedException();
 
     public Task<bool> RevokeAsync(
-        TenantId tenantId, Guid grantId, Sid revokedBySid, string reason, DateTimeOffset revokedAt, DbTransaction? transaction = null, CancellationToken ct = default) =>
+Guid grantId, Sid revokedBySid, string reason, DateTimeOffset revokedAt, DbTransaction? transaction = null, CancellationToken ct = default) =>
         throw new NotSupportedException();
 
     public Task<int> RevokeAllForSubjectAsync(
-        TenantId tenantId, IReadOnlyCollection<Sid> subjects, Sid revokedBySid, string reason, DateTimeOffset revokedAt, DbTransaction? transaction = null, CancellationToken ct = default) =>
+IReadOnlyCollection<Sid> subjects, Sid revokedBySid, string reason, DateTimeOffset revokedAt, DbTransaction? transaction = null, CancellationToken ct = default) =>
         throw new NotSupportedException();
 
     public Task<IReadOnlyList<CatalogVisibilityGrant>> ListByContainerAsync(
-        TenantId tenantId, ContainerKind containerKind, Guid containerId, bool includeInactive = false, CancellationToken ct = default) =>
+ContainerKind containerKind, Guid containerId, bool includeInactive = false, CancellationToken ct = default) =>
         throw new NotSupportedException();
 }
 
 internal sealed class FakeGovernanceCapabilities(bool governance = false, bool itAdmin = false) : IGovernanceCapabilities
 {
-    public bool IsGovernance(ClaimsPrincipal? principal, TenantId tenant) => governance;
+    public bool IsGovernance(ClaimsPrincipal? principal) => governance;
 
-    public bool IsItAdmin(ClaimsPrincipal? principal, TenantId tenant) => itAdmin;
+    public bool IsItAdmin(ClaimsPrincipal? principal) => itAdmin;
 
     public ValueTask<bool> IsOwnerMemberAsync(SecurityPrincipalContext principal, ContainerRef container, CancellationToken ct) =>
         ValueTask.FromResult(false);
 
-    public ValueTask<bool> CanClassifyAsync(SecurityPrincipalContext principal, ContainerRef container, TenantId objectTenant, CancellationToken ct) =>
+    public ValueTask<bool> CanClassifyAsync(SecurityPrincipalContext principal, ContainerRef container, CancellationToken ct) =>
         ValueTask.FromResult(false);
 
-    public bool CanEditPolicy(ClaimsPrincipal? principal, TenantId objectTenant) => false;
+    public bool CanEditPolicy(ClaimsPrincipal? principal) => false;
 }

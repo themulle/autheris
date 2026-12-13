@@ -88,7 +88,6 @@ public sealed class CatalogVisibilityGrantStore(
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(grant);
-        var tenantIdStr = RequireTenant(grant.TenantId);
         if (grant.ContainerId == Guid.Empty)
         {
             throw new ArgumentException("ContainerId is required for a catalog visibility grant.", nameof(grant));
@@ -107,7 +106,6 @@ public sealed class CatalogVisibilityGrantStore(
         var persisted = new CatalogVisibilityGrant
         {
             Id = id,
-            TenantId = new TenantId(tenantIdStr),
             ContainerKind = grant.ContainerKind,
             ContainerId = grant.ContainerId,
             GranteeType = grant.GranteeType,
@@ -140,20 +138,19 @@ public sealed class CatalogVisibilityGrantStore(
             cmd.AddBound("@requestId", persisted.RequestId.HasValue ? persisted.RequestId.Value.ToString("D") : DBNull.Value);
             cmd.AddBound("@createdAt", createdAt, DbType.DateTimeOffset);
             await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-            return await BumpEpochInTxAsync(conn, tx, tenantIdStr, createdAt, ct).ConfigureAwait(false);
+            return await BumpEpochInTxAsync(conn, tx, createdAt, ct).ConfigureAwait(false);
         }, ct).ConfigureAwait(false);
 
         if (transaction is null)
         {
-            await _writeInvalidator.InvalidateWideAsync(new TenantId(tenantIdStr), governanceEpoch: epoch, occurredAtUtc: createdAt, ct: ct).ConfigureAwait(false);
+            await _writeInvalidator.InvalidateWideAsync(governanceEpoch: epoch, occurredAtUtc: createdAt, ct: ct).ConfigureAwait(false);
         }
 
         return persisted;
     }
 
-    public async Task<CatalogVisibilityGrant?> GetByIdAsync(TenantId tenantId, Guid grantId, CancellationToken ct = default)
+    public async Task<CatalogVisibilityGrant?> GetByIdAsync(Guid grantId, CancellationToken ct = default)
     {
-        var tenantIdStr = RequireTenant(tenantId);
         await using var conn = await OpenAsync(ct).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = IsSqlServer ? GetByIdSsSql : GetByIdPgSql;
@@ -164,7 +161,6 @@ public sealed class CatalogVisibilityGrantStore(
     }
 
     public async Task<bool> RevokeAsync(
-        TenantId tenantId,
         Guid grantId,
         Sid revokedBySid,
         string reason,
@@ -172,17 +168,16 @@ public sealed class CatalogVisibilityGrantStore(
         DbTransaction? transaction = null,
         CancellationToken ct = default)
     {
-        var tenantIdStr = RequireTenant(tenantId);
         ArgumentException.ThrowIfNullOrWhiteSpace(reason);
         var now = revokedAt.ToUniversalTime();
         var (revoked, epoch) = await ExecuteWriteAsync(
             transaction,
-            (conn, tx) => RevokeCoreAsync(conn, tx, tenantIdStr, grantId, revokedBySid, reason, now, ct),
+            (conn, tx) => RevokeCoreAsync(conn, tx, grantId, revokedBySid, reason, now, ct),
             ct).ConfigureAwait(false);
 
         if (revoked && transaction is null)
         {
-            await _writeInvalidator.InvalidateWideAsync(tenantId, governanceEpoch: epoch, occurredAtUtc: now, ct: ct).ConfigureAwait(false);
+            await _writeInvalidator.InvalidateWideAsync(governanceEpoch: epoch, occurredAtUtc: now, ct: ct).ConfigureAwait(false);
         }
 
         return revoked;
@@ -195,24 +190,22 @@ public sealed class CatalogVisibilityGrantStore(
     internal Task<(bool Revoked, long Epoch)> RevokeInTransactionAsync(
         DbConnection conn,
         DbTransaction tx,
-        TenantId tenantId,
         Guid grantId,
         Sid revokedBySid,
         string reason,
         DateTimeOffset revokedAt,
         CancellationToken ct)
     {
-        var tenantIdStr = RequireTenant(tenantId);
         ArgumentException.ThrowIfNullOrWhiteSpace(reason);
-        return RevokeCoreAsync(conn, tx, tenantIdStr, grantId, revokedBySid, reason, revokedAt.ToUniversalTime(), ct);
+        return RevokeCoreAsync(conn, tx, grantId, revokedBySid, reason, revokedAt.ToUniversalTime(), ct);
     }
 
     /// <summary>Publishes the governance change of a committed revocation.</summary>
-    internal Task NotifyRevokedAsync(TenantId tenantId, long epoch, DateTimeOffset revokedAt, CancellationToken ct) =>
-        _writeInvalidator.InvalidateWideAsync(tenantId, governanceEpoch: epoch, occurredAtUtc: revokedAt.ToUniversalTime(), ct: ct);
+    internal Task NotifyRevokedAsync(long epoch, DateTimeOffset revokedAt, CancellationToken ct) =>
+        _writeInvalidator.InvalidateWideAsync(governanceEpoch: epoch, occurredAtUtc: revokedAt.ToUniversalTime(), ct: ct);
 
     private async Task<(bool Revoked, long Epoch)> RevokeCoreAsync(
-        DbConnection conn, DbTransaction tx, string tenantIdStr, Guid grantId, Sid revokedBySid, string reason, DateTimeOffset now, CancellationToken ct)
+        DbConnection conn, DbTransaction tx, Guid grantId, Sid revokedBySid, string reason, DateTimeOffset now, CancellationToken ct)
     {
         await using var cmd = conn.CreateCommand();
         cmd.Transaction = tx;
@@ -228,12 +221,11 @@ public sealed class CatalogVisibilityGrantStore(
             return (false, 0L);
         }
 
-        var bumped = await BumpEpochInTxAsync(conn, tx, tenantIdStr, now, ct).ConfigureAwait(false);
+        var bumped = await BumpEpochInTxAsync(conn, tx, now, ct).ConfigureAwait(false);
         return (true, bumped);
     }
 
     public async Task<int> RevokeAllForSubjectAsync(
-        TenantId tenantId,
         IReadOnlyCollection<Sid> subjects,
         Sid revokedBySid,
         string reason,
@@ -241,7 +233,6 @@ public sealed class CatalogVisibilityGrantStore(
         DbTransaction? transaction = null,
         CancellationToken ct = default)
     {
-        var tenantIdStr = RequireTenant(tenantId);
         ArgumentNullException.ThrowIfNull(subjects);
         ArgumentException.ThrowIfNullOrWhiteSpace(reason);
         var normalized = ConsentSubjectFilter.DistinctNormalized(subjects).ToList();
@@ -268,40 +259,36 @@ public sealed class CatalogVisibilityGrantStore(
                 count += await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
             }
 
-            var bumped = count > 0 ? await BumpEpochInTxAsync(conn, tx, tenantIdStr, now, ct).ConfigureAwait(false) : 0L;
+            var bumped = count > 0 ? await BumpEpochInTxAsync(conn, tx, now, ct).ConfigureAwait(false) : 0L;
             return (count, bumped);
         }, ct).ConfigureAwait(false);
 
         if (totalRevoked > 0 && transaction is null)
         {
-            await _writeInvalidator.InvalidateWideAsync(tenantId, governanceEpoch: epoch, occurredAtUtc: now, ct: ct).ConfigureAwait(false);
+            await _writeInvalidator.InvalidateWideAsync(governanceEpoch: epoch, occurredAtUtc: now, ct: ct).ConfigureAwait(false);
         }
 
         return totalRevoked;
     }
 
     public Task<IReadOnlyList<CatalogVisibilityGrant>> ListActiveForSubjectsAsync(
-        TenantId tenantId,
         IReadOnlyCollection<Sid> subjects,
         DateTimeOffset atTime,
         CancellationToken ct = default) =>
-        ListForSubjectsCoreAsync(tenantId, subjects, atTime, includeFuture: false, ct);
+        ListForSubjectsCoreAsync(subjects, atTime, includeFuture: false, ct);
 
     public Task<IReadOnlyList<CatalogVisibilityGrant>> ListForDeprovisioningAsync(
-        TenantId tenantId,
         IReadOnlyCollection<Sid> subjects,
         DateTimeOffset atTime,
         CancellationToken ct = default) =>
-        ListForSubjectsCoreAsync(tenantId, subjects, atTime, includeFuture: true, ct);
+        ListForSubjectsCoreAsync(subjects, atTime, includeFuture: true, ct);
 
     private async Task<IReadOnlyList<CatalogVisibilityGrant>> ListForSubjectsCoreAsync(
-        TenantId tenantId,
         IReadOnlyCollection<Sid> subjects,
         DateTimeOffset atTime,
         bool includeFuture,
         CancellationToken ct)
     {
-        var tenantIdStr = RequireTenant(tenantId);
         ArgumentNullException.ThrowIfNull(subjects);
         var normalized = ConsentSubjectFilter.DistinctNormalized(subjects).ToList();
         if (normalized.Count == 0)
@@ -346,13 +333,11 @@ public sealed class CatalogVisibilityGrantStore(
     }
 
     public async Task<IReadOnlyList<CatalogVisibilityGrant>> ListByContainerAsync(
-        TenantId tenantId,
         ContainerKind containerKind,
         Guid containerId,
         bool includeInactive = false,
         CancellationToken ct = default)
     {
-        var tenantIdStr = RequireTenant(tenantId);
         if (containerId == Guid.Empty)
         {
             return [];
@@ -413,7 +398,6 @@ public sealed class CatalogVisibilityGrantStore(
         return new CatalogVisibilityGrant
         {
             Id = Guid.Parse(reader.GetString(0)),
-            TenantId = StoredTenant.Parse(reader.GetString(1)),
             ContainerKind = kind,
             ContainerId = Guid.Parse(reader.GetString(3)),
             GranteeType = PersistedVocabularies.GranteeType.FromStored(reader.GetString(4)),
@@ -457,7 +441,7 @@ public sealed class CatalogVisibilityGrantStore(
         }
     }
 
-    private async Task<long> BumpEpochInTxAsync(DbConnection conn, DbTransaction tx, string tenantId, DateTimeOffset now, CancellationToken ct)
+    private async Task<long> BumpEpochInTxAsync(DbConnection conn, DbTransaction tx, DateTimeOffset now, CancellationToken ct)
     {
         await using var cmd = conn.CreateCommand();
         cmd.Transaction = tx;
@@ -483,8 +467,8 @@ public sealed class CatalogVisibilityGrantStore(
         }
     }
 
-    private static string RequireTenant(TenantId tenant) =>
-        TenantId.TryParse(TenantScope.RequireTenant(tenant, GovernanceTable.CatalogVisibilityGrants.ToSqlName()).Value, out var valid)
+    private static string RequireTenant() =>
+        TenantId.TryParse(TenantScope.RequireTenant(GovernanceTable.CatalogVisibilityGrants.ToSqlName()).Value, out var valid)
             ? valid.Value
             : throw new ArgumentException("A valid non-reserved TenantId is required.", nameof(tenant));
 }

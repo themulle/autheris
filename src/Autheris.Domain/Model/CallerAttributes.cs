@@ -47,7 +47,6 @@ public sealed record CallerAttributeProviderBinding(string Kind, IReadOnlyDictio
 /// </summary>
 public sealed record CallerAttributeDefinition(
     Guid Id,
-    TenantId Tenant,
     string Name,
     CallerAttributeType ValueType,
     CallerAttributeCardinality Cardinality,
@@ -104,7 +103,6 @@ public sealed record CallerAttributeRecord(
 /// <summary>Static values of an application-only caller (V-129-9, Q-129-6): per tenant, application id and attribute.</summary>
 public sealed record ServiceAttributeSet(
     Guid Id,
-    TenantId Tenant,
     string ApplicationId,
     string AttributeName,
     IReadOnlyList<string> Values,

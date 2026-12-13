@@ -455,7 +455,7 @@ public sealed class DuckDbOlapSecurityTests
             .Returns(x => { x[1] = connector; return true; });
 
         var accessResolver = Substitute.For<ICrossDomainAccessResolver>();
-        accessResolver.ResolveAccessAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<TableIdentifier>(), Arg.Any<TableMetadata>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        accessResolver.ResolveAccessAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<TableIdentifier>(), Arg.Any<TableMetadata>(), Arg.Any<CancellationToken>())
             .Returns(TableAccessDecision.Allowed(table, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true));
         var options = Options.Create(new GatewayOptions
         {

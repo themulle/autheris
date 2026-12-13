@@ -31,7 +31,7 @@ public sealed class DebeziumTenantColumnTests
     [Fact]
     public void TenantColumn_Configured_IsExtracted()
     {
-        var evt = DebeziumCdcParser.Parse(Payload(null, """{ "id": 1, "org": "tenant-a" }"""), null, "org");
+        var evt = DebeziumCdcParser.Parse(Payload(null, """{ "id": 1, "org": "tenant-a" }"""), "org");
 
         evt.TenantId.ShouldBe("tenant-a");
     }
@@ -43,14 +43,14 @@ public sealed class DebeziumTenantColumnTests
             Payload("""{ "id": 1, "tenant_id": "tenant-a" }""", """{ "id": 1, "tenant_id": "tenant-b" }""")));
     }
 
-    private static CdcEvent Event(string? tenant) => new(
-        "e1", new TableIdentifier("salesdb", "crm", "accounts"), CdcOperation.Insert, tenant, null,
+    private static CdcEvent Event() => new(
+        "e1", new TableIdentifier("salesdb", "crm", "accounts"), CdcOperation.Insert, null,
         new Dictionary<string, object?> { ["id"] = 1 }, DateTimeOffset.UtcNow);
 
     [Fact]
     public void NonAdmin_RowWithoutTenantValue_ForTenantTable_Rejected()
     {
-        var rejection = StreamingCdcEndpoints.ApplyIngestTenantPolicy(new Autheris.Api.Hosting.ModuleRequestContext(), new Microsoft.AspNetCore.Http.DefaultHttpContext(), Event(null), false, "tenant-a", true, false, out var resolved);
+        var rejection = StreamingCdcEndpoints.ApplyIngestTenantPolicy(new Autheris.Api.Hosting.ModuleRequestContext(), new Microsoft.AspNetCore.Http.DefaultHttpContext(), Event(), false, true, false, out var resolved);
 
         rejection.ShouldNotBeNull();
         rejection.ShouldBeAssignableTo<IStatusCodeHttpResult>()!.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
@@ -60,16 +60,16 @@ public sealed class DebeziumTenantColumnTests
     [Fact]
     public void NonAdmin_RowWithoutTenantValue_UntenantedTable_IsStamped_UnlessRequired()
     {
-        StreamingCdcEndpoints.ApplyIngestTenantPolicy(new Autheris.Api.Hosting.ModuleRequestContext(), new Microsoft.AspNetCore.Http.DefaultHttpContext(), Event(null), false, "tenant-a", false, false, out var stamped).ShouldBeNull();
+        StreamingCdcEndpoints.ApplyIngestTenantPolicy(new Autheris.Api.Hosting.ModuleRequestContext(), new Microsoft.AspNetCore.Http.DefaultHttpContext(), Event(), false, false, false, out var stamped).ShouldBeNull();
         stamped.TenantId.ShouldBe("tenant-a");
 
-        StreamingCdcEndpoints.ApplyIngestTenantPolicy(new Autheris.Api.Hosting.ModuleRequestContext(), new Microsoft.AspNetCore.Http.DefaultHttpContext(), Event(null), false, "tenant-a", false, true, out _).ShouldNotBeNull();
+        StreamingCdcEndpoints.ApplyIngestTenantPolicy(new Autheris.Api.Hosting.ModuleRequestContext(), new Microsoft.AspNetCore.Http.DefaultHttpContext(), Event(), false, false, true, out _).ShouldNotBeNull();
     }
 
     [Fact]
     public void NonAdmin_ForeignTenantValue_Forbidden()
     {
-        var rejection = StreamingCdcEndpoints.ApplyIngestTenantPolicy(new Autheris.Api.Hosting.ModuleRequestContext(), new Microsoft.AspNetCore.Http.DefaultHttpContext(), Event("tenant-b"), false, "tenant-a", true, false, out _);
+        var rejection = StreamingCdcEndpoints.ApplyIngestTenantPolicy(new Autheris.Api.Hosting.ModuleRequestContext(), new Microsoft.AspNetCore.Http.DefaultHttpContext(), Event(), false, true, false, out _);
 
         rejection.ShouldNotBeNull();
         rejection.ShouldBeAssignableTo<IStatusCodeHttpResult>()!.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);

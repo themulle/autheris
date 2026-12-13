@@ -84,7 +84,7 @@ public static class TenantClaimReader
             return ClaimTenant.Absent;
         }
 
-        return TenantId.TryParse(seen, out var tenant) ? ClaimTenant.Valid(tenant) : ClaimTenant.Invalid;
+        return TenantId.TryParse(seen, out var tenant) ? ClaimTenant.Valid() : ClaimTenant.Invalid;
     }
 
     /// <summary>Reads Entra directory id (<c>tid</c>/<c>tenantid</c>) fail-closed, independent of business <c>tenant_id</c>.</summary>

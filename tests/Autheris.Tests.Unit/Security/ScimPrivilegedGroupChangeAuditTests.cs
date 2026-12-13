@@ -34,7 +34,6 @@ public sealed class ScimPrivilegedGroupChangeAuditTests
     private const string EmployeeGroupSid = "S-1-5-21-100-200-300-9102";
     private const string MappedGroupSid = "S-1-5-21-100-200-300-9103";
     private const string RegularGroupSid = "S-1-5-21-100-200-300-9104";
-    private static readonly TenantId Tenant = new("tenant-priv");
 
     [Fact]
     public async Task Owner_group_change_audited_and_notified()
@@ -48,7 +47,6 @@ public sealed class ScimPrivilegedGroupChangeAuditTests
         var domains = new StubGovernanceDomainRepository([
             new GovernanceDomain(
                 Guid.NewGuid(),
-                Tenant,
                 "finance-domain",
                 "Finance",
                 "owner@corp.example",
@@ -85,7 +83,7 @@ public sealed class ScimPrivilegedGroupChangeAuditTests
         var patchAdd = new ScimPatchRequest(
             [ScimSchemaUris.PatchOp],
             [new ScimPatchOperation("add", "members", new[] { new ScimGroupMember("u-1") })]);
-        await scim.PatchGroupAsync(Tenant, RealmId, "g-owner", patchAdd);
+        await scim.PatchGroupAsync(RealmId, "g-owner", patchAdd);
 
         var privAudit = auditWriter.Entries.Single(e => e.EventType == AuditEventTypes.PrivilegedGroupMembershipChanged);
         privAudit.Decision.ShouldBe("ALLOW");
@@ -126,7 +124,6 @@ public sealed class ScimPrivilegedGroupChangeAuditTests
 
         var rightRepo = new StubFunctionalRightRepository([
             new FunctionalRightMapping(
-                Tenant.Value,
                 RealmId,
                 MappedGroupSid,
                 FunctionalRight.GovernanceAdmin,
@@ -152,9 +149,9 @@ public sealed class ScimPrivilegedGroupChangeAuditTests
             auditWriter: auditWriter,
             privilegedGroupAuditor: auditor);
 
-        await scim.PatchGroupAsync(Tenant, RealmId, "g-emp",
+        await scim.PatchGroupAsync(RealmId, "g-emp",
             new ScimPatchRequest([ScimSchemaUris.PatchOp], [new ScimPatchOperation("add", "members", new[] { new ScimGroupMember("u-2") })]));
-        await scim.PatchGroupAsync(Tenant, RealmId, "g-mapped",
+        await scim.PatchGroupAsync(RealmId, "g-mapped",
             new ScimPatchRequest([ScimSchemaUris.PatchOp], [new ScimPatchOperation("add", "members", new[] { new ScimGroupMember("u-2") })]));
 
         var privEntries = auditWriter.Entries
@@ -177,7 +174,7 @@ public sealed class ScimPrivilegedGroupChangeAuditTests
 
         var domains = new StubGovernanceDomainRepository([
             new GovernanceDomain(
-                Guid.NewGuid(), Tenant, "owner-domain", null, null,
+                Guid.NewGuid(), "owner-domain", null, null,
                 new Sid(OwnerGroupSid), ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest,
                 false, 1, t0, t0)
         ]);
@@ -200,7 +197,7 @@ public sealed class ScimPrivilegedGroupChangeAuditTests
             privilegedGroupAuditor: auditor);
 
         await Should.ThrowAsync<AuditUnavailableException>(() =>
-            scim.PatchGroupAsync(Tenant, RealmId, "g-owner",
+            scim.PatchGroupAsync(RealmId, "g-owner",
                 new ScimPatchRequest([ScimSchemaUris.PatchOp], [new ScimPatchOperation("add", "members", new[] { new ScimGroupMember("u-3") })])));
 
         store.Memberships.ShouldNotContain(("g-owner", "u-3"));
@@ -237,7 +234,7 @@ public sealed class ScimPrivilegedGroupChangeAuditTests
             governanceChangeNotifier: notifier,
             privilegedGroupAuditor: auditor);
 
-        await scim.PatchGroupAsync(Tenant, RealmId, "g-regular",
+        await scim.PatchGroupAsync(RealmId, "g-regular",
             new ScimPatchRequest([ScimSchemaUris.PatchOp], [new ScimPatchOperation("add", "members", new[] { new ScimGroupMember("u-4") })]));
 
         auditWriter.Entries.ShouldContain(e => e.EventType == AuditEventTypes.ScimGroupMembershipChanged);
@@ -280,109 +277,109 @@ public sealed class ScimPrivilegedGroupChangeAuditTests
 
     private sealed class StaticEmployeeGroupLookup(IReadOnlyCollection<string> sids) : IEmployeeGroupLookup
     {
-        public IReadOnlyCollection<string> GetEmployeeGroupSids(TenantId tenantId) => sids;
+        public IReadOnlyCollection<string> GetEmployeeGroupSids() => sids;
     }
 
     private sealed class StubGovernanceDomainRepository(IReadOnlyList<GovernanceDomain> domains) : IGovernanceDomainRepository
     {
-        public Task<IReadOnlyList<GovernanceDomain>> ListAsync(TenantId tenant, int limit = 100, int offset = 0, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<GovernanceDomain>> ListAsync(int limit = 100, int offset = 0, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<GovernanceDomain>>(
                 offset == 0 ? domains.Where(d => d.Tenant == tenant).Skip(offset).Take(limit).ToList() : []);
 
-        public Task<GovernanceDomain?> GetAsync(TenantId tenant, Guid domainId, CancellationToken ct = default) =>
+        public Task<GovernanceDomain?> GetAsync(Guid domainId, CancellationToken ct = default) =>
             Task.FromResult<GovernanceDomain?>(null);
 
         public Task<GovernanceDomainUpsertResult> UpsertAsync(GovernanceDomain domain, int expectedVersion, Sid actor, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
-        public Task<bool> DeleteAsync(TenantId tenant, Guid domainId, int expectedVersion, CancellationToken ct = default) =>
+        public Task<bool> DeleteAsync(Guid domainId, int expectedVersion, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
-        public Task<GovernanceDomain> EnsureUnassignedAsync(TenantId tenant, CancellationToken ct = default) =>
+        public Task<GovernanceDomain> EnsureUnassignedAsync(CancellationToken ct = default) =>
             throw new NotSupportedException();
 
-        public Task AssignTablesAsync(TenantId tenant, Guid domainId, IReadOnlyList<Guid> tableIds, Sid actor, CancellationToken ct = default) =>
+        public Task AssignTablesAsync(Guid domainId, IReadOnlyList<Guid> tableIds, Sid actor, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
-        public Task<(ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns)> GetProtectionAsync(TenantId tenant, Guid tableId, CancellationToken ct = default) =>
+        public Task<(ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns)> GetProtectionAsync(Guid tableId, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
-        public Task SetProtectionAsync(TenantId tenant, Guid tableId, string column, ObjectProtection protection, Sid actor, CancellationToken ct = default) =>
+        public Task SetProtectionAsync(Guid tableId, string column, ObjectProtection protection, Sid actor, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
-        public Task SetTableProtectionAsync(TenantId tenant, Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default) =>
+        public Task SetTableProtectionAsync(Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
-        public Task<ContainerDefaults> GetContainerForTableAsync(TenantId tenant, Guid tableId, CancellationToken ct = default) =>
+        public Task<ContainerDefaults> GetContainerForTableAsync(Guid tableId, CancellationToken ct = default) =>
             throw new NotSupportedException();
     }
 
     private sealed class StubFunctionalRightRepository(IReadOnlyList<FunctionalRightMapping> mappings) : IFunctionalRightRepository
     {
-        public Task<IReadOnlyList<FunctionalRightMapping>> GetMappingsAsync(TenantId tenantId, string realmId, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<FunctionalRightMapping>> GetMappingsAsync(string realmId, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<FunctionalRightMapping>>(mappings.Where(m => m.TenantId == tenantId && m.RealmId == realmId).ToList());
 
         public Task<IReadOnlyList<FunctionalRightMapping>> GetApprovedMappingsForGroupsAndRolesAsync(
-            TenantId tenantId, string realmId, IReadOnlyCollection<string> groupsAndRoles, CancellationToken ct = default) =>
+string realmId, IReadOnlyCollection<string> groupsAndRoles, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<FunctionalRightMapping>>(
                 mappings.Where(m => m.TenantId == tenantId && m.RealmId == realmId && m.ApprovedBy is not null && groupsAndRoles.Contains(m.GroupOrRole, StringComparer.OrdinalIgnoreCase)).ToList());
 
-        public Task<FunctionalRightMapping?> GetMappingAsync(TenantId tenantId, string realmId, string groupOrRole, FunctionalRight functionalRight, CancellationToken ct = default) =>
+        public Task<FunctionalRightMapping?> GetMappingAsync(string realmId, string groupOrRole, FunctionalRight functionalRight, CancellationToken ct = default) =>
             Task.FromResult<FunctionalRightMapping?>(null);
 
         public Task CreateMappingAsync(FunctionalRightMapping mapping, CancellationToken ct = default) => Task.CompletedTask;
-        public Task DeleteMappingAsync(TenantId tenantId, string realmId, string groupOrRole, FunctionalRight functionalRight, CancellationToken ct = default) => Task.CompletedTask;
+        public Task DeleteMappingAsync(string realmId, string groupOrRole, FunctionalRight functionalRight, CancellationToken ct = default) => Task.CompletedTask;
     }
 
     private sealed class OperationTrackingStore(ScimDeprovisioningTests.SharedDeprovisionStore inner, List<string> log) : IIdentityStoreRepository
     {
-        public Task<ScimUser?> GetUserAsync(TenantId tenantId, string realmId, string userKey, CancellationToken ct = default) => inner.GetUserAsync(tenantId, realmId, userKey, ct);
-        public Task<ScimUser?> GetUserByExternalIdAsync(TenantId tenantId, string realmId, string externalId, CancellationToken ct = default) => inner.GetUserByExternalIdAsync(tenantId, realmId, externalId, ct);
-        public Task<ScimUser?> GetUserByUserNameAsync(TenantId tenantId, string realmId, string userName, CancellationToken ct = default) => inner.GetUserByUserNameAsync(tenantId, realmId, userName, ct);
-        public Task<ScimUser?> GetUserByObjectSidAsync(TenantId tenantId, string realmId, string objectSid, CancellationToken ct = default) => inner.GetUserByObjectSidAsync(tenantId, realmId, objectSid, ct);
-        public Task<ScimUser?> GetUserByImmutableIdAsync(TenantId tenantId, string realmId, string onPremisesImmutableId, CancellationToken ct = default) => inner.GetUserByImmutableIdAsync(tenantId, realmId, onPremisesImmutableId, ct);
-        public Task<ScimUser?> GetUserByEntraObjectIdAsync(TenantId tenantId, string realmId, string entraObjectId, CancellationToken ct = default) => inner.GetUserByEntraObjectIdAsync(tenantId, realmId, entraObjectId, ct);
-        public Task<ScimUser?> GetUserByUpnAsync(TenantId tenantId, string realmId, string userPrincipalName, CancellationToken ct = default) => inner.GetUserByUpnAsync(tenantId, realmId, userPrincipalName, ct);
-        public Task<IReadOnlyList<ScimUser>> GetUsersByEntraObjectIdOrExternalIdAsync(TenantId tenantId, string realmId, string identifier, CancellationToken ct = default) => inner.GetUsersByEntraObjectIdOrExternalIdAsync(tenantId, realmId, identifier, ct);
-        public Task<IReadOnlyList<ScimUser>> GetUsersByUpnOrUserNameAsync(TenantId tenantId, string realmId, string userPrincipalName, CancellationToken ct = default) => inner.GetUsersByUpnOrUserNameAsync(tenantId, realmId, userPrincipalName, ct);
-        public Task UpsertUserAsync(ScimUser user, TenantId tenantId, string realmId, CancellationToken ct = default) => inner.UpsertUserAsync(user, tenantId, realmId, ct);
-        public Task CreateUserAsync(TenantId tenantId, string realmId, ScimUser user, CancellationToken ct = default) => inner.CreateUserAsync(tenantId, realmId, user, ct);
-        public Task UpdateUserAsync(TenantId tenantId, string realmId, ScimUser user, CancellationToken ct = default) => inner.UpdateUserAsync(tenantId, realmId, user, ct);
-        public Task DeactivateUserAsync(TenantId tenantId, string realmId, string userKey, CancellationToken ct = default) => inner.DeactivateUserAsync(tenantId, realmId, userKey, ct);
-        public Task DeleteUserAsync(TenantId tenantId, string realmId, string userKey, CancellationToken ct = default) => inner.DeleteUserAsync(tenantId, realmId, userKey, ct);
-        public Task<IReadOnlyList<ScimUser>> ListUsersAsync(TenantId tenantId, string realmId, int startIndex = 1, int count = 100, string? filter = null, CancellationToken ct = default) => inner.ListUsersAsync(tenantId, realmId, startIndex, count, filter, ct);
-        public Task<ScimGroup?> GetGroupAsync(TenantId tenantId, string realmId, string groupId, CancellationToken ct = default) => inner.GetGroupAsync(tenantId, realmId, groupId, ct);
-        public Task<ScimGroup?> GetGroupByExternalIdAsync(TenantId tenantId, string realmId, string externalId, CancellationToken ct = default) => inner.GetGroupByExternalIdAsync(tenantId, realmId, externalId, ct);
-        public Task<ScimGroup?> GetGroupByObjectSidAsync(TenantId tenantId, string realmId, string objectSid, CancellationToken ct = default) => inner.GetGroupByObjectSidAsync(tenantId, realmId, objectSid, ct);
-        public Task UpsertGroupAsync(ScimGroup group, TenantId tenantId, string realmId, CancellationToken ct = default) => inner.UpsertGroupAsync(group, tenantId, realmId, ct);
-        public Task CreateGroupAsync(TenantId tenantId, string realmId, ScimGroup group, CancellationToken ct = default) => inner.CreateGroupAsync(tenantId, realmId, group, ct);
-        public Task UpdateGroupAsync(TenantId tenantId, string realmId, ScimGroup group, CancellationToken ct = default) => inner.UpdateGroupAsync(tenantId, realmId, group, ct);
-        public Task<IReadOnlyList<string>> DeleteGroupAsync(TenantId tenantId, string realmId, string groupId, CancellationToken ct = default) => inner.DeleteGroupAsync(tenantId, realmId, groupId, ct);
-        public Task<IReadOnlyList<ScimGroup>> ListGroupsAsync(TenantId tenantId, string realmId, int startIndex = 1, int count = 100, string? filter = null, CancellationToken ct = default) => inner.ListGroupsAsync(tenantId, realmId, startIndex, count, filter, ct);
-        public Task AddGroupMemberAsync(TenantId tenantId, string realmId, string groupId, string userKey, CancellationToken ct = default)
+        public Task<ScimUser?> GetUserAsync(string realmId, string userKey, CancellationToken ct = default) => inner.GetUserAsync(realmId, userKey, ct);
+        public Task<ScimUser?> GetUserByExternalIdAsync(string realmId, string externalId, CancellationToken ct = default) => inner.GetUserByExternalIdAsync(realmId, externalId, ct);
+        public Task<ScimUser?> GetUserByUserNameAsync(string realmId, string userName, CancellationToken ct = default) => inner.GetUserByUserNameAsync(realmId, userName, ct);
+        public Task<ScimUser?> GetUserByObjectSidAsync(string realmId, string objectSid, CancellationToken ct = default) => inner.GetUserByObjectSidAsync(realmId, objectSid, ct);
+        public Task<ScimUser?> GetUserByImmutableIdAsync(string realmId, string onPremisesImmutableId, CancellationToken ct = default) => inner.GetUserByImmutableIdAsync(realmId, onPremisesImmutableId, ct);
+        public Task<ScimUser?> GetUserByEntraObjectIdAsync(string realmId, string entraObjectId, CancellationToken ct = default) => inner.GetUserByEntraObjectIdAsync(realmId, entraObjectId, ct);
+        public Task<ScimUser?> GetUserByUpnAsync(string realmId, string userPrincipalName, CancellationToken ct = default) => inner.GetUserByUpnAsync(realmId, userPrincipalName, ct);
+        public Task<IReadOnlyList<ScimUser>> GetUsersByEntraObjectIdOrExternalIdAsync(string realmId, string identifier, CancellationToken ct = default) => inner.GetUsersByEntraObjectIdOrExternalIdAsync(realmId, identifier, ct);
+        public Task<IReadOnlyList<ScimUser>> GetUsersByUpnOrUserNameAsync(string realmId, string userPrincipalName, CancellationToken ct = default) => inner.GetUsersByUpnOrUserNameAsync(realmId, userPrincipalName, ct);
+        public Task UpsertUserAsync(ScimUser user, string realmId, CancellationToken ct = default) => inner.UpsertUserAsync(user, realmId, ct);
+        public Task CreateUserAsync(string realmId, ScimUser user, CancellationToken ct = default) => inner.CreateUserAsync(realmId, user, ct);
+        public Task UpdateUserAsync(string realmId, ScimUser user, CancellationToken ct = default) => inner.UpdateUserAsync(realmId, user, ct);
+        public Task DeactivateUserAsync(string realmId, string userKey, CancellationToken ct = default) => inner.DeactivateUserAsync(realmId, userKey, ct);
+        public Task DeleteUserAsync(string realmId, string userKey, CancellationToken ct = default) => inner.DeleteUserAsync(realmId, userKey, ct);
+        public Task<IReadOnlyList<ScimUser>> ListUsersAsync(string realmId, int startIndex = 1, int count = 100, string? filter = null, CancellationToken ct = default) => inner.ListUsersAsync(realmId, startIndex, count, filter, ct);
+        public Task<ScimGroup?> GetGroupAsync(string realmId, string groupId, CancellationToken ct = default) => inner.GetGroupAsync(realmId, groupId, ct);
+        public Task<ScimGroup?> GetGroupByExternalIdAsync(string realmId, string externalId, CancellationToken ct = default) => inner.GetGroupByExternalIdAsync(realmId, externalId, ct);
+        public Task<ScimGroup?> GetGroupByObjectSidAsync(string realmId, string objectSid, CancellationToken ct = default) => inner.GetGroupByObjectSidAsync(realmId, objectSid, ct);
+        public Task UpsertGroupAsync(ScimGroup group, string realmId, CancellationToken ct = default) => inner.UpsertGroupAsync(group, realmId, ct);
+        public Task CreateGroupAsync(string realmId, ScimGroup group, CancellationToken ct = default) => inner.CreateGroupAsync(realmId, group, ct);
+        public Task UpdateGroupAsync(string realmId, ScimGroup group, CancellationToken ct = default) => inner.UpdateGroupAsync(realmId, group, ct);
+        public Task<IReadOnlyList<string>> DeleteGroupAsync(string realmId, string groupId, CancellationToken ct = default) => inner.DeleteGroupAsync(realmId, groupId, ct);
+        public Task<IReadOnlyList<ScimGroup>> ListGroupsAsync(string realmId, int startIndex = 1, int count = 100, string? filter = null, CancellationToken ct = default) => inner.ListGroupsAsync(realmId, startIndex, count, filter, ct);
+        public Task AddGroupMemberAsync(string realmId, string groupId, string userKey, CancellationToken ct = default)
         {
             log.Add("DB:ADD_MEMBER");
-            return inner.AddGroupMemberAsync(tenantId, realmId, groupId, userKey, ct);
+            return inner.AddGroupMemberAsync(realmId, groupId, userKey, ct);
         }
-        public Task RemoveGroupMemberAsync(TenantId tenantId, string realmId, string groupId, string userKey, CancellationToken ct = default)
+        public Task RemoveGroupMemberAsync(string realmId, string groupId, string userKey, CancellationToken ct = default)
         {
             log.Add("DB:REMOVE_MEMBER");
-            return inner.RemoveGroupMemberAsync(tenantId, realmId, groupId, userKey, ct);
+            return inner.RemoveGroupMemberAsync(realmId, groupId, userKey, ct);
         }
-        public Task<IReadOnlyList<string>> GetGroupMembershipsForUserAsync(TenantId tenantId, string realmId, string userKey, CancellationToken ct = default) => inner.GetGroupMembershipsForUserAsync(tenantId, realmId, userKey, ct);
-        public Task<IReadOnlyList<string>> GetGroupMembersAsync(TenantId tenantId, string realmId, string groupId, CancellationToken ct = default) => inner.GetGroupMembersAsync(tenantId, realmId, groupId, ct);
-        public Task AddGroupNestingEdgeAsync(TenantId tenantId, string realmId, string parentGroupId, string childGroupId, CancellationToken ct = default) => inner.AddGroupNestingEdgeAsync(tenantId, realmId, parentGroupId, childGroupId, ct);
-        public Task RemoveGroupNestingEdgeAsync(TenantId tenantId, string realmId, string parentGroupId, string childGroupId, CancellationToken ct = default) => inner.RemoveGroupNestingEdgeAsync(tenantId, realmId, parentGroupId, childGroupId, ct);
-        public Task<IReadOnlyList<string>> GetChildGroupIdsAsync(TenantId tenantId, string realmId, string parentGroupId, CancellationToken ct = default) => inner.GetChildGroupIdsAsync(tenantId, realmId, parentGroupId, ct);
-        public Task<IReadOnlyList<ScimGroupNestingEdge>> ListGroupNestingEdgesAsync(TenantId tenantId, string realmId, CancellationToken ct = default) => inner.ListGroupNestingEdgesAsync(tenantId, realmId, ct);
-        public Task<EffectiveScimGroupsResult> GetEffectiveGroupSidsForUserAsync(TenantId tenantId, string realmId, string userKey, int maxDepth = 32, CancellationToken ct = default) => inner.GetEffectiveGroupSidsForUserAsync(tenantId, realmId, userKey, maxDepth, ct);
+        public Task<IReadOnlyList<string>> GetGroupMembershipsForUserAsync(string realmId, string userKey, CancellationToken ct = default) => inner.GetGroupMembershipsForUserAsync(realmId, userKey, ct);
+        public Task<IReadOnlyList<string>> GetGroupMembersAsync(string realmId, string groupId, CancellationToken ct = default) => inner.GetGroupMembersAsync(realmId, groupId, ct);
+        public Task AddGroupNestingEdgeAsync(string realmId, string parentGroupId, string childGroupId, CancellationToken ct = default) => inner.AddGroupNestingEdgeAsync(realmId, parentGroupId, childGroupId, ct);
+        public Task RemoveGroupNestingEdgeAsync(string realmId, string parentGroupId, string childGroupId, CancellationToken ct = default) => inner.RemoveGroupNestingEdgeAsync(realmId, parentGroupId, childGroupId, ct);
+        public Task<IReadOnlyList<string>> GetChildGroupIdsAsync(string realmId, string parentGroupId, CancellationToken ct = default) => inner.GetChildGroupIdsAsync(realmId, parentGroupId, ct);
+        public Task<IReadOnlyList<ScimGroupNestingEdge>> ListGroupNestingEdgesAsync(string realmId, CancellationToken ct = default) => inner.ListGroupNestingEdgesAsync(realmId, ct);
+        public Task<EffectiveScimGroupsResult> GetEffectiveGroupSidsForUserAsync(string realmId, string userKey, int maxDepth = 32, CancellationToken ct = default) => inner.GetEffectiveGroupSidsForUserAsync(realmId, userKey, maxDepth, ct);
         public Task AddLockAsync(ScimLock lockEntry, CancellationToken ct = default) => inner.AddLockAsync(lockEntry, ct);
-        public Task<bool> IsSubjectLockedAsync(TenantId tenantId, string realmId, string userKey, CancellationToken ct = default) => inner.IsSubjectLockedAsync(tenantId, realmId, userKey, ct);
-        public Task<IReadOnlyList<ScimLock>> GetLocksAsync(TenantId tenantId, string realmId, CancellationToken ct = default) => inner.GetLocksAsync(tenantId, realmId, ct);
-        public Task<ScimLockWindow> CountLocksSinceAsync(TenantId tenantId, string realmId, IReadOnlyList<string> sources, DateTimeOffset sinceUtc, int cap, CancellationToken ct = default) => inner.CountLocksSinceAsync(tenantId, realmId, sources, sinceUtc, cap, ct);
-        public Task RemoveLockAsync(TenantId tenantId, string realmId, string userKey, CancellationToken ct = default) => inner.RemoveLockAsync(tenantId, realmId, userKey, ct);
-        public Task<ScimRealmSyncState?> GetRealmSyncStateAsync(TenantId tenantId, string realmId, CancellationToken ct = default) => inner.GetRealmSyncStateAsync(tenantId, realmId, ct);
-        public Task UpsertRealmSyncStateAsync(TenantId tenantId, string realmId, DateTimeOffset lastContactAt, DateTimeOffset? lastWriteAt, CancellationToken ct = default) => inner.UpsertRealmSyncStateAsync(tenantId, realmId, lastContactAt, lastWriteAt, ct);
-        public Task<long> IncrementRealmDeprovisionEpochAsync(TenantId tenantId, string realmId, CancellationToken ct = default) => inner.IncrementRealmDeprovisionEpochAsync(tenantId, realmId, ct);
+        public Task<bool> IsSubjectLockedAsync(string realmId, string userKey, CancellationToken ct = default) => inner.IsSubjectLockedAsync(realmId, userKey, ct);
+        public Task<IReadOnlyList<ScimLock>> GetLocksAsync(string realmId, CancellationToken ct = default) => inner.GetLocksAsync(realmId, ct);
+        public Task<ScimLockWindow> CountLocksSinceAsync(string realmId, IReadOnlyList<string> sources, DateTimeOffset sinceUtc, int cap, CancellationToken ct = default) => inner.CountLocksSinceAsync(realmId, sources, sinceUtc, cap, ct);
+        public Task RemoveLockAsync(string realmId, string userKey, CancellationToken ct = default) => inner.RemoveLockAsync(realmId, userKey, ct);
+        public Task<ScimRealmSyncState?> GetRealmSyncStateAsync(string realmId, CancellationToken ct = default) => inner.GetRealmSyncStateAsync(realmId, ct);
+        public Task UpsertRealmSyncStateAsync(string realmId, DateTimeOffset lastContactAt, DateTimeOffset? lastWriteAt, CancellationToken ct = default) => inner.UpsertRealmSyncStateAsync(realmId, lastContactAt, lastWriteAt, ct);
+        public Task<long> IncrementRealmDeprovisionEpochAsync(string realmId, CancellationToken ct = default) => inner.IncrementRealmDeprovisionEpochAsync(realmId, ct);
     }
 }

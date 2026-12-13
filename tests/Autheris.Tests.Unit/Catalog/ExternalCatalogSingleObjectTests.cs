@@ -75,11 +75,11 @@ public sealed class ExternalCatalogSingleObjectTests
     private static ExternalCatalogTestHarness Seed()
     {
         var harness = ExternalCatalogTestHarness.Create(catalogSnapshot: true);
-        harness.AddTable("pg", "customers", ownerTenantId: "tenant-a");
-        var hidden = harness.AddTable("pg", "secret_audit", ownerTenantId: "tenant-a", hidden: true);
+        harness.AddTable("pg", "customers");
+        var hidden = harness.AddTable("pg", "secret_audit", hidden: true);
         harness.Owners.AssignOwner(hidden.Identifier, Owner, "Owner");
-        harness.AddTable("pg", "other_tenant", ownerTenantId: "tenant-b");
-        var inactive = harness.AddTable("pg", "retired", ownerTenantId: "tenant-a");
+        harness.AddTable("pg", "other_tenant");
+        var inactive = harness.AddTable("pg", "retired");
         harness.Tables.Tables[harness.Tables.Tables.IndexOf(inactive)] = inactive with { Table = inactive.Table with { IsActive = false } };
         return harness;
     }
@@ -99,6 +99,6 @@ public sealed class ExternalCatalogSingleObjectTests
             _ => (Person, "not-an-id")
         };
 
-        return (ExternalCatalogTestHarness.BuildDelegatedUserPrincipal("tenant-a", caller, scopes: "Apps.Read"), id);
+        return (ExternalCatalogTestHarness.BuildDelegatedUserPrincipal(caller, scopes: "Apps.Read"), id);
     }
 }

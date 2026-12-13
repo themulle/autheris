@@ -45,12 +45,11 @@ public sealed class UsageTariffService : IUsageTariffService
     }
 
     public async Task<IReadOnlyList<UsageTariffVersion>> GetEffectiveTariffsAsync(
-        TenantId tenant,
         DateOnly atUtc,
         string? dataSource = null,
         CancellationToken ct = default)
     {
-        var rows = await _repository.GetTariffsAsync(tenant, atUtc, atUtc, ct).ConfigureAwait(false);
+        var rows = await _repository.GetTariffsAsync(atUtc, atUtc, ct).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(dataSource))
         {
             return rows;
@@ -64,7 +63,6 @@ public sealed class UsageTariffService : IUsageTariffService
     }
 
     public async Task<IReadOnlyList<UsageTariffVersion>> GetVersionsAsync(
-        string tenantId,
         string dataSource,
         CancellationToken ct = default)
     {
@@ -79,11 +77,8 @@ public sealed class UsageTariffService : IUsageTariffService
         }
 
         string trimmedSource = dataSource.Trim();
-        var lookupTenant = string.Equals(tenantId, "*", StringComparison.Ordinal)
-            ? TenantId.Platform
-            : new TenantId(tenantId);
 
-        var rows = await _repository.GetTariffsAsync(lookupTenant, DateOnly.MinValue, DateOnly.MaxValue, ct).ConfigureAwait(false);
+        var rows = await _repository.GetTariffsAsync(DateOnly.MinValue, DateOnly.MaxValue, ct).ConfigureAwait(false);
         return rows
             .Where(r => string.Equals(r.DataSource, trimmedSource, StringComparison.OrdinalIgnoreCase)
                         && (!string.Equals(tenantId, "*", StringComparison.Ordinal)
@@ -104,18 +99,12 @@ public sealed class UsageTariffService : IUsageTariffService
         {
             throw new UsageTariffValidationException(string.Join(" ", failures));
         }
-
-        string tenantId = request.TenantId.Trim();
         string dataSource = request.DataSource.Trim();
         string reason = request.Reason.Trim();
         string createdBy = request.CreatedBy.Trim();
         string? normalizedUnit = request.SourceCostFactor > 0m ? request.SourceCostUnit!.Trim() : null;
 
-        var lookupTenant = string.Equals(tenantId, "*", StringComparison.Ordinal)
-            ? TenantId.Platform
-            : new TenantId(tenantId);
-
-        var existing = await _repository.GetTariffsAsync(lookupTenant, DateOnly.MinValue, DateOnly.MaxValue, ct).ConfigureAwait(false);
+        var existing = await _repository.GetTariffsAsync(DateOnly.MinValue, DateOnly.MaxValue, ct).ConfigureAwait(false);
         var previous = existing
             .Where(v => string.Equals(v.TenantId, tenantId, StringComparison.OrdinalIgnoreCase)
                         && string.Equals(v.DataSource, dataSource, StringComparison.OrdinalIgnoreCase))
@@ -138,13 +127,8 @@ public sealed class UsageTariffService : IUsageTariffService
         int oldVersion = previous?.Version ?? 0;
         int newVersion = oldVersion + 1;
 
-        var auditTenant = string.Equals(tenantId, "*", StringComparison.Ordinal)
-            ? TenantId.Platform
-            : new TenantId(tenantId);
-
         var auditEntry = new AuditLogEntry
         {
-            TenantId = auditTenant,
             OccurredAt = now,
             EventType = AuditEventTypes.UsageTariffVersionAdded,
             ActorSid = new Sid(createdBy),
@@ -153,7 +137,6 @@ public sealed class UsageTariffService : IUsageTariffService
             TraceId = string.IsNullOrWhiteSpace(request.TraceId) ? Guid.NewGuid().ToString("N") : request.TraceId,
             DetailsJson = JsonSerializer.Serialize(new
             {
-                tenantId,
                 dataSource,
                 oldVersion,
                 newVersion,
@@ -184,7 +167,6 @@ public sealed class UsageTariffService : IUsageTariffService
         }
 
         var version = new UsageTariffVersion(
-            TenantId: tenantId,
             DataSource: dataSource,
             Version: 0,
             ValidFrom: request.ValidFrom,
@@ -227,7 +209,6 @@ public sealed class UsageTariffService : IUsageTariffService
 
             var failures = new List<string>();
             UsageTariffValidation.ValidateRatesAndMetadata(
-                entry.TenantId,
                 entry.DataSource,
                 entry.BasePerQuery,
                 entry.PerRow,
@@ -247,14 +228,9 @@ public sealed class UsageTariffService : IUsageTariffService
                 throw new UsageTariffValidationException(
                     $"Invalid InitialTariffs[{i}]: {string.Join(" ", failures)}");
             }
-
-            string tenantId = entry.TenantId.Trim();
             string dataSource = entry.DataSource.Trim();
-            var lookupTenant = string.Equals(tenantId, "*", StringComparison.Ordinal)
-                ? TenantId.Platform
-                : new TenantId(tenantId);
 
-            var existing = await _repository.GetTariffsAsync(lookupTenant, DateOnly.MinValue, DateOnly.MaxValue, ct).ConfigureAwait(false);
+            var existing = await _repository.GetTariffsAsync(DateOnly.MinValue, DateOnly.MaxValue, ct).ConfigureAwait(false);
             bool alreadyExists = existing.Any(v =>
                 string.Equals(v.TenantId, tenantId, StringComparison.OrdinalIgnoreCase)
                 && string.Equals(v.DataSource, dataSource, StringComparison.OrdinalIgnoreCase));
@@ -272,7 +248,6 @@ public sealed class UsageTariffService : IUsageTariffService
             string? normalizedUnit = entry.SourceCostFactor > 0m ? entry.SourceCostUnit!.Trim() : null;
 
             await _repository.AddTariffVersionAsync(new UsageTariffVersion(
-                TenantId: tenantId,
                 DataSource: dataSource,
                 Version: 0,
                 ValidFrom: validFrom,
@@ -300,7 +275,6 @@ public sealed class UsageTariffService : IUsageTariffService
     {
         var failures = new List<string>();
         UsageTariffValidation.ValidateRatesAndMetadata(
-            request.TenantId,
             request.DataSource,
             request.BasePerQuery,
             request.PerRow,

@@ -26,7 +26,6 @@ using Xunit;
 
 public sealed class GovernedSqlAuditTests
 {
-    private const string Tenant = "tenant_audit";
     private const string DataSource = "pg_audit";
 
     private static ClaimsPrincipal CreateUser() =>
@@ -100,7 +99,7 @@ public sealed class GovernedSqlAuditTests
 
         await Should.ThrowAsync<SecurityException>(async () =>
         {
-            await service.ExecuteQueryBufferedAsync(request, CreateUser(), new TenantId(Tenant));
+            await service.ExecuteQueryBufferedAsync(request, CreateUser());
         });
 
         await auditRepo.Received(1).RecordAuditEventAsync(
@@ -180,7 +179,7 @@ public sealed class GovernedSqlAuditTests
 
         await Should.ThrowAsync<InvalidOperationException>(async () =>
         {
-            await service.ExecuteQueryBufferedAsync(request, CreateUser(), new TenantId(Tenant));
+            await service.ExecuteQueryBufferedAsync(request, CreateUser());
         });
 
         await auditRepo.Received(1).RecordAuditEventAsync(

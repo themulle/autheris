@@ -58,7 +58,6 @@ public sealed class GovernedTreeQueryServiceIntegrationTests
     private static ResolvedTableAccess Allowed(TableMetadata metadata) => new(
         metadata,
         TableAccessDecision.Allowed(metadata.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true),
-        new TenantId("t1"),
         new Sid("S-1-5-21-DAVID"),
         DefaultTenantCaller.Principal());
 
@@ -236,13 +235,11 @@ public sealed class GovernedTreeQueryServiceIntegrationTests
             a[Orders] = new ResolvedTableAccess(
                 orders,
                 TypedTreeRowPolicy.Allowed(Orders, new Dictionary<string, ColumnAccessLevel>(), orderFilter),
-                new TenantId("t1"),
                 new Sid("S-1-5-21-DAVID"),
                 DefaultTenantCaller.Principal());
             a[Lines] = new ResolvedTableAccess(
                 lines,
                 TypedTreeRowPolicy.Allowed(Lines, new Dictionary<string, ColumnAccessLevel>(), lineFilter),
-                new TenantId("t1"),
                 new Sid("S-1-5-21-DAVID"),
                 DefaultTenantCaller.Principal());
         });
@@ -342,11 +339,11 @@ public sealed class GovernedTreeQueryServiceIntegrationTests
         public Task RecordAuditEventAsync(AuditLogEntry entry, DbTransaction existingTx, CancellationToken ct = default) =>
             RecordAuditEventAsync(entry, ct);
 
-        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, TenantId? tenantId = null, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
 
         public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(
-            string? targetTable = null, Sid? actorSid = null, DateTimeOffset? since = null, int limit = 1000, TenantId? tenantId = null, CancellationToken ct = default) =>
+            string? targetTable = null, Sid? actorSid = null, DateTimeOffset? since = null, int limit = 1000, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
 
         public Task<bool> VerifyAuditHashChainAsync(CancellationToken ct = default) => Task.FromResult(true);

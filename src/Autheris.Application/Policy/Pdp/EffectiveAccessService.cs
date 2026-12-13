@@ -110,7 +110,7 @@ public sealed class EffectiveAccessService(
         {
             if (normalizedPattern is not null && !isWildcard && TableIdentifier.TryParse(normalizedPattern, out var exactId))
             {
-                var found = await FindVisibleSingleTableAsync(caller, tenant, exactId, isSelf && !isAdminOrAuditor, ct).ConfigureAwait(false);
+                var found = await FindVisibleSingleTableAsync(caller, exactId, isSelf && !isAdminOrAuditor, ct).ConfigureAwait(false);
                 if (found is null)
                 {
                     return (EffectiveAccessOutcome.NotFound, null, sidText);
@@ -126,7 +126,7 @@ public sealed class EffectiveAccessService(
             }
             else
             {
-                scopedTables = await FindVisiblePatternTablesAsync(caller, tenant, normalizedPattern, isSelf && !isAdminOrAuditor, ct).ConfigureAwait(false);
+                scopedTables = await FindVisiblePatternTablesAsync(caller, normalizedPattern, isSelf && !isAdminOrAuditor, ct).ConfigureAwait(false);
                 if (!isSelf && !isAdminOrAuditor)
                 {
                     var owned = new List<(TableMetadata Target, TableMetadata Raw)>(scopedTables.Count);
@@ -157,7 +157,7 @@ public sealed class EffectiveAccessService(
         {
             subject = isSelf
                 ? caller
-                : await _subjectResolver.ResolveAsync(sidText, upn: null, tenant, ct).ConfigureAwait(false);
+                : await _subjectResolver.ResolveAsync(sidText, upn: null, ct).ConfigureAwait(false);
             if (subject is null)
             {
                 return (EffectiveAccessOutcome.BadRequest, null, sidText);
@@ -190,7 +190,7 @@ public sealed class EffectiveAccessService(
         IReadOnlyList<Consent> subjectConsents = [];
         try
         {
-            subjectConsents = await _consents.GetAllActiveConsentsForSubjectsAsync(subjectSids, roles: null, now, tenant, ct).ConfigureAwait(false);
+            subjectConsents = await _consents.GetAllActiveConsentsForSubjectsAsync(subjectSids, roles: null, now, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -235,7 +235,6 @@ public sealed class EffectiveAccessService(
                 subjectConsents,
                 subjectSids,
                 rawMeta.Identifier,
-                tenant,
                 now,
                 ct).ConfigureAwait(false);
 
@@ -251,7 +250,6 @@ public sealed class EffectiveAccessService(
                 rawMeta);
             var (hardPolicies, emptyHardIntersection) = EffectiveAccessAnalyzer.AnalyzeHardPoliciesForObject(
                 snapshot,
-                tenant,
                 subject,
                 rawMeta);
 
@@ -282,7 +280,6 @@ public sealed class EffectiveAccessService(
 
     private async Task<(TableMetadata Target, TableMetadata Raw)?> FindVisibleSingleTableAsync(
         SecurityPrincipalContext caller,
-        TenantId tenant,
         TableIdentifier id,
         bool useVisibleMetadata,
         CancellationToken ct)
@@ -308,7 +305,7 @@ public sealed class EffectiveAccessService(
             return null;
         }
 
-        var visible = await _visibility.FindVisibleAsync(new CatalogCaller(caller.Principal, tenant, CatalogChannel.Rest), id, ct).ConfigureAwait(false);
+        var visible = await _visibility.FindVisibleAsync(new CatalogCaller(caller.Principal, CatalogChannel.Rest), id, ct).ConfigureAwait(false);
         if (visible is not { Table: { } visibleTable })
         {
             return null;
@@ -327,7 +324,6 @@ public sealed class EffectiveAccessService(
 
     private async Task<List<(TableMetadata Target, TableMetadata Raw)>> FindVisiblePatternTablesAsync(
         SecurityPrincipalContext caller,
-        TenantId tenant,
         string? normalizedPattern,
         bool useVisibleMetadata,
         CancellationToken ct)
@@ -340,7 +336,7 @@ public sealed class EffectiveAccessService(
                  (t.OwnerTenantId is not { } ownerTenant || string.Equals(ownerTenant, tenant.Value, StringComparison.Ordinal)) &&
                  EffectiveAccessAnalyzer.MatchesObjectPattern(normalizedPattern, t.Identifier),
             ct: ct).ConfigureAwait(false);
-        var catalogCaller = new CatalogCaller(caller.Principal, tenant, CatalogChannel.Rest);
+        var catalogCaller = new CatalogCaller(caller.Principal, CatalogChannel.Rest);
         var list = new List<(TableMetadata Target, TableMetadata Raw)>();
 
         foreach (var meta in all)
@@ -359,14 +355,13 @@ public sealed class EffectiveAccessService(
         IReadOnlyList<Consent> cachedAllConsents,
         IReadOnlySet<Sid> subjectSids,
         TableIdentifier table,
-        TenantId tenant,
         DateTimeOffset now,
         CancellationToken ct)
     {
         var source = cachedAllConsents;
         if (source.Count == 0)
         {
-            source = await _consents.GetActiveConsentsForSubjectsAsync(subjectSids, table, now, tenant, ct).ConfigureAwait(false);
+            source = await _consents.GetActiveConsentsForSubjectsAsync(subjectSids, table, now, ct).ConfigureAwait(false);
         }
 
         return source
@@ -466,7 +461,6 @@ public sealed class EffectiveAccessService(
 
         return _audit.RecordAsync(new AuditLogEntry
         {
-            TenantId = caller.ResolvedTenant ?? default,
             OccurredAt = _time.GetUtcNow(),
             EventType = AuditEventTypes.AuthzEffectiveAccessReport,
             ActorSid = caller.UserSid,

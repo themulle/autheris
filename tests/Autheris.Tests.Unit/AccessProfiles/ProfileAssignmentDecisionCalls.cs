@@ -10,9 +10,9 @@ namespace Autheris.Tests.Unit.AccessProfiles;
 internal static class ProfileAssignmentDecisionCalls
 {
     public static async Task<(int StatusCode, string Body)> DecideAsync(
-        HttpContext context, InMemoryAccessProfileRepository repo, TenantId tenant, string profileId, string action)
+        HttpContext context, InMemoryAccessProfileRepository repo, string profileId, string action)
     {
-        var id = (await repo.GetProfileAsync(tenant, profileId))!.Assignments.Single().Id;
+        var id = (await repo.GetProfileAsync(profileId))!.Assignments.Single().Id;
         context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes($$"""{"action":"{{action}}"}"""));
         context.Request.ContentType = "application/json";
         context.Features.Set(new Autheris.Domain.Audit.AuditContext());

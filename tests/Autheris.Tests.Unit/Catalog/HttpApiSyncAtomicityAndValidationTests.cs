@@ -29,7 +29,6 @@ public sealed class HttpApiSyncAtomicityAndValidationTests
     private const string Commit1 = "1111111111abcdef111111111111111111111111";
     private const string Commit2 = "2222222222abcdef222222222222222222222222";
     private const string Commit3 = "3333333333abcdef333333333333333333333333";
-    private static readonly TenantId TenantA = new("acme");
     private static readonly Sid SyncSid = new("S-1-5-21-1000-SYNC");
 
     private const string MultiEndpointApiYaml = """
@@ -58,8 +57,8 @@ public sealed class HttpApiSyncAtomicityAndValidationTests
         }
         """;
 
-    private static HttpApiSyncCaller DefaultCaller(TenantId? tenant = null) =>
-        new(SyncSid, tenant ?? TenantA, IsClusterAdmin: false, ViaSyncPath: true);
+    private static HttpApiSyncCaller DefaultCaller() =>
+        new(SyncSid, ViaSyncPath: true);
 
     private static HttpApiSyncFile[] ThreeTableFiles(string openApiJson = ThreeTableOpenApiJson) =>
     [
@@ -601,10 +600,8 @@ public sealed class HttpApiSyncAtomicityAndValidationTests
         context.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext
         {
             UserSid = SyncSid,
-            TenantId = TenantA,
             GroupSids = new HashSet<Sid>(),
             TenantRoles = new HashSet<string>(["DataProductSync"]),
-            ClusterRoles = new HashSet<string>(),
             AuthenticationScheme = "Test"
         };
         if (dryRun)

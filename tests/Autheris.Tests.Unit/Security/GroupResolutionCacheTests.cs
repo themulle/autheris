@@ -22,10 +22,10 @@ public sealed class GroupResolutionCacheTests
     private const string SidB = "S-1-5-21-1-2-3-1106";
 
     private static IdentityRealm Realm(string id, IdentityRealmKind kind = IdentityRealmKind.EntraWorkforce) => new(
-        id, kind, TenantBindingSpecification.Fixed(new TenantId("t")), RealmGroupSource.Resolver, RealmProvisioningMode.Scim, resolverChain: ["p"]);
+        id, kind, TenantBindingSpecification.Fixed(), RealmGroupSource.Resolver, RealmProvisioningMode.Scim, resolverChain: ["p"]);
 
     private static ResolvedIdentity Identity(string realmId, string userKey = "user-1") =>
-        new(userKey, null, null, null, new TenantId("t"), realmId, []);
+        new(userKey, null, null, null, realmId, []);
 
     private static IOptions<GatewayOptions> Options(int ttl) =>
         Microsoft.Extensions.Options.Options.Create(new GatewayOptions { Authentication = new AuthenticationOptions { GroupCacheTtlMinutes = ttl } });

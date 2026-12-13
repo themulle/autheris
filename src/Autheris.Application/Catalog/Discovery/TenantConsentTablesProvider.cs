@@ -16,7 +16,7 @@ using Autheris.Domain.Interfaces;
 public interface ITenantConsentTablesProvider
 {
     ValueTask<IReadOnlySet<TableIdentifier>> GetTablesWithConsentsForTenantAsync(
-        IConsentRepository consentRepository, TenantId tenant, CancellationToken ct = default);
+        IConsentRepository consentRepository, CancellationToken ct = default);
 }
 
 public sealed class TenantConsentTablesProvider : ITenantConsentTablesProvider, IDisposable
@@ -53,14 +53,14 @@ public sealed class TenantConsentTablesProvider : ITenantConsentTablesProvider, 
     }
 
     public async ValueTask<IReadOnlySet<TableIdentifier>> GetTablesWithConsentsForTenantAsync(
-        IConsentRepository consentRepository, TenantId tenant, CancellationToken ct = default)
+        IConsentRepository consentRepository, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(consentRepository);
 
-        var stampBefore = await ReadStampAsync(tenant, ct).ConfigureAwait(false);
+        var stampBefore = await ReadStampAsync(ct).ConfigureAwait(false);
         if (stampBefore is not { } validBefore)
         {
-            var uncached = await consentRepository.GetTablesWithConsentsForTenantAsync(tenant, ct).ConfigureAwait(false);
+            var uncached = await consentRepository.GetTablesWithConsentsForTenantAsync(ct).ConfigureAwait(false);
             return uncached as IReadOnlySet<TableIdentifier> ?? uncached.ToHashSet();
         }
 
@@ -74,10 +74,10 @@ public sealed class TenantConsentTablesProvider : ITenantConsentTablesProvider, 
             return entry.Tables;
         }
 
-        var loaded = await consentRepository.GetTablesWithConsentsForTenantAsync(tenant, ct).ConfigureAwait(false);
+        var loaded = await consentRepository.GetTablesWithConsentsForTenantAsync(ct).ConfigureAwait(false);
         var tableSet = loaded as IReadOnlySet<TableIdentifier> ?? loaded.ToFrozenSet();
 
-        if (await ReadStampAsync(tenant, ct).ConfigureAwait(false) is { } validAfter && validAfter == validBefore)
+        if (await ReadStampAsync(ct).ConfigureAwait(false) is { } validAfter && validAfter == validBefore)
         {
             if (_cache.Count >= MaxCachedTenants && !_cache.ContainsKey(tenant.Value)) _cache.Clear();
             _cache[tenant.Value] = new CachedEntry(
@@ -88,10 +88,10 @@ public sealed class TenantConsentTablesProvider : ITenantConsentTablesProvider, 
         return tableSet;
     }
 
-    private async ValueTask<Stamp?> ReadStampAsync(TenantId tenant, CancellationToken ct)
+    private async ValueTask<Stamp?> ReadStampAsync(CancellationToken ct)
     {
         if (_epochs?.InvalidationGeneration is not { } generation) return null;
-        var govEpoch = _governanceEpochs is null ? 0L : await _governanceEpochs.GetEpochAsync(tenant, ct).ConfigureAwait(false);
+        var govEpoch = _governanceEpochs is null ? 0L : await _governanceEpochs.GetEpochAsync(ct).ConfigureAwait(false);
         return await _epochs.GetClusterInvalidationSequenceAsync(ct).ConfigureAwait(false) is { } cluster
             ? new Stamp(generation, cluster, govEpoch)
             : null;

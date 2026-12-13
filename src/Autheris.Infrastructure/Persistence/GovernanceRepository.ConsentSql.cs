@@ -103,7 +103,6 @@ internal static class ConsentSqlCore
                 validFrom,
                 validTo,
                 reader.GetInt32(8) == 1,
-                StoredTenant.Parse(reader.IsDBNull(12) ? null : reader.GetString(12)),
                 reader,
                 13));
         }
@@ -136,7 +135,6 @@ internal static class ConsentSqlCore
                 validFrom,
                 validTo,
                 reader.GetInt32(8) == 1,
-                StoredTenant.Parse(reader.IsDBNull(12) ? null : reader.GetString(12)),
                 reader,
                 13));
         }
@@ -180,7 +178,6 @@ internal static class ConsentSqlCore
                 validFrom,
                 validTo,
                 reader.GetInt32(8) == 1,
-                StoredTenant.Parse(reader.IsDBNull(12) ? null : reader.GetString(12)),
                 reader,
                 13));
         }
@@ -216,7 +213,6 @@ internal static class ConsentSqlCore
             UtcTimestamp.Read(reader, 6),
             UtcTimestamp.Read(reader, 7),
             reader.GetInt32(8) == 1,
-            StoredTenant.Parse(reader.IsDBNull(15) ? null : reader.GetString(15)),
             reader,
             17,
             renewalCount: reader.GetInt32(16),
@@ -249,7 +245,6 @@ internal static class ConsentSqlCore
                 UtcTimestamp.Read(reader, 6),
                 UtcTimestamp.Read(reader, 7),
                 reader.GetInt32(8) == 1,
-                StoredTenant.Parse(reader.IsDBNull(12) ? null : reader.GetString(12)),
                 reader,
                 14,
                 renewalCount: reader.GetInt32(13)));
@@ -475,7 +470,7 @@ internal static class ConsentSqlCore
             await using var scopeCmd = conn.CreateCommand();
             scopeCmd.Transaction = tx;
             scopeCmd.CommandText = InsertRowScopeSql;
-            scopeCmd.AddBound("@tenantId", StoredTenant.RequireWritable(consent.TenantId));
+            scopeCmd.AddBound("@tenantId", StoredTenant.RequireWritable());
             scopeCmd.AddBound("@consentId", consent.Id.ToString());
             scopeCmd.AddBound("@entryNo", i);
             scopeCmd.AddBound("@policyName", scope.PolicyName);
@@ -520,7 +515,6 @@ internal static class ConsentSqlCore
         if (!await reader.ReadAsync(ct).ConfigureAwait(false)) return (null, null, null);
 
         var tableId = new TableIdentifier(reader.GetString(0), reader.GetString(1), reader.GetString(2));
-        var rawTenant = reader.IsDBNull(3) ? null : reader.GetString(3);
         var tableGuid = reader.FieldCount > 4 && !reader.IsDBNull(4) ? Guid.Parse(reader.GetString(4)) : Guid.Empty;
         var effect = reader.FieldCount > 5 && !reader.IsDBNull(5) ? PersistedVocabularies.ConsentEffect.FromStored(reader.GetString(5)) : ConsentEffect.Allow;
         var granteeType = reader.FieldCount > 6 && !reader.IsDBNull(6) ? PersistedVocabularies.GranteeType.FromStored(reader.GetString(6)) : GranteeType.User;
@@ -536,7 +530,6 @@ internal static class ConsentSqlCore
             TableIdentifier = tableId,
             ConsentRequestId = owner.ConsentRequestId,
             Effect = effect,
-            TenantId = TenantId.TryParse(rawTenant, out var parsedTenant) ? parsedTenant : default,
             GranteeType = granteeType,
             GranteeSid = !string.IsNullOrWhiteSpace(granteeSidStr) ? new Sid(granteeSidStr) : (Sid?)null,
             ValidFrom = validFrom,
@@ -595,7 +588,7 @@ internal static class ConsentSqlCore
         return ConsentWorkflowSql.BuildCreatedRequest(request, reqId, tableGuid);
     }
 
-    public static async Task<ConsentRequest?> ReadConsentRequestAsync(DbConnection conn, DbTransaction? tx, string selectRequestSql, Guid requestId, bool loadSteps, CancellationToken ct, TenantId? tenantId = null)
+    public static async Task<ConsentRequest?> ReadConsentRequestAsync(DbConnection conn, DbTransaction? tx, string selectRequestSql, Guid requestId, bool loadSteps, CancellationToken ct)
     {
         ConsentRequest? req = null;
         await using (var cmd = conn.CreateCommand())
@@ -663,7 +656,6 @@ internal static class ConsentSqlCore
             UtcTimestamp.Read(reader, 7),
             UtcTimestamp.Read(reader, 8),
             reader.IsDBNull(9) ? default : new TableIdentifier(reader.GetString(9), reader.GetString(10), reader.GetString(11)),
-            StoredTenant.Parse(reader.IsDBNull(12) ? null : reader.GetString(12)),
             reqIds ?? new List<string>(),
             reader.FieldCount > 14 && !reader.IsDBNull(14) ? reader.GetString(14) : null,
             writeRules,
@@ -675,9 +667,6 @@ internal static class ConsentSqlCore
     {
         var (writeRules, includeRead) = ConsentWriteRulesSql.DeserializeRequestedWriteRules(
             reader.FieldCount > 13 && !reader.IsDBNull(13) ? reader.GetString(13) : null);
-        var tenant = reader.FieldCount > 14 + ConsentWorkflowSql.RequestColumnCount && !reader.IsDBNull(14 + ConsentWorkflowSql.RequestColumnCount)
-            ? StoredTenant.Parse(reader.GetString(14 + ConsentWorkflowSql.RequestColumnCount))
-            : default;
         return ConsentWorkflowSql.BuildConsentRequest(
             reader,
             Guid.Parse(reader.GetString(0)),
@@ -690,7 +679,6 @@ internal static class ConsentSqlCore
             UtcTimestamp.Read(reader, 7),
             UtcTimestamp.Read(reader, 8),
             reader.IsDBNull(9) ? default : new TableIdentifier(reader.GetString(9), reader.GetString(10), reader.GetString(11)),
-            tenant,
             new List<string>(),
             reader.FieldCount > 12 && !reader.IsDBNull(12) ? reader.GetString(12) : null,
             writeRules,
@@ -698,7 +686,7 @@ internal static class ConsentSqlCore
             14);
     }
 
-    public static async Task<IReadOnlyList<ConsentRequest>> GetRequestsByRequesterSidAsync(DbConnection conn, string baseSelectSql, Sid requesterSid, TenantId tenantId, string? status, CancellationToken ct)
+    public static async Task<IReadOnlyList<ConsentRequest>> GetRequestsByRequesterSidAsync(DbConnection conn, string baseSelectSql, Sid requesterSid, string? status, CancellationToken ct)
     {
         var list = new List<ConsentRequest>();
         await using var cmd = conn.CreateCommand();
@@ -718,7 +706,7 @@ internal static class ConsentSqlCore
         return list;
     }
 
-    public static async Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForApproverAsync(DbConnection conn, string selectSql, Sid approverSid, TenantId tenantId, CancellationToken ct)
+    public static async Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForApproverAsync(DbConnection conn, string selectSql, Sid approverSid, CancellationToken ct)
     {
         var list = new List<ConsentRequest>();
         await using var cmd = conn.CreateCommand();
@@ -732,9 +720,8 @@ internal static class ConsentSqlCore
         return list;
     }
 
-    public static async Task<string> ReadRequestStatusOrThrowAsync(DbConnection conn, DbTransaction? tx, string selectStatusSql, Guid requestId, TenantId tenantId, CancellationToken ct)
+    public static async Task<string> ReadRequestStatusOrThrowAsync(DbConnection conn, DbTransaction? tx, string selectStatusSql, Guid requestId, CancellationToken ct)
     {
-        var validTenant = TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.ConsentRequests));
         await using var checkCmd = conn.CreateCommand();
         checkCmd.Transaction = tx;
         checkCmd.CommandText = selectStatusSql;
@@ -798,7 +785,7 @@ internal static class ConsentSqlCore
         ConsentApprovalPolicy.EnsureTransitionApplied(await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false), requestId);
     }
 
-    public static async Task<bool> ExecuteWithdrawUpdateAsync(DbConnection conn, DbTransaction tx, Guid requestId, Sid requesterSid, CancellationToken ct, TenantId? tenantId = null)
+    public static async Task<bool> ExecuteWithdrawUpdateAsync(DbConnection conn, DbTransaction tx, Guid requestId, Sid requesterSid, CancellationToken ct)
     {
         await using var cmd = conn.CreateCommand();
         cmd.Transaction = tx;
@@ -820,7 +807,6 @@ internal static class ConsentSqlCore
         DbConnection conn,
         Guid externalSystemId,
         string externalReference,
-        TenantId tenantId,
         CancellationToken ct)
     {
         await using var cmd = conn.CreateCommand();
@@ -836,7 +822,6 @@ internal static class ConsentSqlCore
     public static async Task<(bool Claimed, Guid ConsentId, Consent? DraftConsent)> TryClaimConsentRequestActivationAsync(
         DbConnection conn, DbTransaction tx, ConsentRequest req, bool allowPendingAutoApprove, string effectLiteral, DateTimeOffset now, CancellationToken ct)
     {
-        var validTenant = TenantScope.RequireTenant(req.TenantId, nameof(GovernanceTable.ConsentRequests));
 
         await using (var updateReq = conn.CreateCommand())
         {
@@ -876,7 +861,6 @@ internal static class ConsentSqlCore
             TableIdentifier = req.TableIdentifier,
             ConsentRequestId = req.Id,
             Effect = string.Equals(effectLiteral, "DENY", StringComparison.OrdinalIgnoreCase) ? ConsentEffect.Deny : ConsentEffect.Allow,
-            TenantId = req.TenantId,
             GranteeType = req.RequestedGranteeType,
             GranteeSid = granteeSid,
             CreatedBySid = req.RequesterSid,
@@ -937,16 +921,14 @@ internal static class ConsentSqlCore
                 Id = consentId,
                 TableId = req.TableId,
                 TableIdentifier = req.TableIdentifier,
-                TenantId = req.TenantId,
                 WriteRules = req.RequestedWriteRules
             };
             await ConsentWriteRulesSql.InsertWriteRulesAsync(conn, tx, writeConsent, ct).ConfigureAwait(false);
         }
     }
 
-    public static async Task DeleteConsentRequestRowsAsync(DbConnection conn, DbTransaction? tx, TenantId tenantId, Guid requestId, CancellationToken ct)
+    public static async Task DeleteConsentRequestRowsAsync(DbConnection conn, DbTransaction? tx, Guid requestId, CancellationToken ct)
     {
-        var validTenant = TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.ConsentRequests));
 
         await using (var stepCmd = conn.CreateCommand())
         {

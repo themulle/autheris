@@ -21,12 +21,12 @@ public interface IGraphQlCatalogMap
     /// The table behind a GraphQL root query field (exact, case-sensitive) for the server-resolved <paramref name="tenant"/>; a data product
     /// is named by its tenant-neutral field. Null when no catalog table of the caller has this root field.
     /// </summary>
-    Task<TableIdentifier?> ResolveRootFieldAsync(string field, TenantId tenant, CancellationToken ct = default);
+    Task<TableIdentifier?> ResolveRootFieldAsync(string field, CancellationToken ct = default);
 
     /// <summary>
     /// Every catalog table a query document reads (root fields and nested relations; fragments expanded). Empty for a
     /// pure introspection query. Null (fail-closed) when the document cannot be parsed, is not a single query operation
     /// or selects a root field that is not a catalog table. Data product names resolve for the server-resolved <paramref name="tenant"/> only.
     /// </summary>
-    Task<IReadOnlyList<TableIdentifier>?> ResolveDocumentTablesAsync(string document, TenantId tenant, CancellationToken ct = default);
+    Task<IReadOnlyList<TableIdentifier>?> ResolveDocumentTablesAsync(string document, CancellationToken ct = default);
 }

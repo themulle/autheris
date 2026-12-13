@@ -37,7 +37,7 @@ public static class MaskParity
     [
         "ann.smith@example.com", "a@b", "@nolocal.example", "no-at-sign", "x", "",
         "DE89370400440532013000", "DE12", "DE893704", "12345678",
-        "o'brien@example.com", GateModel.EmailOf("customers", GateModel.TenantA, 1)
+        "o'brien@example.com", GateModel.EmailOf("customers", 1)
     ];
 
     private static TargetSqlDialect Target(DatabaseDialect d) => d switch
@@ -52,7 +52,7 @@ public static class MaskParity
     public static (string Sql, IReadOnlyDictionary<string, object?> Parameters) Typed(MaskParityCase c, DatabaseDialect dialect)
     {
         var provider = new SqlDataMaskingProvider(Options.Create(new GatewayOptions()));
-        var spec = provider.GetMaskSpec(c.Rule, "email", "text", dialect, new TenantId(GateModel.TenantA));
+        var spec = provider.GetMaskSpec(c.Rule, "email", "text", dialect);
         var rendered = new MaskSpecRenderer().Render(spec, "email", "text", Target(dialect), name => dialect.FormatParameterMarker(name));
         return (rendered.Sql, rendered.Parameters);
     }

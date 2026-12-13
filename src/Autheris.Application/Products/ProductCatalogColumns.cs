@@ -13,14 +13,14 @@ using Autheris.Domain.Common;
 public interface IProductCatalogColumns
 {
     /// <summary>The columns of the object, or null when the object is unknown (or belongs to another tenant).</summary>
-    Task<IReadOnlyList<CatalogColumnInfo>?> GetColumnsAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default);
+    Task<IReadOnlyList<CatalogColumnInfo>?> GetColumnsAsync(TableIdentifier table, CancellationToken ct = default);
 }
 
 public sealed class ProductCatalogColumns(ITableMetadataRepository metadata) : IProductCatalogColumns
 {
     private readonly ITableMetadataRepository _metadata = metadata ?? throw new ArgumentNullException(nameof(metadata));
 
-    public async Task<IReadOnlyList<CatalogColumnInfo>?> GetColumnsAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default)
+    public async Task<IReadOnlyList<CatalogColumnInfo>?> GetColumnsAsync(TableIdentifier table, CancellationToken ct = default)
     {
         var meta = await _metadata.GetTableMetadataAsync(table, ct).ConfigureAwait(false);
         if (meta is null || !meta.Table.IsActive ||
@@ -34,7 +34,7 @@ public sealed class ProductCatalogColumns(ITableMetadataRepository metadata) : I
             .Select(c => new CatalogColumnInfo(
                 c.ColumnName,
                 c.DataType,
-                c.DiscoveryHidden || DiscoveryAccessMapper.ResolveColumnClassifications(meta, c, isHidden: false, tenant.Value).Pii))
+                c.DiscoveryHidden || DiscoveryAccessMapper.ResolveColumnClassifications(meta, c, isHidden: false).Pii))
             .ToList();
     }
 }

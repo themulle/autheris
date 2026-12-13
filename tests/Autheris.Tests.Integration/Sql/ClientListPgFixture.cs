@@ -158,7 +158,6 @@ internal sealed class ClientListPgFixture : IAsyncDisposable
         var writeConsent = new Consent
         {
             TableIdentifier = orders.Identifier,
-            TenantId = new TenantId(TenantA),
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("S-1-5-21-LIST-USER"),
             Effect = ConsentEffect.Allow,
@@ -223,7 +222,7 @@ internal sealed class ClientListPgFixture : IAsyncDisposable
         return new ClientListPgFixture(db, service, auditRepo.Entries);
     }
 
-    public static ClaimsPrincipal User(string tenant = TenantA, bool writer = true) =>
+    public static ClaimsPrincipal User(bool writer = true) =>
         new(new ClaimsIdentity(
             [
                 new Claim(ClaimTypes.PrimarySid, "S-1-5-21-LIST-USER"),
@@ -249,14 +248,14 @@ internal sealed class ClientListPgFixture : IAsyncDisposable
         return Convert.ToInt64(await cmd.ExecuteScalarAsync(), CultureInfo.InvariantCulture);
     }
 
-    public async Task<GovernedSqlResult> QueryAsync(string sql, IReadOnlyDictionary<string, object?>? parameters, string tenant = TenantA, string? transport = SqlTransports.WebSql, bool planned = false) =>
-        await Service.ExecuteQueryBufferedAsync(Request(sql, parameters, transport, planned), User(tenant), new TenantId(tenant));
+    public async Task<GovernedSqlResult> QueryAsync(string sql, IReadOnlyDictionary<string, object?>? parameters, string? transport = SqlTransports.WebSql, bool planned = false) =>
+        await Service.ExecuteQueryBufferedAsync(Request(sql, parameters, transport, planned), User());
 
-    public async Task<long[]> IdsAsync(string sql, IReadOnlyDictionary<string, object?>? parameters, string tenant = TenantA) =>
-        (await QueryAsync(sql, parameters, tenant)).Rows.Select(r => Convert.ToInt64(r["id"], CultureInfo.InvariantCulture)).ToArray();
+    public async Task<long[]> IdsAsync(string sql, IReadOnlyDictionary<string, object?>? parameters) =>
+        (await QueryAsync(sql, parameters)).Rows.Select(r => Convert.ToInt64(r["id"], CultureInfo.InvariantCulture)).ToArray();
 
-    public Task ExecuteAsync(string sql, IReadOnlyDictionary<string, object?>? parameters, string tenant = TenantA, string? transport = SqlTransports.WebSql) =>
-        Service.ExecuteGovernedQueryAsync(Request(sql, parameters, transport), User(tenant), new TenantId(tenant), (_, _) => Task.CompletedTask);
+    public Task ExecuteAsync(string sql, IReadOnlyDictionary<string, object?>? parameters, string? transport = SqlTransports.WebSql) =>
+        Service.ExecuteGovernedQueryAsync(Request(sql, parameters, transport), User(), (_, _) => Task.CompletedTask);
 
     public ValueTask DisposeAsync() => _db.DisposeAsync();
 
@@ -274,8 +273,8 @@ internal sealed class ClientListPgFixture : IAsyncDisposable
 
     private sealed class SingleConsentRepo(IReadOnlyList<Consent> consents) : IConsentRepository
     {
-        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> s, TableIdentifier t, DateTimeOffset at, TenantId? tid, CancellationToken ct = default) => Task.FromResult(consents);
-        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> s, IEnumerable<string>? r, DateTimeOffset? at, TenantId? tid, CancellationToken ct = default) => Task.FromResult(consents);
+        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> s, TableIdentifier t, DateTimeOffset at, CancellationToken ct = default) => Task.FromResult(consents);
+        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> s, IEnumerable<string>? r, DateTimeOffset? at, CancellationToken ct = default) => Task.FromResult(consents);
         public Task<Consent> CreateConsentAsync(Consent consent, CancellationToken ct = default) => Task.FromResult(consent);
         public Task<Consent?> GetConsentByIdAsync(Guid id, CancellationToken ct = default) => Task.FromResult<Consent?>(null);
         public Task RevokeConsentAsync(Guid id, Sid by, string reason, ConsentRevocationAuthority auth, CancellationToken ct = default) => Task.CompletedTask;
@@ -300,8 +299,8 @@ internal sealed class ClientListPgFixture : IAsyncDisposable
         public List<AuditLogEntry> Entries { get; } = [];
         public Task RecordAuditEventAsync(AuditLogEntry entry, CancellationToken ct = default) { Entries.Add(entry); return Task.CompletedTask; }
         public Task RecordAuditEventAsync(AuditLogEntry entry, DbTransaction tx, CancellationToken ct = default) { Entries.Add(entry); return Task.CompletedTask; }
-        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, TenantId? tid = null, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
-        public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(string? t = null, Sid? a = null, DateTimeOffset? s = null, int l = 1000, TenantId? tid = null, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
+        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
+        public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(string? t = null, Sid? a = null, DateTimeOffset? s = null, int l = 1000, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
         public Task<bool> VerifyAuditHashChainAsync(CancellationToken ct = default) => Task.FromResult(true);
     }
 

@@ -22,11 +22,11 @@ public abstract class VirtualFilterContract : GovernanceContractBase
 
     private IVirtualFilterRepository Repo => Store.VirtualFilters;
 
-    private VirtualFilter Filter(string name = DefaultName, TenantId? tenant = null) =>
-        VirtualFilterTestData.DavidFilter(name) with { TenantId = tenant ?? Store.TenantA };
+    private VirtualFilter Filter(string name = DefaultName) =>
+        VirtualFilterTestData.DavidFilter(name) with { };
 
-    private VirtualFilterAccessProfile Profile(TenantId? tenant = null) =>
-        VirtualFilterTestData.DavidProfile() with { TenantId = tenant ?? Store.TenantA };
+    private VirtualFilterAccessProfile Profile() =>
+        VirtualFilterTestData.DavidProfile() with { };
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
@@ -35,8 +35,8 @@ public abstract class VirtualFilterContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
         await Repo.ApplyAsync(new VirtualFilterChangeSet
         {
-            SaveFilters = [Filter("only_a"), Filter("only_b", Store.TenantB)],
-            SaveProfiles = [Profile(), Profile(Store.TenantB)]
+            SaveFilters = [Filter("only_a"), Filter("only_b")],
+            SaveProfiles = [Profile(), Profile()]
         });
 
         var snapshot = await Repo.LoadSnapshotAsync();
@@ -56,7 +56,7 @@ public abstract class VirtualFilterContract : GovernanceContractBase
 
         await Repo.ApplyAsync(new VirtualFilterChangeSet
         {
-            SaveFilters = [Filter(tenant: Store.TenantB) with { Id = Guid.NewGuid(), ValidToColumn = "crane.date_of_delivery" }]
+            SaveFilters = [Filter() with { Id = Guid.NewGuid(), ValidToColumn = "crane.date_of_delivery" }]
         });
         await Repo.ApplyAsync(new VirtualFilterChangeSet
         {
@@ -78,7 +78,7 @@ public abstract class VirtualFilterContract : GovernanceContractBase
         var start = await Repo.GetGenerationAsync();
 
         Should.Throw<ArgumentException>(() => { _ = new TenantId("invalid tenant!"); });
-        await Should.ThrowAsync<Exception>(() => Repo.ApplyAsync(new VirtualFilterChangeSet { SaveFilters = [Filter() with { TenantId = default }] }));
+        await Should.ThrowAsync<Exception>(() => Repo.ApplyAsync(new VirtualFilterChangeSet { SaveFilters = [Filter() with { }] }));
 
         (await Repo.LoadSnapshotAsync()).Filters.ShouldBeEmpty();
         (await Repo.GetGenerationAsync()).ShouldBe(start);
@@ -212,7 +212,7 @@ public abstract class VirtualFilterContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
         await Repo.ApplyAsync(new VirtualFilterChangeSet { SaveFilters = [Filter()] });
         await Repo.ApplyAsync(new VirtualFilterChangeSet { SaveFilters = [Filter() with { Id = Guid.NewGuid(), ValidToColumn = "crane.date_of_delivery" }] });
-        await Repo.ApplyAsync(new VirtualFilterChangeSet { SaveFilters = [Filter(tenant: Store.TenantB) with { Id = Guid.NewGuid() }] });
+        await Repo.ApplyAsync(new VirtualFilterChangeSet { SaveFilters = [Filter() with { Id = Guid.NewGuid() }] });
 
         var filters = (await Repo.LoadSnapshotAsync()).Filters;
         filters.Count.ShouldBe(2);

@@ -23,7 +23,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class McpResourceColumnFilterMcp1Tests
 {
-    private const string Tenant = "tenant-a";
     private static readonly TableIdentifier Hr = new("corp", "public", "employees");
     private static readonly TableIdentifier Payroll = new("corp", "public", "payroll");
 
@@ -54,7 +53,7 @@ public sealed class McpResourceColumnFilterMcp1Tests
         Autheris.Tests.Unit.TestSupport.CatalogVisibilityTestFactory.ServeCatalogReads(repo);
 
         var consentRepo = Substitute.For<IConsentRepository>();
-        consentRepo.GetAllActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        consentRepo.GetAllActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>(consents.ToList()));
 
         return new SemanticMcpCompiler(
@@ -69,12 +68,11 @@ public sealed class McpResourceColumnFilterMcp1Tests
     public async Task DeniedColumn_AppearsInNoResource()
     {
         var compiler = CreateCompiler(
-            new Consent { TableIdentifier = Hr, Effect = ConsentEffect.Allow, TenantId = new TenantId(Tenant) },
+            new Consent { TableIdentifier = Hr, Effect = ConsentEffect.Allow},
             new Consent
             {
                 TableIdentifier = Hr,
                 Effect = ConsentEffect.Deny,
-                TenantId = new TenantId(Tenant),
                 ColumnRules = [new ConsentColumnRule { ColumnName = "salary_band", AccessLevel = ColumnAccessLevel.Deny }]
             });
 
@@ -93,7 +91,6 @@ public sealed class McpResourceColumnFilterMcp1Tests
             {
                 TableIdentifier = Hr,
                 Effect = ConsentEffect.Allow,
-                TenantId = new TenantId(Tenant),
                 ColumnRules = [new ConsentColumnRule { ColumnName = "id", AccessLevel = ColumnAccessLevel.Clear }]
             });
 
@@ -106,9 +103,9 @@ public sealed class McpResourceColumnFilterMcp1Tests
     public async Task UnconditionalDeny_HidesTable()
     {
         var compiler = CreateCompiler(
-            new Consent { TableIdentifier = Hr, Effect = ConsentEffect.Allow, TenantId = new TenantId(Tenant) },
-            new Consent { TableIdentifier = Hr, Effect = ConsentEffect.Deny, TenantId = new TenantId(Tenant) },
-            new Consent { TableIdentifier = Payroll, Effect = ConsentEffect.Allow, TenantId = new TenantId(Tenant) });
+            new Consent { TableIdentifier = Hr, Effect = ConsentEffect.Allow},
+            new Consent { TableIdentifier = Hr, Effect = ConsentEffect.Deny},
+            new Consent { TableIdentifier = Payroll, Effect = ConsentEffect.Allow});
 
         var resources = await compiler.GetSemanticResourcesAsync(principal: User());
 
@@ -149,12 +146,11 @@ public sealed class McpResourceColumnFilterMcp1Tests
         // SR15-52: Even if an unconstrained Allow exists, a user-specific consent with a Deny column rule
         // must exclude the denied column from generated glossary and docs resources.
         var compiler = CreateCompiler(
-            new Consent { TableIdentifier = Hr, Effect = ConsentEffect.Allow, TenantId = new TenantId(Tenant) },
+            new Consent { TableIdentifier = Hr, Effect = ConsentEffect.Allow},
             new Consent
             {
                 TableIdentifier = Hr,
                 Effect = ConsentEffect.Allow,
-                TenantId = new TenantId(Tenant),
                 ColumnRules = [new ConsentColumnRule { ColumnName = "salary_band", AccessLevel = ColumnAccessLevel.Deny }]
             });
 

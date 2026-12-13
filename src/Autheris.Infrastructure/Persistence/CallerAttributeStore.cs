@@ -38,10 +38,9 @@ internal static class CallerAttributeStore
             while (await reader.ReadAsync(ct).ConfigureAwait(false))
             {
                 var id = Guid.Parse(reader.GetString(0));
-                var tenant = new TenantId(reader.GetString(1));
                 var status = (FilterApprovalStatus)reader.GetInt32(4);
                 attributes.Add(new CallerAttributeRecord(
-                    FromJson(reader.GetString(3), id, tenant, status),
+                    FromJson(reader.GetString(3), id, status),
                     reader.GetString(5),
                     reader.IsDBNull(6) ? null : reader.GetString(6),
                     UtcTimestamp.ReadNullable(reader, 7),
@@ -59,7 +58,7 @@ internal static class CallerAttributeStore
             {
                 sets.Add(new ServiceAttributeSetRecord(
                     new ServiceAttributeSet(
-                        Guid.Parse(reader.GetString(0)), new TenantId(reader.GetString(1)), reader.GetString(2), reader.GetString(3),
+                        Guid.Parse(reader.GetString(0)), reader.GetString(2), reader.GetString(3),
                         Values(reader.GetString(4)), (FilterApprovalStatus)reader.GetInt32(5)),
                     reader.GetString(6),
                     reader.IsDBNull(7) ? null : reader.GetString(7),
@@ -83,7 +82,7 @@ internal static class CallerAttributeStore
         DbConnection connection, DbTransaction tx, IGovernanceSqlDialect dialect, CallerAttributeDefinition def, string actor, DateTimeOffset at, IReadOnlyList<string>? expectedHashes, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(def);
-        GuardTenant(def.Tenant, nameof(def));
+        GuardTenant(nameof(def));
         if (expectedHashes is not null)
         {
             var current = await ReadHashLockedAsync(connection, tx, dialect,
@@ -144,9 +143,9 @@ internal static class CallerAttributeStore
     }
 
     /// <summary>Writes inside <paramref name="tx"/>; the caller commits (together with its audit entry) or rolls back.</summary>
-    public static async Task<CallerAttributeChangeResult> DeleteDefinitionAsync(DbConnection connection, DbTransaction tx, TenantId tenant, string name, CancellationToken ct)
+    public static async Task<CallerAttributeChangeResult> DeleteDefinitionAsync(DbConnection connection, DbTransaction tx, string name, CancellationToken ct)
     {
-        GuardTenant(tenant, nameof(tenant));
+        GuardTenant(nameof(tenant));
         var affected = await ExecuteAsync(connection, tx, "DELETE FROM CALLER_ATTRIBUTES WHERE tenant_id = @tenant AND name = @name;",
             [("@tenant", tenant.Value), ("@name", name)], ct).ConfigureAwait(false);
         if (affected == 0)
@@ -162,9 +161,9 @@ internal static class CallerAttributeStore
 
     /// <summary>Writes inside <paramref name="tx"/>; the caller commits (together with its audit entry) or rolls back.</summary>
     public static async Task<CallerAttributeChangeResult> SaveServiceSetAsync(
-        DbConnection connection, DbTransaction tx, IGovernanceSqlDialect dialect, TenantId tenant, string applicationId, string attributeName, IReadOnlyList<string> values, string actor, DateTimeOffset at, IReadOnlyList<string>? expectedHashes, CancellationToken ct)
+        DbConnection connection, DbTransaction tx, IGovernanceSqlDialect dialect, string applicationId, string attributeName, IReadOnlyList<string> values, string actor, DateTimeOffset at, IReadOnlyList<string>? expectedHashes, CancellationToken ct)
     {
-        GuardTenant(tenant, nameof(tenant));
+        GuardTenant(nameof(tenant));
         var app = CallerAttributeNameRules.CanonicalApplicationId(applicationId);
         if (expectedHashes is not null)
         {
@@ -179,7 +178,7 @@ internal static class CallerAttributeStore
 
         var json = JsonSerializer.Serialize(values);
         var stamp = UtcTimestamp.ToDb(at);
-        var set = new ServiceAttributeSet(Guid.NewGuid(), tenant, app, attributeName, values, FilterApprovalStatus.Active);
+        var set = new ServiceAttributeSet(Guid.NewGuid(), app, attributeName, values, FilterApprovalStatus.Active);
         var valuesHash = set.ComputeValuesHash();
         const string insertSql = @"
             INSERT INTO CALLER_ATTRIBUTE_SERVICE_SETS (id, tenant_id, application_id, attribute_name, values_json, values_hash, status, created_by, approved_by, approved_at, updated_at)
@@ -223,7 +222,7 @@ internal static class CallerAttributeStore
         return CallerAttributeChangeResult.Applied;
     }
 
-    internal static void GuardTenant(TenantId tenant, string paramName)
+    internal static void GuardTenant(string paramName)
     {
         if (string.IsNullOrWhiteSpace(tenant.Value))
         {
@@ -256,11 +255,11 @@ internal static class CallerAttributeStore
     private static string ToJson(CallerAttributeDefinition d) => JsonSerializer.Serialize(new DefinitionDto(
         d.Name, d.ValueType, d.Cardinality, d.MaxValues, d.TtlSeconds, d.Provider.Kind, d.Provider.Config.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal), d.Description));
 
-    private static CallerAttributeDefinition FromJson(string json, Guid id, TenantId tenant, FilterApprovalStatus status)
+    private static CallerAttributeDefinition FromJson(string json, Guid id, FilterApprovalStatus status)
     {
         var dto = JsonSerializer.Deserialize<DefinitionDto>(json) ?? throw new InvalidOperationException("Caller attribute definition is empty.");
         return new CallerAttributeDefinition(
-            id, tenant, dto.Name, dto.ValueType, dto.Cardinality, dto.MaxValues, dto.TtlSeconds,
+            id, dto.Name, dto.ValueType, dto.Cardinality, dto.MaxValues, dto.TtlSeconds,
             new CallerAttributeProviderBinding(dto.ProviderKind, dto.ProviderConfig ?? new Dictionary<string, string>()), dto.Description, status);
     }
 

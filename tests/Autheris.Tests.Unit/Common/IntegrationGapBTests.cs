@@ -66,7 +66,7 @@ public sealed class IntegrationGapBTests
     }
 
     private static McpSessionContext CreateSession() =>
-        new("sess-gapb", "svc-agent", "tenant-alpha", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-5-21-GAPB-AGENT");
+        new("sess-gapb", "svc-agent", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-5-21-GAPB-AGENT");
 
     private static ClaimsPrincipal CreatePrincipal(string sid, DateTimeOffset? issuedAt = null, string? jti = null)
     {
@@ -139,7 +139,7 @@ public sealed class IntegrationGapBTests
     [Fact]
     public async Task GAP07_ExecutorErrorResult_IsNotAuditedAsAllow_AndIsReportedAsFailure()
     {
-        var errorJson = GatewayMcpQueryExecutor.CreateErrorResult("tenant-alpha", "query_customers", McpErrorCodes.ExecutionFailed, "Tool execution failed.");
+        var errorJson = GatewayMcpQueryExecutor.CreateErrorResult("query_customers", McpErrorCodes.ExecutionFailed, "Tool execution failed.");
         var executor = Substitute.For<IMcpQueryExecutor>();
         executor.ExecuteOperationAsync(Arg.Any<McpToolDefinition>(), Arg.Any<string>(), Arg.Any<McpSessionContext>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(errorJson));

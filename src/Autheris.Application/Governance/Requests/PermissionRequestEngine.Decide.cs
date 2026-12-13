@@ -82,10 +82,6 @@ public sealed partial class PermissionRequestEngine
             {
                 var actorKind = PermissionAuditDetails.ResolveActorKind(command.Decider);
                 var conflictTarget = casResult.Request is not null ? FormatTargetObject(casResult.Request) : command.RequestId.ToString("D");
-                var conflictTenant = casResult.Request is not null ? casResult.Request.TenantId : command.Decider.TenantId;
-                var validTenant = TenantId.IsReserved(conflictTenant) || string.IsNullOrWhiteSpace(conflictTenant.Value)
-                    ? TenantId.Platform
-                    : conflictTenant;
 
                 await _auditWriter.RecordRequiredAsync(new AuditLogEntry
                 {
@@ -96,7 +92,6 @@ public sealed partial class PermissionRequestEngine
                     TargetTable = conflictTarget,
                     Decision = "CONFLICT",
                     TraceId = GetTraceId(),
-                    TenantId = validTenant,
                     DetailsJson = new PermissionAuditDetails(
                         Actor: command.Decider.UserSid.Value,
                         Subject: casResult.Request?.RequestedGranteeRef ?? string.Empty,
@@ -128,7 +123,6 @@ public sealed partial class PermissionRequestEngine
             }
 
             await InvalidateCommittedDecisionAsync(
-                finalized.TenantId,
                 finalized.TableIdentifier,
                 finalized.RequestKind == ConsentRequestKind.ProfileAssignment,
                 ct).ConfigureAwait(false);
@@ -143,7 +137,6 @@ public sealed partial class PermissionRequestEngine
                 await _notificationDispatcher.DispatchAsync(
                     new GovernanceNotificationMessage(
                         notifyEvent,
-                        finalized.TenantId.Value,
                         string.Empty,
                         finalized.RequestedGranteeRef,
                         $"Permission request {finalized.Id:D} {finalized.Status.ToLowerInvariant()} ({PermissionAuditDetails.ResolveActorKind(command.Decider)}).",
@@ -178,7 +171,7 @@ public sealed partial class PermissionRequestEngine
             return;
         }
 
-        var resolution = await _workflowRouter.ResolveForTableAsync(req.TenantId, req.TableIdentifier, ct).ConfigureAwait(false);
+        var resolution = await _workflowRouter.ResolveForTableAsync(req.TableIdentifier, ct).ConfigureAwait(false);
         if (GrantExpiryHostedService.IsRequestTimedOut(_time.GetUtcNow(), req.RequestedAt, resolution.RequestTimeoutDays))
         {
             throw new ConsentDecisionException(
@@ -231,7 +224,6 @@ public sealed partial class PermissionRequestEngine
 
         var target = BuildTargetFromRequest(req);
         var approverSet = await _approverResolver.ResolveAsync(
-            req.TenantId,
             req.RequestKind,
             target,
             req.RequesterSid,
@@ -246,7 +238,7 @@ public sealed partial class PermissionRequestEngine
 
         ApproverCapacity? capacity = eligible.Capacity;
 
-        var sod = await _sodService.CheckPermissionDecisionAsync(req.TenantId, command.Decider, req, ct).ConfigureAwait(false);
+        var sod = await _sodService.CheckPermissionDecisionAsync(command.Decider, req, ct).ConfigureAwait(false);
         var selfGrant = sod.Outcome == SodDecisionOutcome.SelfGrant;
         if (selfGrant)
         {
@@ -304,7 +296,7 @@ public sealed partial class PermissionRequestEngine
             return selfRecord with { Reason = validatedReason, StepNumber = nextStepNumber };
         }
 
-        var policy = await GetTenantPolicyAsync(req.TenantId, ct).ConfigureAwait(false);
+        var policy = await GetTenantPolicyAsync(ct).ConfigureAwait(false);
         var protectionClass = ProtectionClass.Confidential;
         if (_protectionProvider is not null && !string.IsNullOrWhiteSpace(req.TableIdentifier.TableName))
         {
@@ -400,7 +392,7 @@ public sealed partial class PermissionRequestEngine
 
         if (req.ProfileId is { } profileId && profileId != Guid.Empty && _accessProfileRepository is not null)
         {
-            var profile = await _accessProfileRepository.GetProfileAsync(req.TenantId, profileId.ToString("D"), ct).ConfigureAwait(false);
+            var profile = await _accessProfileRepository.GetProfileAsync(profileId.ToString("D"), ct).ConfigureAwait(false);
             foreach (var raw in profile?.TargetTables ?? [])
             {
                 var target = raw?.Trim();
@@ -419,7 +411,7 @@ public sealed partial class PermissionRequestEngine
         var max = ProtectionClass.Public;
         foreach (var table in tables)
         {
-            var effective = await _protectionProvider.GetAsync(req.TenantId, table, ct).ConfigureAwait(false);
+            var effective = await _protectionProvider.GetAsync(table, ct).ConfigureAwait(false);
             var cls = SecretFourEyesRule.MaxEffectiveClass(effective);
             if (cls > max)
             {
@@ -440,7 +432,6 @@ public sealed partial class PermissionRequestEngine
         return _notificationDispatcher.DispatchAsync(
             new GovernanceNotificationMessage(
                 AuditEventTypes.PermissionApprovalRecorded,
-                request.TenantId.Value,
                 string.Empty,
                 request.RequestedGranteeRef,
                 $"Permission request {request.Id:D} on secret data has its first approval ({PermissionAuditDetails.ResolveActorKind(decider)}); a second, different approver is required.",
@@ -509,7 +500,6 @@ public sealed partial class PermissionRequestEngine
             TargetTable = FormatTargetObject(updatedReq),
             Decision = decision.StepDecision,
             TraceId = GetTraceId(),
-            TenantId = updatedReq.TenantId,
             DetailsJson = new PermissionAuditDetails(
                 Actor: decision.DecidedBy.Value,
                 Subject: updatedReq.RequestedGranteeRef,
@@ -560,7 +550,6 @@ public sealed partial class PermissionRequestEngine
             TargetTable = FormatTargetObject(req),
             Decision = "DENY",
             TraceId = GetTraceId(),
-            TenantId = req.TenantId,
             DetailsJson = new PermissionAuditDetails(
                 Actor: command.Decider.UserSid.Value,
                 Subject: req.RequestedGranteeRef,

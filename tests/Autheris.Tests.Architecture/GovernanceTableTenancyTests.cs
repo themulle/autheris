@@ -91,8 +91,8 @@ public sealed class GovernanceTableTenancyTests
         foreach (var (child, _, _) in GovernanceGlobalTables.ParentScoped)
         {
             GovernanceGlobalTables.IsGlobal(child).ShouldBeFalse();
-            Should.Throw<ArgumentException>(() => TenantScope.RequireTenant((TenantId?)null, child));
-            Should.Throw<ArgumentException>(() => TenantScope.RequireTenantString(" ", child));
+            Should.Throw<ArgumentException>(() => TenantScope.RequireTenant(child));
+            Should.Throw<ArgumentException>(() => TenantScope.RequireTenantString(child));
         }
     }
 }

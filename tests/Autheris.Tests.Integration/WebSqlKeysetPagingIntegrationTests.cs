@@ -27,7 +27,6 @@ using Xunit;
 /// </summary>
 public sealed class WebSqlKeysetPagingIntegrationTests : IClassFixture<WebSqlKeysetPagingIntegrationTests.HostFixture>
 {
-    private const string Tenant = "tenant_ks";
     private const int PageSize = 10;
 
     private readonly HostFixture _factory;
@@ -174,7 +173,7 @@ public sealed class WebSqlKeysetPagingIntegrationTests : IClassFixture<WebSqlKey
     private Task RegisterIdTableAsync(string table) =>
         RegisterAsync(table, ["id"], [new("id", "integer"), new("tenant_id", "varchar")]);
 
-    private async Task<PageResult> PostAsync(string sid, string sql, string? next = null, string resultCache = "bypass", string tenant = Tenant)
+    private async Task<PageResult> PostAsync(string sid, string sql, string? next = null, string resultCache = "bypass")
     {
         var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", sid);

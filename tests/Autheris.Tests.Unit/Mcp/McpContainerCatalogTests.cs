@@ -16,10 +16,9 @@ using Xunit;
 
 public sealed class McpContainerCatalogTests
 {
-    private static readonly TenantId Tenant = Wp0.TenantA;
     private const string UserSid = "S-1-5-21-1001";
 
-    private static ClaimsPrincipal User() => Wp0.User(UserSid, Tenant.Value);
+    private static ClaimsPrincipal User() => Wp0.User(UserSid);
 
     private static JsonElement Args(string json) => JsonDocument.Parse(json).RootElement.Clone();
 
@@ -38,15 +37,15 @@ public sealed class McpContainerCatalogTests
     {
         var domains = new FakeContainerDomainRepository();
         var grants = new FakeCatalogGrantRepository();
-        var open = domains.Add(Tenant, "finance", CatalogVisibilityMode.Open);
-        var closed = domains.Add(Tenant, "hr", CatalogVisibilityMode.OnRequest);
-        var granted = domains.Add(Tenant, "legal", CatalogVisibilityMode.OnRequest);
-        grants.Add(Tenant, new ContainerRef(ContainerKind.Domain, granted.Id), new Sid(UserSid));
+        var open = domains.Add("finance", CatalogVisibilityMode.Open);
+        var closed = domains.Add("hr", CatalogVisibilityMode.OnRequest);
+        var granted = domains.Add("legal", CatalogVisibilityMode.OnRequest);
+        grants.Add(new ContainerRef(ContainerKind.Domain, granted.Id), new Sid(UserSid));
         using var epochs = new GovernanceEpochProvider(domains, Options.Create(new GovernanceCacheSettings { EpochPollSeconds = 60 }));
         using var provider = new ContainerVisibilitySnapshotProvider(
             domains, grants, new Autheris.Tests.Unit.Governance.FakeConsentRepository(), new FakeGovernanceCapabilities(), epochs);
 
-        var json = await McpContainerCatalog.ListAsync(new ContainerCatalogService(provider), Tenant, User(), Args("{}"));
+        var json = await McpContainerCatalog.ListAsync(new ContainerCatalogService(provider), User(), Args("{}"));
 
         using var document = JsonDocument.Parse(json);
         var items = document.RootElement.GetProperty("containers").EnumerateArray().ToList();
@@ -62,16 +61,16 @@ public sealed class McpContainerCatalogTests
     public async Task Kind_filter_and_limit_are_honoured_and_absent_service_answers_empty()
     {
         var domains = new FakeContainerDomainRepository();
-        domains.Add(Tenant, "a", CatalogVisibilityMode.Open);
-        domains.Add(Tenant, "b", CatalogVisibilityMode.Open);
+        domains.Add("a", CatalogVisibilityMode.Open);
+        domains.Add("b", CatalogVisibilityMode.Open);
         using var epochs = new GovernanceEpochProvider(domains, Options.Create(new GovernanceCacheSettings { EpochPollSeconds = 60 }));
         using var provider = new ContainerVisibilitySnapshotProvider(
             domains, new FakeCatalogGrantRepository(), new Autheris.Tests.Unit.Governance.FakeConsentRepository(), new FakeGovernanceCapabilities(), epochs);
         var service = new ContainerCatalogService(provider);
 
-        var limited = await McpContainerCatalog.ListAsync(service, Tenant, User(), Args("""{"limit":1}"""));
-        var products = await McpContainerCatalog.ListAsync(service, Tenant, User(), Args("""{"kind":"dataProduct"}"""));
-        var none = await McpContainerCatalog.ListAsync(null, Tenant, User(), Args("{}"));
+        var limited = await McpContainerCatalog.ListAsync(service, User(), Args("""{"limit":1}"""));
+        var products = await McpContainerCatalog.ListAsync(service, User(), Args("""{"kind":"dataProduct"}"""));
+        var none = await McpContainerCatalog.ListAsync(null, User(), Args("{}"));
 
         JsonDocument.Parse(limited).RootElement.GetProperty("containers").GetArrayLength().ShouldBe(1);
         JsonDocument.Parse(products).RootElement.GetProperty("containers").GetArrayLength().ShouldBe(0);

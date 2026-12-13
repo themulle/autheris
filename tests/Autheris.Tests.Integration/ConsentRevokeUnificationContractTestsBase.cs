@@ -19,7 +19,6 @@ using Xunit;
 /// </summary>
 public abstract class ConsentRevokeUnificationContractTestsBase : IAsyncLifetime
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly Sid Grantee = new("S-1-5-21-Alice");
     private static readonly Sid Admin = new("S-1-5-21-DEF-ADMIN");
     private static readonly Guid SyncMarker = Guid.Parse("00000000-0000-0000-0000-0000000000b2");
@@ -95,7 +94,7 @@ public abstract class ConsentRevokeUnificationContractTestsBase : IAsyncLifetime
     private Task<Consent> CreateConsentAsync() =>
         Repo.CreateConsentAsync(new Consent
         {
-            TableId = _tableId, TableIdentifier = _table, TenantId = TenantA, GranteeType = GranteeType.User, GranteeSid = new Sid("S-1-5-21-Alice"), Effect = ConsentEffect.Allow,
+            TableId = _tableId, TableIdentifier = _table, GranteeType = GranteeType.User, GranteeSid = new Sid("S-1-5-21-Alice"), Effect = ConsentEffect.Allow,
             ValidFrom = DateTimeOffset.UtcNow.AddDays(-1), ValidTo = DateTimeOffset.UtcNow.AddDays(30), CreatedBySid = Admin
         });
 
@@ -104,7 +103,7 @@ public abstract class ConsentRevokeUnificationContractTestsBase : IAsyncLifetime
     private async Task<List<AuditLogEntry>> AuditAsync(string eventType) =>
         (await Repo.GetAuditLogEntriesAsync(2000)).Where(e => e.EventType == eventType && e.TargetTable == _table.ToString()).ToList();
 
-    private static Autheris.Domain.Security.ConsentRevocationAuthority TenantAuthority(Sid actor, TenantId tenant) =>
+    private static Autheris.Domain.Security.ConsentRevocationAuthority TenantAuthority(Sid actor) =>
         Autheris.Domain.Security.ConsentRevocationAuthority.FromPrincipal(new System.Security.Claims.ClaimsPrincipal(
             new System.Security.Claims.ClaimsIdentity(
             [
@@ -116,14 +115,14 @@ public abstract class ConsentRevokeUnificationContractTestsBase : IAsyncLifetime
     /// <see cref="Admin"/> stands for a container owner whose revocation the grant revoke authority verified (#1009: the store has no
     /// per-table owner fallback); every other actor only carries its token authority.
     /// </summary>
-    private static Autheris.Domain.Security.ConsentRevocationAuthority CallerAuthority(Sid actor, TenantId tenant) =>
+    private static Autheris.Domain.Security.ConsentRevocationAuthority CallerAuthority(Sid actor) =>
         actor == Admin
-            ? Autheris.Domain.Security.ConsentRevocationAuthority.ForVerifiedRevocation(tenant, "ContainerOwner")
-            : TenantAuthority(actor, tenant);
+            ? Autheris.Domain.Security.ConsentRevocationAuthority.ForVerifiedRevocation("ContainerOwner")
+            : TenantAuthority(actor);
 
     private Task InvokeAsync(string entry, Guid id, Sid actor)
     {
-        var caller = CallerAuthority(actor, TenantA);
+        var caller = CallerAuthority(actor);
         return entry switch
         {
             "RevokeConsentAsync" => Repo.RevokeConsentAsync(id, actor, "r", caller),
@@ -135,7 +134,7 @@ public abstract class ConsentRevokeUnificationContractTestsBase : IAsyncLifetime
     [Trait("Category", "Security")]
     [Theory]
     [MemberData(nameof(EntryPointsAndInvalidTenants))]
-    public async Task Revoke_Invalid_Tenant_Value_Fails_Closed_All_Dialects(string entry, string rawTenant)
+    public async Task Revoke_Invalid_Tenant_Value_Fails_Closed_All_Dialects(string entry)
     {
         // DEF-T-01 / DEF-SC-01..03: no silent default, no raw value echo, nothing revoked, one refusal audit row. The value is planted with raw SQL.
         if (!Available)
@@ -182,7 +181,7 @@ public abstract class ConsentRevokeUnificationContractTestsBase : IAsyncLifetime
 
         var before = (await Repo.GetAuditLogEntriesAsync(2000)).Count(e => e.EventType == AuditEventTypes.ConsentTenantIntegrityRefused);
 
-        var caller = TenantAuthority(Admin, TenantA);
+        var caller = TenantAuthority(Admin);
         await Should.ThrowAsync<KeyNotFoundException>(() => Repo.RevokeConsentAsync(Guid.NewGuid(), Admin, "r", caller));
         await Should.ThrowAsync<KeyNotFoundException>(() => Repo.ReplaceConsentsAsync([Guid.NewGuid()], [], Admin, "r", caller));
 
@@ -252,8 +251,7 @@ public abstract class ConsentRevokeUnificationContractTestsBase : IAsyncLifetime
         var pattern = await Repo.CreateConsentAsync(new Consent
         {
             TableId = Guid.Empty, ObjectPattern = $"{_table.Domain}.{_table.Schema}.*", DataSource = _table.Domain,
-            ColumnSetMode = ColumnSetMode.AllNonHidden, WorkflowMode = ConsentWorkflowMode.External, TenantId = TenantA,
-            GranteeType = GranteeType.User, GranteeSid = new Sid("S-1-5-21-Alice"), Effect = ConsentEffect.Allow,
+            ColumnSetMode = ColumnSetMode.AllNonHidden, WorkflowMode = ConsentWorkflowMode.External,             GranteeType = GranteeType.User, GranteeSid = new Sid("S-1-5-21-Alice"), Effect = ConsentEffect.Allow,
             ValidFrom = DateTimeOffset.UtcNow.AddDays(-1), ValidTo = DateTimeOffset.UtcNow.AddDays(30), CreatedBySid = Admin
         });
         await ScalarAsync(

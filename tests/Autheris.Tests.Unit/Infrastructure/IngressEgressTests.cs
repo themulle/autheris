@@ -147,15 +147,13 @@ public class IngressEgressTests
         evalHttp.Request.Path = "/api/v1/tables";
         evalHttp.Request.Method = "GET";
         evalHttp.Response.Body = new MemoryStream();
-        var evalAudit = new AuditContext { TenantId = new TenantId("tenant-a") };
+        var evalAudit = new AuditContext { };
         evalHttp.Features.Set(evalAudit);
         evalHttp.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext
         {
             UserSid = new Sid("S-1-5-21-100-1"),
-            ResolvedTenant = new TenantId("tenant-a"),
             GroupSids = new HashSet<Sid>(),
             TenantRoles = new HashSet<string>(),
-            ClusterRoles = new HashSet<string>(),
             AuthenticationScheme = "Bearer",
             IsAuthenticated = true
         };

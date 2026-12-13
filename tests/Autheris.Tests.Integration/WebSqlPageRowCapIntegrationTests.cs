@@ -22,7 +22,6 @@ using Xunit;
 /// <summary>A tier's <c>MaxResultRows</c> bounds a requested WebSQL page size: the page never delivers more rows than a plain read of that tier.</summary>
 public sealed class WebSqlPageRowCapIntegrationTests : IClassFixture<WebSqlPageRowCapIntegrationTests.HostFixture>
 {
-    private const string Tenant = "tenant_cap";
     private const int Cap = 5;
 
     private readonly HostFixture _factory;

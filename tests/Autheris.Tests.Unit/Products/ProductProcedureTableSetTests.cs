@@ -19,7 +19,6 @@ namespace Autheris.Tests.Unit.Products;
 [Trait("Category", "Security")]
 public sealed class ProductProcedureTableSetTests
 {
-    private static readonly TenantId Tenant = new("tenant-a");
     private static readonly TableIdentifier Plain = new("sales", "dbo", "pub");
 
     private sealed class NoDemo : IDemoDataSwitch
@@ -77,7 +76,7 @@ public sealed class ProductProcedureTableSetTests
             decisionPoint: Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll())
             .ExecuteToolWithGuardrailAsync(
                 new McpToolCallRequest(McpDatasetTools.CallProcedure, """{"procedure_name":"get_orders"}"""),
-                new McpSessionContext("s1", "agent", "tenant-a", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER", Roles: ["DataAnalyst"]));
+                new McpSessionContext("s1", "agent", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER", Roles: ["DataAnalyst"]));
 
         var plain = await CallAsync(null);
         plain.IsSuccess.ShouldBeTrue(plain.ErrorMessage);
@@ -95,12 +94,12 @@ public sealed class ProductProcedureTableSetTests
     {
         var registry = Registry("sales");
         registry.TryGet("get_orders", out var registered).ShouldBeTrue();
-        var productObject = ProductSource.ObjectOf(Tenant, "sales", "get_orders");
+        var productObject = ProductSource.ObjectOf("sales", "get_orders");
         TableMetadata Meta(TableIdentifier id) => new() { Identifier = id, Table = new Table { TableName = id.TableName, IsActive = true } };
 
-        var withProduct = DiscoveryProcedureResolver.FilterEligible([registered!], [Meta(productObject)], Tenant);
-        var baseOnly = DiscoveryProcedureResolver.FilterEligible([registered!], [Meta(Plain)], Tenant);
-        var noTenant = DiscoveryProcedureResolver.FilterEligible([registered!], [Meta(productObject)], null);
+        var withProduct = DiscoveryProcedureResolver.FilterEligible([registered!], [Meta(productObject)]);
+        var baseOnly = DiscoveryProcedureResolver.FilterEligible([registered!], [Meta(Plain)]);
+        var noTenant = DiscoveryProcedureResolver.FilterEligible([registered!], [Meta(productObject)]);
 
         withProduct.ShouldHaveSingleItem().GovernedTables.Select(t => t.Identifier).ShouldBe([productObject]);
         baseOnly.ShouldBeEmpty("the base table is not the governed object of a product procedure");

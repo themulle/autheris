@@ -26,12 +26,9 @@ public sealed class TrinoMetadataColumnDenyTests
     private const string SecondGroupSid = "S-1-5-21-1-2-3-1002";
     private const string Role = "Analyst";
 
-    private static readonly TenantId Tenant = Wp0.TenantA;
-
     private static Consent Grant(TableIdentifier table, GranteeType type, string? sid, params (string Column, ColumnAccessLevel Level)[] rules) => new()
     {
         TableIdentifier = table,
-        TenantId = Tenant,
         Effect = ConsentEffect.Allow,
         GranteeType = type,
         GranteeSid = sid == null ? (Sid?)null : new Sid(sid),
@@ -41,14 +38,14 @@ public sealed class TrinoMetadataColumnDenyTests
     };
 
     private static ClaimsPrincipal Caller() => Wp0.User(
-        UserSid, Tenant.Value, [Role], "Bearer", Autheris.Domain.Common.IdentityClaimIssuers.CreateGroupSidClaim(GroupSid),
+        UserSid, [Role], "Bearer", Autheris.Domain.Common.IdentityClaimIssuers.CreateGroupSidClaim(GroupSid),
         Autheris.Domain.Common.IdentityClaimIssuers.CreateGroupSidClaim(SecondGroupSid));
 
     private static IConsentRepository Repository(params Consent[] consents)
     {
         var repo = Substitute.For<IConsentRepository>();
         repo.GetAllActiveConsentsForSubjectsAsync(
-                Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+                Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>(consents));
         return repo;
     }
@@ -56,7 +53,7 @@ public sealed class TrinoMetadataColumnDenyTests
     private static async Task<string[]> ColumnsAsync(IConsentRepository consents, params TableMetadata[] tables)
     {
         var result = await TrinoMetadataQueryHandler.TryExecuteAsync(
-            "SELECT * FROM information_schema.columns", Caller(), Tenant, Wp0.Tables(tables), consents, Wp0.Options(), null, TrinoMetadataVisibilityFakes.AllowAll(tables));
+            "SELECT * FROM information_schema.columns", Caller(), Wp0.Tables(tables), consents, Wp0.Options(), null, TrinoMetadataVisibilityFakes.AllowAll(tables));
         result.ShouldNotBeNull();
         return result.Rows.Select(r => r["column_name"]?.ToString() ?? string.Empty).ToArray();
     }
@@ -91,10 +88,9 @@ public sealed class TrinoMetadataColumnDenyTests
             Arg.Is<IEnumerable<Sid>>(s => s.Contains(new Sid(UserSid)) && s.Contains(new Sid(GroupSid))),
             Arg.Is<IEnumerable<string>?>(r => r != null && r.Contains(Role)),
             Arg.Any<DateTimeOffset?>(),
-            Arg.Any<TenantId?>(),
             Arg.Any<CancellationToken>());
         await consents.DidNotReceive().GetActiveConsentsForSubjectsAsync(
-            Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>());
+            Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -131,7 +127,7 @@ public sealed class TrinoMetadataColumnDenyTests
         // Table-wide grant without explicit measure rule: only dimensions are visible.
         var tableWideConsents = Repository(Grant(mv.Identifier, GranteeType.User, UserSid));
         var tablesRes = await TrinoMetadataQueryHandler.TryExecuteAsync(
-            "SELECT * FROM information_schema.tables", Caller(), Tenant, Wp0.Tables(mv), tableWideConsents, Wp0.Options(), null, TrinoMetadataVisibilityFakes.AllowAll(mv));
+            "SELECT * FROM information_schema.tables", Caller(), Wp0.Tables(mv), tableWideConsents, Wp0.Options(), null, TrinoMetadataVisibilityFakes.AllowAll(mv));
         tablesRes.ShouldNotBeNull();
         tablesRes.Rows.ShouldHaveSingleItem()["table_type"].ShouldBe("VIEW");
 

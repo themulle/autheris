@@ -87,7 +87,6 @@ public sealed class DatasourceTestingService : IDatasourceTestingService
         string datasourceId,
         DatasourceTestRequest request,
         ClaimsPrincipal user,
-        TenantId? restrictToTenant = null,
         CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(datasourceId);
@@ -337,7 +336,6 @@ public sealed class DatasourceTestingService : IDatasourceTestingService
                 {
                     var accessToken = await _oauth2TokenProvider.GetAccessTokenAsync(
                         endpoint,
-                        tenantId: null,
                         forceRefresh: true,
                         ct: cts.Token).ConfigureAwait(false);
                     reqMsg.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
@@ -747,14 +745,11 @@ public sealed class DatasourceTestingService : IDatasourceTestingService
 
     private async Task AppendAuditAsync(string eventType, string datasourceId, ClaimsPrincipal user, bool isSuccess, string? error, CancellationToken ct)
     {
-        // Required write: a failing audit store refuses the probe or withholds its result (AuditUnavailableException propagates).
-        var tenant = ResolveAuditTenant(user);
         var sidStr = user.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? "system";
 
         var entry = new AuditLogEntry
         {
             Id = Guid.NewGuid(),
-            TenantId = tenant,
             OccurredAt = DateTimeOffset.UtcNow,
             EventType = eventType,
             ActorSid = new Sid(sidStr),
@@ -769,22 +764,5 @@ public sealed class DatasourceTestingService : IDatasourceTestingService
         };
 
         await _auditWriter.RecordRequiredAsync(entry, ct).ConfigureAwait(false);
-    }
-
-    /// <summary>
-    /// DT-SC-03: the audit belongs to the caller's tenant claim; only a deterministic default tenant (single-tenant mode) fills an absent claim.
-    /// Never request input, never a guessed bucket: anything else refuses the probe before any outbound connection.
-    /// </summary>
-    private TenantId ResolveAuditTenant(ClaimsPrincipal user)
-    {
-        var claim = Autheris.Domain.Tenancy.TenantClaimReader.Read(user);
-        if (claim.Kind == Autheris.Domain.Tenancy.ClaimTenantKind.Invalid)
-        {
-            throw new TenantClaimInvalidException();
-        }
-
-        var resolution = Autheris.Application.Tenancy.TenantResolver.Decide(
-            claim, Autheris.Application.Tenancy.TenantResolver.EffectiveDefaultOf(_gateway?.Value.Tenancy));
-        return resolution.Tenant is { } tenant ? tenant : throw new TenantUnresolvedException();
     }
 }

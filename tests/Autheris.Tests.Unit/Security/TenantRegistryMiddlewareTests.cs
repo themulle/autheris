@@ -29,7 +29,7 @@ public sealed class TenantRegistryMiddlewareTests
         public IDisposable? OnChange(Action<GatewayOptions, string?> listener) => null;
     }
 
-    private static (DefaultHttpContext Context, IAuditLogRepository Audit) Request(string tenant, ITenantRegistry? registry, bool authenticated = true, string? issuer = "https://idp.example/", string scheme = "Bearer")
+    private static (DefaultHttpContext Context, IAuditLogRepository Audit) Request(ITenantRegistry? registry, bool authenticated = true, string? issuer = "https://idp.example/", string scheme = "Bearer")
     {
         var audit = Substitute.For<IAuditLogRepository>();
         var services = new ServiceCollection();
@@ -63,7 +63,7 @@ public sealed class TenantRegistryMiddlewareTests
     private static ITenantRegistry Registry(TenantRegistration result)
     {
         var registry = Substitute.For<ITenantRegistry>();
-        registry.RegisterOrGetAsync(Arg.Any<TenantId>(), Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(new ValueTask<TenantRegistration>(result));
+        registry.RegisterOrGetAsync(Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(new ValueTask<TenantRegistration>(result));
         return registry;
     }
 
@@ -73,12 +73,12 @@ public sealed class TenantRegistryMiddlewareTests
     public async Task FirstSeenAndKnownTenant_Passes_WithTheIssuer(TenantRegistration result)
     {
         var registry = Registry(result);
-        var (context, _) = Request("acme", registry);
+        var (context, _) = Request(registry);
 
         var (nextInvoked, _) = await Run(context);
 
         nextInvoked.ShouldBeTrue();
-        await registry.Received(1).RegisterOrGetAsync(new TenantId("acme"), "https://idp.example/", Arg.Any<CancellationToken>());
+        await registry.Received(1).RegisterOrGetAsync("https://idp.example/", Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -88,17 +88,17 @@ public sealed class TenantRegistryMiddlewareTests
     {
         // Phase 5 L6: issuer-less tokens (API keys, forward auth) must not all share one bucket: the budget key is the scheme.
         var registry = Registry(TenantRegistration.Registered);
-        var (context, _) = Request("acme", registry, issuer: null, scheme: scheme);
+        var (context, _) = Request(registry, issuer: null, scheme: scheme);
 
         await Run(context);
 
-        await registry.Received(1).RegisterOrGetAsync(new TenantId("acme"), $"scheme:{scheme}", Arg.Any<CancellationToken>());
+        await registry.Received(1).RegisterOrGetAsync($"scheme:{scheme}", Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task CaseVariantOfIdpOnlyTenant_Denied403Collision_WithAnAuditEntry()
     {
-        var (context, audit) = Request("ACME", Registry(TenantRegistration.Collision));
+        var (context, audit) = Request(Registry(TenantRegistration.Collision));
 
         var (nextInvoked, body) = await Run(context);
 
@@ -112,7 +112,7 @@ public sealed class TenantRegistryMiddlewareTests
     [Fact]
     public async Task CollisionWithFailingAudit_StillDenies()
     {
-        var (context, audit) = Request("ACME", Registry(TenantRegistration.Collision));
+        var (context, audit) = Request(Registry(TenantRegistration.Collision));
         audit.RecordAuditEventAsync(Arg.Any<AuditLogEntry>(), Arg.Any<CancellationToken>()).Returns(Task.FromException(new InvalidOperationException("down")));
 
         var (nextInvoked, _) = await Run(context);
@@ -125,8 +125,8 @@ public sealed class TenantRegistryMiddlewareTests
     public async Task RegistryUnavailable_FailsClosed503()
     {
         var registry = Substitute.For<ITenantRegistry>();
-        registry.RegisterOrGetAsync(Arg.Any<TenantId>(), Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns<ValueTask<TenantRegistration>>(_ => throw new InvalidOperationException("db down"));
-        var (context, _) = Request("acme", registry);
+        registry.RegisterOrGetAsync(Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns<ValueTask<TenantRegistration>>(_ => throw new InvalidOperationException("db down"));
+        var (context, _) = Request(registry);
 
         var (nextInvoked, body) = await Run(context);
 
@@ -139,7 +139,7 @@ public sealed class TenantRegistryMiddlewareTests
     [Fact]
     public async Task RateLimitedIssuer_Gets429_AndNeverReachesNext()
     {
-        var (context, _) = Request("fresh", Registry(TenantRegistration.RateLimited));
+        var (context, _) = Request(Registry(TenantRegistration.RateLimited));
 
         var (nextInvoked, body) = await Run(context);
 
@@ -152,17 +152,17 @@ public sealed class TenantRegistryMiddlewareTests
     public async Task UnauthenticatedRequest_DoesNotRegister()
     {
         var registry = Registry(TenantRegistration.Registered);
-        var (context, _) = Request("acme", registry, authenticated: false);
+        var (context, _) = Request(registry, authenticated: false);
 
         await Run(context);
 
-        await registry.DidNotReceiveWithAnyArgs().RegisterOrGetAsync(default, default, default);
+        await registry.DidNotReceiveWithAnyArgs().RegisterOrGetAsync(default, default);
     }
 
     [Fact]
     public async Task NoRegistryConfigured_LegacyBehaviourIsUnchanged()
     {
-        var (context, _) = Request("acme", registry: null);
+        var (context, _) = Request(registry: null);
 
         var (nextInvoked, _) = await Run(context);
 
@@ -173,7 +173,7 @@ public sealed class TenantRegistryMiddlewareTests
     public async Task ConfigurationCollision_IsDeniedBeforeTheRegistryIsAsked()
     {
         var registry = Registry(TenantRegistration.Registered);
-        var (context, _) = Request("acme", registry);
+        var (context, _) = Request(registry);
         var options = new GatewayOptions
         {
             WebSql = new WebSqlOptions { TenantDataSourceAllowlist = new Dictionary<string, List<string>>(StringComparer.Ordinal) { ["acme"] = ["ds"], ["ACME"] = ["ds"] } }
@@ -185,14 +185,14 @@ public sealed class TenantRegistryMiddlewareTests
 
         nextInvoked.ShouldBeFalse();
         context.Response.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
-        await registry.DidNotReceiveWithAnyArgs().RegisterOrGetAsync(default, default, default);
+        await registry.DidNotReceiveWithAnyArgs().RegisterOrGetAsync(default, default);
     }
 
     // ---- M-A2: a tenant selected by a ClusterAdmin header is looked up, never registered, never marked as colliding -------------
 
-    private static (DefaultHttpContext Context, IAuditLogRepository Audit) AdminRequest(string headerTenant, ITenantRegistry registry)
+    private static (DefaultHttpContext Context, IAuditLogRepository Audit) AdminRequest(ITenantRegistry registry)
     {
-        var (context, audit) = Request("home", registry);
+        var (context, audit) = Request(registry);
         context.User = new ClaimsPrincipal(new ClaimsIdentity(
             [new Claim("sub", "S-1-5-21-ADMIN1"), new Claim("tenant_id", "home"), new Claim("iss", "https://idp.example/"), new Claim(ClaimTypes.Role, "ClusterAdmin")], "Bearer"));
         context.Request.Headers["X-Tenant-ID"] = headerTenant;
@@ -202,8 +202,8 @@ public sealed class TenantRegistryMiddlewareTests
     private static ITenantRegistry LookupOnly(TenantRegistration? lookup)
     {
         var registry = Substitute.For<ITenantRegistry>();
-        registry.TryGetAsync(Arg.Any<TenantId>(), Arg.Any<CancellationToken>()).Returns(new ValueTask<TenantRegistration?>(lookup));
-        registry.RegisterOrGetAsync(Arg.Any<TenantId>(), Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(new ValueTask<TenantRegistration>(TenantRegistration.Collision));
+        registry.TryGetAsync(Arg.Any<CancellationToken>()).Returns(new ValueTask<TenantRegistration?>(lookup));
+        registry.RegisterOrGetAsync(Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(new ValueTask<TenantRegistration>(TenantRegistration.Collision));
         return registry;
     }
 
@@ -211,27 +211,27 @@ public sealed class TenantRegistryMiddlewareTests
     public async Task ClusterAdminHeaderTenant_Known_PassesWithLookupOnly()
     {
         var registry = LookupOnly(TenantRegistration.Existing);
-        var (context, _) = AdminRequest("other", registry);
+        var (context, _) = AdminRequest(registry);
 
         var (nextInvoked, _) = await Run(context);
 
         nextInvoked.ShouldBeTrue();
-        await registry.Received(1).TryGetAsync(new TenantId("other"), Arg.Any<CancellationToken>());
-        await registry.DidNotReceiveWithAnyArgs().RegisterOrGetAsync(default, default, default);
+        await registry.Received(1).TryGetAsync(Arg.Any<CancellationToken>());
+        await registry.DidNotReceiveWithAnyArgs().RegisterOrGetAsync(default, default);
     }
 
     [Fact]
     public async Task ClusterAdminHeaderTenant_Unknown_Denied403_NothingRegistered()
     {
         var registry = LookupOnly(null);
-        var (context, _) = AdminRequest("brandnew", registry);
+        var (context, _) = AdminRequest(registry);
 
         var (nextInvoked, body) = await Run(context);
 
         nextInvoked.ShouldBeFalse();
         context.Response.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
         body.ShouldContain("TENANT_UNKNOWN");
-        await registry.DidNotReceiveWithAnyArgs().RegisterOrGetAsync(default, default, default);
+        await registry.DidNotReceiveWithAnyArgs().RegisterOrGetAsync(default, default);
     }
 
     [Fact]
@@ -239,35 +239,35 @@ public sealed class TenantRegistryMiddlewareTests
     {
         // the lookup reports "unknown" for another spelling of a known group: the header can never create the collision mark
         var registry = LookupOnly(null);
-        var (context, _) = AdminRequest("ACME", registry);
+        var (context, _) = AdminRequest(registry);
 
         var (nextInvoked, _) = await Run(context);
 
         nextInvoked.ShouldBeFalse();
         context.Response.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
-        await registry.DidNotReceiveWithAnyArgs().RegisterOrGetAsync(default, default, default);
+        await registry.DidNotReceiveWithAnyArgs().RegisterOrGetAsync(default, default);
     }
 
     [Fact]
     public async Task ClusterAdminHeaderTenant_Collided_Denied403()
     {
         var registry = LookupOnly(TenantRegistration.Collision);
-        var (context, _) = AdminRequest("acme", registry);
+        var (context, _) = AdminRequest(registry);
 
         var (nextInvoked, body) = await Run(context);
 
         nextInvoked.ShouldBeFalse();
         context.Response.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
         body.ShouldContain("TENANT_ID_COLLISION");
-        await registry.DidNotReceiveWithAnyArgs().RegisterOrGetAsync(default, default, default);
+        await registry.DidNotReceiveWithAnyArgs().RegisterOrGetAsync(default, default);
     }
 
     [Fact]
     public async Task ClusterAdminHeaderTenant_RegistryUnavailable_FailsClosed503()
     {
         var registry = Substitute.For<ITenantRegistry>();
-        registry.TryGetAsync(Arg.Any<TenantId>(), Arg.Any<CancellationToken>()).Returns<ValueTask<TenantRegistration?>>(_ => throw new InvalidOperationException("db down"));
-        var (context, _) = AdminRequest("other", registry);
+        registry.TryGetAsync(Arg.Any<CancellationToken>()).Returns<ValueTask<TenantRegistration?>>(_ => throw new InvalidOperationException("db down"));
+        var (context, _) = AdminRequest(registry);
 
         var (nextInvoked, _) = await Run(context);
 
@@ -279,11 +279,11 @@ public sealed class TenantRegistryMiddlewareTests
     public async Task ClusterAdminWithoutHeader_UsesTheClaimTenant_ThroughRegistration()
     {
         var registry = Registry(TenantRegistration.Existing);
-        var (context, _) = AdminRequest("home", registry);   // header equals the claim: not a header-selected tenant
+        var (context, _) = AdminRequest(registry);   // header equals the claim: not a header-selected tenant
 
         var (nextInvoked, _) = await Run(context);
 
         nextInvoked.ShouldBeTrue();
-        await registry.Received(1).RegisterOrGetAsync(new TenantId("home"), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+        await registry.Received(1).RegisterOrGetAsync(Arg.Any<string?>(), Arg.Any<CancellationToken>());
     }
 }

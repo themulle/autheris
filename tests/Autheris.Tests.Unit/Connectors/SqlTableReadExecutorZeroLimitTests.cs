@@ -35,12 +35,12 @@ public sealed class SqlTableReadExecutorZeroLimitTests
         var governed = Substitute.For<IGovernedSqlExecutionService>();
         governed.ExecuteQueryBufferedAsync(
                 Arg.Do<GovernedSqlQueryRequest>(r => captured = r),
-                Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+                Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
             .Returns(new GovernedSqlResult("q", ["id"], new List<IReadOnlyDictionary<string, object?>>(), 0, 1, false));
         var executor = new SqlTableReadExecutor(new GovernedTableReadPlanner(), () => governed);
         var context = new DataSourceExecutionContext(
             "shop", meta, new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1")], "Test")), decision,
-            new Dictionary<string, object?>(), ["id"], Limit: 0, Tenant: new TenantId("t1"));
+            new Dictionary<string, object?>(), ["id"], Limit: 0);
 
         var rows = await executor.ExecuteAsync(context);
 

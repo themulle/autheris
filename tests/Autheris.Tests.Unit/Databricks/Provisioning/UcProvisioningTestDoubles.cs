@@ -24,13 +24,13 @@ internal sealed class FakeUcStore : IUcProvisioningStore
 
     private int _lists;
 
-    public Task<IReadOnlyList<Consent>> ListTableConsentsAsync(TenantId tenant, string dataSource, DateTimeOffset now, CancellationToken ct)
+    public Task<IReadOnlyList<Consent>> ListTableConsentsAsync(string dataSource, DateTimeOffset now, CancellationToken ct)
     {
         BeforeList?.Invoke(++_lists);
-        return ListNow(tenant, dataSource);
+        return ListNow(dataSource);
     }
 
-    private Task<IReadOnlyList<Consent>> ListNow(TenantId tenant, string dataSource) =>
+    private Task<IReadOnlyList<Consent>> ListNow(string dataSource) =>
         Task.FromResult<IReadOnlyList<Consent>>(Consents
             .Where(c => !c.IsRevoked && !c.IsPatternGrant &&
                         string.Equals(c.TableIdentifier.Domain, dataSource, StringComparison.OrdinalIgnoreCase))
@@ -38,16 +38,6 @@ internal sealed class FakeUcStore : IUcProvisioningStore
 
     /// <summary>When set, listing the tenants with consents fails with this exception.</summary>
     public Exception? TenantListFailure { get; set; }
-
-    public Task<IReadOnlyList<TenantId>> ListConsentTenantsAsync(string dataSource, DateTimeOffset now, CancellationToken ct) =>
-        TenantListFailure is { } failure
-            ? Task.FromException<IReadOnlyList<TenantId>>(failure)
-            : Task.FromResult<IReadOnlyList<TenantId>>(Consents
-                .Where(c => !c.IsRevoked &&
-                            (c.IsPatternGrant || string.Equals(c.TableIdentifier.Domain, dataSource, StringComparison.OrdinalIgnoreCase)))
-                .Select(c => c.TenantId)
-                .Distinct()
-                .ToList());
 
     public Task<IReadOnlyList<UcLedgerEntry>> ListLedgerAsync(string dataSource, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<UcLedgerEntry>>(Ledger.Where(kv => kv.Key.Source == dataSource).Select(kv => kv.Value).ToList());
@@ -150,17 +140,10 @@ internal sealed class FakeUcStore : IUcProvisioningStore
         return Task.CompletedTask;
     }
 
-    public Task<IReadOnlyList<TenantId>> ListFeedbackTenantsAsync(string dataSource, CancellationToken ct) =>
-        Task.FromResult<IReadOnlyList<TenantId>>(Feedback.Values
-            .Where(f => f.DataSource == dataSource && f.State != UcGrantState.Revoked)
-            .Select(f => f.Tenant)
-            .Distinct()
-            .ToList());
-
-    public Task<IReadOnlyList<UcGrantFeedback>> ListFeedbackAsync(TenantId tenant, string dataSource, CancellationToken ct) =>
+    public Task<IReadOnlyList<UcGrantFeedback>> ListFeedbackAsync(string dataSource, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<UcGrantFeedback>>(Feedback.Values.Where(f => f.Tenant == tenant && f.DataSource == dataSource).ToList());
 
-    public Task<IReadOnlyDictionary<Guid, UcGrantFeedback>> GetFeedbackAsync(TenantId tenant, IReadOnlyCollection<Guid> consentIds, CancellationToken ct) =>
+    public Task<IReadOnlyDictionary<Guid, UcGrantFeedback>> GetFeedbackAsync(IReadOnlyCollection<Guid> consentIds, CancellationToken ct) =>
         Task.FromResult<IReadOnlyDictionary<Guid, UcGrantFeedback>>(Feedback.Values
             .Where(f => f.Tenant == tenant && consentIds.Contains(f.ConsentId))
             .ToDictionary(f => f.ConsentId));
@@ -168,7 +151,7 @@ internal sealed class FakeUcStore : IUcProvisioningStore
     public List<UcFeedbackEvent> Events { get; } = [];
 
     public Task SaveFeedbackAsync(
-        TenantId tenant, string dataSource, long fencingToken, IReadOnlyList<UcGrantFeedback> rows, IReadOnlyList<AuditLogEntry> audit,
+string dataSource, long fencingToken, IReadOnlyList<UcGrantFeedback> rows, IReadOnlyList<AuditLogEntry> audit,
         IReadOnlyList<UcFeedbackEvent> events, CancellationToken ct)
     {
         if (rows.Any(r => r.Tenant != tenant))
@@ -330,7 +313,7 @@ internal sealed class FakeUcContext : IUcTableContextSource
     public bool VirtualFilters { get; set; }
     public Exception? Fail { get; set; }
 
-    public Task<UcTableFacts> GetTableAsync(TenantId tenant, TableIdentifier table, CancellationToken ct) =>
+    public Task<UcTableFacts> GetTableAsync(TableIdentifier table, CancellationToken ct) =>
         Fail is { } ex ? Task.FromException<UcTableFacts>(ex)
         : Task.FromResult(Tables.TryGetValue(table, out var facts) ? facts : new UcTableFacts(null, null, false));
 
@@ -339,12 +322,12 @@ internal sealed class FakeUcContext : IUcTableContextSource
     /// <summary>Pattern reads from this call number on fail.</summary>
     public int? FailPatternCallsFrom { get; set; }
 
-    public Task<IReadOnlyList<Consent>> GetActivePatternConsentsAsync(TenantId tenant, DateTimeOffset now, CancellationToken ct) =>
+    public Task<IReadOnlyList<Consent>> GetActivePatternConsentsAsync(DateTimeOffset now, CancellationToken ct) =>
         ++PatternCalls >= FailPatternCallsFrom
             ? Task.FromException<IReadOnlyList<Consent>>(new InvalidOperationException("pattern read failed"))
             : Task.FromResult<IReadOnlyList<Consent>>(PatternConsents.Where(c => c.TenantId == tenant).ToList());
 
-    public Task<bool> HasMandatoryRowFiltersAsync(TenantId tenant, CancellationToken ct) => Task.FromResult(VirtualFilters);
+    public Task<bool> HasMandatoryRowFiltersAsync(CancellationToken ct) => Task.FromResult(VirtualFilters);
 }
 
 internal sealed class StaticOptionsMonitor<T>(T value) : IOptionsMonitor<T>
@@ -363,13 +346,11 @@ internal static class UcProvisioningScenario
     public const string ReconcilerCollection = "UcProvisioningReconciler";
 
     public const string Source = "dbx";
-    public static readonly TenantId Tenant = new("acme");
     public const string GroupOid = "8b0c4b5e-6f0e-4a63-9a5e-1b2a4f9d7c11";
     public const string OtherOid = "0f9d7c11-1b2a-4f9d-9a5e-8b0c4b5e6f0e";
 
     public static GatewayOptions Options(
-        DatabricksProvisioningMode mode = DatabricksProvisioningMode.Enforce, DatabricksDriftMode drift = DatabricksDriftMode.Report, string tenant = "acme",
-        string? queryClientId = null,
+        DatabricksProvisioningMode mode = DatabricksProvisioningMode.Enforce, DatabricksDriftMode drift = DatabricksDriftMode.Report,         string? queryClientId = null,
         IReadOnlyDictionary<string, DatabricksTenantPrincipalOptions>? queryTenants = null) => new()
     {
         DataSources = new SqlDataSourceOptions
@@ -394,7 +375,6 @@ internal static class UcProvisioningScenario
                         {
                             Mode = mode,
                             DriftMode = drift,
-                            Tenant = tenant,
                             AllowedSchemas = ["main.sales"],
                             Auth = new DatabricksAuthOptions { ClientId = "prov-sp", ClientSecretRef = "kv://prov" }
                         }
@@ -431,14 +411,12 @@ internal static class UcProvisioningScenario
         string grantee = GroupOid,
         ConsentEffect effect = ConsentEffect.Allow,
         TimeSpan? validFor = null,
-        IReadOnlyList<string>? columns = null,
-        TenantId? tenant = null) => new()
+        IReadOnlyList<string>? columns = null) => new()
         {
             TableIdentifier = TableId(table),
             TargetColumns = columns,
             DataSource = Source,
             Effect = effect,
-            TenantId = tenant ?? Tenant,
             GranteeType = GranteeType.Group,
             GranteeSid = new Sid(grantee),
             GrantKind = PermissionGrantKind.Data,

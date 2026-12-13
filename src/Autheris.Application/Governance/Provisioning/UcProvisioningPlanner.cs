@@ -151,8 +151,4 @@ public static class UcProvisioningPlanner
         var delay = TimeSpan.FromSeconds(seconds);
         return delay < cap ? delay : cap;
     }
-
-    /// <summary>The tenant a provisioning section names, or null when it is missing or invalid (nothing is provisioned then).</summary>
-    public static TenantId? ProvisioningTenant(DatabricksProvisioningOptions? provisioning) =>
-        provisioning?.Tenant is { } raw && TenantId.TryParse(raw.Trim(), out var tenant) ? (TenantId?)tenant : null;
 }

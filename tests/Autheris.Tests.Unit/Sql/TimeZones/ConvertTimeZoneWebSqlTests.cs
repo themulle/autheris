@@ -27,7 +27,7 @@ public sealed class ConvertTimeZoneWebSqlTests
     }
 
     private static Task Validate(ClientListFixture f, string sql) =>
-        f.Service.ValidateAsync(sql, User(), new TenantId(TenantA));
+        f.Service.ValidateAsync(sql, User());
 
     private static string Message(Exception ex)
     {

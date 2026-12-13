@@ -25,7 +25,6 @@ public sealed class UsageCsvSecurityTests
     {
         var report = new UsageReportResponse(
             ReportType: "applications",
-            TenantId: "tenant-a",
             From: new DateOnly(2026, 11, 1),
             To: new DateOnly(2026, 11, 2),
             GroupBy: UsageGroupBy.Application,

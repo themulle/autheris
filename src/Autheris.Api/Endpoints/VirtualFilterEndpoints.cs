@@ -192,10 +192,10 @@ public static partial class VirtualFilterEndpoints
     /// The tenant-bound Data Governance capacity of the caller for <paramref name="tenant"/>; false when it cannot be established (no
     /// capability service, unauthenticated, invalid tenant claim or a role that is not valid for the tenant).
     /// </summary>
-    private static bool IsDataGovernance(HttpContext context, SecurityPrincipalContext security, TenantId tenant)
+    private static bool IsDataGovernance(HttpContext context, SecurityPrincipalContext security)
     {
         var capabilities = context.RequestServices.GetService<IGovernanceCapabilities>();
-        return capabilities is not null && !security.TenantClaimInvalid && capabilities.IsGovernance(context.User, tenant);
+        return capabilities is not null && !security.TenantClaimInvalid && capabilities.IsGovernance(context.User);
     }
 
     private static async Task<IResult> AuditDeniedAsync(HttpContext context, SecurityPrincipalContext security, GatewayRole requiredRole)
@@ -206,7 +206,6 @@ public static partial class VirtualFilterEndpoints
             EventType = "VIRTUAL_FILTER_ADMIN_DENIED",
             TargetTable = context.Request.Path.Value ?? "virtual_filter",
             ActorSid = security.UserSid,
-            TenantId = security.TenantId,
             Decision = "DENY",
             DetailsJson = JsonSerializer.Serialize(new { error = "Forbidden: missing required role", requiredRole = requiredRole.ToString() }),
             OccurredAt = TimeProvider.System.GetUtcNow()

@@ -15,7 +15,6 @@ using Xunit;
 /// <summary>WP-SIMPL-48 PR 1: Typed named parameters on row policies.</summary>
 public sealed class RowPolicyParameterTests
 {
-    private static readonly TenantId Tenant = new("tenant_lwe");
 
     private static TableMetadata OrdersTable() => new()
     {
@@ -37,7 +36,6 @@ public sealed class RowPolicyParameterTests
 
     private static VirtualFilter StructuredParamFilter(IReadOnlyList<RowPolicyParameter> parameters, string whereVal = ":region") => new()
     {
-        TenantId = Tenant,
         Name = "region_filter",
         Source = "lwetem_prod",
         KeyColumns = ["client.client_id"],
@@ -52,7 +50,6 @@ public sealed class RowPolicyParameterTests
 
     private static VirtualFilter SqlParamFilter(IReadOnlyList<RowPolicyParameter> parameters, string sql) => new()
     {
-        TenantId = Tenant,
         Name = "sql_param_filter",
         Source = "lwetem_prod",
         Parameters = parameters,
@@ -125,7 +122,6 @@ public sealed class RowPolicyParameterTests
     {
         var filter = new VirtualFilter
         {
-            TenantId = Tenant,
             Name = "typed_params",
             Source = "lwetem_prod",
             Parameters =

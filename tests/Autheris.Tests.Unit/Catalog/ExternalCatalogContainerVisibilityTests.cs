@@ -39,16 +39,15 @@ public sealed class ExternalCatalogContainerVisibilityTests
     public async Task GetChanges_UnauthorizedCallers_DoNotLeakDiscoveryHiddenAsRemoved()
     {
         await using var harness = ExternalCatalogTestHarness.Create();
-        harness.RegisterExternalSystem("tenant-a", "catalog-sync-admin", enabled: true);
+        harness.RegisterExternalSystem("catalog-sync-admin", enabled: true);
 
-        var publicTable = harness.AddTable("pg", "orders", ownerTenantId: "tenant-a", hidden: false);
-        var hiddenTable = harness.AddTable("pg", "secret_audit", ownerTenantId: "tenant-a", hidden: true);
+        var publicTable = harness.AddTable("pg", "orders", hidden: false);
+        var hiddenTable = harness.AddTable("pg", "secret_audit", hidden: true);
         await harness.CreateIndexer().IndexOnceAsync();
 
-        var person = ExternalCatalogTestHarness.BuildDelegatedUserPrincipal("tenant-a", "S-1-5-21-PERSON", scopes: "Apps.Read");
-        var appReader = ExternalCatalogTestHarness.BuildAppPrincipal("tenant-a", "regular-app", ExternalApiPermissions.CatalogRead);
+        var person = ExternalCatalogTestHarness.BuildDelegatedUserPrincipal("S-1-5-21-PERSON", scopes: "Apps.Read");
+        var appReader = ExternalCatalogTestHarness.BuildAppPrincipal("regular-app", ExternalApiPermissions.CatalogRead);
         var appAdmin = ExternalCatalogTestHarness.BuildAppPrincipal(
-            "tenant-a",
             "catalog-sync-admin",
             ExternalApiPermissions.CatalogRead,
             ExternalApiPermissions.CatalogReadAdmin);
@@ -79,12 +78,11 @@ public sealed class ExternalCatalogContainerVisibilityTests
     public async Task GetChanges_CrossTenantOwnerTable_IsExcludedForAllCallers()
     {
         await using var harness = ExternalCatalogTestHarness.Create();
-        harness.RegisterExternalSystem("tenant-a", "catalog-sync-admin", enabled: true);
+        harness.RegisterExternalSystem("catalog-sync-admin", enabled: true);
 
-        var tenantATable = harness.AddTable("pg", "orders", ownerTenantId: "tenant-a", hidden: false);
-        var tenantBTable = harness.AddTable("pg", "foreign_orders", ownerTenantId: "tenant-b", hidden: false);
+        var tenantATable = harness.AddTable("pg", "orders", hidden: false);
+        var tenantBTable = harness.AddTable("pg", "foreign_orders", hidden: false);
         await harness.ChangeStore.ApplyVersionChangesAsync(
-            new TenantId("tenant-a"),
             [
                 new CatalogVersionUpsert(tenantATable.Identifier.ToString(), "sha-a", Removed: false),
                 new CatalogVersionUpsert(tenantBTable.Identifier.ToString(), "sha-b", Removed: false)
@@ -92,7 +90,6 @@ public sealed class ExternalCatalogContainerVisibilityTests
             ExternalCatalogTestHarness.FixedNow);
 
         var appAdmin = ExternalCatalogTestHarness.BuildAppPrincipal(
-            "tenant-a",
             "catalog-sync-admin",
             ExternalApiPermissions.CatalogRead,
             ExternalApiPermissions.CatalogReadAdmin);
@@ -112,20 +109,20 @@ public sealed class ExternalCatalogContainerVisibilityTests
         using var h = new ContainerHarness();
         var (openTable, closedTable, grantedTable, unassignedTable) = h.SeedStandardTables();
 
-        var grantedSp = BuildBoundAppPrincipal("tenant-a", "catalog-sync-admin", "default|catalog-sync-admin",
+        var grantedSp = BuildBoundAppPrincipal("catalog-sync-admin", "default|catalog-sync-admin",
             ExternalApiPermissions.CatalogRead, ExternalApiPermissions.CatalogReadAdmin);
-        var unboundSp = ExternalCatalogTestHarness.BuildAppPrincipal("tenant-a", "catalog-sync-admin",
+        var unboundSp = ExternalCatalogTestHarness.BuildAppPrincipal("catalog-sync-admin",
             ExternalApiPermissions.CatalogRead, ExternalApiPermissions.CatalogReadAdmin);
 
-        (await h.Reader.GetObjectAsync(grantedSp, h.Tenant, openTable.Identifier.ToString())).IsSuccess.ShouldBeTrue();
-        (await h.Reader.GetObjectAsync(grantedSp, h.Tenant, grantedTable.Identifier.ToString())).IsSuccess.ShouldBeTrue();
-        (await h.Reader.GetObjectAsync(grantedSp, h.Tenant, closedTable.Identifier.ToString())).Error!.StatusCode.ShouldBe(404);
-        (await h.Reader.GetObjectAsync(grantedSp, h.Tenant, unassignedTable.Identifier.ToString())).Error!.StatusCode.ShouldBe(404);
+        (await h.Reader.GetObjectAsync(grantedSp, openTable.Identifier.ToString())).IsSuccess.ShouldBeTrue();
+        (await h.Reader.GetObjectAsync(grantedSp, grantedTable.Identifier.ToString())).IsSuccess.ShouldBeTrue();
+        (await h.Reader.GetObjectAsync(grantedSp, closedTable.Identifier.ToString())).Error!.StatusCode.ShouldBe(404);
+        (await h.Reader.GetObjectAsync(grantedSp, unassignedTable.Identifier.ToString())).Error!.StatusCode.ShouldBe(404);
 
-        (await h.Reader.GetObjectAsync(unboundSp, h.Tenant, openTable.Identifier.ToString())).IsSuccess.ShouldBeTrue();
-        (await h.Reader.GetObjectAsync(unboundSp, h.Tenant, grantedTable.Identifier.ToString())).Error!.StatusCode.ShouldBe(404);
-        (await h.Reader.GetObjectAsync(unboundSp, h.Tenant, closedTable.Identifier.ToString())).Error!.StatusCode.ShouldBe(404);
-        (await h.Reader.GetObjectAsync(unboundSp, h.Tenant, unassignedTable.Identifier.ToString())).Error!.StatusCode.ShouldBe(404);
+        (await h.Reader.GetObjectAsync(unboundSp, openTable.Identifier.ToString())).IsSuccess.ShouldBeTrue();
+        (await h.Reader.GetObjectAsync(unboundSp, grantedTable.Identifier.ToString())).Error!.StatusCode.ShouldBe(404);
+        (await h.Reader.GetObjectAsync(unboundSp, closedTable.Identifier.ToString())).Error!.StatusCode.ShouldBe(404);
+        (await h.Reader.GetObjectAsync(unboundSp, unassignedTable.Identifier.ToString())).Error!.StatusCode.ShouldBe(404);
     }
 
     [Fact]
@@ -134,10 +131,10 @@ public sealed class ExternalCatalogContainerVisibilityTests
         using var h = new ContainerHarness();
         var (openTable, closedTable, grantedTable, unassignedTable) = h.SeedStandardTables();
 
-        var grantedSp = BuildBoundAppPrincipal("tenant-a", "catalog-sync-admin", "default|catalog-sync-admin",
+        var grantedSp = BuildBoundAppPrincipal("catalog-sync-admin", "default|catalog-sync-admin",
             ExternalApiPermissions.CatalogRead, ExternalApiPermissions.CatalogReadAdmin);
 
-        var list = await h.Reader.ListObjectsAsync(grantedSp, h.Tenant, new ExternalCatalogListQuery());
+        var list = await h.Reader.ListObjectsAsync(grantedSp, new ExternalCatalogListQuery());
         list.IsSuccess.ShouldBeTrue();
         var listIds = list.Value!.Items.Select(i => i.ObjectId).ToList();
         listIds.ShouldContain(openTable.Identifier.ToString());
@@ -146,7 +143,7 @@ public sealed class ExternalCatalogContainerVisibilityTests
         listIds.ShouldNotContain(unassignedTable.Identifier.ToString());
         list.Value.TotalCount.ShouldBe(2);
 
-        var facets = await h.Reader.GetFacetsAsync(grantedSp, h.Tenant);
+        var facets = await h.Reader.GetFacetsAsync(grantedSp);
         facets.IsSuccess.ShouldBeTrue();
         facets.Value!.TotalCount.ShouldBe(2);
         var facetDomains = facets.Value.Domains.Select(d => d.Domain).ToList();
@@ -160,7 +157,6 @@ public sealed class ExternalCatalogContainerVisibilityTests
         using var h = new ContainerHarness();
         var (openTable, closedTable, grantedTable, unassignedTable) = h.SeedStandardTables();
         await h.ChangeStore.ApplyVersionChangesAsync(
-            h.Tenant,
             [
                 new CatalogVersionUpsert(openTable.Identifier.ToString(), "h1", Removed: false),
                 new CatalogVersionUpsert(closedTable.Identifier.ToString(), "h2", Removed: false),
@@ -169,11 +165,11 @@ public sealed class ExternalCatalogContainerVisibilityTests
             ],
             h.Time.GetUtcNow());
 
-        var grantedSp = BuildBoundAppPrincipal("tenant-a", "catalog-sync-admin", "default|catalog-sync-admin",
+        var grantedSp = BuildBoundAppPrincipal("catalog-sync-admin", "default|catalog-sync-admin",
             ExternalApiPermissions.CatalogRead, ExternalApiPermissions.CatalogReadAdmin);
-        var person = ExternalCatalogTestHarness.BuildDelegatedUserPrincipal("tenant-a", "S-1-5-21-USER", scopes: "Apps.Read");
+        var person = ExternalCatalogTestHarness.BuildDelegatedUserPrincipal("S-1-5-21-USER", scopes: "Apps.Read");
 
-        var spFeed = await h.Reader.GetChangesAsync(grantedSp, h.Tenant, sinceSeq: 0, limit: 50);
+        var spFeed = await h.Reader.GetChangesAsync(grantedSp, sinceSeq: 0, limit: 50);
         spFeed.IsSuccess.ShouldBeTrue();
         var spIds = spFeed.Value!.Items.Select(c => c.ObjectId).ToList();
         spIds.ShouldContain(openTable.Identifier.ToString());
@@ -181,7 +177,7 @@ public sealed class ExternalCatalogContainerVisibilityTests
         spIds.ShouldNotContain(closedTable.Identifier.ToString());
         spIds.ShouldNotContain(unassignedTable.Identifier.ToString());
 
-        var personFeed = await h.Reader.GetChangesAsync(person, h.Tenant, sinceSeq: 0, limit: 50);
+        var personFeed = await h.Reader.GetChangesAsync(person, sinceSeq: 0, limit: 50);
         personFeed.IsSuccess.ShouldBeTrue();
         var personIds = personFeed.Value!.Items.Select(c => c.ObjectId).ToList();
         personIds.ShouldContain(openTable.Identifier.ToString());
@@ -196,27 +192,26 @@ public sealed class ExternalCatalogContainerVisibilityTests
         using var h = new ContainerHarness();
         var (openTable, _, _, _) = h.SeedStandardTables();
         await h.ChangeStore.ApplyVersionChangesAsync(
-            h.Tenant,
             [new CatalogVersionUpsert(openTable.Identifier.ToString(), "h1", Removed: false)],
             h.Time.GetUtcNow());
         h.Domains.ListFailure = new InvalidOperationException("container store down");
 
-        var sp = BuildBoundAppPrincipal("tenant-a", "catalog-sync-admin", "default|catalog-sync-admin",
+        var sp = BuildBoundAppPrincipal("catalog-sync-admin", "default|catalog-sync-admin",
             ExternalApiPermissions.CatalogRead, ExternalApiPermissions.CatalogReadAdmin);
 
-        (await h.Reader.GetObjectAsync(sp, h.Tenant, openTable.Identifier.ToString())).Error!.StatusCode.ShouldBe(404);
-        var list = await h.Reader.ListObjectsAsync(sp, h.Tenant, new ExternalCatalogListQuery());
+        (await h.Reader.GetObjectAsync(sp, openTable.Identifier.ToString())).Error!.StatusCode.ShouldBe(404);
+        var list = await h.Reader.ListObjectsAsync(sp, new ExternalCatalogListQuery());
         list.IsSuccess.ShouldBeTrue();
         list.Value!.Items.ShouldBeEmpty();
-        var facets = await h.Reader.GetFacetsAsync(sp, h.Tenant);
+        var facets = await h.Reader.GetFacetsAsync(sp);
         facets.IsSuccess.ShouldBeTrue();
         facets.Value!.TotalCount.ShouldBe(0);
-        var changes = await h.Reader.GetChangesAsync(sp, h.Tenant, sinceSeq: 0, limit: 50);
+        var changes = await h.Reader.GetChangesAsync(sp, sinceSeq: 0, limit: 50);
         changes.IsSuccess.ShouldBeTrue();
         changes.Value!.Items.ShouldBeEmpty();
     }
 
-    private static ClaimsPrincipal BuildBoundAppPrincipal(string tenantId, string clientId, string sid, params string[] roles)
+    private static ClaimsPrincipal BuildBoundAppPrincipal(string clientId, string sid, params string[] roles)
     {
         var claims = new List<Claim>
         {
@@ -239,7 +234,6 @@ public sealed class ExternalCatalogContainerVisibilityTests
 
     private sealed class ContainerHarness : IDisposable
     {
-        public TenantId Tenant { get; } = new("tenant-a");
         public FakeTimeProvider Time { get; } = new(DateTimeOffset.UtcNow);
         public FakeDiscoveryTableRepository Tables { get; } = new();
         public FakeContainerDomainRepository Domains { get; } = new();
@@ -288,7 +282,6 @@ public sealed class ExternalCatalogContainerVisibilityTests
 
             WorkflowRepo.Systems.Add(new ExternalWorkflowSystem(
                 Guid.NewGuid(),
-                Tenant.Value,
                 "catalog-sync-admin",
                 "catalog-sync-admin",
                 "https://example.invalid/hook",
@@ -314,12 +307,12 @@ public sealed class ExternalCatalogContainerVisibilityTests
 
         public (TableMetadata Open, TableMetadata Closed, TableMetadata Granted, TableMetadata Unassigned) SeedStandardTables()
         {
-            var openDom = Domains.Add(Tenant, "dom_open", CatalogVisibilityMode.Open);
-            var closedDom = Domains.Add(Tenant, "dom_closed", CatalogVisibilityMode.OnRequest);
-            var grantedDom = Domains.Add(Tenant, "dom_granted", CatalogVisibilityMode.OnRequest);
-            var unassignedDom = Domains.Add(Tenant, "dom_unassigned", CatalogVisibilityMode.Open, unassigned: true);
+            var openDom = Domains.Add("dom_open", CatalogVisibilityMode.Open);
+            var closedDom = Domains.Add("dom_closed", CatalogVisibilityMode.OnRequest);
+            var grantedDom = Domains.Add("dom_granted", CatalogVisibilityMode.OnRequest);
+            var unassignedDom = Domains.Add("dom_unassigned", CatalogVisibilityMode.Open, unassigned: true);
 
-            Grants.Add(Tenant, new ContainerRef(ContainerKind.Domain, grantedDom.Id), new Sid("default|catalog-sync-admin"));
+            Grants.Add(new ContainerRef(ContainerKind.Domain, grantedDom.Id), new Sid("default|catalog-sync-admin"));
 
             var openTable = Add("dom_open", "t_open", openDom, CatalogVisibilityMode.Open);
             var closedTable = Add("dom_closed", "t_closed", closedDom, CatalogVisibilityMode.OnRequest);
@@ -330,7 +323,7 @@ public sealed class ExternalCatalogContainerVisibilityTests
 
         private TableMetadata Add(string domain, string name, GovernanceDomain dom, CatalogVisibilityMode mode)
         {
-            var t = DiscoveryTestBuilder.MakeTable(domain, name, ownerTenantId: Tenant.Value);
+            var t = DiscoveryTestBuilder.MakeTable(domain, name);
             Tables.Tables.Add(t);
             ProtectionProvider.Map[t.Identifier] = new EffectiveProtection(
                 new ContainerRef(ContainerKind.Domain, dom.Id),
@@ -354,7 +347,7 @@ public sealed class ExternalCatalogContainerVisibilityTests
     {
         public Dictionary<TableIdentifier, EffectiveProtection> Map { get; } = [];
 
-        public ValueTask<EffectiveProtection> GetAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default) =>
+        public ValueTask<EffectiveProtection> GetAsync(TableIdentifier table, CancellationToken ct = default) =>
             ValueTask.FromResult(Map.TryGetValue(table, out var ep)
                 ? ep
                 : new EffectiveProtection(

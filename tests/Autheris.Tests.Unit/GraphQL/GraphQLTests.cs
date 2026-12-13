@@ -188,7 +188,7 @@ public class GraphQLTests
         ], "TestAuth"));
         var channel = new InMemoryCdcEventChannel(NullLogger<InMemoryCdcEventChannel>.Instance);
         await using var enumerator = new Subscription()
-            .SubscribeToTableEventsAsync("finance.dbo.orders", "evil-probe-tenant", channel, null!, new ServiceCollection().BuildServiceProvider(), principal, CancellationToken.None)
+            .SubscribeToTableEventsAsync("finance.dbo.orders", channel, null!, new ServiceCollection().BuildServiceProvider(), principal, CancellationToken.None)
             .GetAsyncEnumerator();
 
         var ex = await Should.ThrowAsync<HotChocolate.GraphQLException>(async () => await enumerator.MoveNextAsync());

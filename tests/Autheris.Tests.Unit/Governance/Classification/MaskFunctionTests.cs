@@ -30,9 +30,6 @@ public sealed class MaskFunctionTests
 {
     private const string PrimaryKeyRef = "kv://keys/classification-master";
     private const string MissingKeyRef = "kv://keys/missing";
-
-    private static readonly TenantId TenantA = new("tenant-a");
-    private static readonly TenantId TenantB = new("tenant-b");
     private static readonly byte[] MasterSecretA = Enumerable.Range(1, 32).Select(static i => (byte)i).ToArray();
 
     private static SqlDataMaskingProvider CreateSqlProvider(
@@ -103,8 +100,7 @@ public sealed class MaskFunctionTests
             paramsJson,
             "sensitive_col",
             dataType,
-            dialect,
-            TenantA);
+            dialect);
 
         resolved.IsDenied.ShouldBeFalse();
         resolved.Spec.ShouldNotBeNull();
@@ -147,24 +143,24 @@ public sealed class MaskFunctionTests
     public void Truncate_date_month()
     {
         var sqlProvider = CreateSqlProvider(DefaultSecrets());
-        var monthRes = sqlProvider.ResolveClassificationMask("TRUNCATE_DATE", """{"unit":"MONTH"}""", "created_at", "timestamptz", TargetSqlDialect.PostgreSql, TenantA);
-        var yearRes = sqlProvider.ResolveClassificationMask("TRUNCATE_DATE", """{"unit":"YEAR"}""", "created_at", "timestamptz", TargetSqlDialect.PostgreSql, TenantA);
-        var dayRes = sqlProvider.ResolveClassificationMask("TRUNCATE_DATE", """{"unit":"DAY"}""", "created_at", "timestamptz", TargetSqlDialect.PostgreSql, TenantA);
+        var monthRes = sqlProvider.ResolveClassificationMask("TRUNCATE_DATE", """{"unit":"MONTH"}""", "created_at", "timestamptz", TargetSqlDialect.PostgreSql);
+        var yearRes = sqlProvider.ResolveClassificationMask("TRUNCATE_DATE", """{"unit":"YEAR"}""", "created_at", "timestamptz", TargetSqlDialect.PostgreSql);
+        var dayRes = sqlProvider.ResolveClassificationMask("TRUNCATE_DATE", """{"unit":"DAY"}""", "created_at", "timestamptz", TargetSqlDialect.PostgreSql);
 
         var dt = new DateTime(2025, 7, 19, 14, 23, 5, DateTimeKind.Utc);
         var dOnly = new DateOnly(2025, 7, 19);
 
         var colMask = new ColumnMaskingProvider();
-        colMask.EvaluateClassificationMask(monthRes.Spec!, dt, TenantA).ShouldBe(new DateTime(2025, 7, 1, 0, 0, 0, DateTimeKind.Utc));
-        colMask.EvaluateClassificationMask(yearRes.Spec!, dt, TenantA).ShouldBe(new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc));
-        colMask.EvaluateClassificationMask(dayRes.Spec!, dt, TenantA).ShouldBe(new DateTime(2025, 7, 19, 0, 0, 0, DateTimeKind.Utc));
-        colMask.EvaluateClassificationMask(monthRes.Spec!, dOnly, TenantA).ShouldBe(new DateOnly(2025, 7, 1));
+        colMask.EvaluateClassificationMask(monthRes.Spec!, dt).ShouldBe(new DateTime(2025, 7, 1, 0, 0, 0, DateTimeKind.Utc));
+        colMask.EvaluateClassificationMask(yearRes.Spec!, dt).ShouldBe(new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        colMask.EvaluateClassificationMask(dayRes.Spec!, dt).ShouldBe(new DateTime(2025, 7, 19, 0, 0, 0, DateTimeKind.Utc));
+        colMask.EvaluateClassificationMask(monthRes.Spec!, dOnly).ShouldBe(new DateOnly(2025, 7, 1));
 
         var pgRendered = new MaskSpecRenderer().Render(monthRes.Spec!, "created_at", "timestamptz", TargetSqlDialect.PostgreSql);
         pgRendered.Sql.ShouldContain("DATE_TRUNC('month',");
 
         // Reject granularity finer than DAY
-        sqlProvider.ResolveClassificationMask("TRUNCATE_DATE", """{"unit":"HOUR"}""", "created_at", "timestamptz", TargetSqlDialect.PostgreSql, TenantA)
+        sqlProvider.ResolveClassificationMask("TRUNCATE_DATE", """{"unit":"HOUR"}""", "created_at", "timestamptz", TargetSqlDialect.PostgreSql)
             .IsDenied.ShouldBeTrue();
     }
 
@@ -172,19 +168,19 @@ public sealed class MaskFunctionTests
     public void Bucket_number_width()
     {
         var sqlProvider = CreateSqlProvider(DefaultSecrets());
-        var resolved = sqlProvider.ResolveClassificationMask("BUCKET_NUMBER", """{"width":10}""", "salary", "integer", TargetSqlDialect.PostgreSql, TenantA);
+        var resolved = sqlProvider.ResolveClassificationMask("BUCKET_NUMBER", """{"width":10}""", "salary", "integer", TargetSqlDialect.PostgreSql);
         resolved.IsDenied.ShouldBeFalse();
 
         var colMask = new ColumnMaskingProvider();
-        colMask.EvaluateClassificationMask(resolved.Spec!, 123, TenantA).ShouldBe(120);
-        colMask.EvaluateClassificationMask(resolved.Spec!, 100, TenantA).ShouldBe(100);
-        colMask.EvaluateClassificationMask(resolved.Spec!, -3, TenantA).ShouldBe(-10);
-        colMask.EvaluateClassificationMask(resolved.Spec!, 129.99m, TenantA).ShouldBe(120m);
+        colMask.EvaluateClassificationMask(resolved.Spec!, 123).ShouldBe(120);
+        colMask.EvaluateClassificationMask(resolved.Spec!, 100).ShouldBe(100);
+        colMask.EvaluateClassificationMask(resolved.Spec!, -3).ShouldBe(-10);
+        colMask.EvaluateClassificationMask(resolved.Spec!, 129.99m).ShouldBe(120m);
 
         // Non-positive width must fail closed.
-        sqlProvider.ResolveClassificationMask("BUCKET_NUMBER", """{"width":0}""", "salary", "integer", TargetSqlDialect.PostgreSql, TenantA)
+        sqlProvider.ResolveClassificationMask("BUCKET_NUMBER", """{"width":0}""", "salary", "integer", TargetSqlDialect.PostgreSql)
             .IsDenied.ShouldBeTrue();
-        sqlProvider.ResolveClassificationMask("BUCKET_NUMBER", """{"width":-10}""", "salary", "integer", TargetSqlDialect.PostgreSql, TenantA)
+        sqlProvider.ResolveClassificationMask("BUCKET_NUMBER", """{"width":-10}""", "salary", "integer", TargetSqlDialect.PostgreSql)
             .IsDenied.ShouldBeTrue();
     }
 
@@ -192,17 +188,17 @@ public sealed class MaskFunctionTests
     public void Email_domain_keeps_domain_only()
     {
         var sqlProvider = CreateSqlProvider(DefaultSecrets());
-        var resolved = sqlProvider.ResolveClassificationMask("EMAIL_DOMAIN", "{}", "email", "varchar(200)", TargetSqlDialect.PostgreSql, TenantA);
+        var resolved = sqlProvider.ResolveClassificationMask("EMAIL_DOMAIN", "{}", "email", "varchar(200)", TargetSqlDialect.PostgreSql);
         resolved.IsDenied.ShouldBeFalse();
 
         var colMask = new ColumnMaskingProvider();
-        colMask.EvaluateClassificationMask(resolved.Spec!, "alice@example.com", TenantA).ShouldBe("***@example.com");
-        colMask.EvaluateClassificationMask(resolved.Spec!, "a@b.io", TenantA).ShouldBe("***@b.io");
-        colMask.EvaluateClassificationMask(resolved.Spec!, "invalid-no-at", TenantA).ShouldBe("***@***");
-        colMask.EvaluateClassificationMask(resolved.Spec!, "@example.com", TenantA).ShouldBe("***@***");
-        colMask.EvaluateClassificationMask(resolved.Spec!, "alice@", TenantA).ShouldBe("***@***");
-        colMask.EvaluateClassificationMask(resolved.Spec!, string.Empty, TenantA).ShouldBe("***@***");
-        colMask.EvaluateClassificationMask(resolved.Spec!, null, TenantA).ShouldBeNull();
+        colMask.EvaluateClassificationMask(resolved.Spec!, "alice@example.com").ShouldBe("***@example.com");
+        colMask.EvaluateClassificationMask(resolved.Spec!, "a@b.io").ShouldBe("***@b.io");
+        colMask.EvaluateClassificationMask(resolved.Spec!, "invalid-no-at").ShouldBe("***@***");
+        colMask.EvaluateClassificationMask(resolved.Spec!, "@example.com").ShouldBe("***@***");
+        colMask.EvaluateClassificationMask(resolved.Spec!, "alice@").ShouldBe("***@***");
+        colMask.EvaluateClassificationMask(resolved.Spec!, string.Empty).ShouldBe("***@***");
+        colMask.EvaluateClassificationMask(resolved.Spec!, null).ShouldBeNull();
     }
 
     [Fact]
@@ -212,7 +208,7 @@ public sealed class MaskFunctionTests
         Should.Throw<ArgumentException>(() => MaskFunctionCatalog.ParseAndValidate(MaskFunction.Partial, tooMany));
 
         var sqlProvider = CreateSqlProvider(DefaultSecrets());
-        var denied = sqlProvider.ResolveClassificationMask("PARTIAL", tooMany, "ssn", "varchar(50)", TargetSqlDialect.PostgreSql, TenantA);
+        var denied = sqlProvider.ResolveClassificationMask("PARTIAL", tooMany, "ssn", "varchar(50)", TargetSqlDialect.PostgreSql);
         denied.IsDenied.ShouldBeTrue();
         denied.DenialReason.ShouldBe("MASK_INVALID_PARAMETERS");
         denied.Spec.ShouldBeNull();
@@ -222,7 +218,7 @@ public sealed class MaskFunctionTests
         Should.Throw<ArgumentException>(() => MaskFunctionCatalog.ParseAndValidate(MaskFunction.Partial, """{"keep_first":2,"keep_last":2,"mask_char":"\\"}"""));
 
         // Exact boundary 16 (8 + 8) succeeds.
-        var ok = sqlProvider.ResolveClassificationMask("PARTIAL", """{"keep_first":8,"keep_last":8,"mask_char":"*"}""", "ssn", "varchar(50)", TargetSqlDialect.PostgreSql, TenantA);
+        var ok = sqlProvider.ResolveClassificationMask("PARTIAL", """{"keep_first":8,"keep_last":8,"mask_char":"*"}""", "ssn", "varchar(50)", TargetSqlDialect.PostgreSql);
         ok.IsDenied.ShouldBeFalse();
     }
 
@@ -255,7 +251,7 @@ public sealed class MaskFunctionTests
         listener.Start();
 
         var sqlProvider = CreateSqlProvider(DefaultSecrets());
-        var resolved = sqlProvider.ResolveClassificationMask(requested, paramsJson, "col", dataType, TargetSqlDialect.PostgreSql, TenantA);
+        var resolved = sqlProvider.ResolveClassificationMask(requested, paramsJson, "col", dataType, TargetSqlDialect.PostgreSql);
 
         resolved.IsDenied.ShouldBeFalse();
         resolved.TypeFallbackApplied.ShouldBeTrue();
@@ -283,7 +279,7 @@ public sealed class MaskFunctionTests
     public void Unknown_mask_function_denies_column(string? functionCode)
     {
         var sqlProvider = CreateSqlProvider(DefaultSecrets());
-        var resolved = sqlProvider.ResolveClassificationMask(functionCode, "{}", "secret", "varchar(100)", TargetSqlDialect.PostgreSql, TenantA);
+        var resolved = sqlProvider.ResolveClassificationMask(functionCode, "{}", "secret", "varchar(100)", TargetSqlDialect.PostgreSql);
 
         resolved.IsDenied.ShouldBeTrue();
         resolved.DenialReason.ShouldBe("MASK_UNKNOWN_FUNCTION");
@@ -294,22 +290,22 @@ public sealed class MaskFunctionTests
     public void Hash_key_derived_per_tenant_differs_across_tenants()
     {
         var sqlProvider = CreateSqlProvider(DefaultSecrets());
-        var resA = sqlProvider.ResolveClassificationMask("HASH", $$"""{"key_ref":"{{PrimaryKeyRef}}"}""", "ssn", "varchar(50)", TargetSqlDialect.PostgreSql, TenantA);
-        var resB = sqlProvider.ResolveClassificationMask("HASH", $$"""{"key_ref":"{{PrimaryKeyRef}}"}""", "ssn", "varchar(50)", TargetSqlDialect.PostgreSql, TenantB);
-        var tokA = sqlProvider.ResolveClassificationMask("TOKENIZE", $$"""{"key_ref":"{{PrimaryKeyRef}}","domain":"SSN"}""", "ssn", "varchar(50)", TargetSqlDialect.PostgreSql, TenantA);
-        var tokB = sqlProvider.ResolveClassificationMask("TOKENIZE", $$"""{"key_ref":"{{PrimaryKeyRef}}","domain":"SSN"}""", "ssn", "varchar(50)", TargetSqlDialect.PostgreSql, TenantB);
+        var resA = sqlProvider.ResolveClassificationMask("HASH", $$"""{"key_ref":"{{PrimaryKeyRef}}"}""", "ssn", "varchar(50)", TargetSqlDialect.PostgreSql);
+        var resB = sqlProvider.ResolveClassificationMask("HASH", $$"""{"key_ref":"{{PrimaryKeyRef}}"}""", "ssn", "varchar(50)", TargetSqlDialect.PostgreSql);
+        var tokA = sqlProvider.ResolveClassificationMask("TOKENIZE", $$"""{"key_ref":"{{PrimaryKeyRef}}","domain":"SSN"}""", "ssn", "varchar(50)", TargetSqlDialect.PostgreSql);
+        var tokB = sqlProvider.ResolveClassificationMask("TOKENIZE", $$"""{"key_ref":"{{PrimaryKeyRef}}","domain":"SSN"}""", "ssn", "varchar(50)", TargetSqlDialect.PostgreSql);
 
         var colMask = new ColumnMaskingProvider();
-        var hashA1 = colMask.EvaluateClassificationMask(resA.Spec!, "123-45-6789", TenantA, PrimaryKeyRef, MasterSecretA) as string;
-        var hashA2 = colMask.EvaluateClassificationMask(resA.Spec!, "123-45-6789", TenantA, PrimaryKeyRef, MasterSecretA) as string;
-        var hashB = colMask.EvaluateClassificationMask(resB.Spec!, "123-45-6789", TenantB, PrimaryKeyRef, MasterSecretA) as string;
+        var hashA1 = colMask.EvaluateClassificationMask(resA.Spec!, "123-45-6789", PrimaryKeyRef, MasterSecretA) as string;
+        var hashA2 = colMask.EvaluateClassificationMask(resA.Spec!, "123-45-6789", PrimaryKeyRef, MasterSecretA) as string;
+        var hashB = colMask.EvaluateClassificationMask(resB.Spec!, "123-45-6789", PrimaryKeyRef, MasterSecretA) as string;
 
         hashA1.ShouldNotBeNullOrWhiteSpace();
         hashA1.ShouldBe(hashA2);
         hashA1.ShouldNotBe(hashB);
 
-        var tokenA = colMask.EvaluateClassificationMask(tokA.Spec!, "123-45-6789", TenantA, PrimaryKeyRef, MasterSecretA) as string;
-        var tokenB = colMask.EvaluateClassificationMask(tokB.Spec!, "123-45-6789", TenantB, PrimaryKeyRef, MasterSecretA) as string;
+        var tokenA = colMask.EvaluateClassificationMask(tokA.Spec!, "123-45-6789", PrimaryKeyRef, MasterSecretA) as string;
+        var tokenB = colMask.EvaluateClassificationMask(tokB.Spec!, "123-45-6789", PrimaryKeyRef, MasterSecretA) as string;
         tokenA.ShouldStartWith("TOK_SSN_");
         tokenB.ShouldStartWith("TOK_SSN_");
         tokenA.ShouldNotBe(tokenB);
@@ -323,14 +319,14 @@ public sealed class MaskFunctionTests
     public void Unresolvable_key_ref_denies_column(MaskFunction function, string paramsJson, TargetSqlDialect dialect)
     {
         var providerWithKnownOnly = CreateSqlProvider(DefaultSecrets());
-        var denied = providerWithKnownOnly.ResolveClassificationMask(function, paramsJson, "ssn", "varchar(50)", dialect, TenantA);
+        var denied = providerWithKnownOnly.ResolveClassificationMask(function, paramsJson, "ssn", "varchar(50)", dialect);
 
         denied.IsDenied.ShouldBeTrue();
         denied.DenialReason.ShouldBe("MASK_KEY_UNAVAILABLE");
         denied.Spec.ShouldBeNull();
 
         var providerWithoutSecretService = CreateSqlProvider(secrets: null);
-        var noProviderDenied = providerWithoutSecretService.ResolveClassificationMask(function, $$"""{"key_ref":"{{PrimaryKeyRef}}"}""", "ssn", "varchar(50)", dialect, TenantA);
+        var noProviderDenied = providerWithoutSecretService.ResolveClassificationMask(function, $$"""{"key_ref":"{{PrimaryKeyRef}}"}""", "ssn", "varchar(50)", dialect);
         noProviderDenied.IsDenied.ShouldBeTrue();
         noProviderDenied.DenialReason.ShouldBe("MASK_KEY_UNAVAILABLE");
     }
@@ -367,36 +363,36 @@ public sealed class MaskFunctionTests
                 _ => "{}"
             };
 
-            var res = sqlProvider.ResolveClassificationMask(fn, pj, "col", dt, TargetSqlDialect.PostgreSql, TenantA);
+            var res = sqlProvider.ResolveClassificationMask(fn, pj, "col", dt, TargetSqlDialect.PostgreSql);
             res.IsDenied.ShouldBeFalse();
-            colMask.EvaluateClassificationMask(res.Spec!, null, TenantA, PrimaryKeyRef, MasterSecretA).ShouldBeNull();
-            colMask.EvaluateClassificationMask(res.Spec!, DBNull.Value, TenantA, PrimaryKeyRef, MasterSecretA).ShouldBeNull();
+            colMask.EvaluateClassificationMask(res.Spec!, null, PrimaryKeyRef, MasterSecretA).ShouldBeNull();
+            colMask.EvaluateClassificationMask(res.Spec!, DBNull.Value, PrimaryKeyRef, MasterSecretA).ShouldBeNull();
         }
 
         // Empty string, 1-char, multi-byte UTF-8 rune, negative numbers & GeoJitter 0.0 boundaries.
-        var partialSpec = sqlProvider.ResolveClassificationMask("PARTIAL", """{"keep_first":1,"keep_last":1,"mask_char":"*"}""", "s", "varchar(50)", TargetSqlDialect.PostgreSql, TenantA).Spec!;
-        colMask.EvaluateClassificationMask(partialSpec, "", TenantA).ShouldBe("*****");
-        colMask.EvaluateClassificationMask(partialSpec, "a", TenantA).ShouldBe("*****");
-        colMask.EvaluateClassificationMask(partialSpec, "😀bcdef😀", TenantA).ShouldBe("😀*****😀");
+        var partialSpec = sqlProvider.ResolveClassificationMask("PARTIAL", """{"keep_first":1,"keep_last":1,"mask_char":"*"}""", "s", "varchar(50)", TargetSqlDialect.PostgreSql).Spec!;
+        colMask.EvaluateClassificationMask(partialSpec, "").ShouldBe("*****");
+        colMask.EvaluateClassificationMask(partialSpec, "a").ShouldBe("*****");
+        colMask.EvaluateClassificationMask(partialSpec, "😀bcdef😀").ShouldBe("😀*****😀");
 
-        var emailSpec = sqlProvider.ResolveClassificationMask("EMAIL_DOMAIN", "{}", "e", "varchar(50)", TargetSqlDialect.PostgreSql, TenantA).Spec!;
-        colMask.EvaluateClassificationMask(emailSpec, "üser@exämple.org", TenantA).ShouldBe("***@exämple.org");
+        var emailSpec = sqlProvider.ResolveClassificationMask("EMAIL_DOMAIN", "{}", "e", "varchar(50)", TargetSqlDialect.PostgreSql).Spec!;
+        colMask.EvaluateClassificationMask(emailSpec, "üser@exämple.org").ShouldBe("***@exämple.org");
 
-        var roundSpec = sqlProvider.ResolveClassificationMask("ROUND_NUMBER", """{"digits":-1}""", "n", "decimal(10,2)", TargetSqlDialect.PostgreSql, TenantA).Spec!;
-        colMask.EvaluateClassificationMask(roundSpec, 15m, TenantA).ShouldBe(20m);
-        colMask.EvaluateClassificationMask(roundSpec, -15m, TenantA).ShouldBe(-20m);
+        var roundSpec = sqlProvider.ResolveClassificationMask("ROUND_NUMBER", """{"digits":-1}""", "n", "decimal(10,2)", TargetSqlDialect.PostgreSql).Spec!;
+        colMask.EvaluateClassificationMask(roundSpec, 15m).ShouldBe(20m);
+        colMask.EvaluateClassificationMask(roundSpec, -15m).ShouldBe(-20m);
 
-        var hashRes = sqlProvider.ResolveClassificationMask("HASH", $$"""{"key_ref":"{{PrimaryKeyRef}}"}""", "s", "varchar(50)", TargetSqlDialect.PostgreSql, TenantA);
+        var hashRes = sqlProvider.ResolveClassificationMask("HASH", $$"""{"key_ref":"{{PrimaryKeyRef}}"}""", "s", "varchar(50)", TargetSqlDialect.PostgreSql);
         var boundKey = (string)hashRes.Spec!.Parameters[hashRes.Spec.Arguments.HmacKey!.Name].Value!;
         var expectedDigest = Convert.ToHexStringLower(HMACSHA256.HashData(Encoding.UTF8.GetBytes(boundKey), Encoding.UTF8.GetBytes("café")));
-        colMask.EvaluateClassificationMask(hashRes.Spec, "café", TenantA, PrimaryKeyRef, MasterSecretA).ShouldBe(expectedDigest);
+        colMask.EvaluateClassificationMask(hashRes.Spec, "café", PrimaryKeyRef, MasterSecretA).ShouldBe(expectedDigest);
 
-        var tokRes = sqlProvider.ResolveClassificationMask("TOKENIZE", $$"""{"key_ref":"{{PrimaryKeyRef}}","domain":"PAY"}""", "s", "varchar(50)", TargetSqlDialect.PostgreSql, TenantA);
-        colMask.EvaluateClassificationMask(tokRes.Spec!, "café", TenantA, PrimaryKeyRef, MasterSecretA).ShouldBe("TOK_PAY_" + expectedDigest[..8]);
+        var tokRes = sqlProvider.ResolveClassificationMask("TOKENIZE", $$"""{"key_ref":"{{PrimaryKeyRef}}","domain":"PAY"}""", "s", "varchar(50)", TargetSqlDialect.PostgreSql);
+        colMask.EvaluateClassificationMask(tokRes.Spec!, "café", PrimaryKeyRef, MasterSecretA).ShouldBe("TOK_PAY_" + expectedDigest[..8]);
 
-        var geoSpec = sqlProvider.ResolveClassificationMask("GEO_JITTER", """{"decimals":2}""", "lat", "decimal(9,6)", TargetSqlDialect.PostgreSql, TenantA).Spec!;
-        colMask.EvaluateClassificationMask(geoSpec, 0.0d, TenantA).ShouldBe(0.0d);
-        colMask.EvaluateClassificationMask(geoSpec, 52.5245d, TenantA).ShouldBe(52.52d);
+        var geoSpec = sqlProvider.ResolveClassificationMask("GEO_JITTER", """{"decimals":2}""", "lat", "decimal(9,6)", TargetSqlDialect.PostgreSql).Spec!;
+        colMask.EvaluateClassificationMask(geoSpec, 0.0d).ShouldBe(0.0d);
+        colMask.EvaluateClassificationMask(geoSpec, 52.5245d).ShouldBe(52.52d);
     }
 
     [Theory]

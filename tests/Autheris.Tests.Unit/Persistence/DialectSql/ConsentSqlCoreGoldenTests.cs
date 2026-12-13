@@ -58,7 +58,6 @@ public sealed class ConsentSqlCoreGoldenTests
             Id = Guid.NewGuid(),
             TableId = Guid.NewGuid(),
             TableIdentifier = new TableIdentifier("src", "dbo", "orders"),
-            TenantId = new TenantId("tenant-a"),
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("S-1-5-21-1"),
             ValidFrom = DateTimeOffset.UtcNow,
@@ -112,10 +111,9 @@ public sealed class ConsentSqlCoreGoldenTests
     {
         var kit = DialectKit.Of(dialect);
         using var conn = kit.NewConnection();
-        var tenant = new TenantId("tenant-a");
         var reqId = Guid.NewGuid();
 
-        await ConsentSqlCore.DeleteConsentRequestRowsAsync(conn, null, tenant, reqId, CancellationToken.None);
+        await ConsentSqlCore.DeleteConsentRequestRowsAsync(conn, null, reqId, CancellationToken.None);
 
         conn.Commands.Count.ShouldBe(2);
         conn.Commands[0].CommandText.ShouldBe("DELETE FROM APPROVAL_STEPS WHERE consent_request_id = @id AND EXISTS (SELECT 1 FROM CONSENT_REQUESTS WHERE id = @id AND tenant_id = @tenant)");

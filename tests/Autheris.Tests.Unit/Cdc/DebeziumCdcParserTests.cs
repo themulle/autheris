@@ -80,7 +80,7 @@ public sealed class DebeziumCdcParserTests
         }
         """;
 
-        var cdcEvent = DebeziumCdcParser.Parse(json, defaultTenantId: "tenant-fallback");
+        var cdcEvent = DebeziumCdcParser.Parse(json);
 
         cdcEvent.Operation.ShouldBe(CdcOperation.Delete);
         cdcEvent.TenantId.ShouldBe("tenant-fallback");

@@ -20,7 +20,6 @@ using Xunit;
 /// <summary>#320 (SEC-RG-01/02): a source the caller may not use answers exactly like an unknown table (no existence oracle).</summary>
 public sealed class CrossSourceQueryRouterTests
 {
-    private static readonly TenantId Tenant = new("tenant_test");
 
     private static TableMetadata Orders(string source = "crm") => new()
     {
@@ -65,7 +64,7 @@ public sealed class CrossSourceQueryRouterTests
     }
 
     private static Task<QueryRoutingDecision> Route(CrossSourceQueryRouter router, string sql) =>
-        router.RouteAsync(FastSqlEngine.Default.Analyze(sql.AsMemory()), null, Tenant, isDml: false, CancellationToken.None);
+        router.RouteAsync(FastSqlEngine.Default.Analyze(sql.AsMemory()), null, isDml: false, CancellationToken.None);
 
     [Theory]
     [InlineData("SELECT id FROM nosuch.public.orders")]

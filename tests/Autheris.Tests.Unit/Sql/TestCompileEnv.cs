@@ -58,7 +58,6 @@ internal sealed class TestCompileEnv
     }
 
     public CompileRequest Request(
-        string tenant = "t1",
         StatementPermissions statements = StatementPermissions.ReadOnly,
         SqlTokenSecurityOptions? guards = null,
         IReadOnlySet<string>? consentTables = null) => new()
@@ -80,10 +79,9 @@ internal sealed class TestCompileEnv
 
     public CompiledSql Compile(
         string sql,
-        string tenant = "t1",
         StatementPermissions statements = StatementPermissions.ReadOnly,
         SqlTokenSecurityOptions? guards = null) =>
-        Engine.Compile(sql.AsMemory(), Request(tenant, statements, guards).WithTestWritePermit(sql), CancellationToken.None);
+        Engine.Compile(sql.AsMemory(), Request(statements, guards).WithTestWritePermit(sql), CancellationToken.None);
 
     private sealed class Policies : IPolicyPredicateProvider, IColumnMaskProvider
     {

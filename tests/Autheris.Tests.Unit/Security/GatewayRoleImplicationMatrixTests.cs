@@ -124,9 +124,7 @@ public sealed class GatewayRoleImplicationMatrixTests
             UserSid = new Sid("S-1-5-21-CLUSTER-ADMIN"),
             GroupSids = new HashSet<Sid>(),
             TenantRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
-            ClusterRoles = new HashSet<string>(["ClusterAdmin"], StringComparer.OrdinalIgnoreCase),
             AuthenticationScheme = "Bearer",
-            ResolvedTenant = new TenantId("tenant-a"),
         };
 
         foreach (var role in nonImpliedByClusterAdmin)

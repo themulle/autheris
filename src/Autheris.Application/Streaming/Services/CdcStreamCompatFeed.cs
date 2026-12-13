@@ -49,13 +49,12 @@ public sealed class CdcStreamCompatFeed(IServiceProvider services, TimeProvider 
         var moved = !string.IsNullOrEmpty(record.PriorTenantId) && !string.Equals(record.PriorTenantId, record.TenantId, StringComparison.Ordinal);
         var events = new List<CdcEvent>(2)
         {
-            new(id, delivery.Table, moved && op == CdcOperation.Update ? CdcOperation.Insert : op, record.TenantId,
-                moved ? null : change.Before, change.After, record.ProducedAt)
+            new(id, delivery.Table, moved && op == CdcOperation.Update ? CdcOperation.Insert : op,                 moved ? null : change.Before, change.After, record.ProducedAt)
         };
 
         if (moved && op == CdcOperation.Update && change.Before is not null)
         {
-            events.Add(new CdcEvent(id, delivery.Table, CdcOperation.Delete, record.PriorTenantId, change.Before, null, record.ProducedAt));
+            events.Add(new CdcEvent(id, delivery.Table, CdcOperation.Delete, change.Before, null, record.ProducedAt));
         }
 
         return events;

@@ -28,7 +28,6 @@ using Xunit;
 public sealed class Issue1468DbtLegacyProtectionPrefixTests
 {
     private static readonly DateTimeOffset FixedNow = new(2026, 12, 4, 8, 0, 0, TimeSpan.Zero);
-    private static readonly TenantId TenantA = new("hr");
 
     [Theory]
     [InlineData("1_public")]
@@ -148,7 +147,7 @@ public sealed class Issue1468DbtLegacyProtectionPrefixTests
     public void SEC_1468_03_Orthogonal_axes_keep_data_categories_separate_from_legacy_protection_prefixes()
     {
         var activeCodes = new HashSet<string>(
-            ClassificationAccessResolver.BuiltInCatalog(ClassificationScopes.Global).Definitions.Keys,
+            ClassificationAccessResolver.BuiltInCatalog().Definitions.Keys,
             StringComparer.OrdinalIgnoreCase);
 
         var categoryPollutedMeta = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
@@ -305,8 +304,8 @@ public sealed class Issue1468DbtLegacyProtectionPrefixTests
     {
         var (svc, domainRepo, _, tableId, _, _) = await CreateHarnessAsync(["salary"]);
         var actor = new Sid("seed-admin");
-        await domainRepo.SetTableProtectionAsync(TenantA, tableId, new ObjectProtection(ProtectionClass.Secret, null), null, actor);
-        await domainRepo.SetProtectionAsync(TenantA, tableId, "salary", new ObjectProtection(ProtectionClass.Secret, null, "INGESTION"), actor);
+        await domainRepo.SetTableProtectionAsync(tableId, new ObjectProtection(ProtectionClass.Secret, null), null, actor);
+        await domainRepo.SetProtectionAsync(tableId, "salary", new ObjectProtection(ProtectionClass.Secret, null, "INGESTION"), actor);
 
         const string manifest = """
         {
@@ -465,7 +464,7 @@ public sealed class Issue1468DbtLegacyProtectionPrefixTests
         """;
 
         await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(manifest));
-        var result = await svc.IngestManifestStreamAsync(stream, dryRun: false, tenant: TenantA);
+        var result = await svc.IngestManifestStreamAsync(stream, dryRun: false);
         result.DeprecationWarningsCount.ShouldBe(2);
         domainRepo.TableProtection?.Class.ShouldBe(ProtectionClass.Internal);
         domainRepo.ColumnProtections["department"].Class.ShouldBe(ProtectionClass.Internal);
@@ -546,8 +545,6 @@ public sealed class Issue1468DbtLegacyProtectionPrefixTests
     private static DbtGovernanceImportCaller MakeCaller(bool isClusterAdmin = false) =>
         new(
             new VirtualFilterActor(new Sid("S-1-5-21-TEST"), IsSync: false, null),
-            TenantA,
-            IsClusterAdmin: isClusterAdmin,
             IsGovernanceAdmin: !isClusterAdmin);
 
     private static async Task<(
@@ -580,7 +577,6 @@ public sealed class Issue1468DbtLegacyProtectionPrefixTests
         await metaRepo.UpsertTableMetadataAsync(new TableMetadata
         {
             Identifier = new TableIdentifier("hr", "core", "employees"),
-            OwnerTenantId = TenantA.Value,
             Table = new Table
             {
                 Id = tableId,
@@ -594,7 +590,7 @@ public sealed class Issue1468DbtLegacyProtectionPrefixTests
 
         var domainRepo = new InMemoryProtectionDomainRepository();
         var cacheInvalidator = new RecordingCacheInvalidator();
-        var classRepo = new TestInMemoryClassificationStore(TenantA.Value);
+        var classRepo = new TestInMemoryClassificationStore();
         var logger = new CapturingLogger();
         var options = Options.Create(new GatewayOptions { Dbt = new DbtOptions { ActivateNewTables = false } });
 
@@ -658,11 +654,11 @@ public sealed class Issue1468DbtLegacyProtectionPrefixTests
         public Dictionary<string, ObjectProtection> ColumnProtections { get; } = new(StringComparer.OrdinalIgnoreCase);
 
         public Task<(ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns)> GetProtectionAsync(
-            TenantId tenant, Guid tableId, CancellationToken ct = default) =>
+Guid tableId, CancellationToken ct = default) =>
             Task.FromResult((TableProtection, (IReadOnlyDictionary<string, ObjectProtection>)new Dictionary<string, ObjectProtection>(ColumnProtections, StringComparer.OrdinalIgnoreCase)));
 
         public Task SetTableProtectionAsync(
-            TenantId tenant, Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default)
+Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default)
         {
             TableProtection = protection;
             if (clearColumns is { Count: > 0 })
@@ -677,32 +673,32 @@ public sealed class Issue1468DbtLegacyProtectionPrefixTests
         }
 
         public Task SetProtectionAsync(
-            TenantId tenant, Guid tableId, string column, ObjectProtection protection, Sid actor, CancellationToken ct = default)
+Guid tableId, string column, ObjectProtection protection, Sid actor, CancellationToken ct = default)
         {
             ColumnProtections[column] = protection;
             return Task.CompletedTask;
         }
 
-        public Task<IReadOnlyList<GovernanceDomain>> ListAsync(TenantId tenant, int limit = 100, int offset = 0, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<GovernanceDomain>> ListAsync(int limit = 100, int offset = 0, CancellationToken ct = default) =>
             throw new NotSupportedException();
-        public Task<GovernanceDomain?> GetAsync(TenantId tenant, Guid domainId, CancellationToken ct = default) =>
+        public Task<GovernanceDomain?> GetAsync(Guid domainId, CancellationToken ct = default) =>
             throw new NotSupportedException();
         public Task<GovernanceDomainUpsertResult> UpsertAsync(GovernanceDomain domain, int expectedVersion, Sid actor, CancellationToken ct = default) =>
             throw new NotSupportedException();
-        public Task<bool> DeleteAsync(TenantId tenant, Guid domainId, int expectedVersion, CancellationToken ct = default) =>
+        public Task<bool> DeleteAsync(Guid domainId, int expectedVersion, CancellationToken ct = default) =>
             throw new NotSupportedException();
-        public Task<GovernanceDomain> EnsureUnassignedAsync(TenantId tenant, CancellationToken ct = default) =>
+        public Task<GovernanceDomain> EnsureUnassignedAsync(CancellationToken ct = default) =>
             throw new NotSupportedException();
-        public Task AssignTablesAsync(TenantId tenant, Guid domainId, IReadOnlyList<Guid> tableIds, Sid actor, CancellationToken ct = default) =>
+        public Task AssignTablesAsync(Guid domainId, IReadOnlyList<Guid> tableIds, Sid actor, CancellationToken ct = default) =>
             throw new NotSupportedException();
-        public Task<ContainerDefaults> GetContainerForTableAsync(TenantId tenant, Guid tableId, CancellationToken ct = default) =>
+        public Task<ContainerDefaults> GetContainerForTableAsync(Guid tableId, CancellationToken ct = default) =>
             Task.FromResult(new ContainerDefaults(new ContainerRef(ContainerKind.Domain, Guid.Empty), null, ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, IsValid: true));
     }
 
     private sealed class RecordingCacheInvalidator : IGovernanceCacheInvalidator
     {
         public List<string> InvalidatedTenants { get; } = [];
-        public void InvalidateTenant(string tenantId) => InvalidatedTenants.Add(tenantId);
+        public void InvalidateTenant() => InvalidatedTenants.Add(tenantId);
         public void InvalidateAll() { }
     }
 }

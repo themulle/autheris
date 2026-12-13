@@ -26,14 +26,6 @@ public sealed class GatewayRoleRightAssignmentReport(
     /// <summary>The most role names listed in one log line; the total count is always logged.</summary>
     internal const int MaxListedRoles = 50;
 
-    private static IEnumerable<TenantId> TenantsOf(Autheris.Domain.Identity.IdentityRealm realm, TenantId? defaultTenant) => realm.TenantBinding.Kind switch
-    {
-        Autheris.Domain.Identity.TenantBindingKind.Fixed when realm.TenantBinding.FixedTenantId is { } fixedTenant => [fixedTenant],
-        Autheris.Domain.Identity.TenantBindingKind.ClaimMapped when realm.TenantBinding.Mapping is { } map => map.Values.Distinct(),
-        Autheris.Domain.Identity.TenantBindingKind.Unbound when defaultTenant is { } d => [d],
-        _ => []
-    };
-
     public async Task StartAsync(CancellationToken cancellationToken)
     {
         try
@@ -42,9 +34,9 @@ public sealed class GatewayRoleRightAssignmentReport(
             foreach (var realm in realmRegistry.GetAllRealms())
             {
                 // DT-A-9: the realm's own tenants (fixed binding, claim mapping values) or the configured default tenant; none means nothing to read.
-                foreach (var tenant in TenantsOf(realm, tenantResolver?.DefaultTenant))
+                foreach (var tenant in TenantsOf(realm))
                 {
-                    var mappings = await repository.GetMappingsAsync(tenant, realm.RealmId, cancellationToken).ConfigureAwait(false);
+                    var mappings = await repository.GetMappingsAsync(realm.RealmId, cancellationToken).ConfigureAwait(false);
                     foreach (var mapping in mappings.Where(m => m.IsApproved))
                     {
                         assigned.Add(mapping.GroupOrRole);

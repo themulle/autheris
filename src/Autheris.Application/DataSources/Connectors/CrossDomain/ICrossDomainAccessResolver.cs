@@ -16,6 +16,5 @@ public interface ICrossDomainAccessResolver
         ClaimsPrincipal principal,
         TableIdentifier table,
         TableMetadata metadata,
-        TenantId? tenant,
         CancellationToken ct = default);
 }

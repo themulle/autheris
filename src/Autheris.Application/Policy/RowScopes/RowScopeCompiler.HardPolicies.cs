@@ -146,7 +146,7 @@ public sealed partial class RowScopeCompiler
             {
                 string prefix = $"__gql_vf_{nextSeq().ToString(CultureInfo.InvariantCulture)}_";
                 PolicyPredicate pred = filter.EvaluationMode == RowPolicyEvaluationMode.KeySet
-                    ? await CompileKeySetFilterAsync(filter, binding.ColumnMap, request.Metadata, request.Tenant, dialect, prefix, ct).ConfigureAwait(false)
+                    ? await CompileKeySetFilterAsync(filter, binding.ColumnMap, request.Metadata, dialect, prefix, ct).ConfigureAwait(false)
                     : BuildLiveTypedPredicate(filter, binding, request.Metadata, tenantContext, prefix, parameterValues: null);
                 predicates.Add(pred);
                 appliedBindings.Add(new AppliedVirtualFilterBinding(filter, binding, snapshot.Generation));

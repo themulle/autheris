@@ -35,7 +35,6 @@ public abstract class GovernedAggregationWhereParamsBase : IDisposable
 {
     private const string Source = "agg280";
     private const string TableName = "agg280_events";
-    private const string Tenant = "acme";
 
     private static readonly DateTime WindowStart = new(2026, 1, 10, 0, 0, 0, DateTimeKind.Utc);
     private static readonly DateTime WindowEnd = new(2026, 1, 20, 0, 0, 0, DateTimeKind.Utc);
@@ -136,7 +135,7 @@ public abstract class GovernedAggregationWhereParamsBase : IDisposable
         return true;
     }
 
-    private static ClaimsPrincipal User(string tenant) =>
+    private static ClaimsPrincipal User() =>
         new(new ClaimsIdentity(
             [
                 new Claim(ClaimTypes.PrimarySid, "S-1-5-21-AGG280-E2E"),
@@ -187,12 +186,12 @@ public abstract class GovernedAggregationWhereParamsBase : IDisposable
         new TreeComparison("ts", TreeFilterOperator.Lt, WindowEnd)
     ]);
 
-    private async Task<List<(string Region, long Count, long Max)>> RunAsync(TreeFilter filter, string tenant)
+    private async Task<List<(string Region, long Count, long Max)>> RunAsync(TreeFilter filter)
     {
         using var scope = _host!.Services.CreateScope();
         scope.ServiceProvider.GetRequiredService<IIngressTransportContext>().Set(DataSourceTransportFlags.WebSql); // #447: a direct service call is a WebSql ingress
         var service = scope.ServiceProvider.GetRequiredService<IGovernedAggregationService>();
-        var result = await service.ExecuteAggregationAsync(User(tenant), Query(filter));
+        var result = await service.ExecuteAggregationAsync(User(), Query(filter));
         return result.Groups
             .Select(g => (
                 Region: Convert.ToString(g.GroupKey.First(kv => kv.Key.Equals("region", StringComparison.OrdinalIgnoreCase)).Value, CultureInfo.InvariantCulture)!,
@@ -215,8 +214,7 @@ public abstract class GovernedAggregationWhereParamsBase : IDisposable
             [
                 new TreeComparison("region", TreeFilterOperator.Eq, "EU"),
                 Window()
-            ]),
-            Tenant);
+            ]));
         eq.ShouldBe([("EU", 5L, 50L)]);
 
         // in + window: EU and US, never APAC.
@@ -225,16 +223,15 @@ public abstract class GovernedAggregationWhereParamsBase : IDisposable
             [
                 new TreeComparison("region", TreeFilterOperator.In, new List<object?> { "EU", "US" }),
                 Window()
-            ]),
-            Tenant);
+            ]));
         inList.ShouldBe([("EU", 5L, 50L), ("US", 5L, 5L)]);
 
         // the same window without a region filter returns the three groups of the tenant.
-        var all = await RunAsync(Window(), Tenant);
+        var all = await RunAsync(Window());
         all.ShouldBe([("APAC", 5L, 70L), ("EU", 5L, 50L), ("US", 5L, 5L)]);
 
         // the other tenant sees only its own rows (negative control in the other direction).
-        var other = await RunAsync(new TreeAndFilter([new TreeComparison("region", TreeFilterOperator.Eq, "EU"), Window()]), "other");
+        var other = await RunAsync(new TreeAndFilter([new TreeComparison("region", TreeFilterOperator.Eq, "EU"), Window()]));
         other.ShouldBe([("EU", 5L, 5000L)]);
     }
 
@@ -255,7 +252,7 @@ public abstract class GovernedAggregationWhereParamsBase : IDisposable
             PlannedTableRead: true);
 
         var ex = await Should.ThrowAsync<WebSqlPolicyException>(async () =>
-            await service.ExecuteQueryBufferedAsync(request, User(Tenant), new TenantId(Tenant)));
+            await service.ExecuteQueryBufferedAsync(request, User()));
 
         ex.Message.ShouldContain("reserved gateway parameter name");
     }

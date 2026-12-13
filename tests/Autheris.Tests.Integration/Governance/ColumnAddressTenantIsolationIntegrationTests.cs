@@ -18,13 +18,12 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class ColumnAddressTenantIsolationIntegrationTests : IClassFixture<ColumnAddressTenantIsolationIntegrationTests.HostFixture>
 {
-    private const string Tenant = "tenant-a";
     private static readonly TableIdentifier Orders = new("dom_column", "main", "orders");
     private readonly HostFixture _fixture;
 
     public ColumnAddressTenantIsolationIntegrationTests(HostFixture fixture) => _fixture = fixture;
 
-    private HttpClient CreateClient(string tenant, string role)
+    private HttpClient CreateClient(string role)
     {
         var client = _fixture.Factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-COLUMN-" + tenant);
@@ -55,8 +54,8 @@ public sealed class ColumnAddressTenantIsolationIntegrationTests : IClassFixture
     public async Task Patch_CallerWithoutClassifyAuthority_Returns404()
     {
         await SeedAsync();
-        using var other = CreateClient("tenant-b", "Consumer");
-        using var unknownCaller = CreateClient("tenant-b", "Consumer");
+        using var other = CreateClient("Consumer");
+        using var unknownCaller = CreateClient("Consumer");
 
         var denied = await PatchAsync(other, $"{Orders}.email");
         var unknown = await PatchAsync(unknownCaller, $"{Orders}.nope");
@@ -70,7 +69,7 @@ public sealed class ColumnAddressTenantIsolationIntegrationTests : IClassFixture
     [Fact]
     public async Task Patch_GuidColumnId_Returns400()
     {
-        using var admin = CreateClient(Tenant, "GovernanceAdmin");
+        using var admin = CreateClient("GovernanceAdmin");
 
         var result = await PatchAsync(admin, Guid.NewGuid().ToString("D"));
 

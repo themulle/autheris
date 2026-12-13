@@ -13,14 +13,14 @@ using Autheris.Domain.Interfaces;
 /// </summary>
 internal static class TenantRegistryStore
 {
-    public static async Task<TenantRegistration> RegisterOrGetAsync(DbConnection connection, TenantId tenant, CancellationToken ct)
+    public static async Task<TenantRegistration> RegisterOrGetAsync(DbConnection connection, CancellationToken ct)
     {
-        var key = TenantRegistryKey.Normalize(tenant.Value);
+        var key = TenantRegistryKey.Normalize();
 
         var row = await ReadAsync(connection, key, ct).ConfigureAwait(false);
         if (row is null)
         {
-            if (await TryInsertAsync(connection, key, tenant.Value, collided: false, ct).ConfigureAwait(false))
+            if (await TryInsertAsync(connection, key, collided: false, ct).ConfigureAwait(false))
             {
                 return TenantRegistration.Registered;
             }
@@ -30,13 +30,13 @@ internal static class TenantRegistryStore
                   ?? throw new InvalidOperationException("Tenant registry insert failed and no row exists.");
         }
 
-        return await EvaluateAsync(connection, key, tenant.Value, row.Value, ct).ConfigureAwait(false);
+        return await EvaluateAsync(connection, key, row.Value, ct).ConfigureAwait(false);
     }
 
     /// <summary>Read-only lookup (Phase 5 L6): never inserts and never marks a collision.</summary>
-    public static async Task<TenantRegistration?> LookupAsync(DbConnection connection, TenantId tenant, CancellationToken ct)
+    public static async Task<TenantRegistration?> LookupAsync(DbConnection connection, CancellationToken ct)
     {
-        var row = await ReadAsync(connection, TenantRegistryKey.Normalize(tenant.Value), ct).ConfigureAwait(false);
+        var row = await ReadAsync(connection, TenantRegistryKey.Normalize(), ct).ConfigureAwait(false);
         if (row is null)
         {
             return null;
@@ -54,9 +54,9 @@ internal static class TenantRegistryStore
     /// M-A2: clears the collision mark of the group of <paramref name="keep"/> and makes that exact spelling the group's tenant. Only a marked
     /// group changes (the UPDATE is conditional on the mark), so this is never a way to rename a healthy tenant.
     /// </summary>
-    public static async Task<TenantCollisionResolution> ResolveCollisionAsync(DbConnection connection, TenantId keep, string? expectedCurrent, CancellationToken ct)
+    public static async Task<TenantCollisionResolution> ResolveCollisionAsync(DbConnection connection, string? expectedCurrent, CancellationToken ct)
     {
-        var key = TenantRegistryKey.Normalize(keep.Value);
+        var key = TenantRegistryKey.Normalize();
 
         // L-4: the spelling that the update overwrites is read first, so that the audit record and the response can name it.
         var row = await ReadAsync(connection, key, ct).ConfigureAwait(false);
@@ -92,11 +92,11 @@ internal static class TenantRegistryStore
                 continue;
             }
 
-            await RegisterOrGetAsync(connection, tenant, ct).ConfigureAwait(false);
+            await RegisterOrGetAsync(connection, ct).ConfigureAwait(false);
         }
     }
 
-    private static async Task<TenantRegistration> EvaluateAsync(DbConnection connection, string key, string tenant, (string TenantId, bool Collided) row, CancellationToken ct)
+    private static async Task<TenantRegistration> EvaluateAsync(DbConnection connection, string key, (string TenantId, bool Collided) row, CancellationToken ct)
     {
         if (row.Collided)
         {
@@ -125,7 +125,7 @@ internal static class TenantRegistryStore
         return (reader.GetString(0), Convert.ToInt32(reader.GetValue(1), System.Globalization.CultureInfo.InvariantCulture) != 0);
     }
 
-    private static async Task<bool> TryInsertAsync(DbConnection connection, string key, string tenant, bool collided, CancellationToken ct)
+    private static async Task<bool> TryInsertAsync(DbConnection connection, string key, bool collided, CancellationToken ct)
     {
         await using var cmd = Command(connection,
             "INSERT INTO TENANT_REGISTRY (normalized_key, tenant_id, collided, first_seen_at) VALUES (@k, @t, @c, @at)",

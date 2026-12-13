@@ -101,7 +101,6 @@ public sealed partial class HitLStepUpApprovalService : IHitLStepUpApprovalServi
     {
         var approvalId = ticket.ApprovalId ?? string.Empty;
         var toolName = ticket.ToolName ?? string.Empty;
-        var tenantId = ticket.TenantId ?? string.Empty;
         var requesterSid = ticket.RequesterSid ?? string.Empty;
         var targetTable = ticket.TargetTable.ToString();
         var status = ticket.Status.ToString();
@@ -187,7 +186,6 @@ public sealed partial class HitLStepUpApprovalService : IHitLStepUpApprovalServi
 
     public async Task<HitLApprovalResult> RequestStepUpApprovalAsync(
         string toolName,
-        string tenantId,
         string requesterSid,
         TableIdentifier targetTable,
         string? justification = null,
@@ -203,7 +201,6 @@ public sealed partial class HitLStepUpApprovalService : IHitLStepUpApprovalServi
         var ticket = new HitLApprovalTicket(
             ApprovalId: approvalId,
             ToolName: toolName,
-            TenantId: tenantId,
             RequesterSid: requesterSid,
             TargetTable: targetTable,
             Justification: justification,
@@ -754,7 +751,7 @@ public sealed partial class HitLStepUpApprovalService : IHitLStepUpApprovalServi
     {
         return new HitLApprovalResult(
             false,
-            new HitLApprovalTicket(approvalId, "Unknown", "Unknown", "Unknown", TableIdentifier.Parse("public.unknown"), null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, HitLApprovalStatus.Rejected),
+            new HitLApprovalTicket(approvalId, "Unknown", "Unknown", TableIdentifier.Parse("public.unknown"), null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, HitLApprovalStatus.Rejected),
             "Approval ticket not found.",
             HitLDecisionOutcome.NotFound
         );
@@ -799,7 +796,7 @@ public sealed partial class HitLStepUpApprovalService : IHitLStepUpApprovalServi
         return null;
     }
 
-    public IReadOnlyList<HitLApprovalTicket> GetPendingTickets(string? tenantId = null)
+    public IReadOnlyList<HitLApprovalTicket> GetPendingTickets()
     {
         var now = _timeProvider.GetUtcNow();
         PurgeStaleTickets(now);

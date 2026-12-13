@@ -23,7 +23,6 @@ internal static class OriginVisibilityTestSupport
     public static async Task<(DataProduct Product, TableMetadata Meta)> AddViewProductAsync(
         InMemoryDataProductRepository products,
         FakeDiscoveryTableRepository tables,
-        TenantId tenant,
         string schema,
         string name,
         params TableIdentifier[] bases)
@@ -31,7 +30,6 @@ internal static class OriginVisibilityTestSupport
         var definition = "SELECT 1 FROM " + string.Join(", ", bases);
         var product = new DataProduct(
             Id: Guid.NewGuid(),
-            Tenant: tenant,
             Schema: schema,
             Name: name,
             Kind: DataProductKind.View,

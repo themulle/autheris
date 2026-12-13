@@ -114,7 +114,6 @@ public sealed class GoldenQueryService : IGoldenQueryService
     }
 
     public async ValueTask<GoldenQueryCandidateSet> GetCandidateQueriesAsync(
-        TenantId? tenant,
         string? domain,
         string? tableName,
         CancellationToken ct = default)
@@ -124,7 +123,7 @@ public sealed class GoldenQueryService : IGoldenQueryService
             return GoldenQueryCandidateSet.Known([]);
         }
 
-        var candidates = await LoadMergedCandidatesAsync(tenant, domain, tableName, ct).ConfigureAwait(false);
+        var candidates = await LoadMergedCandidatesAsync(domain, tableName, ct).ConfigureAwait(false);
         return GoldenQueryCandidateSet.Known(candidates);
     }
 
@@ -140,7 +139,7 @@ public sealed class GoldenQueryService : IGoldenQueryService
             return [];
         }
 
-        var candidates = await LoadMergedCandidatesAsync(context.Tenant, domain, tableName, ct).ConfigureAwait(false);
+        var candidates = await LoadMergedCandidatesAsync(domain, tableName, ct).ConfigureAwait(false);
 
         // Caller visibility first, cap second: hidden entries cannot crowd out visible ones.
         return candidates
@@ -150,12 +149,11 @@ public sealed class GoldenQueryService : IGoldenQueryService
     }
 
     private async ValueTask<IReadOnlyList<GoldenQuery>> LoadMergedCandidatesAsync(
-        TenantId? tenant,
         string? domain,
         string? tableName,
         CancellationToken ct)
     {
-        var snapshot = await LoadStoreSnapshotAsync(tenant, ct).ConfigureAwait(false);
+        var snapshot = await LoadStoreSnapshotAsync(ct).ConfigureAwait(false);
         var merged = new Dictionary<string, GoldenQuery>(StringComparer.OrdinalIgnoreCase);
         foreach (var stored in snapshot.Entries)
         {
@@ -237,7 +235,7 @@ public sealed class GoldenQueryService : IGoldenQueryService
         }
     }
 
-    private async ValueTask<StoreSnapshot> LoadStoreSnapshotAsync(TenantId? caller, CancellationToken ct)
+    private async ValueTask<StoreSnapshot> LoadStoreSnapshotAsync(CancellationToken ct)
     {
         var empty = new StoreSnapshot(default, [], new HashSet<string>(StringComparer.OrdinalIgnoreCase));
         // No tenant, no entries: a missing, default or reserved (platform) tenant never reads the store.
@@ -256,7 +254,7 @@ public sealed class GoldenQueryService : IGoldenQueryService
                 return hit;
             }
 
-            var rows = await _repository.GetForTenantAsync(tenant, ct).ConfigureAwait(false);
+            var rows = await _repository.GetForTenantAsync(ct).ConfigureAwait(false);
             var entries = rows
                 .Select(r => new GoldenQuery(r.SourceKey, r.Domain, r.TableName, r.Title, r.Description ?? string.Empty, r.QueryText, r.VariablesJson, [r.Source.ToString().ToLowerInvariant()], r.UpdatedAt) { FromStore = true })
                 .ToList();

@@ -8,7 +8,6 @@ using Autheris.Domain.Security;
 
 public sealed record PluginAuthorizationContext
 {
-    public required TenantId TenantId { get; init; }
     public required Sid UserSid { get; init; }
     public required IReadOnlySet<Sid> GroupSids { get; init; }
     public required IReadOnlySet<string> Roles { get; init; }

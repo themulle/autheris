@@ -27,7 +27,6 @@ namespace Autheris.Tests.Unit.Policy;
 [Trait("Category", "Security")]
 public sealed class TableAccessPolicyCallerAttributeTests : IDisposable
 {
-    private static readonly TenantId Tenant = new("acme");
     private static readonly TableIdentifier Orders = new("d", "main", "orders");
     private static readonly Sid AnalystGroup = new("S-analyst-group");
     private const string OidA = "11111111-1111-1111-1111-111111111111";
@@ -63,21 +62,21 @@ public sealed class TableAccessPolicyCallerAttributeTests : IDisposable
 
     private static Consent Consent(ConsentEffect effect, params ConsentRowFilter[] filters) => new()
     {
-        TableIdentifier = Orders, TenantId = Tenant, GranteeType = GranteeType.Group, GranteeSid = AnalystGroup, Effect = effect,
+        TableIdentifier = Orders, GranteeType = GranteeType.Group, GranteeSid = AnalystGroup, Effect = effect,
         ValidFrom = DateTimeOffset.UtcNow.AddDays(-1), ValidTo = DateTimeOffset.UtcNow.AddDays(1), RowFilters = filters
     };
 
     private static IConsentRepository Repo(params Consent[] consents)
     {
         var repo = Substitute.For<IConsentRepository>();
-        repo.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        repo.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>(consents.ToList()));
         return repo;
     }
 
     private CallerAttributeResolver Resolver(MapProvider provider, bool enabled = true, int maxValues = 50)
     {
-        var def = CallerAttributeTestSupport.Definition("cost_center", "claims", CallerAttributeType.Text, CallerAttributeCardinality.List, maxValues, 60) with { Tenant = Tenant };
+        var def = CallerAttributeTestSupport.Definition("cost_center", "claims", CallerAttributeType.Text, CallerAttributeCardinality.List, maxValues, 60) with { };
         var registry = Substitute.For<ICallerAttributeRegistry>();
         registry.GetAsync(Arg.Any<CancellationToken>()).Returns(new CallerAttributeSnapshot(1, [def], []));
         var options = CallerAttributeTestSupport.Options(enabled);
@@ -96,7 +95,7 @@ public sealed class TableAccessPolicyCallerAttributeTests : IDisposable
     private static ClaimsPrincipal Person(string oid) => CallerAttributeTestSupport.Principal(CallerAttributeTestSupport.Bearer, [("oid", oid)]);
 
     private static Task<TableAccessDecision> Decide(TableAccessPolicy policy, ClaimsPrincipal? principal, string userKey = OidA) =>
-        policy.DecideAsync(new TableAccessQuery(new Sid(userKey), Tenant, new HashSet<Sid> { AnalystGroup }, new HashSet<string>(), Meta(), Principal: principal), CancellationToken.None);
+        policy.DecideAsync(new TableAccessQuery(new Sid(userKey), new HashSet<Sid> { AnalystGroup }, new HashSet<string>(), Meta(), Principal: principal), CancellationToken.None);
 
     private static MapProvider Map() => new(new Dictionary<string, string[]> { [OidA] = ["CC100"], [OidB] = ["CC200"] });
 
@@ -125,7 +124,7 @@ public sealed class TableAccessPolicyCallerAttributeTests : IDisposable
         recipeDecision.ConsentFilterRecipe.ShouldNotBeNull();
         recipeDecision.RowPolicy.ShouldBeNull();
         var cache = Substitute.For<IConsentCacheService>();
-        cache.GetCachedDecisionAsync(Arg.Any<TenantId>(), Arg.Any<Sid>(), Arg.Any<TableIdentifier>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+        cache.GetCachedDecisionAsync(Arg.Any<Sid>(), Arg.Any<TableIdentifier>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(recipeDecision);
         var repo = Repo();
         var policy = Policy(repo, Resolver(Map()), cache);

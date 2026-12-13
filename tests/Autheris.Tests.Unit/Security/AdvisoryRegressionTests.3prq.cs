@@ -20,13 +20,12 @@ public sealed partial class AdvisoryRegressionTests
         await using var fixture = await BypassSemanticsAndDmlGuardrailTests.DmlFixture.CreateAsync();
         var service = BypassSemanticsAndDmlGuardrailTests.CreateDmlService(fixture, allowDml: true, permissiveWrite: true, plainTable: true);
         var writer = BypassSemanticsAndDmlGuardrailTests.CreateWriter();
-        var tenant = new TenantId(BypassSemanticsAndDmlGuardrailTests.Tenant);
 
         // A table without a tenant column is shared by all tenants; DML on it is refused, also as the second table of a statement.
         foreach (var sql in new[] { "DELETE FROM plain WHERE id = 1", "DELETE FROM orders WHERE id IN (SELECT id FROM plain)" })
         {
             var ex = await Should.ThrowAsync<WebSqlPolicyException>(() =>
-                service.ExecuteGovernedQueryAsync(new GovernedSqlQueryRequest(sql, Transport: SqlTransports.WebSql), writer, tenant, (_, _) => Task.CompletedTask));
+                service.ExecuteGovernedQueryAsync(new GovernedSqlQueryRequest(sql, Transport: SqlTransports.WebSql), writer, (_, _) => Task.CompletedTask));
             ex.Code.ShouldBe(GovernedSqlErrorCodes.PolicyViolation);
         }
 

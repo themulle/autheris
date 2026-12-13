@@ -37,7 +37,6 @@ using Xunit;
 
 public sealed class WebSqlHttpOperationArgumentPushdownTests
 {
-    private const string Tenant = "tenant-a";
 
     private static ClaimsPrincipal Caller() =>
         PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
@@ -63,7 +62,6 @@ public sealed class WebSqlHttpOperationArgumentPushdownTests
         return new TableMetadata
         {
             Identifier = new TableIdentifier("jobs", "api", "tasks"),
-            OwnerTenantId = Tenant,
             Table = new Table
             {
                 SourceName = "jobs",
@@ -165,7 +163,6 @@ public sealed class WebSqlHttpOperationArgumentPushdownTests
             decisions,
             new CrossSourceOptions { Enabled = true },
             Caller(),
-            new TenantId(Tenant),
             statement: ast,
             parameters: paramContract);
 
@@ -199,7 +196,6 @@ public sealed class WebSqlHttpOperationArgumentPushdownTests
         var staged = await staging.StageAsync(
             plan.StagingRequests,
             Caller(),
-            new TenantId(Tenant),
             new FederationBudget(5, 1000, 1000, 1024 * 1024, 1024 * 1024, 30, 2));
 
         requests.ShouldHaveSingleItem().RequestUri!.ToString().ShouldBe("https://jobs.example.com/jobs/j-42/tasks?status=open");
@@ -221,7 +217,6 @@ public sealed class WebSqlHttpOperationArgumentPushdownTests
         var staged = await staging.StageAsync(
             plan.StagingRequests,
             Caller(),
-            new TenantId(Tenant),
             new FederationBudget(5, 1000, 1000, 1024 * 1024, 1024 * 1024, 30, 2));
 
         requests.ShouldHaveSingleItem().RequestUri!.ToString().ShouldBe("https://jobs.example.com/jobs/j-bound/tasks");
@@ -245,7 +240,6 @@ public sealed class WebSqlHttpOperationArgumentPushdownTests
             staging.StageAsync(
                 plan.StagingRequests,
                 Caller(),
-                new TenantId(Tenant),
                 new FederationBudget(5, 1000, 1000, 1024 * 1024, 1024 * 1024, 30, 2)));
 
         ex.ErrorCode.ShouldBe(HttpEndpointErrorCodes.RequiredArgumentMissing);
@@ -273,7 +267,6 @@ public sealed class WebSqlHttpOperationArgumentPushdownTests
             staging.StageAsync(
                 traversalPlan.StagingRequests,
                 Caller(),
-                new TenantId(Tenant),
                 new FederationBudget(5, 1000, 1000, 1024 * 1024, 1024 * 1024, 30, 2)));
         requests.ShouldBeEmpty();
 

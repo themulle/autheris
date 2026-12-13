@@ -35,7 +35,6 @@ internal static class CloudEventSubscriptionMapping
     public static void Validate(CloudEventWebhookSubscription s)
     {
         ArgumentNullException.ThrowIfNull(s);
-        ArgumentException.ThrowIfNullOrWhiteSpace(s.TenantId);
         ArgumentException.ThrowIfNullOrWhiteSpace(s.Id);
         if (s.Id.Length > CloudEventOutboxMessageFactory.MaxSubscriptionIdLength || s.TenantId.Length > 128
             || (s.TargetUrl?.Length ?? 0) > 2048 || (s.FilterTable?.Length ?? 0) > 512 || (s.CreatedBySid?.Length ?? 0) > 256)
@@ -72,7 +71,6 @@ internal static class CloudEventSubscriptionMapping
         var headers = r.IsDBNull(7) ? null : JsonSerializer.Deserialize<Dictionary<string, string>>(r.GetString(7));
         return new CloudEventWebhookSubscription(
             Id: r.GetString(0),
-            TenantId: r.GetString(1),
             TargetUrl: r.GetString(2),
             FilterTable: r.GetString(3),
             FilterOperations: ops,
@@ -95,6 +93,6 @@ internal static class CloudEventSubscriptionMapping
 
     public static InvalidOperationException Duplicate() => new("A webhook subscription with this id already exists.");
 
-    public static InvalidOperationException QuotaExceeded(string tenantId, int max) =>
+    public static InvalidOperationException QuotaExceeded(int max) =>
         new($"Maximum webhook subscriptions ({max}) reached for tenant '{tenantId}'.");
 }

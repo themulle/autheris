@@ -35,10 +35,10 @@ public sealed class Issue443LatestPerParentParityTests
             orderBy: [new TreeOrder("ts", Descending: true)],
             parentWhere: new TreeComparison("device_id", TreeFilterOperator.Lt, 5));
 
-        var setBased = TreeSqlCompiler.Compile(root, harness.CreateAccess(childIndexed: false, tenant: "t1"), dialect);
+        var setBased = TreeSqlCompiler.Compile(root, harness.CreateAccess(childIndexed: false), dialect);
         var correlated = TreeSqlCompiler.Compile(
             root,
-            harness.CreateAccess(childIndexed: false, tenant: "t1"),
+            harness.CreateAccess(childIndexed: false),
             dialect,
             maskingDisabled: false,
             options: new TreeCompileOptions { FailSetBasedFor = "readings" });
@@ -69,10 +69,10 @@ public sealed class Issue443LatestPerParentParityTests
             orderBy: [new TreeOrder("ts", Descending: true), new TreeOrder("seq", Descending: false)],
             parentWhere: new TreeComparison("device_id", TreeFilterOperator.Lt, 5));
 
-        var setBased = TreeSqlCompiler.Compile(root, harness.CreateAccess(childIndexed: false, tenant: "t1"), dialect);
+        var setBased = TreeSqlCompiler.Compile(root, harness.CreateAccess(childIndexed: false), dialect);
         var correlated = TreeSqlCompiler.Compile(
             root,
-            harness.CreateAccess(childIndexed: false, tenant: "t1"),
+            harness.CreateAccess(childIndexed: false),
             dialect,
             maskingDisabled: false,
             options: new TreeCompileOptions { FailSetBasedFor = "readings" });
@@ -102,10 +102,10 @@ public sealed class Issue443LatestPerParentParityTests
             childWhere: childWhere,
             parentWhere: new TreeComparison("device_id", TreeFilterOperator.Lt, 5));
 
-        var setBased = TreeSqlCompiler.Compile(root, harness.CreateAccess(childIndexed: false, tenant: "t1"), dialect);
+        var setBased = TreeSqlCompiler.Compile(root, harness.CreateAccess(childIndexed: false), dialect);
         var correlated = TreeSqlCompiler.Compile(
             root,
-            harness.CreateAccess(childIndexed: false, tenant: "t1"),
+            harness.CreateAccess(childIndexed: false),
             dialect,
             maskingDisabled: false,
             options: new TreeCompileOptions { FailSetBasedFor = "readings" });
@@ -128,7 +128,7 @@ public sealed class Issue443LatestPerParentParityTests
         await using var harness = await ParityDbHarness.CreateAsync(dialect);
         var root = BuildQuery(dialect, first: 1, orderBy: [new TreeOrder("ts", Descending: true)]);
 
-        var setBased = TreeSqlCompiler.Compile(root, harness.CreateAccess(childIndexed: false, tenant: "t1"), dialect);
+        var setBased = TreeSqlCompiler.Compile(root, harness.CreateAccess(childIndexed: false), dialect);
         setBased.Lists.ShouldHaveSingleItem().Strategy.ShouldBe(TreeListStrategy.SetBased);
 
         var result = await harness.ExecuteAsync(setBased);
@@ -154,11 +154,11 @@ public sealed class Issue443LatestPerParentParityTests
 
         var setBased = TreeSqlCompiler.Compile(
             root,
-            harness.CreateAccess(childIndexed: false, tenant: "t1", readingsRowFilter: rowFilter),
+            harness.CreateAccess(childIndexed: false, readingsRowFilter: rowFilter),
             dialect);
         var correlated = TreeSqlCompiler.Compile(
             root,
-            harness.CreateAccess(childIndexed: true, tenant: "t1", readingsRowFilter: rowFilter),
+            harness.CreateAccess(childIndexed: true, readingsRowFilter: rowFilter),
             dialect);
 
         setBased.Lists.ShouldHaveSingleItem().Strategy.ShouldBe(TreeListStrategy.SetBased);
@@ -184,7 +184,7 @@ public sealed class Issue443LatestPerParentParityTests
             first: 1,
             orderBy: [new TreeOrder("ts", Descending: true)],
             parentWhere: new TreeComparison("device_id", TreeFilterOperator.Lt, 5));
-        var setBased = TreeSqlCompiler.Compile(root, harness.CreateAccess(childIndexed: false, tenant: "t1"), dialect);
+        var setBased = TreeSqlCompiler.Compile(root, harness.CreateAccess(childIndexed: false), dialect);
         setBased.Lists.ShouldHaveSingleItem().Strategy.ShouldBe(TreeListStrategy.SetBased);
 
         var result = await harness.ExecuteAsync(setBased);
@@ -208,8 +208,8 @@ public sealed class Issue443LatestPerParentParityTests
             parentWhere: new TreeComparison("device_id", TreeFilterOperator.Lt, 5),
             childColumns: ["id", "ts", "val", "secret"]);
 
-        var setBased = TreeSqlCompiler.Compile(root, harness.CreateAccess(childIndexed: false, tenant: "t1"), dialect);
-        var correlated = TreeSqlCompiler.Compile(root, harness.CreateAccess(childIndexed: true, tenant: "t1"), dialect);
+        var setBased = TreeSqlCompiler.Compile(root, harness.CreateAccess(childIndexed: false), dialect);
+        var correlated = TreeSqlCompiler.Compile(root, harness.CreateAccess(childIndexed: true), dialect);
         setBased.Lists.ShouldHaveSingleItem().Strategy.ShouldBe(TreeListStrategy.SetBased);
 
         var setBasedJson = await harness.ExecuteAsync(setBased);
@@ -236,10 +236,10 @@ public sealed class Issue443LatestPerParentParityTests
             parentWhere: new TreeComparison("device_id", TreeFilterOperator.Lt, 5),
             childColumns: ["id", "ts", "val", "secret"]);
 
-        var setBased = TreeSqlCompiler.Compile(root, harness.CreateAccess(childIndexed: false, tenant: "t1"), dialect);
+        var setBased = TreeSqlCompiler.Compile(root, harness.CreateAccess(childIndexed: false), dialect);
         var correlated = TreeSqlCompiler.Compile(
             root,
-            harness.CreateAccess(childIndexed: false, tenant: "t1"),
+            harness.CreateAccess(childIndexed: false),
             dialect,
             maskingDisabled: false,
             options: new TreeCompileOptions { FailSetBasedFor = "readings" });
@@ -267,7 +267,7 @@ public sealed class Issue443LatestPerParentParityTests
             orderBy: [new TreeOrder("ts", Descending: true)],
             parentWhere: new TreeComparison("device_id", TreeFilterOperator.Eq, 5));
 
-        var setBased = TreeSqlCompiler.Compile(root, harness.CreateAccess(childIndexed: false, tenant: "t1"), dialect);
+        var setBased = TreeSqlCompiler.Compile(root, harness.CreateAccess(childIndexed: false), dialect);
         setBased.Lists.ShouldHaveSingleItem().Strategy.ShouldBe(TreeListStrategy.SetBased);
 
         var result = await harness.ExecuteAsync(setBased);
@@ -283,7 +283,7 @@ public sealed class Issue443LatestPerParentParityTests
         await using var harness = await ParityDbHarness.CreateAsync(dialect);
         var root = BuildQuery(dialect, first: 1, orderBy: [new TreeOrder("ts", Descending: true)]);
 
-        var compiled = TreeSqlCompiler.Compile(root, harness.CreateAccess(childIndexed: true, tenant: "t1"), dialect);
+        var compiled = TreeSqlCompiler.Compile(root, harness.CreateAccess(childIndexed: true), dialect);
 
         compiled.Lists.ShouldHaveSingleItem().Strategy.ShouldBe(TreeListStrategy.CorrelatedIndexed);
         compiled.Sql.ShouldNotContain("autheris_page");
@@ -305,7 +305,7 @@ public sealed class Issue443LatestPerParentParityTests
             orderBy: [new TreeOrder("ts", Descending: true)],
             parentWhere: new TreeComparison("device_id", TreeFilterOperator.Eq, 2));
 
-        var setBased = TreeSqlCompiler.Compile(root, harness.CreateAccess(childIndexed: false, tenant: "t1"), dialect);
+        var setBased = TreeSqlCompiler.Compile(root, harness.CreateAccess(childIndexed: false), dialect);
         setBased.Lists.ShouldHaveSingleItem().Strategy.ShouldBe(TreeListStrategy.SetBased);
 
         var result = await harness.ExecuteAsync(setBased);
@@ -385,7 +385,6 @@ public sealed class Issue443LatestPerParentParityTests
 
         public Dictionary<TableIdentifier, TreeTableAccess> CreateAccess(
             bool childIndexed,
-            string tenant,
             IRowPolicy? readingsRowFilter = null)
         {
             var schema = _dialect == DatabaseDialect.SqlServer ? "dbo" : "public";
@@ -442,8 +441,8 @@ public sealed class Issue443LatestPerParentParityTests
 
             return new Dictionary<TableIdentifier, TreeTableAccess>
             {
-                [devicesId] = new(devicesMeta, devicesDecision, "tenant_id", tenant),
-                [readingsId] = new(readingsMeta, readingsDecision, "tenant_id", tenant)
+                [devicesId] = new(devicesMeta, devicesDecision, "tenant_id"),
+                [readingsId] = new(readingsMeta, readingsDecision, "tenant_id")
             };
         }
 

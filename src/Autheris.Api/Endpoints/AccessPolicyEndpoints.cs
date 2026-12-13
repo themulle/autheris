@@ -50,12 +50,12 @@ public static class AccessPolicyEndpoints
             return Results.Unauthorized();
         }
 
-        if (!capabilities.CanEditPolicy(sec.Principal, sec.TenantId))
+        if (!capabilities.CanEditPolicy(sec.Principal))
         {
             return ApiProblems.Forbidden(ApiErrorCodes.AccessDenied, "Only Data Governance administrators can read tenant access policy settings.", http);
         }
 
-        var policy = await provider.GetEffectiveAsync(sec.TenantId, ct).ConfigureAwait(false);
+        var policy = await provider.GetEffectiveAsync(ct).ConfigureAwait(false);
         http.Response.Headers.ETag = FormatETag(policy.Version);
         return Results.Ok(ToResponse(policy));
     }
@@ -78,7 +78,7 @@ public static class AccessPolicyEndpoints
             return dryRunError!;
         }
 
-        if (!capabilities.CanEditPolicy(sec.Principal, sec.TenantId))
+        if (!capabilities.CanEditPolicy(sec.Principal))
         {
             return ApiProblems.Forbidden(ApiErrorCodes.AccessDenied, "Only Data Governance administrators can update tenant access policy settings.", http);
         }
@@ -99,7 +99,7 @@ public static class AccessPolicyEndpoints
         }
 
         DryRunQuery.MarkAudit(http, dryRun);
-        var result = await provider.UpdateAsync(sec.TenantId, mapped, expectedVersion, sec.UserSid, dryRun, ct).ConfigureAwait(false);
+        var result = await provider.UpdateAsync(mapped, expectedVersion, sec.UserSid, dryRun, ct).ConfigureAwait(false);
         return result.Status switch
         {
             AccessPolicyUpdateStatus.Updated when result.Policy is not null => OkWithETag(http, result.Policy),
@@ -257,7 +257,6 @@ public static class AccessPolicyEndpoints
 
     private static object ToResponse(TenantAccessPolicy p) => new
     {
-        tenantId = p.Tenant.Value,
         maxDataOwnerDays = p.MaxDataOwnerDays,
         maxGovernanceDays = p.MaxGovernanceDays,
         maxItAdminDays = p.MaxItAdminDays,

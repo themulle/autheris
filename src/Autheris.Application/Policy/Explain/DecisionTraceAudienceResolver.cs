@@ -39,7 +39,7 @@ public sealed class DecisionTraceAudienceResolver(IContainerOwnership owners) : 
 
         try
         {
-            return await owners.IsAuthorizedApproverForTableInTenantAsync(table, caller.UserSid, caller.TenantId, ct).ConfigureAwait(false)
+            return await owners.IsAuthorizedApproverForTableInTenantAsync(table, caller.UserSid, ct).ConfigureAwait(false)
                 ? DecisionTraceAudience.Privileged
                 : DecisionTraceAudience.Self;
         }

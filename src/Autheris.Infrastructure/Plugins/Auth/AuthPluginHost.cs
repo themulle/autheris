@@ -338,8 +338,7 @@ public sealed class AuthPluginHost : IAuthPluginHost, IDisposable
                         return (true, res, null, null);
                     },
                     (code, msg) => (false, null, code, msg),
-                    ct,
-                    context.TenantId.Value).ConfigureAwait(false);
+                    ct).ConfigureAwait(false);
 
                 if (!execResult.Success)
                 {
@@ -411,8 +410,7 @@ public sealed class AuthPluginHost : IAuthPluginHost, IDisposable
                     timeout,
                     async token => await hook.EvaluateAccessAsync(context, token).ConfigureAwait(false),
                     (code, msg) => PluginAuthorizationResult.Deny(code, msg, hook.HookName),
-                    ct,
-                    context.TenantId.Value).ConfigureAwait(false);
+                    ct).ConfigureAwait(false);
 
                 if (hookResult.Outcome == PluginAuthorizationOutcome.Deny)
                 {
@@ -463,7 +461,6 @@ public sealed class AuthPluginHost : IAuthPluginHost, IDisposable
             {
                 EventType = AuthPluginAuditEventTypes.AuthPluginDecision,
                 ActorSid = context.UserSid,
-                TenantId = context.TenantId,
                 TargetTable = context.TableIdentifier.ToString(),
                 Decision = decision,
                 DetailsJson = JsonSerializer.Serialize(new

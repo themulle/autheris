@@ -94,7 +94,7 @@ public partial class GovernanceRepository : IClassificationRepository
 
         if (newVersion.HasValue)
         {
-            await _writeInvalidator.InvalidateWideAsync(TryScopeTenant(normalized.Scope), newVersion.Value, ct: ct).ConfigureAwait(false);
+            await _writeInvalidator.InvalidateWideAsync(newVersion.Value, ct: ct).ConfigureAwait(false);
             await FlushScopePendingAsync(ct).ConfigureAwait(false);
         }
 
@@ -223,7 +223,7 @@ public partial class GovernanceRepository : IClassificationRepository
             }
         }
 
-        await _writeInvalidator.InvalidateWideAsync(TryScopeTenant(normalized.Scope), newVersion.Value, ct: ct).ConfigureAwait(false);
+        await _writeInvalidator.InvalidateWideAsync(newVersion.Value, ct: ct).ConfigureAwait(false);
         await FlushScopePendingAsync(ct).ConfigureAwait(false);
         return stored ?? normalized;
     }
@@ -433,19 +433,15 @@ public partial class GovernanceRepository : IClassificationRepository
         return (table, version);
     }
 
-    internal static Autheris.Domain.Common.TenantId? TryScopeTenant(string scope) =>
-        !ClassificationScopes.IsGlobal(scope) && Autheris.Domain.Common.TenantId.TryParse(scope, out var t) ? t : (Autheris.Domain.Common.TenantId?)null;
-
     private async Task PublishAndFlushTableMutationAsync(
         CatalogVersion version,
         TableIdentifier? table,
         string scope,
         CancellationToken ct)
     {
-        var tenant = TryScopeTenant(scope);
         await (table.HasValue
-            ? _writeInvalidator.InvalidateTablesAsync(tenant, [table.Value], version, InvalidateTableMetadata, ct)
-            : _writeInvalidator.InvalidateWideAsync(tenant, version, ct: ct)).ConfigureAwait(false);
+            ? _writeInvalidator.InvalidateTablesAsync([table.Value], version, InvalidateTableMetadata, ct)
+            : _writeInvalidator.InvalidateWideAsync(version, ct: ct)).ConfigureAwait(false);
         await FlushScopePendingAsync(ct).ConfigureAwait(false);
     }
 

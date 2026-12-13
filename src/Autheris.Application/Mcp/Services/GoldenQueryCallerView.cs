@@ -391,8 +391,7 @@ public sealed class GoldenQueryCallerView
     }
 
     /// <summary>The read context for <paramref name="tenant"/>; a <c>null</c> tenant reads no stored entries.</summary>
-    public GoldenQueryReadContext ToContext(TenantId? tenant) => new(
-        tenant,
+    public GoldenQueryReadContext ToContext() => new(
         IsDatasetVisible: (d, t) => _visible.Contains(Key(d, t)),
         HiddenIdentifiers: (d, t) => _hidden.TryGetValue(Key(d, t), out var set) ? set : null,
         ReferencedDatasets: Referenced);

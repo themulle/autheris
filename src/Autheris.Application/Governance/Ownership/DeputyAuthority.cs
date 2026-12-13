@@ -21,19 +21,19 @@ using Autheris.Domain.Security;
 public interface IDeputyAuthority
 {
     /// <summary>The relations under which the caller is an active deputy in <paramref name="tenant"/> at this instant; empty on any doubt.</summary>
-    ValueTask<IReadOnlyList<DeputyRelation>> GetActiveRelationsAsync(SecurityPrincipalContext? caller, TenantId tenant, CancellationToken ct = default);
+    ValueTask<IReadOnlyList<DeputyRelation>> GetActiveRelationsAsync(SecurityPrincipalContext? caller, CancellationToken ct = default);
 
     /// <summary>
     /// True when the principal (B) of <paramref name="relation"/> is an effective member of <paramref name="ownerGroupSid"/> in
     /// <paramref name="tenant"/> (resolved through the group store, degraded resolution never confirms) and is not locked.
     /// </summary>
-    ValueTask<bool> IsPrincipalOwnerMemberAsync(TenantId tenant, DeputyRelation relation, Sid ownerGroupSid, CancellationToken ct = default);
+    ValueTask<bool> IsPrincipalOwnerMemberAsync(DeputyRelation relation, Sid ownerGroupSid, CancellationToken ct = default);
 
     /// <summary>
     /// True when the principal (B) of <paramref name="relation"/> is <paramref name="subjectRef"/> or (for a group subject) an effective
     /// member of it. A deputy never decides for B on B's own request or a grant that benefits B. Unknown state answers "yes" (excluded).
     /// </summary>
-    ValueTask<bool> IsPrincipalSubjectAsync(TenantId tenant, DeputyRelation relation, string? subjectRef, CancellationToken ct = default);
+    ValueTask<bool> IsPrincipalSubjectAsync(DeputyRelation relation, string? subjectRef, CancellationToken ct = default);
 }
 
 /// <summary>
@@ -52,9 +52,9 @@ public sealed class DeputyAuthority(
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
 
     public async ValueTask<IReadOnlyList<DeputyRelation>> GetActiveRelationsAsync(
-        SecurityPrincipalContext? caller, TenantId tenant, CancellationToken ct = default)
+        SecurityPrincipalContext? caller, CancellationToken ct = default)
     {
-        if (!IsEligibleCaller(caller, tenant))
+        if (!IsEligibleCaller(caller))
         {
             return [];
         }
@@ -68,7 +68,7 @@ public sealed class DeputyAuthority(
         try
         {
             var now = _time.GetUtcNow();
-            var rows = await _repository.ListAsync(tenant, new DeputyRelationFilter(DeputyKeys: keys, ActiveAt: now), MaxRelationsPerCaller, ct).ConfigureAwait(false);
+            var rows = await _repository.ListAsync(new DeputyRelationFilter(DeputyKeys: keys, ActiveAt: now), MaxRelationsPerCaller, ct).ConfigureAwait(false);
             var active = new List<DeputyRelation>();
             foreach (var row in rows ?? [])
             {
@@ -76,7 +76,7 @@ public sealed class DeputyAuthority(
                 if (row.TenantId == tenant && row.IsActiveAt(now) &&
                     (keys.Contains(row.DeputyKey) || (row.DeputyAltKey is { } alt && keys.Contains(alt))) &&
                     !keys.Contains(row.PrincipalKey) && !(row.PrincipalAltKey is { } palt && keys.Contains(palt)) &&
-                    !await IsLockedAsync(tenant, row.DeputyRef, ct).ConfigureAwait(false))
+                    !await IsLockedAsync(row.DeputyRef, ct).ConfigureAwait(false))
                 {
                     active.Add(row);
                 }
@@ -91,7 +91,7 @@ public sealed class DeputyAuthority(
         }
     }
 
-    public async ValueTask<bool> IsPrincipalOwnerMemberAsync(TenantId tenant, DeputyRelation relation, Sid ownerGroupSid, CancellationToken ct = default)
+    public async ValueTask<bool> IsPrincipalOwnerMemberAsync(DeputyRelation relation, Sid ownerGroupSid, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(relation);
         if (string.IsNullOrWhiteSpace(ownerGroupSid.Value) || relation.TenantId != tenant)
@@ -101,7 +101,7 @@ public sealed class DeputyAuthority(
 
         try
         {
-            var groups = await PrincipalGroupsAsync(tenant, relation, ct).ConfigureAwait(false);
+            var groups = await PrincipalGroupsAsync(relation, ct).ConfigureAwait(false);
             return groups is not null && groups.Any(g => SeparationOfDutiesService.IdentifiersOverlap(g, ownerGroupSid.Value));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -110,7 +110,7 @@ public sealed class DeputyAuthority(
         }
     }
 
-    public async ValueTask<bool> IsPrincipalSubjectAsync(TenantId tenant, DeputyRelation relation, string? subjectRef, CancellationToken ct = default)
+    public async ValueTask<bool> IsPrincipalSubjectAsync(DeputyRelation relation, string? subjectRef, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(relation);
         if (string.IsNullOrWhiteSpace(subjectRef))
@@ -125,7 +125,7 @@ public sealed class DeputyAuthority(
 
         try
         {
-            var groups = await PrincipalGroupsAsync(tenant, relation, ct).ConfigureAwait(false);
+            var groups = await PrincipalGroupsAsync(relation, ct).ConfigureAwait(false);
             // Unknown group membership of B never clears B as a beneficiary.
             return groups is null || groups.Any(g => SeparationOfDutiesService.IdentifiersOverlap(g, subjectRef));
         }
@@ -158,15 +158,15 @@ public sealed class DeputyAuthority(
     }
 
     /// <summary>B's effective groups (SIDs and realm group keys); null when unknown, degraded or B is locked.</summary>
-    private async Task<IReadOnlyCollection<string>?> PrincipalGroupsAsync(TenantId tenant, DeputyRelation relation, CancellationToken ct)
+    private async Task<IReadOnlyCollection<string>?> PrincipalGroupsAsync(DeputyRelation relation, CancellationToken ct)
     {
         if (groupStore is null || !DeputyKey.TrySplit(relation.PrincipalRef, out var realmId, out var userKey) ||
-            await IsLockedAsync(tenant, relation.PrincipalRef, ct).ConfigureAwait(false))
+            await IsLockedAsync(relation.PrincipalRef, ct).ConfigureAwait(false))
         {
             return null;
         }
 
-        var effective = await groupStore.GetEffectiveGroupSidsForUserAsync(tenant, realmId, userKey, ct: ct).ConfigureAwait(false);
+        var effective = await groupStore.GetEffectiveGroupSidsForUserAsync(realmId, userKey, ct: ct).ConfigureAwait(false);
         if (effective is null || effective.MaxDepthExceeded || effective.HasNonCanonicalSid)
         {
             return null;
@@ -187,12 +187,12 @@ public sealed class DeputyAuthority(
         return groups;
     }
 
-    private async Task<bool> IsLockedAsync(TenantId tenant, string reference, CancellationToken ct) =>
+    private async Task<bool> IsLockedAsync(string reference, CancellationToken ct) =>
         groupStore is IScimProvisioningStore locks &&
         DeputyKey.TrySplit(reference, out var realmId, out var userKey) &&
-        await locks.IsSubjectLockedAsync(tenant, realmId, userKey, ct).ConfigureAwait(false);
+        await locks.IsSubjectLockedAsync(realmId, userKey, ct).ConfigureAwait(false);
 
-    private static bool IsEligibleCaller(SecurityPrincipalContext? caller, TenantId tenant)
+    private static bool IsEligibleCaller(SecurityPrincipalContext? caller)
     {
         if (caller is null || !caller.IsAuthenticated || caller.TenantClaimInvalid || caller.Principal is null ||
             string.IsNullOrWhiteSpace(caller.UserSid.Value) ||
@@ -224,36 +224,36 @@ public sealed class MemoizedDeputyAuthority(IDeputyAuthority inner) : IDeputyAut
     private readonly Dictionary<(Guid, string), bool> _membership = [];
     private readonly Dictionary<(Guid, string), bool> _subjects = [];
 
-    public async ValueTask<IReadOnlyList<DeputyRelation>> GetActiveRelationsAsync(SecurityPrincipalContext? caller, TenantId tenant, CancellationToken ct = default)
+    public async ValueTask<IReadOnlyList<DeputyRelation>> GetActiveRelationsAsync(SecurityPrincipalContext? caller, CancellationToken ct = default)
     {
         var key = tenant.Value ?? string.Empty;
         if (!_relations.TryGetValue(key, out var relations))
         {
-            relations = await inner.GetActiveRelationsAsync(caller, tenant, ct).ConfigureAwait(false);
+            relations = await inner.GetActiveRelationsAsync(caller, ct).ConfigureAwait(false);
             _relations[key] = relations;
         }
 
         return relations;
     }
 
-    public async ValueTask<bool> IsPrincipalOwnerMemberAsync(TenantId tenant, DeputyRelation relation, Sid ownerGroupSid, CancellationToken ct = default)
+    public async ValueTask<bool> IsPrincipalOwnerMemberAsync(DeputyRelation relation, Sid ownerGroupSid, CancellationToken ct = default)
     {
         var key = (relation.Id, ownerGroupSid.Value ?? string.Empty);
         if (!_membership.TryGetValue(key, out var member))
         {
-            member = await inner.IsPrincipalOwnerMemberAsync(tenant, relation, ownerGroupSid, ct).ConfigureAwait(false);
+            member = await inner.IsPrincipalOwnerMemberAsync(relation, ownerGroupSid, ct).ConfigureAwait(false);
             _membership[key] = member;
         }
 
         return member;
     }
 
-    public async ValueTask<bool> IsPrincipalSubjectAsync(TenantId tenant, DeputyRelation relation, string? subjectRef, CancellationToken ct = default)
+    public async ValueTask<bool> IsPrincipalSubjectAsync(DeputyRelation relation, string? subjectRef, CancellationToken ct = default)
     {
         var key = (relation.Id, subjectRef ?? string.Empty);
         if (!_subjects.TryGetValue(key, out var subject))
         {
-            subject = await inner.IsPrincipalSubjectAsync(tenant, relation, subjectRef, ct).ConfigureAwait(false);
+            subject = await inner.IsPrincipalSubjectAsync(relation, subjectRef, ct).ConfigureAwait(false);
             _subjects[key] = subject;
         }
 

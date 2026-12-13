@@ -34,9 +34,8 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class LakehouseGovernanceTests
 {
-    private static readonly TenantId DefaultTenant = new("tenant-1");
 
-    private static ClaimsPrincipal CreatePrincipal(string sid = "S-1-5-21-LAKEHOUSE-GOV", string tenant = "tenant-1") =>
+    private static ClaimsPrincipal CreatePrincipal(string sid = "S-1-5-21-LAKEHOUSE-GOV") =>
         new(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, sid),
@@ -152,17 +151,17 @@ public sealed class LakehouseGovernanceTests
 
         // 1. Selecting an undeclared column present in the Delta log is rejected
         var selectUndeclaredCtx = new DataSourceExecutionContext(
-            "lake", metadata, CreatePrincipal(), decision, new Dictionary<string, object?>(), ["id", "internal_salary"], null, 10, 0, DefaultTenant);
+            "lake", metadata, CreatePrincipal(), decision, new Dictionary<string, object?>(), ["id", "internal_salary"], null, 10, 0);
         await Should.ThrowAsync<GatewaySecurityException>(() => executor.ExecuteAsync(selectUndeclaredCtx));
 
         // 2. Filtering on an undeclared column present in the Delta log is rejected
         var filterUndeclaredCtx = new DataSourceExecutionContext(
-            "lake", metadata, CreatePrincipal(), decision, new Dictionary<string, object?> { ["internal_salary"] = "100000" }, ["id"], null, 10, 0, DefaultTenant);
+            "lake", metadata, CreatePrincipal(), decision, new Dictionary<string, object?> { ["internal_salary"] = "100000" }, ["id"], null, 10, 0);
         await Should.ThrowAsync<GatewaySecurityException>(() => executor.ExecuteAsync(filterUndeclaredCtx));
 
         // 3. Unspecified projection (RequestedFields empty) serves only declared catalog columns and never leaks internal_salary
         var wildcardCtx = new DataSourceExecutionContext(
-            "lake", metadata, CreatePrincipal(), decision, new Dictionary<string, object?>(), Array.Empty<string>(), null, 10, 0, DefaultTenant);
+            "lake", metadata, CreatePrincipal(), decision, new Dictionary<string, object?>(), Array.Empty<string>(), null, 10, 0);
         var rows = await executor.ExecuteAsync(wildcardCtx);
         rows.Count.ShouldBe(1);
         rows[0].ContainsKey("id").ShouldBeTrue();
@@ -432,7 +431,7 @@ public sealed class LakehouseGovernanceTests
         };
 
         var joinResult = await relationResolver.ResolveRelationAsync(
-            new CrossSourceRelationRequest(relation, deltaRows, principal, DefaultTenant));
+            new CrossSourceRelationRequest(relation, deltaRows, principal));
 
         joinResult.TargetRowsMaterialized.ShouldBe(1);
         joinResult.ManyToOneByParentIndex[0].ShouldNotBeNull();
@@ -486,7 +485,7 @@ public sealed class LakehouseGovernanceTests
             auditRepo);
 
         var (rows, _) = await service.ExecuteTableQueryAsync(
-            CreatePrincipal("S-1-5-21-AUDIT-USER", "tenant-1"),
+            CreatePrincipal("S-1-5-21-AUDIT-USER"),
             tableId,
             first: 5,
             after: 0,
@@ -557,10 +556,10 @@ private sealed class StubDeltaMetadataReader(DeltaSnapshot snapshot) : IDeltaMet
 
     private sealed class EmptyConsentRepository : IConsentRepository
     {
-        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, TenantId? tenantId, CancellationToken ct = default)
+        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<Consent>>(Array.Empty<Consent>());
 
-        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, TenantId? tenantId, CancellationToken ct = default)
+        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<Consent>>(Array.Empty<Consent>());
 
         public Task<Consent> CreateConsentAsync(Consent consent, CancellationToken ct = default)
@@ -609,13 +608,13 @@ private sealed class StubDeltaMetadataReader(DeltaSnapshot snapshot) : IDeltaMet
 
     private sealed class PassThroughConsentCacheService : IConsentCacheService
     {
-        public Task<TableAccessDecision?> GetCachedDecisionAsync(TenantId tenant, Sid userSid, TableIdentifier table, string? contextHash = null, CancellationToken ct = default)
+        public Task<TableAccessDecision?> GetCachedDecisionAsync(Sid userSid, TableIdentifier table, string? contextHash = null, CancellationToken ct = default)
             => Task.FromResult<TableAccessDecision?>(null);
 
-        public Task<IReadOnlyDictionary<TableIdentifier, TableAccessDecision?>> GetCachedDecisionsAsync(TenantId tenant, Sid userSid, IReadOnlyList<TableIdentifier> tables, string? contextHash = null, CancellationToken ct = default)
+        public Task<IReadOnlyDictionary<TableIdentifier, TableAccessDecision?>> GetCachedDecisionsAsync(Sid userSid, IReadOnlyList<TableIdentifier> tables, string? contextHash = null, CancellationToken ct = default)
             => Task.FromResult<IReadOnlyDictionary<TableIdentifier, TableAccessDecision?>>(new Dictionary<TableIdentifier, TableAccessDecision?>());
 
-        public Task SetCachedDecisionAsync(TenantId tenant, Sid userSid, TableIdentifier table, TableAccessDecision decision, TimeSpan ttl, string? contextHash = null, CancellationToken ct = default)
+        public Task SetCachedDecisionAsync(Sid userSid, TableIdentifier table, TableAccessDecision decision, TimeSpan ttl, string? contextHash = null, CancellationToken ct = default)
             => Task.CompletedTask;
 
         public Task ClearL1CacheAsync(CancellationToken ct = default)
@@ -649,7 +648,7 @@ private sealed class StubDeltaMetadataReader(DeltaSnapshot snapshot) : IDeltaMet
             return Task.CompletedTask;
         }
 
-        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, TenantId? tenantId = null, CancellationToken ct = default)
+        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
 
         public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(
@@ -657,7 +656,6 @@ private sealed class StubDeltaMetadataReader(DeltaSnapshot snapshot) : IDeltaMet
             Sid? actorSid = null,
             DateTimeOffset? since = null,
             int limit = 1000,
-            TenantId? tenantId = null,
             CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
 

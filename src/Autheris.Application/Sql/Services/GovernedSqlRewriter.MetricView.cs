@@ -22,7 +22,6 @@ public sealed partial class GovernedSqlRewriter
         IReadOnlyDictionary<TableIdentity, TableMetadata> decidedTableMetadata,
         IReadOnlyDictionary<TableIdentity, TableAccessDecision> decisions,
         DatabaseDialect targetDatabaseDialect,
-        TenantId tenantId,
         CancellationToken ct,
         int? plannedMinGroupSize = null,
         bool plannedMetricViewRowReadEquivalent = false)
@@ -42,7 +41,7 @@ public sealed partial class GovernedSqlRewriter
             }
             else
             {
-                minGroupSize = await ResolveMetricViewMinGroupSizeAsync(mv, tenantId, ct).ConfigureAwait(false);
+                minGroupSize = await ResolveMetricViewMinGroupSizeAsync(mv, ct).ConfigureAwait(false);
                 if (plannedMinGroupSize is > 0)
                 {
                     minGroupSize = Math.Max(minGroupSize, plannedMinGroupSize.Value);
@@ -61,8 +60,8 @@ public sealed partial class GovernedSqlRewriter
     }
 
     /// <summary>Resolves the minimum group size of a metric view exactly like the governed aggregation path (no request override).</summary>
-    internal Task<int> ResolveMetricViewMinGroupSizeAsync(TableMetadata metricView, TenantId tenantId, CancellationToken ct) =>
-        MetricViewMinGroupSize.ResolveAsync(metricView, tenantId, _analyticsOptions, _protectionProvider, _logger, ct);
+    internal Task<int> ResolveMetricViewMinGroupSizeAsync(TableMetadata metricView, CancellationToken ct) =>
+        MetricViewMinGroupSize.ResolveAsync(metricView, _analyticsOptions, _protectionProvider, _logger, ct);
 
     private static IReadOnlySet<string> ApplyMetricViewAllowedFunctions(
         IReadOnlySet<string> allowedFunctions,

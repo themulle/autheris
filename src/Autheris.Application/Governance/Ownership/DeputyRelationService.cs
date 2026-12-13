@@ -151,7 +151,6 @@ public sealed partial class DeputyRelationService
     /// <summary>Full-state reconciliation of <paramref name="source"/> in <paramref name="tenant"/>.</summary>
     public async Task<DeputyRelationResult> ReconcileAsync(
         SecurityPrincipalContext caller,
-        TenantId tenant,
         bool holdsSyncRight,
         string source,
         IReadOnlyList<DeputyRelationEntry> entries,
@@ -159,7 +158,7 @@ public sealed partial class DeputyRelationService
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(entries);
-        if (SyncCapacity(caller, tenant, holdsSyncRight) is not { } capacity)
+        if (SyncCapacity(caller, holdsSyncRight) is not { } capacity)
         {
             return DeputyRelationResult.Failed(DeputyRelationOutcome.Forbidden);
         }
@@ -175,17 +174,16 @@ public sealed partial class DeputyRelationService
                 DeputyRelationOutcome.Invalid, DeputyRelationErrorCodes.TooManyEntries, $"A source holds at most {MaxEntriesPerSource} relations.");
         }
 
-        var existing = await _repository.ListAsync(tenant, new DeputyRelationFilter(Source: source), MaxEntriesPerSource + 1, ct).ConfigureAwait(false) ?? [];
+        var existing = await _repository.ListAsync(new DeputyRelationFilter(Source: source), MaxEntriesPerSource + 1, ct).ConfigureAwait(false) ?? [];
         var now = _time.GetUtcNow();
-        var (desired, rejected) = await BuildDesiredAsync(caller, tenant, source, entries, existing, now, ct).ConfigureAwait(false);
-        return await ApplyDiffAsync(caller, tenant, capacity, existing.Where(e => e.Source == source && e.TenantId == tenant).ToList(), desired, rejected, dryRun, now, ct)
+        var (desired, rejected) = await BuildDesiredAsync(caller, source, entries, existing, now, ct).ConfigureAwait(false);
+        return await ApplyDiffAsync(caller, capacity, existing.Where(e => e.Source == source && e.TenantId == tenant).ToList(), desired, rejected, dryRun, now, ct)
             .ConfigureAwait(false);
     }
 
     /// <summary>Incremental upsert of one relation of <paramref name="source"/>.</summary>
     public async Task<DeputyRelationResult> UpsertAsync(
         SecurityPrincipalContext caller,
-        TenantId tenant,
         bool holdsSyncRight,
         string source,
         DeputyRelationEntry entry,
@@ -194,7 +192,7 @@ public sealed partial class DeputyRelationService
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(entry);
-        if (SyncCapacity(caller, tenant, holdsSyncRight) is not { } capacity)
+        if (SyncCapacity(caller, holdsSyncRight) is not { } capacity)
         {
             return DeputyRelationResult.Failed(DeputyRelationOutcome.Forbidden);
         }
@@ -204,7 +202,7 @@ public sealed partial class DeputyRelationService
             return DeputyRelationResult.Failed(DeputyRelationOutcome.Invalid, DeputyRelationErrorCodes.SourceInvalid, "The source name is invalid.");
         }
 
-        var existing = (await _repository.ListAsync(tenant, new DeputyRelationFilter(Source: source), MaxEntriesPerSource + 1, ct).ConfigureAwait(false) ?? [])
+        var existing = (await _repository.ListAsync(new DeputyRelationFilter(Source: source), MaxEntriesPerSource + 1, ct).ConfigureAwait(false) ?? [])
             .Where(e => e.TenantId == tenant && e.Source == source && string.Equals(e.ExternalId, entry.ExternalId?.Trim(), StringComparison.Ordinal))
             .ToList();
 
@@ -215,14 +213,14 @@ public sealed partial class DeputyRelationService
         }
 
         var now = _time.GetUtcNow();
-        var (desired, rejected) = await BuildDesiredAsync(caller, tenant, source, [entry], existing, now, ct).ConfigureAwait(false);
+        var (desired, rejected) = await BuildDesiredAsync(caller, source, [entry], existing, now, ct).ConfigureAwait(false);
         if (rejected.Count > 0)
         {
             // A single rejected entry changes nothing; the stored relation (if any) is left as it is.
             return DeputyRelationResult.Failed(DeputyRelationOutcome.Invalid, rejected[0].Code, rejected[0].Message) with { Rejected = rejected };
         }
 
-        return await ApplyDiffAsync(caller, tenant, capacity, existing, desired, rejected, dryRun, now, ct).ConfigureAwait(false);
+        return await ApplyDiffAsync(caller, capacity, existing, desired, rejected, dryRun, now, ct).ConfigureAwait(false);
     }
 
     /// <summary>Strong entity tag of a stored relation: its identity, both parties and its window (milliseconds).</summary>
@@ -240,13 +238,12 @@ public sealed partial class DeputyRelationService
     /// <summary>Incremental end of one relation of <paramref name="source"/>.</summary>
     public async Task<DeputyRelationResult> DeleteAsync(
         SecurityPrincipalContext caller,
-        TenantId tenant,
         bool holdsSyncRight,
         string source,
         string externalId,
         CancellationToken ct = default)
     {
-        if (SyncCapacity(caller, tenant, holdsSyncRight) is not { } capacity)
+        if (SyncCapacity(caller, holdsSyncRight) is not { } capacity)
         {
             return DeputyRelationResult.Failed(DeputyRelationOutcome.Forbidden);
         }
@@ -256,7 +253,7 @@ public sealed partial class DeputyRelationService
             return DeputyRelationResult.Failed(DeputyRelationOutcome.Invalid, DeputyRelationErrorCodes.SourceInvalid, "The source name is invalid.");
         }
 
-        var existing = (await _repository.ListAsync(tenant, new DeputyRelationFilter(Source: source), MaxEntriesPerSource + 1, ct).ConfigureAwait(false) ?? [])
+        var existing = (await _repository.ListAsync(new DeputyRelationFilter(Source: source), MaxEntriesPerSource + 1, ct).ConfigureAwait(false) ?? [])
             .Where(e => e.TenantId == tenant && e.Source == source && string.Equals(e.ExternalId, externalId?.Trim(), StringComparison.Ordinal))
             .ToList();
         if (existing.Count == 0)
@@ -264,7 +261,7 @@ public sealed partial class DeputyRelationService
             return DeputyRelationResult.Failed(DeputyRelationOutcome.NotFound);
         }
 
-        return await ApplyDiffAsync(caller, tenant, capacity, existing, [], [], dryRun: false, _time.GetUtcNow(), ct).ConfigureAwait(false);
+        return await ApplyDiffAsync(caller, capacity, existing, [], [], dryRun: false, _time.GetUtcNow(), ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -272,21 +269,21 @@ public sealed partial class DeputyRelationService
     /// effective deputies of a container it owns (active relations whose principal is an owner-group member of that container).
     /// </summary>
     public async Task<DeputyRelationResult> ListAsync(
-        SecurityPrincipalContext caller, TenantId tenant, bool holdsSyncRight, DeputyRelationQuery query, CancellationToken ct = default)
+        SecurityPrincipalContext caller, bool holdsSyncRight, DeputyRelationQuery query, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(query);
-        if (!IsPersonOrSyncInTenant(caller, tenant))
+        if (!IsPersonOrSyncInTenant(caller))
         {
             return DeputyRelationResult.Failed(DeputyRelationOutcome.Forbidden);
         }
 
         var now = _time.GetUtcNow();
-        var full = SyncCapacity(caller, tenant, holdsSyncRight) is not null;
+        var full = SyncCapacity(caller, holdsSyncRight) is not null;
         Sid? ownerGroup = null;
         if (!full)
         {
             if (query.Container is not { } container ||
-                await OwnerGroupOfAsync(tenant, container, ct).ConfigureAwait(false) is not { } group ||
+                await OwnerGroupOfAsync(container, ct).ConfigureAwait(false) is not { } group ||
                 IsDegraded(caller) ||
                 !await _capabilities.IsOwnerMemberAsync(caller, container, ct).ConfigureAwait(false) ||
                 _authority is null)
@@ -297,8 +294,8 @@ public sealed partial class DeputyRelationService
             ownerGroup = group;
         }
 
-        var principalKeys = await KeysOfAsync(tenant, query.Principal, ct).ConfigureAwait(false);
-        var deputyKeys = await KeysOfAsync(tenant, query.Deputy, ct).ConfigureAwait(false);
+        var principalKeys = await KeysOfAsync(query.Principal, ct).ConfigureAwait(false);
+        var deputyKeys = await KeysOfAsync(query.Deputy, ct).ConfigureAwait(false);
         if ((query.Principal is not null && principalKeys.Count == 0) || (query.Deputy is not null && deputyKeys.Count == 0) ||
             (query.Source is not null && !IsValidSource(query.Source)))
         {
@@ -310,7 +307,7 @@ public sealed partial class DeputyRelationService
             DeputyKeys: deputyKeys.Count > 0 ? deputyKeys : null,
             PrincipalKeys: principalKeys.Count > 0 ? principalKeys : null,
             ActiveAt: query.ActiveOnly || !full ? now : null);
-        var rows = (await _repository.ListAsync(tenant, filter, MaxReadRows, ct).ConfigureAwait(false) ?? []).Where(r => r.TenantId == tenant).ToList();
+        var rows = (await _repository.ListAsync(filter, MaxReadRows, ct).ConfigureAwait(false) ?? []).Where(r => r.TenantId == tenant).ToList();
         if (ownerGroup is { } og)
         {
             var effective = new List<DeputyRelation>();
@@ -323,7 +320,7 @@ public sealed partial class DeputyRelationService
                     (row.PrincipalAltKey ?? string.Empty).ToUpperInvariant());
                 if (!membershipCache.TryGetValue(principalKey, out var isMember))
                 {
-                    isMember = await _authority!.IsPrincipalOwnerMemberAsync(tenant, row, og, ct).ConfigureAwait(false);
+                    isMember = await _authority!.IsPrincipalOwnerMemberAsync(row, og, ct).ConfigureAwait(false);
                     membershipCache[principalKey] = isMember;
                 }
 
@@ -344,7 +341,7 @@ public sealed partial class DeputyRelationService
     /// principal, atomically with one audit entry each. Returns the number ended; throws when nothing could be applied so the
     /// deprovisioning is retried idempotently.
     /// </summary>
-    public async Task<int> EndAllForSubjectAsync(TenantId tenant, Sid subject, string reason, CancellationToken ct = default)
+    public async Task<int> EndAllForSubjectAsync(Sid subject, string reason, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(tenant.Value) || TenantId.IsReserved(tenant))
         {
@@ -359,7 +356,7 @@ public sealed partial class DeputyRelationService
             return 0;
         }
 
-        var rows = (await _repository.ListAsync(tenant, new DeputyRelationFilter(SubjectKeys: [key]), MaxEntriesPerSource, ct).ConfigureAwait(false) ?? [])
+        var rows = (await _repository.ListAsync(new DeputyRelationFilter(SubjectKeys: [key]), MaxEntriesPerSource, ct).ConfigureAwait(false) ?? [])
             .Where(r => r.TenantId == tenant)
             .ToList();
         if (rows.Count == 0)
@@ -369,18 +366,17 @@ public sealed partial class DeputyRelationService
 
         var now = _time.GetUtcNow();
         var audit = rows.Select(r => Audit(AuditEventTypes.DeputyRelationEnded, "ENDED", DeprovisioningActor, "DEPROVISIONING", r, r, null, now, reason)).ToList();
-        if (!await _repository.ApplyAsync(tenant, new DeputyRelationChanges([], [], rows), audit, ct).ConfigureAwait(false))
+        if (!await _repository.ApplyAsync(new DeputyRelationChanges([], [], rows), audit, ct).ConfigureAwait(false))
         {
             throw new InvalidOperationException("The deputy relations of the deprovisioned subject changed concurrently; the deprovisioning must be retried.");
         }
 
-        await InvalidateAsync(tenant, now, ct).ConfigureAwait(false);
+        await InvalidateAsync(now, ct).ConfigureAwait(false);
         return rows.Count;
     }
 
     private async Task<(Dictionary<string, DeputyRelation> Desired, List<DeputyRelationRejection> Rejected)> BuildDesiredAsync(
         SecurityPrincipalContext caller,
-        TenantId tenant,
         string source,
         IReadOnlyList<DeputyRelationEntry> entries,
         IReadOnlyList<DeputyRelation> existing,
@@ -435,7 +431,7 @@ public sealed partial class DeputyRelationService
                 continue;
             }
 
-            var principal = await ResolveCachedAsync(tenant, entry.Principal, resolved, ct).ConfigureAwait(false);
+            var principal = await ResolveCachedAsync(entry.Principal, resolved, ct).ConfigureAwait(false);
             if (principal.Identity is null)
             {
                 rejected.Add(new DeputyRelationRejection(
@@ -445,7 +441,7 @@ public sealed partial class DeputyRelationService
                 continue;
             }
 
-            var deputy = await ResolveCachedAsync(tenant, entry.Deputy, resolved, ct).ConfigureAwait(false);
+            var deputy = await ResolveCachedAsync(entry.Deputy, resolved, ct).ConfigureAwait(false);
             if (deputy.Identity is null)
             {
                 rejected.Add(new DeputyRelationRejection(
@@ -465,7 +461,6 @@ public sealed partial class DeputyRelationService
             desired[externalId] = new DeputyRelation
             {
                 Id = previous?.Id ?? Guid.NewGuid(),
-                TenantId = tenant,
                 Source = source,
                 ExternalId = externalId,
                 PrincipalRef = principal.Identity.Reference,
@@ -488,7 +483,6 @@ public sealed partial class DeputyRelationService
 
     private async Task<DeputyRelationResult> ApplyDiffAsync(
         SecurityPrincipalContext caller,
-        TenantId tenant,
         string capacity,
         IReadOnlyList<DeputyRelation> existing,
         Dictionary<string, DeputyRelation> desired,
@@ -532,46 +526,46 @@ public sealed partial class DeputyRelationService
         audit.AddRange(created.Select(c => Audit(AuditEventTypes.DeputyRelationCreated, "CREATED", actor, capacity, c, null, c, now)));
         audit.AddRange(updated.Select(u => Audit(AuditEventTypes.DeputyRelationUpdated, "UPDATED", actor, capacity, u.After, u.Before, u.After, now)));
         audit.AddRange(ended.Select(e => Audit(AuditEventTypes.DeputyRelationEnded, "ENDED", actor, capacity, e, e, null, now, EndedMissingFromSource)));
-        if (!await _repository.ApplyAsync(tenant, changes, audit, ct).ConfigureAwait(false))
+        if (!await _repository.ApplyAsync(changes, audit, ct).ConfigureAwait(false))
         {
             return DeputyRelationResult.Failed(
                 DeputyRelationOutcome.Conflict, DeputyRelationErrorCodes.ConcurrentChange, "The relations of the source changed concurrently; nothing was applied.");
         }
 
-        await InvalidateAsync(tenant, now, ct).ConfigureAwait(false);
+        await InvalidateAsync(now, ct).ConfigureAwait(false);
         return result;
     }
 
     private async Task<(ResolvedDeputyIdentity? Identity, DeputyIdentityFailure Failure)> ResolveCachedAsync(
-        TenantId tenant, string? identifier, Dictionary<string, (ResolvedDeputyIdentity?, DeputyIdentityFailure)> cache, CancellationToken ct)
+string? identifier, Dictionary<string, (ResolvedDeputyIdentity?, DeputyIdentityFailure)> cache, CancellationToken ct)
     {
         var key = identifier?.Trim() ?? string.Empty;
         if (!cache.TryGetValue(key, out var hit))
         {
-            hit = await _identities.ResolveAsync(tenant, identifier, ct).ConfigureAwait(false);
+            hit = await _identities.ResolveAsync(identifier, ct).ConfigureAwait(false);
             cache[key] = hit;
         }
 
         return hit;
     }
 
-    private async Task<IReadOnlyCollection<string>> KeysOfAsync(TenantId tenant, string? identifier, CancellationToken ct)
+    private async Task<IReadOnlyCollection<string>> KeysOfAsync(string? identifier, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(identifier))
         {
             return [];
         }
 
-        var (identity, _) = await _identities.ResolveAsync(tenant, identifier, ct).ConfigureAwait(false);
+        var (identity, _) = await _identities.ResolveAsync(identifier, ct).ConfigureAwait(false);
         return identity is null ? [] : [identity.Key];
     }
 
-    private async Task<Sid?> OwnerGroupOfAsync(TenantId tenant, ContainerRef container, CancellationToken ct)
+    private async Task<Sid?> OwnerGroupOfAsync(ContainerRef container, CancellationToken ct)
     {
         Sid? group = container.Kind switch
         {
-            ContainerKind.Domain when _domains is not null => (await _domains.GetAsync(tenant, container.Id, ct).ConfigureAwait(false))?.OwnerGroupSid,
-            ContainerKind.DataProduct when _products is not null => (await _products.GetProductByIdAsync(tenant, container.Id, ct).ConfigureAwait(false))?.OwnerGroupSid,
+            ContainerKind.Domain when _domains is not null => (await _domains.GetAsync(container.Id, ct).ConfigureAwait(false))?.OwnerGroupSid,
+            ContainerKind.DataProduct when _products is not null => (await _products.GetProductByIdAsync(container.Id, ct).ConfigureAwait(false))?.OwnerGroupSid,
             _ => null
         };
         return group is { } g && !string.IsNullOrWhiteSpace(g.Value) ? g : (Sid?)null;
@@ -581,9 +575,9 @@ public sealed partial class DeputyRelationService
     /// The capacity a caller reconciles with: the tenant-bound deputy sync right (checked by the caller of this service against the
     /// authenticated tenant) or Data Governance of the tenant. Null otherwise; IT administration has no capacity here.
     /// </summary>
-    private string? SyncCapacity(SecurityPrincipalContext? caller, TenantId tenant, bool holdsSyncRight)
+    private string? SyncCapacity(SecurityPrincipalContext? caller, bool holdsSyncRight)
     {
-        if (!IsPersonOrSyncInTenant(caller, tenant))
+        if (!IsPersonOrSyncInTenant(caller))
         {
             return null;
         }
@@ -593,10 +587,10 @@ public sealed partial class DeputyRelationService
             return "DEPUTY_SYNC";
         }
 
-        return !IsDegraded(caller!) && _capabilities.IsGovernance(caller!.Principal, tenant) ? "GOVERNANCE" : null;
+        return !IsDegraded(caller!) && _capabilities.IsGovernance(caller!.Principal) ? "GOVERNANCE" : null;
     }
 
-    private static bool IsPersonOrSyncInTenant(SecurityPrincipalContext? caller, TenantId tenant) =>
+    private static bool IsPersonOrSyncInTenant(SecurityPrincipalContext? caller) =>
         caller is not null && caller.IsAuthenticated && !caller.TenantClaimInvalid && caller.Principal is not null &&
         !string.IsNullOrWhiteSpace(caller.UserSid.Value) &&
         !string.IsNullOrWhiteSpace(tenant.Value) && !TenantId.IsReserved(tenant) &&
@@ -607,11 +601,11 @@ public sealed partial class DeputyRelationService
         GroupResolutionClaims.HasAnyDegradedClaim(caller.Claims) ||
         SeparationOfDutiesService.IsDegradedGroupOrRoleResolution(caller.Principal);
 
-    private async Task InvalidateAsync(TenantId tenant, DateTimeOffset now, CancellationToken ct)
+    private async Task InvalidateAsync(DateTimeOffset now, CancellationToken ct)
     {
         if (_invalidator is not null)
         {
-            await _invalidator.InvalidateWideAsync(tenant, occurredAtUtc: now, ct: ct).ConfigureAwait(false);
+            await _invalidator.InvalidateWideAsync(occurredAtUtc: now, ct: ct).ConfigureAwait(false);
         }
     }
 
@@ -633,7 +627,6 @@ public sealed partial class DeputyRelationService
         TargetTable = $"DEPUTY_RELATION:{subject.Source}:{subject.ExternalId}",
         Decision = decision,
         TraceId = System.Diagnostics.Activity.Current?.TraceId.ToString() ?? Guid.NewGuid().ToString("N"),
-        TenantId = subject.TenantId,
         DetailsJson = JsonSerializer.Serialize(
             new
             {

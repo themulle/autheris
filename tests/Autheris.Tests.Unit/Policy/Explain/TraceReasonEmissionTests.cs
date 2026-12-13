@@ -23,18 +23,16 @@ using Xunit;
 /// <summary>Enforcement appends the trace reason codes next to the artifacts it writes, and nothing else changes.</summary>
 public sealed class TraceReasonEmissionTests
 {
-    private static readonly TenantId Tenant = new("tenant-a");
     private static readonly TableIdentifier Acl = new("default", "dbo", "acl");
 
     private static TableAccessQuery Query() => new(
-        new Sid("S-1-5-21-1"), Tenant, new HashSet<Sid>(), new HashSet<string>(), TraceFixtures.Table("id", "name"));
+        new Sid("S-1-5-21-1"), new HashSet<Sid>(), new HashSet<string>(), TraceFixtures.Table("id", "name"));
 
     [Fact]
     public async Task AccessProfileRowScope_Applied_AppendsReasonWithProfileId()
     {
         var filter = new VirtualFilter
         {
-            TenantId = Tenant,
             Name = "region_acl",
             Source = "default",
             EvaluationMode = RowPolicyEvaluationMode.Live,
@@ -51,7 +49,6 @@ public sealed class TraceReasonEmissionTests
         {
             ProfileId = "prof-1",
             Name = "p",
-            TenantId = Tenant,
             TargetTables = ["*.*"],
             RowScope = [new GrantRowScopeEntry("region_acl", new Dictionary<string, JsonElement> { ["tag"] = JsonSerializer.SerializeToElement("EU") })]
         };
@@ -71,7 +68,7 @@ public sealed class TraceReasonEmissionTests
     [Fact]
     public async Task AccessProfileRowScope_WithoutScope_AddsNoReason()
     {
-        var profile = new AccessProfile { ProfileId = "prof-2", Name = "p", TenantId = Tenant, TargetTables = ["*.*"] };
+        var profile = new AccessProfile { ProfileId = "prof-2", Name = "p", TargetTables = ["*.*"] };
         var before = TraceFixtures.Allowed(("id", ColumnAccessLevel.Clear));
 
         var after = await TableAccessPolicy.ApplyAccessProfileRowScopesAsync(before, Query(), [profile], null, null, CancellationToken.None);

@@ -9,7 +9,6 @@ using Autheris.Domain.Options.DataSources;
 
 /// <summary>Query specification for rolled-up usage reports.</summary>
 public sealed record UsageReportFilter(
-    TenantId Tenant,
     DateOnly FromUtc,
     DateOnly ToUtc,
     UsageGroupBy GroupBy,
@@ -70,7 +69,6 @@ public sealed record UsageReportRowDto(
 /// <summary>Paged usage report response shared across JSON and CSV serializers.</summary>
 public sealed record UsageReportResponse(
     string ReportType,
-    string TenantId,
     DateOnly From,
     DateOnly To,
     UsageGroupBy GroupBy,

@@ -44,7 +44,6 @@ public interface IWebSqlStatementManager
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
         Sid owner,
-        TenantId tenantId,
         TimeSpan waitTimeout,
         DataSourceTransportFlags ingress = DataSourceTransportFlags.None,
         CancellationToken ct = default);
@@ -57,7 +56,6 @@ public interface IWebSqlStatementManager
         string statementId,
         ClaimsPrincipal user,
         Sid owner,
-        TenantId tenantId,
         TimeSpan waitTimeout,
         DataSourceTransportFlags ingress = DataSourceTransportFlags.None,
         CancellationToken ct = default);
@@ -69,6 +67,5 @@ public interface IWebSqlStatementManager
         string statementId,
         ClaimsPrincipal user,
         Sid owner,
-        TenantId tenantId,
         CancellationToken ct = default);
 }

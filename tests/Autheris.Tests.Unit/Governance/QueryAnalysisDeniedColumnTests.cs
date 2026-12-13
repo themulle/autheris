@@ -27,7 +27,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class QueryAnalysisDeniedColumnTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly TableIdentifier TableId = new("demo", "main", "t");
     private static readonly TableIdentifier SecondTableId = new("hr", "main", "e");
 
@@ -134,7 +133,6 @@ public sealed class QueryAnalysisDeniedColumnTests
 
         return new Consent
         {
-            TenantId = TenantA,
             TableIdentifier = tableId ?? TableId,
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
@@ -295,7 +293,6 @@ public sealed class QueryAnalysisDeniedColumnTests
                 AllowWithSecretDenied(),
                 new Consent
                 {
-                    TenantId = TenantA,
                     TableIdentifier = SecondTableId,
                     Effect = ConsentEffect.Allow,
                     GranteeType = GranteeType.User,
@@ -336,7 +333,6 @@ public sealed class QueryAnalysisDeniedColumnTests
                 AllowWithSecretDenied(),
                 new Consent
                 {
-                    TenantId = TenantA,
                     TableIdentifier = SecondTableId,
                     Effect = ConsentEffect.Allow,
                     GranteeType = GranteeType.User,

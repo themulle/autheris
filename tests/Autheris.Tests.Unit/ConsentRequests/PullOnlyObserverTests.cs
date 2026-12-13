@@ -31,7 +31,6 @@ using Xunit;
 
 public sealed class PullOnlyObserverTests
 {
-    private const string Tenant = "tenant-pull-observer";
     private static readonly DateTimeOffset FixedNow = new(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
     private static readonly Guid ObserverId = Guid.Parse("cccccccc-0000-0000-0000-000000001343");
 
@@ -225,7 +224,6 @@ public sealed class PullOnlyObserverTests
                 new PendingConsentEventDelivery(
                     eventId,
                     ObserverId,
-                    Tenant,
                     ConsentEventTypes.RequestCreated,
                     eventId.ToString("D"),
                     "{}",
@@ -246,7 +244,6 @@ public sealed class PullOnlyObserverTests
 
         var pullObserver = new ExternalWorkflowSystem(
             ObserverId,
-            Tenant,
             "Pull Observer",
             "pull-observer-client",
             WebhookUrl: string.Empty,

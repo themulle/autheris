@@ -21,7 +21,7 @@ public sealed class CallerAttributeMcpSchemeGateTests
     private static McpSessionContext SessionOf(Autheris.Api.Endpoints.McpEndpoints.McpCaller caller)
     {
         var now = DateTimeOffset.UtcNow;
-        return new McpSessionContext("s", caller.PrincipalId, caller.TenantId, now, now, caller.UserSid, caller.Roles, caller.GroupSids,
+        return new McpSessionContext("s", caller.PrincipalId, now, now, caller.UserSid, caller.Roles, caller.GroupSids,
             caller.ClientIp, caller.IsReadOnly, caller.AdditionalClaims);
     }
 
@@ -32,7 +32,7 @@ public sealed class CallerAttributeMcpSchemeGateTests
         var ctx = new Microsoft.AspNetCore.Http.DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(claims, scheme)) };
         var caller = Autheris.Api.Endpoints.McpEndpoints.ResolveCaller(ctx, allowOpenMcp: false, new CallerAttributeOptions());
         var rebuilt = Autheris.GraphQL.Mcp.GatewayMcpQueryExecutor.BuildPrincipal(SessionOf(caller));
-        return CallerSubjectFactory.Create(rebuilt, Tenant, Options(true)).Kind;
+        return CallerSubjectFactory.Create(rebuilt, Options(true)).Kind;
     }
 
     [Theory]
@@ -52,9 +52,9 @@ public sealed class CallerAttributeMcpSchemeGateTests
     public void ST_129_01_Marker_IsOnlyHonoured_OnAnMcpAuthIdentity()
     {
         var basic = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, Sid), new Claim(CallerAttributeSchemeGate.MarkerClaimType, "1")], "Basic"));
-        CallerSubjectFactory.Create(basic, Tenant, Options(true)).Kind.ShouldBe(CallerSubjectKind.None);
+        CallerSubjectFactory.Create(basic, Options(true)).Kind.ShouldBe(CallerSubjectKind.None);
         var mcpNoMarker = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, Sid)], "McpAuth"));
-        CallerSubjectFactory.Create(mcpNoMarker, Tenant, Options(true)).Kind.ShouldBe(CallerSubjectKind.None);
+        CallerSubjectFactory.Create(mcpNoMarker, Options(true)).Kind.ShouldBe(CallerSubjectKind.None);
     }
 
     [Fact]

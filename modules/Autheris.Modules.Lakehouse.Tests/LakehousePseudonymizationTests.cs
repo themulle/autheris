@@ -62,8 +62,8 @@ public sealed class LakehousePseudonymizationTests
         const string cleartext = "customer@example.com";
         var baseRule = new MaskingRule { RuleType = "HMAC", HmacKeyId = "lake-key" };
 
-        var ruleTenantA = MaskingRule.CreateTenantScopedHmacRule(baseRule, "tenant-a");
-        var ruleTenantB = MaskingRule.CreateTenantScopedHmacRule(baseRule, "tenant-b");
+        var ruleTenantA = MaskingRule.CreateTenantScopedHmacRule(baseRule);
+        var ruleTenantB = MaskingRule.CreateTenantScopedHmacRule(baseRule);
 
         var pseudonymA = _maskingProvider.MaskValue("email", cleartext, ruleTenantA)?.ToString();
         var pseudonymB = _maskingProvider.MaskValue("email", cleartext, ruleTenantB)?.ToString();
@@ -146,8 +146,7 @@ public sealed class LakehousePseudonymizationTests
             new List<string> { "tenantId", "secret_col" },
             null,
             1000,
-            0,
-            new TenantId("tenant-a"));
+            0);
 
         var rowsA = await executor.ExecuteAsync(contextA);
         contextA.Attestation.InDbColumnMaskingExecuted.ShouldBeTrue();
@@ -169,8 +168,7 @@ public sealed class LakehousePseudonymizationTests
             new List<string> { "tenantId", "secret_col" },
             null,
             1000,
-            0,
-            new TenantId("tenant-b"));
+            0);
 
         var rowsB = await executor.ExecuteAsync(contextB);
         contextB.Attestation.InDbColumnMaskingExecuted.ShouldBeTrue();
@@ -247,8 +245,7 @@ public sealed class LakehousePseudonymizationTests
             new List<string> { "tenantId", "customerEmail" },
             null,
             1000,
-            0,
-            new TenantId("tenant-alpha"));
+            0);
 
         var rowsAlpha = await executor.ExecuteAsync(contextAlpha);
         contextAlpha.Attestation.InDbColumnMaskingExecuted.ShouldBeTrue();
@@ -270,8 +267,7 @@ public sealed class LakehousePseudonymizationTests
             new List<string> { "tenantId", "customerEmail" },
             null,
             1000,
-            0,
-            new TenantId("tenant-beta"));
+            0);
 
         var rowsBeta = await executor.ExecuteAsync(contextBeta);
         contextBeta.Attestation.InDbColumnMaskingExecuted.ShouldBeTrue();
@@ -320,7 +316,6 @@ public sealed class LakehousePseudonymizationTests
             rawRows,
             metadata,
             decision,
-            tenantId: "tenant-alpha",
             rlsPushdownExecuted: false,
             inDbMaskingExecuted: true,
             policy: policy);
@@ -334,7 +329,6 @@ public sealed class LakehousePseudonymizationTests
             rawRows,
             metadata,
             decision,
-            tenantId: "tenant-alpha",
             rlsPushdownExecuted: false,
             inDbMaskingExecuted: false,
             policy: policy);

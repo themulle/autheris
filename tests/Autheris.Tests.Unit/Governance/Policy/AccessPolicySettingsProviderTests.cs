@@ -17,7 +17,6 @@ namespace Autheris.Tests.Unit.Governance.Policy;
 [Trait("Category", "Security")]
 public sealed class AccessPolicySettingsProviderTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly Sid GovActor = new("S-1-5-21-1001-2002-3003-10");
     private static readonly DateTimeOffset T0 = new(2026, 11, 22, 10, 0, 0, TimeSpan.Zero);
 
@@ -40,7 +39,6 @@ public sealed class AccessPolicySettingsProviderTests
         var (provider, repo, _) = Build();
 
         var result = await provider.UpdateAsync(
-            TenantA,
             new TenantAccessPolicyUpdate(SelfGrantCeiling: ProtectionClass.Secret),
             expectedVersion: 0,
             GovActor);
@@ -83,7 +81,6 @@ public sealed class AccessPolicySettingsProviderTests
 
         var (provider, repo, _) = Build(deployment);
         repo.Stored = new StoredTenantAccessPolicy(
-            TenantA,
             new TenantAccessPolicyUpdate(
                 MaxDataOwnerDays: 3650,
                 MaxGovernanceDays: 3650,
@@ -106,7 +103,7 @@ public sealed class AccessPolicySettingsProviderTests
             UpdatedBy: GovActor.Value,
             UpdatedAt: T0);
 
-        var effective = await provider.GetEffectiveAsync(TenantA);
+        var effective = await provider.GetEffectiveAsync();
 
         effective.MaxDataOwnerDays.ShouldBe(365);
         effective.MaxGovernanceDays.ShouldBe(730);
@@ -132,25 +129,21 @@ public sealed class AccessPolicySettingsProviderTests
         var (provider, _, _) = Build();
 
         (await provider.UpdateAsync(
-            TenantA,
             new TenantAccessPolicyUpdate(ReminderDays: Enumerable.Range(1, 11).ToArray()),
             0,
             GovActor)).Status.ShouldBe(AccessPolicyUpdateStatus.Invalid);
 
         (await provider.UpdateAsync(
-            TenantA,
             new TenantAccessPolicyUpdate(ReminderDays: [0, 7]),
             0,
             GovActor)).Status.ShouldBe(AccessPolicyUpdateStatus.Invalid);
 
         (await provider.UpdateAsync(
-            TenantA,
             new TenantAccessPolicyUpdate(ReminderDays: [30, 366]),
             0,
             GovActor)).Status.ShouldBe(AccessPolicyUpdateStatus.Invalid);
 
         var valid = await provider.UpdateAsync(
-            TenantA,
             new TenantAccessPolicyUpdate(ReminderDays: [7, 30, 7, 1]),
             0,
             GovActor);
@@ -164,7 +157,7 @@ public sealed class AccessPolicySettingsProviderTests
     {
         var (provider, _, _) = Build();
 
-        var policy = await provider.GetEffectiveAsync(TenantA);
+        var policy = await provider.GetEffectiveAsync();
 
         policy.ServeImportSamples.ShouldBeTrue();
         policy.QuarantineSuspectedPiiSamples.ShouldBeFalse();
@@ -205,39 +198,36 @@ public sealed class AccessPolicySettingsProviderTests
             Options.Create(new GovernanceCacheSettings { MaxTtlSeconds = 300, EpochPollSeconds = 60 }),
             notifier);
 
-        var first = await provider.GetEffectiveAsync(TenantA);
-        var second = await provider.GetEffectiveAsync(TenantA);
+        var first = await provider.GetEffectiveAsync();
+        var second = await provider.GetEffectiveAsync();
         repo.GetCalls.ShouldBe(1);
         second.ShouldBeSameAs(first);
-
-        // Tenant isolation: tenant B gets its own entry and does not reuse tenant A's policy.
-        var tenantB = new TenantId("tenant-b");
-        repo.ByTenant[tenantB] = new StoredTenantAccessPolicy(tenantB, new TenantAccessPolicyUpdate(MaxPageSize: 123), 1, GovActor.Value, T0);
-        var bPolicy = await provider.GetEffectiveAsync(tenantB);
+        repo.ByTenant[tenantB] = new StoredTenantAccessPolicy(new TenantAccessPolicyUpdate(MaxPageSize: 123), 1, GovActor.Value, T0);
+        var bPolicy = await provider.GetEffectiveAsync();
         bPolicy.MaxPageSize.ShouldBe(123);
         repo.GetCalls.ShouldBe(2);
 
         // UpdateAsync invalidates tenant A synchronously without affecting tenant B.
-        var updated = await provider.UpdateAsync(TenantA, new TenantAccessPolicyUpdate(MaxPageSize: 77), 0, GovActor);
+        var updated = await provider.UpdateAsync(new TenantAccessPolicyUpdate(MaxPageSize: 77), 0, GovActor);
         updated.Status.ShouldBe(AccessPolicyUpdateStatus.Updated);
         var callsBeforeReadA = repo.GetCalls;
-        var afterUpdate = await provider.GetEffectiveAsync(TenantA);
+        var afterUpdate = await provider.GetEffectiveAsync();
         afterUpdate.MaxPageSize.ShouldBe(77);
         repo.GetCalls.ShouldBe(callsBeforeReadA + 1);
 
         var callsBeforeCachedB = repo.GetCalls;
-        (await provider.GetEffectiveAsync(tenantB)).MaxPageSize.ShouldBe(123);
+        (await provider.GetEffectiveAsync()).MaxPageSize.ShouldBe(123);
         repo.GetCalls.ShouldBe(callsBeforeCachedB);
 
         // Remote change notification invalidates tenant A immediately.
-        repo.ByTenant[TenantA] = new StoredTenantAccessPolicy(TenantA, new TenantAccessPolicyUpdate(MaxPageSize: 88), 2, GovActor.Value, T0);
-        await notifier.NotifyAsync(new GovernanceChangeEvent(TenantA.Value, 2, null, T0));
-        (await provider.GetEffectiveAsync(TenantA)).MaxPageSize.ShouldBe(88);
+        repo.ByTenant[TenantA] = new StoredTenantAccessPolicy(new TenantAccessPolicyUpdate(MaxPageSize: 88), 2, GovActor.Value, T0);
+        await notifier.NotifyAsync(new GovernanceChangeEvent(2, null, T0));
+        (await provider.GetEffectiveAsync()).MaxPageSize.ShouldBe(88);
 
         // TTL expiry reloads cleanly.
-        repo.ByTenant[TenantA] = new StoredTenantAccessPolicy(TenantA, new TenantAccessPolicyUpdate(MaxPageSize: 99), 3, GovActor.Value, T0);
+        repo.ByTenant[TenantA] = new StoredTenantAccessPolicy(new TenantAccessPolicyUpdate(MaxPageSize: 99), 3, GovActor.Value, T0);
         time.Advance(TimeSpan.FromSeconds(301));
-        (await provider.GetEffectiveAsync(TenantA)).MaxPageSize.ShouldBe(99);
+        (await provider.GetEffectiveAsync()).MaxPageSize.ShouldBe(99);
     }
 
     [Fact]
@@ -263,10 +253,10 @@ public sealed class AccessPolicySettingsProviderTests
             Options.Create(new GovernanceCacheSettings { MaxTtlSeconds = 300, EpochPollSeconds = 60 }),
             notifier);
 
-        await Should.ThrowAsync<InvalidOperationException>(() => provider.GetEffectiveAsync(TenantA));
+        await Should.ThrowAsync<InvalidOperationException>(() => provider.GetEffectiveAsync());
 
         repo.Failure = null;
-        var recovered = await provider.GetEffectiveAsync(TenantA);
+        var recovered = await provider.GetEffectiveAsync();
         recovered.MaxPageSize.ShouldBe(500);
         repo.GetCalls.ShouldBe(2);
     }
@@ -276,9 +266,9 @@ public sealed class AccessPolicySettingsProviderTests
     {
         var (provider, repo, audit) = Build();
 
-        var preview = await provider.UpdateAsync(TenantA, new TenantAccessPolicyUpdate(MaxPageSize: 77), 0, GovActor, dryRun: true);
-        var stale = await provider.UpdateAsync(TenantA, new TenantAccessPolicyUpdate(MaxPageSize: 77), 5, GovActor, dryRun: true);
-        var invalid = await provider.UpdateAsync(TenantA, new TenantAccessPolicyUpdate(SelfGrantCeiling: ProtectionClass.Secret), 0, GovActor, dryRun: true);
+        var preview = await provider.UpdateAsync(new TenantAccessPolicyUpdate(MaxPageSize: 77), 0, GovActor, dryRun: true);
+        var stale = await provider.UpdateAsync(new TenantAccessPolicyUpdate(MaxPageSize: 77), 5, GovActor, dryRun: true);
+        var invalid = await provider.UpdateAsync(new TenantAccessPolicyUpdate(SelfGrantCeiling: ProtectionClass.Secret), 0, GovActor, dryRun: true);
 
         preview.Status.ShouldBe(AccessPolicyUpdateStatus.Updated);
         preview.Policy!.MaxPageSize.ShouldBe(77);
@@ -288,7 +278,7 @@ public sealed class AccessPolicySettingsProviderTests
         invalid.Status.ShouldBe(AccessPolicyUpdateStatus.Invalid);
         repo.UpsertCalls.ShouldBe(0);
         audit.Entries.ShouldBeEmpty();
-        (await provider.GetEffectiveAsync(TenantA)).MaxPageSize.ShouldNotBe(77);
+        (await provider.GetEffectiveAsync()).MaxPageSize.ShouldNotBe(77);
     }
 
     private sealed class FakePolicyRepo : IAccessPolicySettingsRepository
@@ -311,7 +301,7 @@ public sealed class AccessPolicySettingsProviderTests
         public int UpsertCalls { get; private set; }
         public Exception? Failure { get; set; }
 
-        public Task<StoredTenantAccessPolicy?> GetAsync(TenantId tenant, CancellationToken ct = default)
+        public Task<StoredTenantAccessPolicy?> GetAsync(CancellationToken ct = default)
         {
             GetCalls++;
             if (Failure is not null)
@@ -322,17 +312,17 @@ public sealed class AccessPolicySettingsProviderTests
             return Task.FromResult(ByTenant.GetValueOrDefault(tenant));
         }
 
-        public Task<AccessPolicyWriteResult> UpsertAsync(TenantId tenant, TenantAccessPolicyUpdate settings, int expectedVersion, Sid actor, CancellationToken ct = default)
+        public Task<AccessPolicyWriteResult> UpsertAsync(TenantAccessPolicyUpdate settings, int expectedVersion, Sid actor, CancellationToken ct = default)
         {
             UpsertCalls++;
-            var stored = new StoredTenantAccessPolicy(tenant, settings, expectedVersion + 1, actor.Value, T0);
+            var stored = new StoredTenantAccessPolicy(settings, expectedVersion + 1, actor.Value, T0);
             ByTenant[tenant] = stored;
             return Task.FromResult(new AccessPolicyWriteResult(
                 expectedVersion == 0 ? AccessPolicyWriteStatus.Created : AccessPolicyWriteStatus.Updated,
                 stored));
         }
 
-        public Task<bool> DeleteIfVersionAsync(TenantId tenant, int expectedVersion, CancellationToken ct = default)
+        public Task<bool> DeleteIfVersionAsync(int expectedVersion, CancellationToken ct = default)
         {
             if (ByTenant.TryGetValue(tenant, out var existing) && existing.Version == expectedVersion)
             {
@@ -348,10 +338,10 @@ public sealed class AccessPolicySettingsProviderTests
     {
         private readonly ConcurrentDictionary<string, long> _epochs = new(StringComparer.Ordinal);
 
-        public Task<long> GetEpochAsync(TenantId tenant, CancellationToken ct = default) =>
+        public Task<long> GetEpochAsync(CancellationToken ct = default) =>
             Task.FromResult(_epochs.GetValueOrDefault(tenant.Value, 1));
 
-        public Task<long> BumpEpochAsync(TenantId tenant, CancellationToken ct = default) =>
+        public Task<long> BumpEpochAsync(CancellationToken ct = default) =>
             Task.FromResult(_epochs.AddOrUpdate(tenant.Value, 2, static (_, v) => v + 1));
     }
 

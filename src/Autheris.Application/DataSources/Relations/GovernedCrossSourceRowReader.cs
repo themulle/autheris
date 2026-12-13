@@ -84,7 +84,7 @@ public sealed class GovernedCrossSourceRowReader : ICrossSourceRowReader
         }
 
         // Fail closed: a failing session initialization fails the request; there is no unscoped read.
-        await _sessionInitializer.InitializeSessionAsync(connection, tx, dialect, request.Tenant, request.UserSid, purpose: null, ct: ct).ConfigureAwait(false);
+        await _sessionInitializer.InitializeSessionAsync(connection, tx, dialect, request.UserSid, purpose: null, ct: ct).ConfigureAwait(false);
 
         await using var command = connection.CreateCommand();
         command.Transaction = tx;

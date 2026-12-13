@@ -150,14 +150,13 @@ public sealed class TotpReplayTests
 
         var ticketTask = hitl.RequestStepUpApprovalAsync(
             "query_table",
-            "tenant-a",
             "S-1-5-21-REQUESTER",
             new TableIdentifier("sales", "dbo", "orders"));
-        var pending = hitl.GetPendingTickets("tenant-a");
+        var pending = hitl.GetPendingTickets();
         pending.Count.ShouldBe(1);
         var ticket = pending[0];
 
-        var approver = new HitLApproverContext(approverSid, [approverSid], "tenant-a");
+        var approver = new HitLApproverContext(approverSid, [approverSid]);
         (await hitl.ApproveStepUpRequestAsync(ticket.ApprovalId, approver, totpCode: null)).IsApproved.ShouldBeFalse();
         (await hitl.ApproveStepUpRequestAsync(ticket.ApprovalId, approver, totpCode: "123456")).IsApproved.ShouldBeFalse();
 
@@ -179,13 +178,11 @@ public sealed class TotpReplayTests
                 "sales.dbo.orders",
                 [new PrincipalAccessGrant("S-1-5-21-GRANTEE", new Dictionary<string, string> { ["email"] = "mask" }, ValidUntil: DateTimeOffset.UtcNow.AddDays(5))],
                 "Need access"),
-            approverSid,
-            "tenant-a");
+            approverSid);
         await Should.ThrowAsync<SecurityException>(() => planning.ConfirmPlanAsync(plan.PlanId, "123456", approverSid));
 
         // 4. Classification step-up approval denies when seed is missing.
         var proposalStore = new InMemoryClassificationProposalStore();
-        var tenantA = new TenantId("tenant-a");
         var proposal = new TableClassificationProposal(
             Guid.NewGuid(),
             new TableIdentifier("sales", "dbo", "orders"),
@@ -193,8 +190,7 @@ public sealed class TotpReplayTests
             "PENDING_OWNER_REVIEW",
             [new ColumnClassificationProposal("ssn", "varchar", "PII", 4, null, "MASK", 0.9, false)],
             DateTimeOffset.UtcNow,
-            ProposedBySid: "S-1-5-21-PROPOSER",
-            TenantId: tenantA);
+            ProposedBySid: "S-1-5-21-PROPOSER");
         await proposalStore.SaveProposalAsync(proposal);
         var workflow = new ClassificationWorkflowStateMachine(
             new StaticOptionsMonitor<GatewayOptions>(new GatewayOptions { Classification = new ClassificationOptions() }),
@@ -219,7 +215,6 @@ public sealed class TotpReplayTests
                 "APPROVE",
                 [],
                 StepUpAuthToken: "123456",
-                TenantId: tenantA,
                 Caller: approverPrincipal));
         classResult.Success.ShouldBeFalse();
         classResult.ErrorCode.ShouldBe("INVALID_STEP_UP_AUTH_TOKEN");

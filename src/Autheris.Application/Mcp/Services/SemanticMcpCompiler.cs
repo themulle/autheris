@@ -606,7 +606,7 @@ public sealed partial class SemanticMcpCompiler(
                 }
 
                 var decisions = await decisionPoint.DecideManyAsync(
-                    Autheris.Domain.Security.SecurityPrincipalContext.FromPrincipal(principal, McpCatalogVisibility.TryTenantId(principal)),
+                    Autheris.Domain.Security.SecurityPrincipalContext.FromPrincipal(principal),
                     tables,
                     Autheris.Application.Policy.Pdp.AccessOperation.Discover,
                     Autheris.Application.Policy.Pdp.AccessTransport.Mcp,

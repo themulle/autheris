@@ -227,7 +227,7 @@ public sealed class IdentityPipelineSubjectRoleTests
 
     private sealed class FakeGroupResolver : IGroupSidResolver
     {
-        public ValueTask<GroupResolution> ResolveAsync(ClaimsPrincipal normalized, IdentityRealm realm, TenantId tenant, string scheme, CancellationToken ct) =>
+        public ValueTask<GroupResolution> ResolveAsync(ClaimsPrincipal normalized, IdentityRealm realm, string scheme, CancellationToken ct) =>
             ValueTask.FromResult(new GroupResolution(new HashSet<Sid>(), GroupResolutionStatus.Complete, "test", DateTimeOffset.UtcNow.AddMinutes(1)));
     }
 

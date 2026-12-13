@@ -51,10 +51,10 @@ public sealed class TreeSecuredSourceTests
         return new TreeSecuredSourceBuilder(_h.Factory, engine);
     }
 
-    private static Task<TreeSecuredSource> Build(TreeSecuredSourceBuilder builder, string tenant = "t1", DatabaseDialect dialect = DatabaseDialect.PostgreSql, CancellationToken ct = default)
+    private static Task<TreeSecuredSource> Build(TreeSecuredSourceBuilder builder, DatabaseDialect dialect = DatabaseDialect.PostgreSql, CancellationToken ct = default)
     {
         var meta = SecuredTreeHarness.Meta(SecuredTreeHarness.OrdersId);
-        var access = SecuredTreeHarness.Resolved(meta, SecuredTreeHarness.Decision(SecuredTreeHarness.OrdersId, SecuredTreeHarness.ExistsPolicy()), tenant);
+        var access = SecuredTreeHarness.Resolved(meta, SecuredTreeHarness.Decision(SecuredTreeHarness.OrdersId, SecuredTreeHarness.ExistsPolicy()));
         return builder.BuildAsync(access, SecuredTreeHarness.DataSource, dialect, ct);
     }
 
@@ -64,7 +64,6 @@ public sealed class TreeSecuredSourceTests
             SecuredTreeHarness.Meta(SecuredTreeHarness.OrdersId),
             SecuredTreeHarness.Decision(SecuredTreeHarness.OrdersId, SecuredTreeHarness.ExistsPolicy()),
             "tenant_id",
-            "t1",
             source)
     };
 
@@ -79,7 +78,7 @@ public sealed class TreeSecuredSourceTests
     [Fact]
     public async Task SecuredSource_ExistsPolicy_SplicesDerivedTableAndNoRowFilterText()
     {
-        var access = await _h.TreeAccessAsync(SecuredTreeHarness.OrdersId, SecuredTreeHarness.ExistsPolicy(), "t1");
+        var access = await _h.TreeAccessAsync(SecuredTreeHarness.OrdersId, SecuredTreeHarness.ExistsPolicy());
         var map = new Dictionary<TableIdentifier, TreeTableAccess> { [SecuredTreeHarness.OrdersId] = access };
 
         var compiled = TreeSqlCompiler.Compile(new TreeQueryNode(SecuredTreeHarness.OrdersId, ["id"]) { Limit = 10 }, map, DatabaseDialect.PostgreSql);
@@ -123,7 +122,6 @@ public sealed class TreeSecuredSourceTests
                 SecuredTreeHarness.Meta(SecuredTreeHarness.ItemsId),
                 SecuredTreeHarness.Decision(SecuredTreeHarness.ItemsId, SecuredTreeHarness.ItemPolicy()),
                 "tenant_id",
-                "t1",
                 b)
         };
 
@@ -197,7 +195,7 @@ public sealed class TreeSecuredSourceTests
     [Fact]
     public async Task SQLA06F_MarkerLookalikeInClientValue_StaysBoundAndInert()
     {
-        var access = await _h.TreeAccessAsync(SecuredTreeHarness.OrdersId, SecuredTreeHarness.ExistsPolicy(), "t1");
+        var access = await _h.TreeAccessAsync(SecuredTreeHarness.OrdersId, SecuredTreeHarness.ExistsPolicy());
         var map = new Dictionary<TableIdentifier, TreeTableAccess> { [SecuredTreeHarness.OrdersId] = access };
 
         foreach (var value in new[] { "@p0", "$1", "@gq1", "@p10", "'; DROP TABLE orders; --" })
@@ -266,7 +264,7 @@ public sealed class TreeSecuredSourceTests
     {
         var builder = BuilderReturning(Compiled("SELECT \"id\" FROM \"orders\" WHERE \"tenant_id\" = @p0", [Param("@p0", "other", ParameterOrigin.Tenant)]));
 
-        await Should.ThrowAsync<GatewaySecurityException>(() => Build(builder, tenant: "t1"));
+        await Should.ThrowAsync<GatewaySecurityException>(() => Build(builder));
     }
 
     [Trait("Category", "Security")]
@@ -295,7 +293,7 @@ public sealed class TreeSecuredSourceTests
                 inner, null, null),
             null, null));
         var policy = new PolicyPredicateRowPolicy(PolicyPredicate.Create(outer, new Dictionary<string, PolicyValue>()), TargetSqlDialect.PostgreSql, new PolicyPredicateRenderer());
-        var access = SecuredTreeHarness.Resolved(SecuredTreeHarness.Meta(SecuredTreeHarness.OrdersId), SecuredTreeHarness.Decision(SecuredTreeHarness.OrdersId, policy), "t1");
+        var access = SecuredTreeHarness.Resolved(SecuredTreeHarness.Meta(SecuredTreeHarness.OrdersId), SecuredTreeHarness.Decision(SecuredTreeHarness.OrdersId, policy));
 
         await Should.ThrowAsync<GatewaySecurityException>(() => _h.Builder.BuildAsync(access, SecuredTreeHarness.DataSource, DatabaseDialect.PostgreSql, CancellationToken.None));
     }
@@ -306,7 +304,7 @@ public sealed class TreeSecuredSourceTests
     {
         var h = new SecuredTreeHarness(catalogTables: ["orders"]);
 
-        await Should.ThrowAsync<GatewaySecurityException>(() => h.TreeAccessAsync(SecuredTreeHarness.OrdersId, SecuredTreeHarness.ExistsPolicy(), "t1"));
+        await Should.ThrowAsync<GatewaySecurityException>(() => h.TreeAccessAsync(SecuredTreeHarness.OrdersId, SecuredTreeHarness.ExistsPolicy()));
     }
 
     [Trait("Category", "Security")]
@@ -317,14 +315,14 @@ public sealed class TreeSecuredSourceTests
             new GatewayOptions { DataSources = new SqlDataSourceOptions { RequireTenantColumn = true } },
             id => SecuredTreeHarness.DependentMetadata(id, withTenant: false));
 
-        await Should.ThrowAsync<GatewaySecurityException>(() => h.TreeAccessAsync(SecuredTreeHarness.OrdersId, SecuredTreeHarness.ExistsPolicy(), "t1"));
+        await Should.ThrowAsync<GatewaySecurityException>(() => h.TreeAccessAsync(SecuredTreeHarness.OrdersId, SecuredTreeHarness.ExistsPolicy()));
     }
 
     [Trait("Category", "Security")]
     [Fact]
     public async Task SQLA06F_FactoryOrEngineMissing_Denied()
     {
-        var access = SecuredTreeHarness.Resolved(SecuredTreeHarness.Meta(SecuredTreeHarness.OrdersId), SecuredTreeHarness.Decision(SecuredTreeHarness.OrdersId, SecuredTreeHarness.ExistsPolicy()), "t1");
+        var access = SecuredTreeHarness.Resolved(SecuredTreeHarness.Meta(SecuredTreeHarness.OrdersId), SecuredTreeHarness.Decision(SecuredTreeHarness.OrdersId, SecuredTreeHarness.ExistsPolicy()));
 
         await Should.ThrowAsync<GatewaySecurityException>(() =>
             new TreeSecuredSourceBuilder(null, _h.Engine).BuildAsync(access, SecuredTreeHarness.DataSource, DatabaseDialect.PostgreSql, CancellationToken.None));
@@ -344,7 +342,7 @@ public sealed class TreeSecuredSourceTests
     public async Task SQLA06F_UnsupportedPolicyType_Denied()
     {
         var text = TableAccessDecision.Allowed(SecuredTreeHarness.OrdersId, new Dictionary<string, ColumnAccessLevel>(), "\"autheris_target\".\"id\" = 1", hasUnconstrainedColumnAllow: true);
-        var access = SecuredTreeHarness.Resolved(SecuredTreeHarness.Meta(SecuredTreeHarness.OrdersId), text, "t1");
+        var access = SecuredTreeHarness.Resolved(SecuredTreeHarness.Meta(SecuredTreeHarness.OrdersId), text);
 
         await Should.ThrowAsync<GatewaySecurityException>(() => _h.Builder.BuildAsync(access, SecuredTreeHarness.DataSource, DatabaseDialect.PostgreSql, CancellationToken.None));
     }
@@ -390,11 +388,10 @@ public sealed class TreeSecuredSourceTests
     [Fact]
     public async Task SQLA06F_TwoTenants_SameTable_NoSharedSecuredSource()
     {
-        var results = await Task.WhenAll(Enumerable.Range(0, 40).Select(i => Build(_h.Builder, tenant: i % 2 == 0 ? "t1" : "t2")));
+        var results = await Task.WhenAll(Enumerable.Range(0, 40).Select(i => Build(_h.Builder)));
 
         for (var i = 0; i < results.Length; i++)
         {
-            var tenant = i % 2 == 0 ? "t1" : "t2";
             results[i].Parameters.Where(p => p.Origin == ParameterOrigin.Tenant).ShouldAllBe(p => (string?)p.Value == tenant);
         }
 
@@ -413,7 +410,7 @@ public sealed class TreeSecuredSourceTests
                 ["email"] = SqlDataMaskingProvider.BuildUnkeyedMaskSpec(null, "email", DatabaseDialect.PostgreSql)
             })
         };
-        var access = SecuredTreeHarness.Resolved(meta, decision, "t1");
+        var access = SecuredTreeHarness.Resolved(meta, decision);
 
         var source = await _h.Builder.BuildAsync(access, SecuredTreeHarness.DataSource, DatabaseDialect.PostgreSql, CancellationToken.None);
 

@@ -30,7 +30,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class AccessExplanationServiceTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly TableIdentifier Orders = new("default", "dbo", "orders");
 
     private readonly IAccessDecisionPoint _pdp = Substitute.For<IAccessDecisionPoint>();
@@ -40,23 +39,19 @@ public sealed class AccessExplanationServiceTests
     private readonly IAuditWriter _audit = Substitute.For<IAuditWriter>();
     private readonly IExplainSubjectResolver _resolver = Substitute.For<IExplainSubjectResolver>();
 
-    private static SecurityPrincipalContext Ctx(string sid, string tenant = "tenant-a", params string[] clusterRoles) => new()
+    private static SecurityPrincipalContext Ctx(string sid, params string[] clusterRoles) => new()
     {
         UserSid = new Sid(sid),
-        TenantId = new TenantId(tenant),
         GroupSids = new HashSet<Sid>(),
         GroupResolutionStatus = GroupResolutionStatus.Complete,
         TenantRoles = new HashSet<string>(),
-        ClusterRoles = new HashSet<string>(clusterRoles),
         AuthenticationScheme = "test"
     };
 
-    private static TableMetadata Meta(string? ownerTenant = "tenant-a") => new()
+    private static TableMetadata Meta() => new()
     {
         Table = new Table { SourceName = "default", SchemaName = "dbo", TableName = "orders", IsActive = true },
-        Identifier = Orders,
-        OwnerTenantId = ownerTenant
-    };
+        Identifier = Orders    };
 
     private AccessExplanationService Create(TableMetadata? meta, bool visible = true, Autheris.Application.Policy.Explain.IDecisionTraceBuilder? traceBuilder = null)
     {
@@ -89,7 +84,7 @@ public sealed class AccessExplanationServiceTests
     {
         var caller = Ctx("S-1-ADMIN", clusterRoles: "ClusterAdmin");
 
-        var foreign = await Create(Meta("tenant-b")).ExplainAsync(caller, Req("S-1-ADMIN"));
+        var foreign = await Create(Meta()).ExplainAsync(caller, Req("S-1-ADMIN"));
         var hidden = await Create(Meta(), visible: false).ExplainAsync(caller, Req("S-1-ADMIN"));
         var unknown = await Create(null).ExplainAsync(caller, Req("S-1-ADMIN"));
 
@@ -117,7 +112,7 @@ public sealed class AccessExplanationServiceTests
     public async Task Explain_OtherSubject_RequiresOwnerOrAdmin()
     {
         var service = Create(Meta());
-        _resolver.ResolveAsync("S-1-OTHER", null, TenantA, Arg.Any<CancellationToken>()).Returns(Ctx("S-1-OTHER"));
+        _resolver.ResolveAsync("S-1-OTHER", null, Arg.Any<CancellationToken>()).Returns(Ctx("S-1-OTHER"));
         _owners.IsAuthorizedApproverForTableAsync(Orders, new Sid("S-1-OWNER"), Arg.Any<CancellationToken>()).Returns(true);
 
         (await service.ExplainAsync(Ctx("S-1-USER"), Req("S-1-OTHER"))).Outcome.ShouldBe(ExplainOutcome.Forbidden);
@@ -130,7 +125,7 @@ public sealed class AccessExplanationServiceTests
     public async Task Explain_OtherSubject_ResolutionErrorDenies()
     {
         var service = Create(Meta());
-        _resolver.ResolveAsync(Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        _resolver.ResolveAsync(Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(new ValueTask<SecurityPrincipalContext?>(Task.FromException<SecurityPrincipalContext?>(new InvalidOperationException("boom"))));
 
         var result = await service.ExplainAsync(Ctx("S-1-ADMIN", clusterRoles: "GovernanceAdmin"), Req("S-1-OTHER"));
@@ -146,13 +141,13 @@ public sealed class AccessExplanationServiceTests
         // SEC-1625-22: hidden by policy, unknown and other-tenant datasets give the same outcome and no payload on explain.
         var caller = Ctx("S-1-ADMIN", clusterRoles: "GovernanceAdmin");
 
-        var hidden = Create(Meta("tenant-a"), visible: false);
+        var hidden = Create(Meta(), visible: false);
         var hiddenExplain = await hidden.ExplainAsync(caller, Req("S-1-ADMIN"));
 
         var unknown = Create(null);
         var unknownExplain = await unknown.ExplainAsync(caller, Req("S-1-ADMIN"));
 
-        var foreign = Create(Meta("tenant-b"));
+        var foreign = Create(Meta());
         var foreignExplain = await foreign.ExplainAsync(caller, Req("S-1-ADMIN"));
 
         foreach (var explain in new[] { hiddenExplain, unknownExplain, foreignExplain })
@@ -166,7 +161,7 @@ public sealed class AccessExplanationServiceTests
     public async Task Explain_CrossTenant_Uniform404()
     {
         // A caller of another tenant, even with a cluster role, cannot see tenant-a's object through its own tenant.
-        var result = await Create(Meta("tenant-a")).ExplainAsync(Ctx("S-1-ADMIN", "tenant-b", "ClusterAdmin"), Req("S-1-ADMIN"));
+        var result = await Create(Meta()).ExplainAsync(Ctx("S-1-ADMIN", "ClusterAdmin"), Req("S-1-ADMIN"));
 
         result.Outcome.ShouldBe(ExplainOutcome.NotFound);
     }
@@ -299,7 +294,7 @@ public sealed class AccessExplanationServiceTests
         var services = Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(Microsoft.Extensions.DependencyInjection.OptionsServiceCollectionExtensions.AddOptions(Microsoft.Extensions.DependencyInjection.LoggingServiceCollectionExtensions.AddLogging(new Microsoft.Extensions.DependencyInjection.ServiceCollection())));
 
         var bodies = new List<(int, string)>();
-        foreach (var factory in new Func<AccessExplanationService>[] { () => Create(Meta("tenant-b")), () => Create(Meta(), visible: false), () => Create(null), failing })
+        foreach (var factory in new Func<AccessExplanationService>[] { () => Create(Meta()), () => Create(Meta(), visible: false), () => Create(null), failing })
         {
             var service = factory();
             var outcome = (await service.ExplainAsync(caller, Req("S-1-ADMIN"))).Outcome;

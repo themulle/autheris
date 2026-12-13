@@ -18,8 +18,8 @@ public interface IHitLStepUpTicketContext
 
     void SetSuppliedTicketId(string? ticketId);
     void BindOperationIfUnbound(string operationSurface, string? canonicalPayload = null);
-    bool IsSatisfiedInScope(string tenantId, string requesterSid, TableIdentifier table);
-    void MarkSatisfiedInScope(string tenantId, string requesterSid, TableIdentifier table);
+    bool IsSatisfiedInScope(string requesterSid, TableIdentifier table);
+    void MarkSatisfiedInScope(string requesterSid, TableIdentifier table);
 
     /// <summary>
     /// Enters the per-scope gate that serializes the check, consume and mark sequence of step-up enforcement
@@ -179,7 +179,7 @@ public sealed class HitLStepUpTicketContext : IHitLStepUpTicketContext, IDisposa
         }
     }
 
-    public bool IsSatisfiedInScope(string tenantId, string requesterSid, TableIdentifier table)
+    public bool IsSatisfiedInScope(string requesterSid, TableIdentifier table)
     {
         lock (_sync)
         {
@@ -187,7 +187,7 @@ public sealed class HitLStepUpTicketContext : IHitLStepUpTicketContext, IDisposa
         }
     }
 
-    public void MarkSatisfiedInScope(string tenantId, string requesterSid, TableIdentifier table)
+    public void MarkSatisfiedInScope(string requesterSid, TableIdentifier table)
     {
         lock (_sync)
         {

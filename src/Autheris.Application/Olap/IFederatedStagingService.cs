@@ -46,7 +46,6 @@ public interface IFederatedStagingService
     Task<IReadOnlyList<OlapTableSource>> StageAsync(
         IReadOnlyList<StagingTableRequest> tables,
         ClaimsPrincipal user,
-        TenantId tenantId,
         FederationBudget budget,
         CancellationToken ct = default);
 }

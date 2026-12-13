@@ -17,19 +17,19 @@ using Xunit;
 
 public sealed class DiscoveryFacetsTests
 {
-    private static CatalogCaller Caller(string sid = "S-USER", string tenant = "tenant-a") =>
-        DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User(sid, tenant), new TenantId(tenant));
+    private static CatalogCaller Caller(string sid = "S-USER") =>
+        DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User(sid));
 
     [Fact]
     public async Task Facets_ExcludesHiddenAndForeignTenantObjects_AndSortsOrdinalIgnoreCase()
     {
         var repo = new FakeDiscoveryTableRepository();
-        repo.Tables.Add(DiscoveryTestBuilder.MakeTable("zeta", "t1", schema: "s2", ownerTenantId: "tenant-a"));
-        repo.Tables.Add(DiscoveryTestBuilder.MakeTable("alpha", "t2", schema: "B_schema", ownerTenantId: "tenant-a"));
-        repo.Tables.Add(DiscoveryTestBuilder.MakeTable("alpha", "t3", schema: "a_schema", ownerTenantId: "tenant-a"));
-        repo.Tables.Add(DiscoveryTestBuilder.MakeTable("alpha", "t4", schema: "a_schema", ownerTenantId: "tenant-a", objectKind: DiscoveryObjectKind.View));
-        repo.Tables.Add(DiscoveryTestBuilder.MakeTable("alpha", "hidden_t", schema: "a_schema", ownerTenantId: "tenant-a", hidden: true));
-        repo.Tables.Add(DiscoveryTestBuilder.MakeTable("foreign", "other_t", schema: "dbo", ownerTenantId: "tenant-b"));
+        repo.Tables.Add(DiscoveryTestBuilder.MakeTable("zeta", "t1", schema: "s2"));
+        repo.Tables.Add(DiscoveryTestBuilder.MakeTable("alpha", "t2", schema: "B_schema"));
+        repo.Tables.Add(DiscoveryTestBuilder.MakeTable("alpha", "t3", schema: "a_schema"));
+        repo.Tables.Add(DiscoveryTestBuilder.MakeTable("alpha", "t4", schema: "a_schema", objectKind: DiscoveryObjectKind.View));
+        repo.Tables.Add(DiscoveryTestBuilder.MakeTable("alpha", "hidden_t", schema: "a_schema", hidden: true));
+        repo.Tables.Add(DiscoveryTestBuilder.MakeTable("foreign", "other_t", schema: "dbo"));
 
         var pdp = FakeAccessDecisionPoint.AllowAll();
         var service = DiscoveryTestBuilder.CreateService(tables: repo, pdp: pdp);
@@ -64,7 +64,6 @@ public sealed class DiscoveryFacetsTests
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("S-USER"),
-            TenantId = new TenantId("tenant-a"),
             ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
             ValidTo = DateTimeOffset.UtcNow.AddDays(30)
         });
@@ -127,7 +126,7 @@ public sealed class DiscoveryFacetsTests
         var hiddenBase = DiscoveryTestBuilder.MakeTable("secret_fin", "entries", schema: "ledger", hidden: true);
         repo.Tables.Add(hiddenBase);
         var (_, view) = await OriginVisibilityTestSupport.AddViewProductAsync(
-            products, repo, new TenantId("tenant-a"), "reports", "ledger_view", hiddenBase.Identifier);
+            products, repo, "reports", "ledger_view", hiddenBase.Identifier);
         var service = OriginVisibilityTestSupport.CreateService(repo, products);
 
         var facets = await service.FacetsAsync(access: null, Caller());
@@ -145,7 +144,7 @@ public sealed class DiscoveryFacetsTests
         var visibleBase = DiscoveryTestBuilder.MakeTable("erp", "orders", schema: "dbo");
         repo.Tables.Add(visibleBase);
         await OriginVisibilityTestSupport.AddViewProductAsync(
-            products, repo, new TenantId("tenant-a"), "reports", "orders_view", visibleBase.Identifier);
+            products, repo, "reports", "orders_view", visibleBase.Identifier);
         var service = OriginVisibilityTestSupport.CreateService(repo, products);
 
         var facets = await service.FacetsAsync(access: null, Caller());

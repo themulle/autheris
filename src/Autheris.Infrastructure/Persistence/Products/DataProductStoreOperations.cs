@@ -13,42 +13,37 @@ using Autheris.Infrastructure.Persistence.Dialects;
 
 internal static class DataProductStoreOperations
 {
-    private static TenantId Tenant(TenantId tenant, GovernanceTable table) => TenantScope.RequireTenant(tenant, table.ToSqlName());
 
-    public static async Task<DataProduct?> GetAsync(GovernanceRepository repo, TenantId tenant, string schema, string name, CancellationToken ct)
+    public static async Task<DataProduct?> GetAsync(GovernanceRepository repo, string schema, string name, CancellationToken ct)
     {
-        var scoped = Tenant(tenant, GovernanceTable.DataProducts);
         await using var conn = await repo.OpenConnectionAsync(ct).ConfigureAwait(false);
-        return await ReadOneAsync(repo, conn, null, scoped, DataProductStoreSql.Normalize(schema), DataProductStoreSql.Normalize(name), ct).ConfigureAwait(false);
+        return await ReadOneAsync(repo, conn, null, DataProductStoreSql.Normalize(schema), DataProductStoreSql.Normalize(name), ct).ConfigureAwait(false);
     }
 
-    public static async Task<DataProduct?> GetByIdAsync(GovernanceRepository repo, TenantId tenant, Guid productId, CancellationToken ct)
+    public static async Task<DataProduct?> GetByIdAsync(GovernanceRepository repo, Guid productId, CancellationToken ct)
     {
         if (productId == Guid.Empty)
         {
             return null;
         }
-
-        var scoped = Tenant(tenant, GovernanceTable.DataProducts);
         await using var conn = await repo.OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var cmd = repo.CreateProductCommand(conn, null, DataProductStoreSql.GetByIdSql);
         cmd.AddBound("@tenant_id", scoped.Value);
         cmd.AddBound("@id", productId.ToString("D"));
         await using var r = await repo.ExecuteReaderAsync(cmd, "Governance.Products.GetById", ct).ConfigureAwait(false);
-        return await r.ReadAsync(ct).ConfigureAwait(false) ? DataProductStoreSql.ReadProduct(r, scoped) : null;
+        return await r.ReadAsync(ct).ConfigureAwait(false) ? DataProductStoreSql.ReadProduct(r) : null;
     }
 
-    private static async Task<DataProduct?> ReadOneAsync(GovernanceRepository repo, DbConnection conn, DbTransaction? tx, TenantId tenant, string schema, string name, CancellationToken ct)
+    private static async Task<DataProduct?> ReadOneAsync(GovernanceRepository repo, DbConnection conn, DbTransaction? tx, string schema, string name, CancellationToken ct)
     {
         await using var cmd = repo.CreateProductCommand(conn, tx, DataProductStoreSql.GetSql);
-        DataProductStoreSql.BindKey(cmd, tenant, schema, name);
+        DataProductStoreSql.BindKey(cmd, schema, name);
         await using var r = await repo.ExecuteReaderAsync(cmd, "Governance.Products.Get", ct).ConfigureAwait(false);
-        return await r.ReadAsync(ct).ConfigureAwait(false) ? DataProductStoreSql.ReadProduct(r, tenant) : null;
+        return await r.ReadAsync(ct).ConfigureAwait(false) ? DataProductStoreSql.ReadProduct(r) : null;
     }
 
-    public static async Task<IReadOnlyList<DataProduct>> ListAsync(GovernanceRepository repo, TenantId tenant, string? afterKey, int limit, CancellationToken ct)
+    public static async Task<IReadOnlyList<DataProduct>> ListAsync(GovernanceRepository repo, string? afterKey, int limit, CancellationToken ct)
     {
-        var scoped = Tenant(tenant, GovernanceTable.DataProducts);
         var (afterSchema, afterName) = SplitKey(afterKey);
         await using var conn = await repo.OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var cmd = repo.CreateProductCommand(conn, null, repo.Dialect is PostgreSqlGovernanceDialect ? DataProductStoreSql.ListPgSql : DataProductStoreSql.ListSsSql);
@@ -60,7 +55,7 @@ internal static class DataProductStoreOperations
         var items = new List<DataProduct>();
         while (await r.ReadAsync(ct).ConfigureAwait(false))
         {
-            items.Add(DataProductStoreSql.ReadProduct(r, scoped));
+            items.Add(DataProductStoreSql.ReadProduct(r));
         }
 
         return items;
@@ -78,7 +73,7 @@ internal static class DataProductStoreOperations
         var items = new List<DataProduct>();
         while (await r.ReadAsync(ct).ConfigureAwait(false))
         {
-            items.Add(DataProductStoreSql.ReadProduct(r, new TenantId(r.GetString(0)), 1));
+            items.Add(DataProductStoreSql.ReadProduct(r, 1));
         }
 
         return items;
@@ -97,7 +92,7 @@ internal static class DataProductStoreOperations
 
     public static Task<ProductWriteOutcome> CreateAsync(GovernanceRepository repo, DataProduct product, DataProductVersion first, CancellationToken ct)
     {
-        Tenant(product.Tenant, GovernanceTable.DataProducts);
+        Tenant(GovernanceTable.DataProducts);
         return RunInTxAsync(repo, async (conn, tx) =>
         {
             try
@@ -108,7 +103,7 @@ internal static class DataProductStoreOperations
                     await repo.ExecuteNonQueryAsync(cmd, "Governance.Products.Create", ct).ConfigureAwait(false);
                 }
 
-                await InsertVersionAsync(repo, conn, tx, product.Tenant, first, ct).ConfigureAwait(false);
+                await InsertVersionAsync(repo, conn, tx, first, ct).ConfigureAwait(false);
             }
             catch (DbException ex) when (repo.Dialect.IsUniqueViolation(ex))
             {
@@ -121,7 +116,7 @@ internal static class DataProductStoreOperations
 
     public static Task<ProductWriteOutcome> ReplaceAsync(GovernanceRepository repo, DataProduct product, int expectedVersion, DataProductVersion? revision, CancellationToken ct)
     {
-        Tenant(product.Tenant, GovernanceTable.DataProducts);
+        Tenant(GovernanceTable.DataProducts);
         return RunInTxAsync(repo, async (conn, tx) =>
         {
             int affected;
@@ -135,30 +130,29 @@ internal static class DataProductStoreOperations
             if (affected == 0)
             {
                 await using var probe = repo.CreateProductCommand(conn, tx, DataProductStoreSql.ExistsSql);
-                DataProductStoreSql.BindKey(probe, product.Tenant, product.Schema, product.Name);
+                DataProductStoreSql.BindKey(probe, product.Schema, product.Name);
                 var exists = await repo.ExecuteScalarAsync(probe, "Governance.Products.Exists", ct).ConfigureAwait(false) is not null;
                 return (false, new ProductWriteOutcome(exists ? ProductWriteStatus.VersionMismatch : ProductWriteStatus.NotFound));
             }
 
             if (revision is not null)
             {
-                await InsertVersionAsync(repo, conn, tx, product.Tenant, revision with { Version = expectedVersion + 1 }, ct).ConfigureAwait(false);
+                await InsertVersionAsync(repo, conn, tx, revision with { Version = expectedVersion + 1 }, ct).ConfigureAwait(false);
             }
 
             return (true, new ProductWriteOutcome(ProductWriteStatus.Replaced, product with { Version = expectedVersion + 1 }));
         }, ct);
     }
 
-    private static async Task InsertVersionAsync(GovernanceRepository repo, DbConnection conn, DbTransaction tx, TenantId tenant, DataProductVersion version, CancellationToken ct)
+    private static async Task InsertVersionAsync(GovernanceRepository repo, DbConnection conn, DbTransaction tx, DataProductVersion version, CancellationToken ct)
     {
         await using var cmd = repo.CreateProductCommand(conn, tx, DataProductStoreSql.InsertVersionSql);
-        DataProductStoreSql.BindVersion(cmd, tenant, version);
+        DataProductStoreSql.BindVersion(cmd, version);
         await repo.ExecuteNonQueryAsync(cmd, "Governance.Products.InsertVersion", ct).ConfigureAwait(false);
     }
 
-    public static async Task<IReadOnlyList<DataProductVersion>> GetVersionsAsync(GovernanceRepository repo, TenantId tenant, Guid productId, CancellationToken ct)
+    public static async Task<IReadOnlyList<DataProductVersion>> GetVersionsAsync(GovernanceRepository repo, Guid productId, CancellationToken ct)
     {
-        var scoped = Tenant(tenant, GovernanceTable.DataProductVersions);
         await using var conn = await repo.OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var cmd = repo.CreateProductCommand(conn, null, DataProductStoreSql.SelectVersionsSql);
         cmd.AddBound("@tenant_id", scoped.Value);
@@ -173,9 +167,8 @@ internal static class DataProductStoreOperations
         return items;
     }
 
-    public static Task<bool> DeleteCreatedAsync(GovernanceRepository repo, TenantId tenant, Guid productId, int expectedVersion, CancellationToken ct)
+    public static Task<bool> DeleteCreatedAsync(GovernanceRepository repo, Guid productId, int expectedVersion, CancellationToken ct)
     {
-        var scoped = Tenant(tenant, GovernanceTable.DataProducts);
         return RunInTxAsync(repo, async (conn, tx) =>
         {
             int affected;
@@ -203,15 +196,14 @@ internal static class DataProductStoreOperations
         }, ct);
     }
 
-    public static Task<bool> RevertReplacedAsync(GovernanceRepository repo, TenantId tenant, DataProduct previous, int expectedVersion, int? removeVersion, CancellationToken ct)
+    public static Task<bool> RevertReplacedAsync(GovernanceRepository repo, DataProduct previous, int expectedVersion, int? removeVersion, CancellationToken ct)
     {
-        var scoped = Tenant(tenant, GovernanceTable.DataProducts);
         return RunInTxAsync(repo, async (conn, tx) =>
         {
             int affected;
             await using (var cmd = repo.CreateProductCommand(conn, tx, DataProductStoreSql.UpdateSql))
             {
-                DataProductStoreSql.BindProduct(cmd, previous with { Tenant = scoped });
+                DataProductStoreSql.BindProduct(cmd, previous with { });
                 cmd.AddBound("@expected_version", expectedVersion, DbType.Int32);
                 affected = await repo.ExecuteNonQueryAsync(cmd, "Governance.Products.RevertReplaced", ct).ConfigureAwait(false);
             }

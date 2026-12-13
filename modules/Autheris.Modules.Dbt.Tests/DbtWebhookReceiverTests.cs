@@ -295,7 +295,7 @@ public sealed class DbtWebhookReceiverTests
             => Task.FromResult(new DbtHealthState(table, status, failures, DateTimeOffset.UtcNow));
         public Task<IReadOnlyDictionary<TableIdentifier, DbtHealthState>> GetAllHealthStatesAsync(CancellationToken ct = default)
             => Task.FromResult<IReadOnlyDictionary<TableIdentifier, DbtHealthState>>(new Dictionary<TableIdentifier, DbtHealthState>());
-        public Task<DbtRunResultsReport> RecordRunResultsAsync(System.IO.Stream runResultsStream, TenantId tenant, CancellationToken ct = default)
+        public Task<DbtRunResultsReport> RecordRunResultsAsync(System.IO.Stream runResultsStream, CancellationToken ct = default)
             => throw new NotSupportedException();
         public Task ResetTableHealthAsync(TableIdentifier table, CancellationToken ct = default) => Task.CompletedTask;
         public Task ResetAllAsync(CancellationToken ct = default) => Task.CompletedTask;

@@ -42,7 +42,7 @@ public interface IGoldenQueryService
     /// only to scope <c>GoldenQueryCallerView</c> relation walks; callers must still filter via
     /// <see cref="GetGoldenQueriesAsync(GoldenQueryReadContext, string?, string?, CancellationToken)"/>.
     /// </summary>
-    ValueTask<GoldenQueryCandidateSet> GetCandidateQueriesAsync(TenantId? tenant, string? domain, string? tableName, CancellationToken ct = default)
+    ValueTask<GoldenQueryCandidateSet> GetCandidateQueriesAsync(string? domain, string? tableName, CancellationToken ct = default)
         => ValueTask.FromResult(GoldenQueryCandidateSet.Unknown);
 
     ValueTask<GoldenQuery?> GetByIdAsync(string id, CancellationToken ct = default);

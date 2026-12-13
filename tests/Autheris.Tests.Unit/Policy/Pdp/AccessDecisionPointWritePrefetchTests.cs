@@ -27,8 +27,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class AccessDecisionPointWritePrefetchTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
-    private static readonly TenantId TenantB = new("tenant-b");
     private static readonly Sid CallerSid = new("S-1-5-21-1056-1056-1001");
     private static readonly DateTimeOffset T0 = new(2026, 11, 23, 12, 0, 0, TimeSpan.Zero);
 
@@ -41,7 +39,7 @@ public sealed class AccessDecisionPointWritePrefetchTests
         var protection = MakeProtection(ProtectionClass.Internal);
         var protectionProvider = new CountingProtectionProvider(protection);
         var pdp = CreatePdp(time, protectionProvider, allowWrite: true);
-        var subject = CreateSubject(TenantA);
+        var subject = CreateSubject();
 
         var decisions = await pdp.DecideManyAsync(
             subject,
@@ -61,11 +59,11 @@ public sealed class AccessDecisionPointWritePrefetchTests
         var time = new FakeTimeProvider(T0);
         var table = MakeTable("orders");
         var protectionProvider = new CountingProtectionProvider(MakeProtection(ProtectionClass.Internal));
-        var prefetch = await ProtectionBatchPrefetch.LoadAsync(protectionProvider, TenantA, [table], T0, CancellationToken.None);
+        var prefetch = await ProtectionBatchPrefetch.LoadAsync(protectionProvider, [table], T0, CancellationToken.None);
         protectionProvider.ResetCounters();
 
         var pdp = CreatePdp(time, protectionProvider, allowWrite: true);
-        var request = new AccessRequest(CreateSubject(TenantA), table, AccessOperation.Insert, AccessTransport.WebSql, Columns: ["amount"])
+        var request = new AccessRequest(CreateSubject(), table, AccessOperation.Insert, AccessTransport.WebSql, Columns: ["amount"])
         {
             ProtectionPrefetch = prefetch
         };
@@ -82,14 +80,14 @@ public sealed class AccessDecisionPointWritePrefetchTests
         var time = new FakeTimeProvider(T0);
         var table = MakeTable("orders");
         var protectionProvider = new CountingProtectionProvider(MakeProtection(ProtectionClass.Internal));
-        var otherTenantPrefetch = await ProtectionBatchPrefetch.LoadAsync(protectionProvider, TenantB, [table], T0, CancellationToken.None);
-        var sameTenantPrefetch = await ProtectionBatchPrefetch.LoadAsync(protectionProvider, TenantA, [table], T0, CancellationToken.None);
+        var otherTenantPrefetch = await ProtectionBatchPrefetch.LoadAsync(protectionProvider, [table], T0, CancellationToken.None);
+        var sameTenantPrefetch = await ProtectionBatchPrefetch.LoadAsync(protectionProvider, [table], T0, CancellationToken.None);
         protectionProvider.ResetCounters();
 
         var pdp = CreatePdp(time, protectionProvider, allowWrite: true);
 
         var crossTenant = await pdp.DecideAsync(
-            new AccessRequest(CreateSubject(TenantA), table, AccessOperation.Insert, AccessTransport.WebSql, Columns: ["amount"])
+            new AccessRequest(CreateSubject(), table, AccessOperation.Insert, AccessTransport.WebSql, Columns: ["amount"])
             {
                 ProtectionPrefetch = otherTenantPrefetch
             });
@@ -98,7 +96,7 @@ public sealed class AccessDecisionPointWritePrefetchTests
 
         time.Advance(ConsentBatchPrefetch.MaxAge + TimeSpan.FromSeconds(1));
         var expired = await pdp.DecideAsync(
-            new AccessRequest(CreateSubject(TenantA), table, AccessOperation.Insert, AccessTransport.WebSql, Columns: ["amount"])
+            new AccessRequest(CreateSubject(), table, AccessOperation.Insert, AccessTransport.WebSql, Columns: ["amount"])
             {
                 ProtectionPrefetch = sameTenantPrefetch
             });
@@ -118,7 +116,7 @@ public sealed class AccessDecisionPointWritePrefetchTests
         var pdp = CreatePdp(time, protectionProvider, allowWrite: true);
 
         var decision = await pdp.DecideAsync(
-            new AccessRequest(CreateSubject(TenantA), table, AccessOperation.Insert, AccessTransport.WebSql, Columns: ["amount"]));
+            new AccessRequest(CreateSubject(), table, AccessOperation.Insert, AccessTransport.WebSql, Columns: ["amount"]));
 
         decision.IsAllowed.ShouldBeFalse();
         decision.DeniedReasons.ShouldContain(r => r.Contains("Protection classification unavailable", StringComparison.OrdinalIgnoreCase));
@@ -138,17 +136,15 @@ public sealed class AccessDecisionPointWritePrefetchTests
             timeProvider: time,
             protectionProvider: protectionProvider);
 
-    private static SecurityPrincipalContext CreateSubject(TenantId tenant)
+    private static SecurityPrincipalContext CreateSubject()
     {
         var identity = new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, CallerSid.Value)], "Test");
         return new SecurityPrincipalContext
         {
             UserSid = CallerSid,
-            ResolvedTenant = tenant,
             GroupSids = ImmutableHashSet<Sid>.Empty,
             GroupResolutionStatus = GroupResolutionStatus.Complete,
             TenantRoles = ImmutableHashSet<string>.Empty,
-            ClusterRoles = ImmutableHashSet<string>.Empty,
             IsAuthenticated = true,
             AuthenticationScheme = "Test",
             Principal = new ClaimsPrincipal(identity)
@@ -207,7 +203,7 @@ public sealed class AccessDecisionPointWritePrefetchTests
             ResolveManyCalls = 0;
         }
 
-        public ValueTask<EffectiveProtection> GetAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default)
+        public ValueTask<EffectiveProtection> GetAsync(TableIdentifier table, CancellationToken ct = default)
         {
             GetCalls++;
             if (Failure is not null)
@@ -219,7 +215,7 @@ public sealed class AccessDecisionPointWritePrefetchTests
         }
 
         public ValueTask<IReadOnlyDictionary<TableIdentifier, EffectiveProtection>> ResolveManyAsync(
-            TenantId tenant, IReadOnlyList<TableMetadata> tables, CancellationToken ct = default)
+IReadOnlyList<TableMetadata> tables, CancellationToken ct = default)
         {
             ResolveManyCalls++;
             if (Failure is not null)

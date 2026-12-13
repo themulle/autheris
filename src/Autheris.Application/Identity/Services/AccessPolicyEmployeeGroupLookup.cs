@@ -29,10 +29,9 @@ public sealed class AccessPolicyEmployeeGroupLookup : IEmployeeGroupLookup
         _fallbackOptions = fallbackOptions;
     }
 
-    public IReadOnlyCollection<string> GetEmployeeGroupSids(TenantId tenantId) => GetFallbackSids();
+    public IReadOnlyCollection<string> GetEmployeeGroupSids() => GetFallbackSids();
 
     public async ValueTask<IReadOnlyCollection<string>> GetEmployeeGroupSidsAsync(
-        TenantId tenantId,
         CancellationToken ct = default)
     {
         if (_settingsProvider is null || string.IsNullOrWhiteSpace(tenantId.Value))
@@ -40,7 +39,7 @@ public sealed class AccessPolicyEmployeeGroupLookup : IEmployeeGroupLookup
             return GetFallbackSids();
         }
 
-        var policy = await _settingsProvider.GetEffectiveAsync(tenantId, ct).ConfigureAwait(false);
+        var policy = await _settingsProvider.GetEffectiveAsync(ct).ConfigureAwait(false);
         return policy.Internal.EmployeeGroupSids;
     }
 
@@ -86,7 +85,6 @@ internal static class PrivilegedGroupLookupHelper
     }
 
     public static async Task<IReadOnlyList<string>> FindMatchingDomainOwnerGroupSidsAsync(
-        TenantId tenantId,
         IReadOnlySet<string> candidates,
         IGovernanceDomainRepository domainRepository,
         bool stopOnFirst,
@@ -97,7 +95,7 @@ internal static class PrivilegedGroupLookupHelper
         for (var pageIndex = 0; pageIndex < MaxDomainPages; pageIndex++)
         {
             var domains = await domainRepository.ListAsync(
-                tenantId, IGovernanceDomainRepository.MaxPageSize, offset, ct).ConfigureAwait(false);
+IGovernanceDomainRepository.MaxPageSize, offset, ct).ConfigureAwait(false);
             if (domains.Count == 0)
             {
                 break;
@@ -129,7 +127,6 @@ internal static class PrivilegedGroupLookupHelper
     }
 
     public static async Task<IReadOnlyList<string>> FindMatchingProductOwnerGroupSidsAsync(
-        TenantId tenantId,
         IReadOnlySet<string> candidates,
         IDataProductRepository productRepository,
         bool stopOnFirst,
@@ -140,7 +137,7 @@ internal static class PrivilegedGroupLookupHelper
         for (var pageIndex = 0; pageIndex < MaxProductPages; pageIndex++)
         {
             var products = await productRepository.ListProductsAsync(
-                tenantId, afterKey, ProductPageSize, ct).ConfigureAwait(false);
+afterKey, ProductPageSize, ct).ConfigureAwait(false);
             if (products.Count == 0)
             {
                 break;
@@ -174,7 +171,6 @@ internal static class PrivilegedGroupLookupHelper
     }
 
     public static async Task<IReadOnlyList<string>> FindMatchingEmployeeGroupSidsAsync(
-        TenantId tenantId,
         IReadOnlySet<string> candidates,
         IEmployeeGroupLookup employeeGroupLookup,
         IEnumerable<string>? configuredEmployeeGroupSids,
@@ -182,7 +178,7 @@ internal static class PrivilegedGroupLookupHelper
         CancellationToken ct)
     {
         List<string>? matches = null;
-        var dynamicSids = await employeeGroupLookup.GetEmployeeGroupSidsAsync(tenantId, ct).ConfigureAwait(false);
+        var dynamicSids = await employeeGroupLookup.GetEmployeeGroupSidsAsync(ct).ConfigureAwait(false);
         foreach (var sid in dynamicSids)
         {
             if (string.IsNullOrWhiteSpace(sid))

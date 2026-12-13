@@ -67,12 +67,11 @@ public sealed class SqlVirtualFilterKeySetProvider : IVirtualFilterKeySetProvide
     public async ValueTask<VirtualFilterKeySet> GetAsync(
         VirtualFilter filter,
         IReadOnlyList<VirtualFilterKeyType> keyTypes,
-        TenantId tenant,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(filter);
         ArgumentNullException.ThrowIfNull(keyTypes);
-        EnsureSupported(filter, keyTypes, tenant);
+        EnsureSupported(filter, keyTypes);
 
         var federation = Federation;
         var effectiveMax = EffectiveMaxAuthorizedKeys(filter, federation);
@@ -87,7 +86,7 @@ public sealed class SqlVirtualFilterKeySetProvider : IVirtualFilterKeySetProvide
         var set = await _cache.GetOrLoadAsync(
             cacheKey,
             RowPolicyParameterBinder.ComputeEffectiveKeySetMaxAge(filter, _options.Value),
-            loadCt => LoadAsync(filter, keyTypes, tenant, federation, effectiveMax, loadCt),
+            loadCt => LoadAsync(filter, keyTypes, federation, effectiveMax, loadCt),
             ct,
             TimeSpan.FromSeconds(federation.KeyQueryTimeoutSeconds)).ConfigureAwait(false);
 
@@ -99,7 +98,7 @@ public sealed class SqlVirtualFilterKeySetProvider : IVirtualFilterKeySetProvide
         return set;
     }
 
-    private static void EnsureSupported(VirtualFilter filter, IReadOnlyList<VirtualFilterKeyType> keyTypes, TenantId tenant)
+    private static void EnsureSupported(VirtualFilter filter, IReadOnlyList<VirtualFilterKeyType> keyTypes)
     {
         if (filter.Sql != null || filter.Structured == null)
         {
@@ -137,7 +136,6 @@ public sealed class SqlVirtualFilterKeySetProvider : IVirtualFilterKeySetProvide
     private async Task<VirtualFilterKeySet> LoadAsync(
         VirtualFilter filter,
         IReadOnlyList<VirtualFilterKeyType> keyTypes,
-        TenantId tenant,
         VirtualFilterFederationOptions federation,
         int effectiveMax,
         CancellationToken ct)
@@ -157,8 +155,8 @@ public sealed class SqlVirtualFilterKeySetProvider : IVirtualFilterKeySetProvide
                 throw Unsupported(filter, "the dialect of its data source connection does not match the catalog");
             }
 
-            var query = StructuredFilterKeyQueryBuilder.Build(filter, dialect, tenantColumns, tenant.Value, effectiveMax + 1);
-            rows = await ReadAsync(connection, dialect, query, keyTypes.Count, tenant, federation.KeyQueryTimeoutSeconds, ct).ConfigureAwait(false);
+            var query = StructuredFilterKeyQueryBuilder.Build(filter, dialect, tenantColumns, effectiveMax + 1);
+            rows = await ReadAsync(connection, dialect, query, keyTypes.Count, federation.KeyQueryTimeoutSeconds, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not GatewaySecurityException)
         {
@@ -249,7 +247,6 @@ public sealed class SqlVirtualFilterKeySetProvider : IVirtualFilterKeySetProvide
         DatabaseDialect dialect,
         VirtualFilterKeyQuery query,
         int keyCount,
-        TenantId tenant,
         int timeoutSeconds,
         CancellationToken ct)
     {
@@ -268,7 +265,7 @@ public sealed class SqlVirtualFilterKeySetProvider : IVirtualFilterKeySetProvide
         }
 
         // Principal-independent key set: the session carries the tenant only.
-        await _sessionInitializer.InitializeSessionAsync(connection, tx, dialect, tenant, userSid: null, purpose: null, ct: ct).ConfigureAwait(false);
+        await _sessionInitializer.InitializeSessionAsync(connection, tx, dialect, userSid: null, purpose: null, ct: ct).ConfigureAwait(false);
 
         await using var cmd = connection.CreateCommand();
         cmd.Transaction = tx;

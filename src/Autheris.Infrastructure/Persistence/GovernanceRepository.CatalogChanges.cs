@@ -14,10 +14,9 @@ using Autheris.Infrastructure.Persistence.Dialects;
 public partial class GovernanceRepository : ICatalogChangeStore
 {
     public async Task<IReadOnlyDictionary<string, CatalogObjectVersionRow>> GetObjectVersionsAsync(
-        TenantId tenantId,
         CancellationToken ct = default)
     {
-        TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.CatalogObjectVersions));
+        TenantScope.RequireTenant(nameof(GovernanceTable.CatalogObjectVersions));
         const string selectSql = @"SELECT object_id, content_hash, seq, removed
 FROM CATALOG_OBJECT_VERSIONS
 WHERE tenant_id = @tenantId";
@@ -42,13 +41,12 @@ WHERE tenant_id = @tenantId";
     }
 
     public async Task<long> ApplyVersionChangesAsync(
-        TenantId tenantId,
         IReadOnlyList<CatalogVersionUpsert> upserts,
         DateTimeOffset changedAt,
         CancellationToken ct = default)
     {
-        TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.CatalogChanges));
-        StoredTenant.RequireWritable(tenantId);
+        TenantScope.RequireTenant(nameof(GovernanceTable.CatalogChanges));
+        StoredTenant.RequireWritable();
         ArgumentNullException.ThrowIfNull(upserts);
 
         if (upserts.Count == 0)
@@ -142,12 +140,11 @@ VALUES (@tenantId, @objectId, @contentHash, @seq, @removed)";
     }
 
     public async Task<CatalogChangesFeedResult> ReadCatalogChangesAsync(
-        TenantId tenantId,
         long sinceSeq,
         int limit,
         CancellationToken ct = default)
     {
-        TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.CatalogChanges));
+        TenantScope.RequireTenant(nameof(GovernanceTable.CatalogChanges));
         int clampedLimit = Math.Clamp(limit, 1, 500);
         long normalizedSince = Math.Max(0L, sinceSeq);
 
@@ -191,36 +188,6 @@ ORDER BY seq ASC";
 
         var expired = normalizedSince > 0 && items.Count > 0 && items[0].Seq > normalizedSince + 1;
         return new CatalogChangesFeedResult(items, nextSince, expired);
-    }
-
-    public async Task<IReadOnlyList<TenantId>> ListKnownTenantIdsAsync(CancellationToken ct = default)
-    {
-        const string selectTenantsSql = @"SELECT tenant_id FROM TENANT_REGISTRY WHERE collided = 0
-UNION SELECT DISTINCT tenant_id FROM CATALOG_OBJECT_VERSIONS
-UNION SELECT DISTINCT tenant_id FROM GOVERNANCE_DOMAINS UNION SELECT DISTINCT tenant_id FROM DATA_PRODUCTS";
-
-        await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using var cmd = conn.CreateCommand();
-        cmd.CommandText = selectTenantsSql;
-
-        var tenants = new List<TenantId>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        while (await reader.ReadAsync(ct).ConfigureAwait(false))
-        {
-            if (reader.IsDBNull(0))
-            {
-                continue;
-            }
-
-            var raw = reader.GetString(0);
-            if (TenantId.TryParse(raw, out var tenant) && seen.Add(tenant.Value!))
-            {
-                tenants.Add(tenant);
-            }
-        }
-
-        return tenants;
     }
 
     private static DateTimeOffset ReadCatalogChangeTimestamp(DbDataReader reader, int ordinal) =>

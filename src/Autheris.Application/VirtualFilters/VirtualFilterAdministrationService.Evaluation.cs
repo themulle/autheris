@@ -122,7 +122,7 @@ public sealed partial class VirtualFilterAdministrationService
         var snapshot = await _repository.LoadSnapshotAsync(ct).ConfigureAwait(false);
         EnsureFiltersExist(profile, snapshot.Filters.Where(f => f.TenantId == profile.TenantId).Select(f => f.Name));
         ValidateProfileCrossSourceBindings(profile, snapshot.Filters);
-        var existing = FindProfile(snapshot, profile.TenantId, profile.Name);
+        var existing = FindProfile(snapshot, profile.Name);
         EnsureWritable(existing?.ManagedBy, profile.ManagedBy, actor, $"access profile '{profile.Name}'");
 
         EnsureDataGovernance(actor);
@@ -162,28 +162,28 @@ public sealed partial class VirtualFilterAdministrationService
 
         var evt = existing == null ? "ACCESS_PROFILE_CREATED" : "ACCESS_PROFILE_UPDATED";
         // Fail closed: the audit entry (hashes only) is written in the transaction of the change; a failing audit rolls the change back.
-        var audit = AuditEntry(profile.TenantId, actor, evt,
+        var audit = AuditEntry(actor, evt,
             $"access_profile:{profile.Name}", new { name = profile.Name, status = direct.Status.ToString(), before = existing?.ComputeDefinitionHash(), after = profile.ComputeDefinitionHash() });
         await ApplyAsync(new VirtualFilterChangeSet { SaveProfiles = [direct], AuditEntries = [audit] }, snapshot.Generation, ct).ConfigureAwait(false);
         return direct;
     }
 
-    public async Task DeleteProfileAsync(TenantId tenantId, string name, VirtualFilterActor actor, CancellationToken ct = default)
+    public async Task DeleteProfileAsync(string name, VirtualFilterActor actor, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(actor);
         EnsureDataGovernance(actor);
         var snapshot = await _repository.LoadSnapshotAsync(ct).ConfigureAwait(false);
-        var existing = FindProfile(snapshot, tenantId, name) ?? throw new KeyNotFoundException($"The access profile '{name}' does not exist.");
+        var existing = FindProfile(snapshot, name) ?? throw new KeyNotFoundException($"The access profile '{name}' does not exist.");
         EnsureWritable(existing.ManagedBy, null, actor, $"access profile '{name}'");
         EnsureNoSelfWideningOnProfiles(actor, [existing]);
 
         // The delete and its audit entry commit in one transaction (never a delete without an entry, never an entry without the delete).
-        var audit = AuditEntry(tenantId, actor, "ACCESS_PROFILE_DELETED", $"access_profile:{name}", new { name, before = existing.ComputeDefinitionHash() });
+        var audit = AuditEntry(actor, "ACCESS_PROFILE_DELETED", $"access_profile:{name}", new { name, before = existing.ComputeDefinitionHash() });
         await ApplyAsync(new VirtualFilterChangeSet { DeleteProfiles = [(tenantId, name)], AuditEntries = [audit] }, snapshot.Generation, ct).ConfigureAwait(false);
     }
 
     private static IEnumerable<VirtualFilterAccessProfile> ProfilesUsingFilter(
-        VirtualFilterSnapshot snapshot, TenantId tenantId, string filterName) =>
+        VirtualFilterSnapshot snapshot, string filterName) =>
         snapshot.Profiles.Where(p => p.TenantId == tenantId && p.Bindings.Any(b => b.FilterName == filterName));
 
     private static void EnsureNoSelfWideningOnProfiles(VirtualFilterActor actor, IEnumerable<VirtualFilterAccessProfile> profiles)
@@ -224,10 +224,10 @@ public sealed partial class VirtualFilterAdministrationService
         }
     }
 
-    private static VirtualFilter? FindFilter(VirtualFilterSnapshot snapshot, TenantId tenantId, string name) =>
+    private static VirtualFilter? FindFilter(VirtualFilterSnapshot snapshot, string name) =>
         snapshot.Filters.FirstOrDefault(f => f.TenantId == tenantId && string.Equals(f.Name, name, StringComparison.Ordinal));
 
-    private static VirtualFilterAccessProfile? FindProfile(VirtualFilterSnapshot snapshot, TenantId tenantId, string name) =>
+    private static VirtualFilterAccessProfile? FindProfile(VirtualFilterSnapshot snapshot, string name) =>
         snapshot.Profiles.FirstOrDefault(p => p.TenantId == tenantId && string.Equals(p.Name, name, StringComparison.Ordinal));
 
     private static void EnsureFiltersExist(VirtualFilterAccessProfile profile, IEnumerable<string> filterNames)
@@ -307,9 +307,8 @@ public sealed partial class VirtualFilterAdministrationService
     }
 
     /// <summary>The audit entry of a change; the store writes it in the transaction of the change.</summary>
-    private static AuditLogEntry AuditEntry(TenantId tenantId, VirtualFilterActor actor, string eventType, string target, object details) => new()
+    private static AuditLogEntry AuditEntry(VirtualFilterActor actor, string eventType, string target, object details) => new()
     {
-        TenantId = tenantId,
         EventType = eventType,
         ActorSid = actor.Sid,
         TargetTable = target,

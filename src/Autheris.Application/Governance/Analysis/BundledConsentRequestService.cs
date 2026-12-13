@@ -186,12 +186,11 @@ public sealed class BundledConsentRequestService : IBundledConsentRequestService
         var engine = _engine ?? throw new InvalidOperationException("The permission request engine is not configured; bundled requests are refused (fail closed).");
         var isAdmin = QueryAnalysisService.IsAdminPrincipal(requester);
         var roles = requester.GetUserRoles();
-        var tenantId = requester.GetTenantId();
 
         // The bundle cap is checked before any table lookup so an oversized bundle costs nothing.
         var maxBundle = _policyProvider is null
             ? _gatewayOptions?.Value.Governance.AccessPolicy.MaxBundleItems ?? new AccessPolicyOptions().MaxBundleItems
-            : (await _policyProvider.GetEffectiveAsync(tenantId, ct).ConfigureAwait(false)).MaxBundleItems;
+            : (await _policyProvider.GetEffectiveAsync(ct).ConfigureAwait(false)).MaxBundleItems;
         if (request.Items.Count > maxBundle)
         {
             throw new ConsentRequestException("BUNDLE_LIMIT_EXCEEDED", $"Bundle exceeds maximum of {maxBundle} items.");
@@ -203,7 +202,6 @@ public sealed class BundledConsentRequestService : IBundledConsentRequestService
             subjects,
             roles,
             _timeProvider.GetUtcNow(),
-            tenantId,
             ct).ConfigureAwait(false);
 
         var itemsByOwner = new Dictionary<string, OwnerBucket>(StringComparer.OrdinalIgnoreCase);
@@ -259,7 +257,7 @@ public sealed class BundledConsentRequestService : IBundledConsentRequestService
             {
                 foreach (var (table, _) in bucket.Items)
                 {
-                    await _materializationGuard.EnsureMayMaterializeAsync(tenantId, table.Identifier, Array.Empty<ConsentRowFilter>(), ct).ConfigureAwait(false);
+                    await _materializationGuard.EnsureMayMaterializeAsync(table.Identifier, Array.Empty<ConsentRowFilter>(), ct).ConfigureAwait(false);
                 }
             }
         }
@@ -285,7 +283,6 @@ public sealed class BundledConsentRequestService : IBundledConsentRequestService
                 var isColumn = !string.IsNullOrWhiteSpace(item.Column);
                 submissions.Add(new PermissionRequestSubmission(
                     requester,
-                    tenantId,
                     isColumn ? ConsentRequestKind.Unmask : ConsentRequestKind.Data,
                     PermissionTarget.ForTable(table.Identifier, isColumn ? [item.Column!.Trim()] : null),
                     GranteeType.User,
@@ -297,7 +294,7 @@ public sealed class BundledConsentRequestService : IBundledConsentRequestService
             }
         }
 
-        var submitted = await engine.SubmitBundleAsync(requester, tenantId, submissions, callerContext: null, ct).ConfigureAwait(false);
+        var submitted = await engine.SubmitBundleAsync(requester, submissions, callerContext: null, ct).ConfigureAwait(false);
         var created = submitted.BundleRequests ?? [submitted.Request];
         if (created.Count != submissions.Count)
         {

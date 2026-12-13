@@ -67,7 +67,7 @@ public sealed class GovernedAggregationAndMetricsTests
         }.WithPii("discount_secret");
     }
 
-    private static ClaimsPrincipal CreatePrincipal(string sid, string tenant = "tenant-a", string role = "Analyst") =>
+    private static ClaimsPrincipal CreatePrincipal(string sid, string role = "Analyst") =>
         Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, sid),
@@ -102,7 +102,7 @@ public sealed class GovernedAggregationAndMetricsTests
             return Task.CompletedTask;
         }
 
-        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, TenantId? tenantId = null, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
 
         public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(
@@ -110,7 +110,6 @@ public sealed class GovernedAggregationAndMetricsTests
             Sid? actorSid = null,
             DateTimeOffset? since = null,
             int limit = 1000,
-            TenantId? tenantId = null,
             CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
 
@@ -566,7 +565,7 @@ public sealed class GovernedAggregationAndMetricsTests
         }
         """;
 
-        await ingestion.ParseAndIngestAsync(manifestJson, new TenantId("tenant-a"));
+        await ingestion.ParseAndIngestAsync(manifestJson);
 
         var metadata = CreateOrdersMetadata(minGroupSize: 5);
         var metaRepo = Substitute.For<ITableMetadataRepository>();
@@ -631,7 +630,6 @@ public sealed class GovernedAggregationAndMetricsTests
             Id = Guid.NewGuid(),
             TableIdentifier = new TableIdentifier("metric", "default", "metric:mrr"),
             Effect = ConsentEffect.Allow,
-            TenantId = new TenantId("tenant-a"),
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("S-1-5-21-METRIC-CONSUMER"),
             ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
@@ -659,7 +657,6 @@ public sealed class GovernedAggregationAndMetricsTests
             Id = Guid.NewGuid(),
             TableIdentifier = new TableIdentifier("metric", "default", "metric:avg_order_value"),
             Effect = ConsentEffect.Allow,
-            TenantId = new TenantId("tenant-a"),
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("S-1-5-21-METRIC-CONSUMER"),
             ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
@@ -672,7 +669,6 @@ public sealed class GovernedAggregationAndMetricsTests
             Id = Guid.NewGuid(),
             TableIdentifier = new TableIdentifier("metric", "default", "metric:masked_discount_metric"),
             Effect = ConsentEffect.Allow,
-            TenantId = new TenantId("tenant-a"),
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("S-1-5-21-METRIC-CONSUMER"),
             ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
@@ -686,7 +682,6 @@ public sealed class GovernedAggregationAndMetricsTests
                 Arg.Any<IEnumerable<Sid>>(),
                 OrdersTableId,
                 Arg.Any<DateTimeOffset>(),
-                Arg.Any<TenantId?>(),
                 Arg.Any<CancellationToken>())
             .Returns(Array.Empty<Consent>());
 
@@ -694,7 +689,6 @@ public sealed class GovernedAggregationAndMetricsTests
                 Arg.Any<IEnumerable<Sid>>(),
                 Arg.Any<IEnumerable<string>?>(),
                 Arg.Any<DateTimeOffset?>(),
-                Arg.Any<TenantId?>(),
                 Arg.Any<CancellationToken>())
             .Returns([metricConsentMrr, metricConsentAov, metricConsentMasked]);
 

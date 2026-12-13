@@ -374,15 +374,15 @@ internal static class QueryGen
 
     internal sealed record DmlFrag(Frag Frag, DmlKind Kind);
 
-    public static Gen<DmlFrag> Dml(string tenantValue) =>
+    public static Gen<DmlFrag> Dml() =>
         from kind in Gen.Elements(DmlKind.Update, DmlKind.Update, DmlKind.Delete, DmlKind.Delete, DmlKind.DeleteUnfiltered, DmlKind.Insert, DmlKind.Insert,
             DmlKind.InsertOtherTenant, DmlKind.InsertSelect, DmlKind.UpdateTenantColumn, DmlKind.Merge)
-        from frag in DmlBody(kind, tenantValue)
+        from frag in DmlBody(kind)
         select new DmlFrag(frag, kind);
 
     private static readonly ImmutableArray<ScopeCol> OrdersScope = Orders.Select(c => new ScopeCol("orders", c.Name, c.Kind)).ToImmutableArray();
 
-    private static Gen<Frag> DmlBody(DmlKind kind, string tenantValue)
+    private static Gen<Frag> DmlBody(DmlKind kind)
     {
         var bare = OrdersScope.Select(c => new ScopeCol(string.Empty, c.Name, c.Kind)).ToImmutableArray();
         Gen<Frag> wh = Predicate(2, bare.Select(c => c with { Alias = "orders" }).ToImmutableArray(), ImmutableArray<string>.Empty)

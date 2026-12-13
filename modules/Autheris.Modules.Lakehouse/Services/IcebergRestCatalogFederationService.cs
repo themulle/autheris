@@ -115,10 +115,8 @@ public sealed class IcebergRestCatalogFederationService : IIcebergRestCatalogFed
         var visible = await CatalogVisibility.VisibleTablesAsync(
             tenantTables,
             principal,
-            new TenantId(tenantId),
             _consentRepo,
             contract: null,
-            Autheris.Application.Tenancy.TenantResolver.EffectiveDefaultOf(_options.Value.Tenancy),
             _options.Value.Catalog.SharedTables,
             ct).ConfigureAwait(false);
 
@@ -258,7 +256,6 @@ public sealed class IcebergRestCatalogFederationService : IIcebergRestCatalogFed
 
         await _auditRepository.RecordAuditEventAsync(new AuditLogEntry
         {
-            TenantId = new TenantId(tenantId),
             EventType = "Iceberg.LoadTable",
             ActorSid = actorSid,
             TargetTable = tableMeta.Identifier.ToString(),
@@ -333,7 +330,7 @@ public sealed class IcebergRestCatalogFederationService : IIcebergRestCatalogFed
             ct).ConfigureAwait(false);
 
         var request = new AccessRequest(
-            SecurityPrincipalContext.FromPrincipal(principal, new TenantId(tenantId)),
+            SecurityPrincipalContext.FromPrincipal(principal),
             tableMeta,
             AccessOperation.Read,
             AccessTransport.Lakehouse);
@@ -369,7 +366,6 @@ public sealed class IcebergRestCatalogFederationService : IIcebergRestCatalogFed
         CancellationToken ct) =>
         _auditRepository.RecordAuditEventAsync(new AuditLogEntry
         {
-            TenantId = new TenantId(tenantId),
             EventType = eventType,
             ActorSid = principal.GetUserSid() ?? new Sid("anonymous"),
             TargetTable = target,

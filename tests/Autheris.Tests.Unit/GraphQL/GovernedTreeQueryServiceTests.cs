@@ -68,7 +68,6 @@ public sealed partial class GovernedTreeQueryServiceTests
     private static ResolvedTableAccess Allowed(TableMetadata metadata) => new(
         metadata,
         TableAccessDecision.Allowed(metadata.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true),
-        new TenantId("t1"),
         new Sid("S-1-5-21-DAVID"),
         DefaultTenantCaller.Principal());
 
@@ -705,11 +704,9 @@ public sealed partial class GovernedTreeQueryServiceTests
             var orders = Meta(Orders, "blog", OrderColumns);
             var lines = Meta(Lines, "blog", LineColumns);
             a[Orders] = new ResolvedTableAccess(orders,
-                TypedTreeRowPolicy.Allowed(Orders, orderAccess ?? new Dictionary<string, ColumnAccessLevel>(), orderFilter),
-                new TenantId("t1"), new Sid("S-1-5-21-DAVID"), DefaultTenantCaller.Principal());
+                TypedTreeRowPolicy.Allowed(Orders, orderAccess ?? new Dictionary<string, ColumnAccessLevel>(), orderFilter), new Sid("S-1-5-21-DAVID"), DefaultTenantCaller.Principal());
             a[Lines] = new ResolvedTableAccess(lines,
-                TypedTreeRowPolicy.Allowed(Lines, lineAccess ?? new Dictionary<string, ColumnAccessLevel>(), lineFilter),
-                new TenantId("t1"), new Sid("S-1-5-21-DAVID"), DefaultTenantCaller.Principal());
+                TypedTreeRowPolicy.Allowed(Lines, lineAccess ?? new Dictionary<string, ColumnAccessLevel>(), lineFilter), new Sid("S-1-5-21-DAVID"), DefaultTenantCaller.Principal());
         });
 
     private static TreeQueryNode OrdersWithLines(int keys) => new(Orders, ["id", "name"])

@@ -135,7 +135,7 @@ public sealed class ResourceGroupPersistentConnectionSecurityTests
         var limiter = new PersistentConnectionLimiter(options.Value.ResourceGroups);
 
         // Saturate the Interactive tier slot for tenant-a.
-        var interactiveLease = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "tenant-a", CancellationToken.None);
+        var interactiveLease = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, CancellationToken.None);
         interactiveLease.Success.ShouldBeTrue();
 
         await using var _ = interactiveLease.Lease!;

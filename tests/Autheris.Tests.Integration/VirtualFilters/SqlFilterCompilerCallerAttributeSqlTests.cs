@@ -22,7 +22,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class SqlFilterCompilerCallerAttributeSqlTests
 {
-    private static readonly TenantId Tenant = CallerAttributeTestSupport.Tenant;
     private static readonly ISqlEngine Engine = new FastSqlEngine();
     private static readonly PolicyPredicateRenderer Renderer = new();
 
@@ -53,7 +52,7 @@ public sealed class SqlFilterCompilerCallerAttributeSqlTests
 
     private static PolicyPredicate Typed(string sql) =>
         SqlFilterCompiler.CompileTyped(
-            SqlFilterCompiler.Validate(new VirtualFilter { TenantId = Tenant, Name = "caller_filter", Source = "lwetem_prod", Sql = sql }, Catalog, callerAttributes: Attributes()),
+            SqlFilterCompiler.Validate(new VirtualFilter { Name = "caller_filter", Source = "lwetem_prod", Sql = sql }, Catalog, callerAttributes: Attributes()),
             DatabaseDialect.PostgreSql,
             Engine);
 

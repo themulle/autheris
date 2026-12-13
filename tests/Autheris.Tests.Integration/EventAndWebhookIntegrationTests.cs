@@ -182,7 +182,7 @@ public sealed class EventAndWebhookIntegrationTests : IClassFixture<EventAndWebh
             audit);
 
         var ok = await dispatcher.TryDispatchAsync(new Autheris.Application.Governance.Notifications.GovernanceNotificationMessage(
-            "SELF_GRANT", "tenant-a", "entra", "user:it", "Bounded retry check.", DateTimeOffset.UtcNow));
+            "SELF_GRANT", "entra", "user:it", "Bounded retry check.", DateTimeOffset.UtcNow));
 
         ok.ShouldBeFalse();
         attempts.ShouldBeInRange(1, 3);

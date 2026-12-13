@@ -39,7 +39,6 @@ public sealed record AdminPlanAccessResult(
     IReadOnlyList<AccessPlanDiffItem> Diffs,
     IReadOnlyList<string> Warnings,
     DateTimeOffset ExpiresAt,
-    string? TenantId = null,
     string? AdminSid = null);
 
 /// <summary>

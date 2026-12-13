@@ -7,11 +7,9 @@ using Autheris.Domain.Model;
 /// <summary>Shared virtual-filter fixtures for the unit and the PostgreSQL integration tests.</summary>
 internal static class VirtualFilterTestData
 {
-    private static readonly TenantId Tenant = new("tenant_lwe");
 
     internal static VirtualFilter DavidFilter(string name = "nicht_ausgelieferte_krane") => new()
     {
-        TenantId = Tenant,
         Name = name,
         Source = "lwetem_prod",
         KeyColumns = ["client.client_id"],
@@ -29,7 +27,6 @@ internal static class VirtualFilterTestData
 
     internal static VirtualFilterAccessProfile DavidProfile(string name = "david", params string[] filters) => new()
     {
-        TenantId = Tenant,
         Name = name,
         GranteeType = GranteeType.User,
         GranteeSid = new Sid("S-1-5-21-LWE-DAVID"),

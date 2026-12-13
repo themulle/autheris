@@ -124,8 +124,7 @@ public sealed class FederationCorrectnessTests
                 decisions,
                 new CrossSourceOptions { Enabled = true },
                 Engine,
-                PlannerTestIdentity.User,
-                new TenantId("tenant-pg"));
+                PlannerTestIdentity.User);
 
             string openQuote = dialect == TargetSqlDialect.SqlServer ? "[" : "\"";
             string closeQuote = dialect == TargetSqlDialect.SqlServer ? "]" : "\"";
@@ -179,7 +178,7 @@ public sealed class FederationCorrectnessTests
                 [orders.Identifier] = Unrestricted(orders, rls: "region = 'EU'")
             };
 
-            var plan = SubtreeCompiler.Compile(subtree, decisions, new CrossSourceOptions { Enabled = true }, Engine, PlannerTestIdentity.User, new TenantId("t-outer"));
+            var plan = SubtreeCompiler.Compile(subtree, decisions, new CrossSourceOptions { Enabled = true }, Engine, PlannerTestIdentity.User);
 
             // Member row filters must be scoped inside each derived subquery side of the outer join, never lifted to top-level WHERE
             plan.Sql.ShouldContain(expectedSqlKeyword);
@@ -231,7 +230,7 @@ public sealed class FederationCorrectnessTests
                 rlsParams: new Dictionary<string, object?> { ["@__gql_rls_0"] = "GOLD", ["min_id"] = 100 })
         };
 
-        var plan = SubtreeCompiler.Compile(subtree, decisions, new CrossSourceOptions { Enabled = true }, Engine, PlannerTestIdentity.User, new TenantId("t-param"));
+        var plan = SubtreeCompiler.Compile(subtree, decisions, new CrossSourceOptions { Enabled = true }, Engine, PlannerTestIdentity.User);
         var boundParams = plan.Parameters.ShouldNotBeNull();
         boundParams.Count.ShouldBe(3);
         boundParams.Values.ShouldContain("EU");
@@ -248,7 +247,7 @@ public sealed class FederationCorrectnessTests
             [orders.Identifier] = Unrestricted(orders, rls: "tier = @missing_param")
         };
         var ex = Should.Throw<GatewaySecurityException>(() =>
-            SubtreeCompiler.Compile(subtree, missingDecisions, new CrossSourceOptions { Enabled = true }, Engine, PlannerTestIdentity.User, new TenantId("t-param")));
+            SubtreeCompiler.Compile(subtree, missingDecisions, new CrossSourceOptions { Enabled = true }, Engine, PlannerTestIdentity.User));
         ex.ErrorCode.ShouldBe(GovernedSqlErrorCodes.PolicyDenied);
     }
 
@@ -314,7 +313,7 @@ public sealed class FederationCorrectnessTests
             .ToDictionary(m => m.Identifier, m => Unrestricted(m));
 
         var plan = new CrossSourcePlanner(Engine).Plan(
-            sql, meta, tables, decisions, new CrossSourceOptions { Enabled = true }, PlannerTestIdentity.User, PlannerTestIdentity.Tenant);
+            sql, meta, tables, decisions, new CrossSourceOptions { Enabled = true }, PlannerTestIdentity.User);
 
         plan.GeneratedDuckDbSql.ShouldContain("FROM \"orders\"");
         plan.GeneratedDuckDbSql.ShouldContain("\"s0\"");
@@ -330,7 +329,7 @@ public sealed class FederationCorrectnessTests
             new(siblingMeta.ReferencedTables[1], shipments.Identifier, shipments, "ms")
         };
         var siblingPlan = new CrossSourcePlanner(Engine).Plan(
-            siblingSql, siblingMeta, siblingTables, decisions, new CrossSourceOptions { Enabled = true }, PlannerTestIdentity.User, PlannerTestIdentity.Tenant, statement: siblingStmt);
+            siblingSql, siblingMeta, siblingTables, decisions, new CrossSourceOptions { Enabled = true }, PlannerTestIdentity.User, statement: siblingStmt);
 
         siblingPlan.GeneratedDuckDbSql.ShouldContain("FROM \"orders\"");
         siblingPlan.GeneratedDuckDbSql.ShouldContain("JOIN \"s0\" AS \"o\"");
@@ -345,7 +344,7 @@ public sealed class FederationCorrectnessTests
             new(recMeta.ReferencedTables[1], shipments.Identifier, shipments, "ms")
         };
         var recPlan = new CrossSourcePlanner(Engine).Plan(
-            recSql, recMeta, recTables, decisions, new CrossSourceOptions { Enabled = true }, PlannerTestIdentity.User, PlannerTestIdentity.Tenant);
+            recSql, recMeta, recTables, decisions, new CrossSourceOptions { Enabled = true }, PlannerTestIdentity.User);
         recPlan.GeneratedDuckDbSql.ShouldContain("WITH RECURSIVE \"r\"");
         recPlan.GeneratedDuckDbSql.ShouldContain("FROM \"r\"");
     }
@@ -433,7 +432,7 @@ public sealed class FederationCorrectnessTests
         var decisions = tables.ToDictionary(t => t.Metadata.Identifier, t => Unrestricted(t.Metadata));
 
         var ex = Should.Throw<FunctionNotPermittedException>(() =>
-            SubtreeCompiler.Compile(subtree, decisions, new CrossSourceOptions { Enabled = true }, Engine, PlannerTestIdentity.User, PlannerTestIdentity.Tenant));
+            SubtreeCompiler.Compile(subtree, decisions, new CrossSourceOptions { Enabled = true }, Engine, PlannerTestIdentity.User));
         ex.Message.ShouldContain("evil_schema.lower");
 
         Expression deepExpr = new BinaryExpression(
@@ -452,7 +451,7 @@ public sealed class FederationCorrectnessTests
         };
 
         var depthEx = Should.Throw<WebSqlPolicyException>(() =>
-            SubtreeCompiler.Compile(deepSubtree, decisions, new CrossSourceOptions { Enabled = true }, Engine, PlannerTestIdentity.User, PlannerTestIdentity.Tenant));
+            SubtreeCompiler.Compile(deepSubtree, decisions, new CrossSourceOptions { Enabled = true }, Engine, PlannerTestIdentity.User));
         depthEx.Message.ShouldContain("depth");
     }
 }

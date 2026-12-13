@@ -57,17 +57,14 @@ public sealed class ConsentDecisionException(string errorCode, string message, i
 public interface IConsentWorkflowConfigRepository
 {
     Task<ConsentWorkflowRoute?> ResolveWorkflowRouteAsync(
-        TenantId tenantId,
         TableIdentifier table,
         CancellationToken ct = default);
 
     Task<ExternalWorkflowSystem?> GetExternalWorkflowSystemAsync(
-        TenantId tenantId,
         Guid systemId,
         CancellationToken ct = default);
 
     Task<ExternalWorkflowSystem?> GetExternalWorkflowSystemByClientIdAsync(
-        TenantId tenantId,
         string clientId,
         CancellationToken ct = default)
         => Task.FromResult<ExternalWorkflowSystem?>(null);

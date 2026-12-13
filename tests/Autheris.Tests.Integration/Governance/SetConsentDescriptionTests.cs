@@ -41,15 +41,14 @@ public sealed class SetConsentDescriptionTests : IDisposable
         _repository.Dispose();
     }
 
-    private async Task<Consent> NewConsentAsync(string? description = "before", TableIdentifier? table = null, int validDays = 30, TenantId? tenant = null)
+    private async Task<Consent> NewConsentAsync(string? description = "before", TableIdentifier? table = null, int validDays = 30)
     {
         var tableId = table ?? Table;
         var meta = await _repository.GetTableMetadataAsync(tableId);
         meta.ShouldNotBeNull();
         return await _repository.CreateConsentAsync(new Consent
         {
-            TableId = meta.Table.Id, TableIdentifier = tableId, TenantId = tenant ?? Autheris.Tests.Common.TestTenants.Default,
-            GranteeType = GranteeType.User, GranteeSid = Alice, Description = description,
+            TableId = meta.Table.Id, TableIdentifier = tableId,             GranteeType = GranteeType.User, GranteeSid = Alice, Description = description,
             ValidFrom = DateTimeOffset.UtcNow.AddDays(-1), ValidTo = DateTimeOffset.UtcNow.AddDays(validDays), CreatedBySid = Alice
         });
     }
@@ -132,7 +131,7 @@ public sealed class SetConsentDescriptionTests : IDisposable
     {
         // T-GOV158I1-05: one message for unknown, foreign tenant, revoked, expired and not permitted; no audit row.
         var consent = await NewConsentAsync();
-        var foreign = await NewConsentAsync(tenant: new TenantId("tenant-foreign"));
+        var foreign = await NewConsentAsync();
         var revoked = await NewConsentAsync();
         var aliceAuth = Autheris.Domain.Security.ConsentRevocationAuthority.FromPrincipal(new System.Security.Claims.ClaimsPrincipal(
             new System.Security.Claims.ClaimsIdentity(
@@ -223,7 +222,7 @@ public sealed class SetConsentDescriptionTests : IDisposable
         }
 
         await repo.DidNotReceiveWithAnyArgs().GetConsentByIdAsync(default, default);
-        await descRepo.DidNotReceiveWithAnyArgs().UpdateConsentDescriptionWithAuditAsync(default, default, default, default!, default);
+        await descRepo.DidNotReceiveWithAnyArgs().UpdateConsentDescriptionWithAuditAsync(default, default, default!, default);
     }
 
     [Trait("Category", "Security")]

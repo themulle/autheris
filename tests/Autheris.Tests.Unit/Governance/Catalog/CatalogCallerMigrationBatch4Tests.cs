@@ -29,7 +29,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class CatalogCallerMigrationBatch4Tests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
 
     private static TableMetadata SqlTable(string name, bool active = true) => new()
     {
@@ -129,7 +128,7 @@ public sealed class CatalogCallerMigrationBatch4Tests
     {
         var visible = DiscoveryTestBuilder.MakeTable("sales", "visible");
         var hidden = DiscoveryTestBuilder.MakeTable("sales", "hidden_one", hidden: true);
-        var foreignVirtual = DiscoveryTestBuilder.MakeTable("sales", "foreign_virtual", ownerTenantId: "tenant-b", virtualTable: true);
+        var foreignVirtual = DiscoveryTestBuilder.MakeTable("sales", "foreign_virtual", virtualTable: true);
         var inactive = DiscoveryTestBuilder.MakeTable("sales", "inactive");
         inactive = inactive with { Table = inactive.Table with { IsActive = false } };
         var all = new List<TableMetadata> { visible, hidden, foreignVirtual, inactive };
@@ -167,7 +166,7 @@ public sealed class CatalogCallerMigrationBatch4Tests
         Options.Create(new CatalogDiscoveryOptions()));
 
     private static CatalogCaller CallerOf() => DiscoveryTestBuilder.Caller(
-        DiscoveryTestBuilder.User("S-1-5-21-100-1", TenantA.Value), TenantA);
+        DiscoveryTestBuilder.User("S-1-5-21-100-1"));
 
     /// <summary>Counting catalog double: pages of <c>pageSize</c> rows, records every read shape.</summary>
     internal sealed class CountingCatalogRepository(IReadOnlyList<TableMetadata> tables, int pageSize) : ITableMetadataRepository

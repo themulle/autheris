@@ -14,7 +14,7 @@ public sealed class AuditGroupCommitSinkTests
 {
     private static AuditLogEntry Entry(string trace) => new()
     {
-        TenantId = Autheris.Tests.Common.TestTenants.Default, EventType = "TABLE_QUERY", ActorSid = new Sid("user"), TargetTable = "t", Decision = "ALLOW", TraceId = trace
+EventType = "TABLE_QUERY", ActorSid = new Sid("user"), TargetTable = "t", Decision = "ALLOW", TraceId = trace
     };
 
     [Fact]
@@ -90,7 +90,6 @@ public sealed class AuditGroupCommitSinkTests
         var tasks = Enumerable.Range(0, totalEntries)
             .Select(i => sink.RecordAuditEventAsync(new AuditLogEntry
             {
-                TenantId = Autheris.Tests.Common.TestTenants.Default,
                 EventType = "TABLE_QUERY",
                 ActorSid = new Sid($"user-{i}"),
                 TargetTable = "public.orders",
@@ -133,7 +132,6 @@ public sealed class AuditGroupCommitSinkTests
         var tasks = Enumerable.Range(0, 4)
             .Select(i => sink.RecordAuditEventAsync(new AuditLogEntry
             {
-                TenantId = Autheris.Tests.Common.TestTenants.Default,
                 EventType = "CONSENT_GRANTED",
                 ActorSid = new Sid($"admin-{i}"),
                 TargetTable = "public.customers",
@@ -245,10 +243,10 @@ public sealed class AuditGroupCommitSinkTests
             }
         }
 
-        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, TenantId? tenantId = null, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<AuditLogEntry>>([]);
 
-        public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(string? targetTable = null, Sid? actorSid = null, DateTimeOffset? since = null, int limit = 1000, TenantId? tenantId = null, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(string? targetTable = null, Sid? actorSid = null, DateTimeOffset? since = null, int limit = 1000, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<AuditLogEntry>>([]);
 
         public Task<bool> VerifyAuditHashChainAsync(CancellationToken ct = default) => Task.FromResult(true);
@@ -287,7 +285,7 @@ public sealed class AuditGroupCommitSinkTests
             }
         }
 
-        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, TenantId? tenantId = null, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<AuditLogEntry>>(PersistedEntries);
 
         public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(
@@ -295,7 +293,6 @@ public sealed class AuditGroupCommitSinkTests
             Sid? actorSid = null,
             DateTimeOffset? since = null,
             int limit = 1000,
-            TenantId? tenantId = null,
             CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<AuditLogEntry>>(PersistedEntries);
 
@@ -314,7 +311,7 @@ public sealed class AuditGroupCommitSinkTests
         public Task RecordAuditEventsAsync(IReadOnlyList<AuditLogEntry> entries, CancellationToken cancellationToken = default) =>
             Task.FromException(exceptionToThrow);
 
-        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, TenantId? tenantId = null, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, CancellationToken ct = default) =>
             Task.FromException<IReadOnlyList<AuditLogEntry>>(exceptionToThrow);
 
         public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(
@@ -322,7 +319,6 @@ public sealed class AuditGroupCommitSinkTests
             Sid? actorSid = null,
             DateTimeOffset? since = null,
             int limit = 1000,
-            TenantId? tenantId = null,
             CancellationToken ct = default) =>
             Task.FromException<IReadOnlyList<AuditLogEntry>>(exceptionToThrow);
 

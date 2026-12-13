@@ -28,7 +28,6 @@ namespace Autheris.Tests.Unit.Security;
 [Trait("Category", "Security")]
 public sealed class Issue1419LowFindingsTests
 {
-    private const string Tenant = "tenant-a";
     private static readonly TableIdentifier CustomersTable = new("corp", "public", "customers");
 
     private static TableMetadata CustomersMetadata() => new()
@@ -68,7 +67,6 @@ public sealed class Issue1419LowFindingsTests
                 Effect = ConsentEffect.Allow,
                 GranteeType = GranteeType.User,
                 GranteeSid = new Sid("S-1-5-21-MCP-USER"),
-                TenantId = new TenantId(Tenant),
                 ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
                 ValidTo = DateTimeOffset.UtcNow.AddDays(30)
             });
@@ -100,7 +98,6 @@ public sealed class Issue1419LowFindingsTests
                 Effect = ConsentEffect.Allow,
                 GranteeType = GranteeType.User,
                 GranteeSid = new Sid("S-1-5-21-MCP-USER"),
-                TenantId = new TenantId(Tenant),
                 ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
                 ValidTo = DateTimeOffset.UtcNow.AddDays(30)
             });
@@ -122,7 +119,7 @@ public sealed class Issue1419LowFindingsTests
     {
         var sqlStub = new StubGovernedSqlExecutionService
         {
-            OnBuffered = (req, _, _, _) => Task.FromResult(new GovernedSqlResult(req.Sql, ["id"], [], 0, 1))
+            OnBuffered = (req, _, _) => Task.FromResult(new GovernedSqlResult(req.Sql, ["id"], [], 0, 1))
         };
         var options = Options.Create(new GatewayOptions
         {
@@ -145,7 +142,7 @@ public sealed class Issue1419LowFindingsTests
         });
         var tighterStub = new StubGovernedSqlExecutionService
         {
-            OnBuffered = (req, _, _, _) => Task.FromResult(new GovernedSqlResult(req.Sql, ["id"], [], 0, 1))
+            OnBuffered = (req, _, _) => Task.FromResult(new GovernedSqlResult(req.Sql, ["id"], [], 0, 1))
         };
         var tighterDispatcher = new ApiDispatcherService(sqlExecutionService: tighterStub, gatewayOptions: tighterOptions);
 
@@ -206,7 +203,7 @@ public sealed class Issue1419LowFindingsTests
             new InMemoryTableMetadataRepository(CustomersMetadata()));
 
     private static McpSessionContext Session() =>
-        new("s-1", "user-1", Tenant, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "user-1", ["DataAnalyst"], ["S-1-5-21-1"]);
+        new("s-1", "user-1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "user-1", ["DataAnalyst"], ["S-1-5-21-1"]);
 
     private sealed class CountingDataQueryService : IGovernedDataQueryService
     {

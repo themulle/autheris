@@ -37,13 +37,13 @@ public sealed record DeputyRelationChanges(
 public interface IDeputyRelationRepository
 {
     /// <summary>Relations of <paramref name="tenant"/> matching <paramref name="filter"/>, ordered by source and external id; at most <paramref name="max"/>.</summary>
-    Task<IReadOnlyList<DeputyRelation>> ListAsync(TenantId tenant, DeputyRelationFilter filter, int max, CancellationToken ct = default);
+    Task<IReadOnlyList<DeputyRelation>> ListAsync(DeputyRelationFilter filter, int max, CancellationToken ct = default);
 
     /// <summary>
     /// Applies <paramref name="changes"/> with <paramref name="audit"/> atomically. False (nothing changed) when a row changed concurrently
     /// or an insert collides with an existing (source, external id).
     /// </summary>
-    Task<bool> ApplyAsync(TenantId tenant, DeputyRelationChanges changes, IReadOnlyList<AuditLogEntry> audit, CancellationToken ct = default);
+    Task<bool> ApplyAsync(DeputyRelationChanges changes, IReadOnlyList<AuditLogEntry> audit, CancellationToken ct = default);
 }
 
 /// <summary>Fallback when no SQL governance store is configured: no relations exist and nothing can be written (fail closed).</summary>
@@ -51,9 +51,9 @@ public sealed class EmptyDeputyRelationRepository : IDeputyRelationRepository
 {
     public static readonly EmptyDeputyRelationRepository Instance = new();
 
-    public Task<IReadOnlyList<DeputyRelation>> ListAsync(TenantId tenant, DeputyRelationFilter filter, int max, CancellationToken ct = default) =>
+    public Task<IReadOnlyList<DeputyRelation>> ListAsync(DeputyRelationFilter filter, int max, CancellationToken ct = default) =>
         Task.FromResult<IReadOnlyList<DeputyRelation>>([]);
 
-    public Task<bool> ApplyAsync(TenantId tenant, DeputyRelationChanges changes, IReadOnlyList<AuditLogEntry> audit, CancellationToken ct = default) =>
+    public Task<bool> ApplyAsync(DeputyRelationChanges changes, IReadOnlyList<AuditLogEntry> audit, CancellationToken ct = default) =>
         throw new InvalidOperationException("Deputy relations need the SQL governance store.");
 }

@@ -118,14 +118,13 @@ public sealed class DiscoveryArtifactStore : IDiscoveryArtifactStore
     private static DiscoveryArtifacts ReadArtifact(Guid tableId, DbDataReader reader)
     {
         var provenance = ArtifactProvenanceExtensions.Parse(reader.GetString(1));
-        var tenantId = reader.GetString(2);
         var samples = reader.IsDBNull(3) ? null : reader.GetString(3);
         var stats = reader.IsDBNull(4) ? null : reader.GetString(4);
         var sha = reader.GetString(5);
         var uploadedBy = reader.GetString(6);
         var uploadedAt = UtcTimestamp.Read(reader, 7);
         var schemaVersion = reader.GetInt32(8);
-        return new DiscoveryArtifacts(tableId, tenantId, samples, stats, sha, uploadedBy, uploadedAt, schemaVersion, provenance);
+        return new DiscoveryArtifacts(tableId, samples, stats, sha, uploadedBy, uploadedAt, schemaVersion, provenance);
     }
 
     internal static async Task<bool> UpsertAsync(DbConnection conn, DbTransaction? tx, KeyDefinitionDialect dialect, DiscoveryArtifacts artifacts, Sid actor, CancellationToken ct = default)

@@ -39,8 +39,6 @@ using Xunit;
 public sealed class TransportGateHardeningTests
 {
     private const string SecretSource = "secret_src";
-
-    private static readonly TenantId Tenant = new("corp");
     private static readonly TableIdentifier Table = new("corp", "sales", "hidden_t");
 
     private static TableMetadata Row(string name = "hidden_t")
@@ -116,7 +114,7 @@ public sealed class TransportGateHardeningTests
     {
         var (service, provider, gate) = ChangeService(allowed: false);
 
-        await Should.ThrowAsync<TransportNotAllowedException>(() => service.CheckTableModifiedAsync(Table, User(), Tenant));
+        await Should.ThrowAsync<TransportNotAllowedException>(() => service.CheckTableModifiedAsync(Table, User()));
 
         await gate.Received(1).EnsureCatalogSourceAsync(SecretSource, Arg.Any<CancellationToken>());
         provider.ReceivedCalls().ShouldBeEmpty("a denied transport must not reach the version provider");
@@ -126,11 +124,11 @@ public sealed class TransportGateHardeningTests
     public async Task SEC_ATR_04_ChangesSince_DeniedSource_NoChangeOrRowRead()
     {
         var (service, provider, _) = ChangeService(allowed: false);
-        var cursor = service.IssueCursor(Table, User(), Tenant, syncVersion: 1L);
+        var cursor = service.IssueCursor(Table, User(), syncVersion: 1L);
         provider.ClearReceivedCalls();
 
         await Should.ThrowAsync<TransportNotAllowedException>(
-            () => service.GetChangesSinceAsync(new ChangesSinceRequest(Table, cursor, User(), Tenant)));
+            () => service.GetChangesSinceAsync(new ChangesSinceRequest(Table, cursor, User())));
 
         provider.ReceivedCalls().ShouldBeEmpty("a denied transport must not read changes or current rows");
     }
@@ -141,7 +139,7 @@ public sealed class TransportGateHardeningTests
         var (service, provider, _) = ChangeService(allowed: true);
         provider.GetCurrentVersionAsync(Table, Arg.Any<CancellationToken>()).Returns(new ValueTask<long?>(3L));
 
-        var result = await service.CheckTableModifiedAsync(Table, User(), Tenant);
+        var result = await service.CheckTableModifiedAsync(Table, User());
 
         result.SupportsChangeTracking.ShouldBeTrue();
     }
@@ -187,7 +185,7 @@ public sealed class TransportGateHardeningTests
         using var memory = new MemoryCache(new MemoryCacheOptions { SizeLimit = 10_000_000 });
         var handler = Autheris.Tests.Common.Fakes.ODataHandlerTestFactory.Create(
             repo, exec, NullLogger<ODataHandler>.Instance, memoryCache: memory, transportResolver: resolver, ingress: ingress, policyEnforcer: policyEnforcer);
-        var user = Wp0.User("S-USER", "corp");
+        var user = Wp0.User("S-USER");
 
         (await handler.GetMetadataCsdlAsync(user)).ShouldContain("hidden_t");
         (await handler.GetMetadataCsdlAsync(user)).ShouldContain("hidden_t");

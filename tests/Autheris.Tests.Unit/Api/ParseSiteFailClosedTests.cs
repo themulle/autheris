@@ -171,7 +171,7 @@ public sealed class ParseSiteFailClosedTests
     [InlineData("LIVE,KEY_SET")]
     public async Task VirtualFilter_InvalidEvaluationMode_Returns400_NoEcho(string mode)
     {
-        var (status, body) = await MapAsync(() => Filter(mode).ToModel("f", new TenantId("t")));
+        var (status, body) = await MapAsync(() => Filter(mode).ToModel("f"));
 
         status.ShouldBe(400);
         Detail(body).ShouldBe("The request is invalid.");
@@ -179,7 +179,7 @@ public sealed class ParseSiteFailClosedTests
 
     [Fact]
     public void VirtualFilter_KeySetWireMode_Parses() =>
-        Filter("key_set").ToModel("f", new TenantId("t")).EvaluationMode.ShouldBe(Autheris.Domain.Model.RowPolicyEvaluationMode.KeySet);
+        Filter("key_set").ToModel("f").EvaluationMode.ShouldBe(Autheris.Domain.Model.RowPolicyEvaluationMode.KeySet);
 
     // SEC-1627-3
     [Trait("Category", "Security")]
@@ -190,7 +190,7 @@ public sealed class ParseSiteFailClosedTests
     public async Task VirtualFilter_NumericParameterType_Returns400(string type)
     {
         var (status, body) = await MapAsync(() =>
-            Filter(null, new VirtualFilterEndpoints.ParameterBody { Name = "p", Type = type }).ToModel("f", new TenantId("t")));
+            Filter(null, new VirtualFilterEndpoints.ParameterBody { Name = "p", Type = type }).ToModel("f"));
 
         status.ShouldBe(400);
         Detail(body).ShouldBe("The request is invalid.");

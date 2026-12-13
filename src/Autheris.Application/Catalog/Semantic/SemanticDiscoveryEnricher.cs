@@ -18,7 +18,6 @@ public static class SemanticDiscoveryEnricher
 {
     public static async Task<DiscoverySemanticInfo?> BuildForTableAsync(
         TableMetadata table,
-        TenantId tenantId,
         ISemanticCatalogService? semanticCatalog,
         ITableMetadataRepository? metadataRepository,
         CancellationToken ct = default)
@@ -30,14 +29,14 @@ public static class SemanticDiscoveryEnricher
             semanticCatalog is not null &&
             tenantId.Value is not null)
         {
-            var model = await semanticCatalog.GetSemanticModelAsync(table.Identifier.TableName, tenantId, ct).ConfigureAwait(false);
+            var model = await semanticCatalog.GetSemanticModelAsync(table.Identifier.TableName, ct).ConfigureAwait(false);
             if (model is null)
             {
                 return null;
             }
 
             return await SemanticCubeBuilder.BuildForDbtModelAsync(
-                model, tenantId, semanticCatalog, metadataRepository, ct).ConfigureAwait(false);
+                model, semanticCatalog, metadataRepository, ct).ConfigureAwait(false);
         }
 
         // 2. Physical Databricks metric view (materialized: metric_view or source with object_kind: metric_view).

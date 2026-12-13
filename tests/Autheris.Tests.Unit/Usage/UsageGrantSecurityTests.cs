@@ -76,13 +76,11 @@ public sealed class UsageGrantSecurityTests
         var now = new DateTimeOffset(2026, 11, 15, 12, 0, 0, TimeSpan.Zero);
         var aggregator = new UsageAggregator(timeProvider: new FixedTimeProvider(now));
         var recorder = new UsageRecorder(aggregator);
-        var tenant = new TenantId("tenant-no-grant");
         var actor = new Sid("S-1-5-21-NO-GRANT");
         var table = new TableIdentifier("sales", "dbo", "orders");
 
         recorder.Record(
             new UsageFact(table, "sales-pg", UsageOutcome.Allow, 10, RowsMeasured: true, AnalysisCost: 0, Grants: [], Source: default),
-            tenant,
             actor);
 
         var snap = aggregator.Swap();
@@ -103,7 +101,6 @@ public sealed class UsageGrantSecurityTests
         var now = new DateTimeOffset(2026, 11, 15, 12, 0, 0, TimeSpan.Zero);
         var aggregator = new UsageAggregator(timeProvider: new FixedTimeProvider(now));
         var recorder = new UsageRecorder(aggregator);
-        var tenant = new TenantId("tenant-expired");
         var actor = new Sid("S-1-5-21-EXP");
         var table = new TableIdentifier("sales", "dbo", "invoices");
 
@@ -112,12 +109,10 @@ public sealed class UsageGrantSecurityTests
 
         recorder.Record(
             new UsageFact(table, "sales-pg", UsageOutcome.Allow, 5, RowsMeasured: true, AnalysisCost: 0, Grants: [expiredGrant], Source: default),
-            tenant,
             actor);
 
         recorder.Record(
             new UsageFact(table, "sales-pg", UsageOutcome.Allow, 3, RowsMeasured: true, AnalysisCost: 0, Grants: [notYetValidGrant], Source: default),
-            tenant,
             actor);
 
         var snap = aggregator.Swap();
@@ -204,8 +199,6 @@ public sealed class UsageGrantSecurityTests
                 await handler(reader, CancellationToken.None).ConfigureAwait(false);
             }
         });
-
-        var tenant = new TenantId("tenant-stream");
         var userSid = new Sid("S-1-5-21-STREAM-USER");
         var context = new DefaultHttpContext();
         context.Request.Path = "/api/v1/tables/sales.dbo.orders/stream";
@@ -225,10 +218,8 @@ public sealed class UsageGrantSecurityTests
         context.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext
         {
             UserSid = userSid,
-            ResolvedTenant = tenant,
             GroupSids = new HashSet<Sid>(),
             TenantRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
-            ClusterRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
             AuthenticationScheme = "Bearer",
             IsAuthenticated = true
         };
@@ -288,7 +279,6 @@ public sealed class UsageGrantSecurityTests
         var audit = new CapturingAuditWriter();
         await GovernedQueryStages.RecordTableReadAsync(
             audit,
-            new TenantId("default"),
             new Sid("S-1-5-21-AUDIT-USER"),
             table,
             allowed: true,
@@ -304,7 +294,6 @@ public sealed class UsageGrantSecurityTests
         var persisted = new AuditLogEntry
         {
             Id = entry.Id,
-            TenantId = entry.TenantId,
             OccurredAt = entry.OccurredAt,
             EventType = entry.EventType,
             ActorSid = entry.ActorSid,
@@ -345,8 +334,7 @@ public sealed class UsageGrantSecurityTests
             persisted.TargetColumn,
             persisted.Decision,
             persisted.TraceId,
-            persisted.DetailsJson,
-            persisted.TenantId.Value);
+            persisted.DetailsJson);
         recomputed.ShouldBe(persisted.EntryHash);
     }
 

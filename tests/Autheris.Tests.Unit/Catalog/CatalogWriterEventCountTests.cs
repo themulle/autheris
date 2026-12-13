@@ -376,7 +376,7 @@ public sealed class SemanticManifestCatalogEventCountTests
             gatewayOptions: single,
             catalogWriteScopeFactory: factory);
 
-        var manifest = await service.ParseAndIngestAsync(BuildSemanticManifest(50), TestTenants.Default);
+        var manifest = await service.ParseAndIngestAsync(BuildSemanticManifest(50));
 
         manifest.SemanticModels.Count.ShouldBe(50);
         repo.TableCount.ShouldBe(50);
@@ -397,7 +397,7 @@ public sealed class SemanticManifestCatalogEventCountTests
             repo,
             gatewayOptions: single);
 
-        var manifest = await service.ParseAndIngestAsync(BuildSemanticManifest(5), TestTenants.Default);
+        var manifest = await service.ParseAndIngestAsync(BuildSemanticManifest(5));
 
         manifest.SemanticModels.Count.ShouldBe(5);
         repo.VersionBumps.ShouldBe(5);

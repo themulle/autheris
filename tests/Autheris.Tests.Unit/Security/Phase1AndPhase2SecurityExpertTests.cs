@@ -156,7 +156,6 @@ public sealed class Phase1AndPhase2SecurityExpertTests
         {
             Id = Guid.NewGuid(),
             GranteeSid = new Sid("S-1-5-21-USER"),
-            TenantId = new TenantId("tenant-1"),
             TableIdentifier = new TableIdentifier("default", "public", "data"),
             Effect = ConsentEffect.Allow,
             RowFilters = new List<ConsentRowFilter>
@@ -170,7 +169,6 @@ public sealed class Phase1AndPhase2SecurityExpertTests
         {
             Id = Guid.NewGuid(),
             GranteeSid = new Sid("S-1-5-21-USER"),
-            TenantId = new TenantId("tenant-1"),
             TableIdentifier = new TableIdentifier("default", "public", "data"),
             Effect = ConsentEffect.Deny,
             RowFilters = new List<ConsentRowFilter>

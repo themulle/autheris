@@ -45,7 +45,7 @@ public sealed class AuthSessionHardeningTests
 
         keys.ShouldContain(TokenRevocationKeys.Normalize("s1"));
         keys.ShouldContain(TokenRevocationKeys.Normalize("o1"));
-        keys.ShouldContain(TokenRevocationKeys.TenantScoped(new Autheris.Domain.Common.TenantId("acme"), "o1"));
+        keys.ShouldContain(TokenRevocationKeys.TenantScoped("o1"));
     }
 
     [Fact]
@@ -120,14 +120,14 @@ public sealed class AuthSessionHardeningTests
         var basic = new BasicAuthOptions
         {
             Enabled = true,
-            Users = [new BasicAuthUserConfig { Username = "a", Password = "x", Sid = "S-1-5-21-1", TenantId = "bad tenant!" }]
+            Users = [new BasicAuthUserConfig { Username = "a", Password = "x", Sid = "S-1-5-21-1"}]
         };
         BasicAuthSession.ValidateUsers(basic).ShouldContain(e => e.Contains("TenantId"));
 
         var ok = new BasicAuthOptions
         {
             Enabled = true,
-            Users = [new BasicAuthUserConfig { Username = "a", Password = "x", Sid = "S-1-5-21-1", TenantId = "acme" }]
+            Users = [new BasicAuthUserConfig { Username = "a", Password = "x", Sid = "S-1-5-21-1"}]
         };
         BasicAuthSession.ValidateUsers(ok).ShouldBeEmpty();
     }

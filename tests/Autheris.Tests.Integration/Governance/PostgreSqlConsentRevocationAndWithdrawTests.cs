@@ -12,7 +12,6 @@ namespace Autheris.Tests.Integration.Governance;
 [Trait("Category", "Security")]
 public sealed class PostgreSqlConsentRevocationAndWithdrawTests : IDisposable
 {
-    private static readonly TenantId Tenant = new("tenant-a");
     private static readonly Sid Admin = new("S-1-5-21-ADMIN");
     private static readonly Sid Requester = new("S-1-5-21-REQUESTER");
 
@@ -46,7 +45,7 @@ public sealed class PostgreSqlConsentRevocationAndWithdrawTests : IDisposable
 
     private Consent UserConsent(string sid) => new()
     {
-        TableId = _tableId, TableIdentifier = _table, TenantId = Tenant, GranteeType = GranteeType.User, GranteeSid = new Sid(sid),
+        TableId = _tableId, TableIdentifier = _table, GranteeType = GranteeType.User, GranteeSid = new Sid(sid),
         Effect = ConsentEffect.Allow, ValidFrom = DateTimeOffset.UtcNow.AddDays(-1), ValidTo = DateTimeOffset.UtcNow.AddDays(30), CreatedBySid = Admin
     };
 
@@ -61,9 +60,7 @@ public sealed class PostgreSqlConsentRevocationAndWithdrawTests : IDisposable
         BusinessJustification = "Quarterly reporting",
         Status = "PENDING",
         RequestedAt = DateTimeOffset.UtcNow,
-        RequestedValidTo = DateTimeOffset.UtcNow.AddDays(30),
-        TenantId = Tenant
-    });
+        RequestedValidTo = DateTimeOffset.UtcNow.AddDays(30)    });
 
     [Fact]
     public async Task Withdraw_OnInMemoryDatabase_CompletesWithinTimeout()
@@ -150,8 +147,7 @@ public sealed class PostgreSqlConsentRevocationAndWithdrawTests : IDisposable
             Id = id, TableId = _tableId, TableIdentifier = _table, RequesterSid = Requester,
             RequestedGranteeType = GranteeType.User, RequestedGranteeRef = Requester.Value,
             BusinessJustification = "Quarterly reporting", Status = "PENDING",
-            RequestedAt = DateTimeOffset.UtcNow, RequestedValidTo = local, TenantId = Tenant
-        });
+            RequestedAt = DateTimeOffset.UtcNow, RequestedValidTo = local        });
 
         var conn = _repo.RawConnection();
         await using var cmd = conn.CreateCommand();

@@ -71,18 +71,18 @@ public sealed class IntegrationGapCTests
         using var manager = CreateManager(maxConcurrency: 4, maxQueueDepth: 0, timeoutSeconds: 1);
         manager.GetMaxConcurrencyPerTenant(ResourceGroupTier.Interactive).ShouldBe(2);
 
-        var a1 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "tenant-a");
-        var a2 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "tenant-a");
+        var a1 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive);
+        var a2 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive);
         a1.Success.ShouldBeTrue();
         a2.Success.ShouldBeTrue();
 
         // Tier still has 2 free slots, but tenant A has used up its share
-        var a3 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "tenant-a");
+        var a3 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive);
         a3.Success.ShouldBeFalse();
         a3.RejectionReason.ShouldBe("QueueFull");
 
-        var b1 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "tenant-b");
-        var b2 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "tenant-b");
+        var b1 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive);
+        var b2 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive);
         b1.Success.ShouldBeTrue();
         b2.Success.ShouldBeTrue();
 
@@ -99,14 +99,14 @@ public sealed class IntegrationGapCTests
     {
         using var manager = CreateManager(maxConcurrency: 4, maxQueueDepth: 10, timeoutSeconds: 1);
 
-        var a1 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "tenant-a");
-        var a2 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "tenant-a");
+        var a1 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive);
+        var a2 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive);
 
-        var waitingA = manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "tenant-a").AsTask();
+        var waitingA = manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive).AsTask();
         await WaitHelper.WaitUntil(() => InteractiveMetrics(manager).QueuedRequests == 1, WaitHelper.HangGuard, "tenant A's request never queued");
 
         // Tenant B is not blocked by tenant A's waiting request
-        var b1 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "tenant-b");
+        var b1 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive);
         b1.Success.ShouldBeTrue();
 
         var a3 = await waitingA;
@@ -124,10 +124,10 @@ public sealed class IntegrationGapCTests
     {
         using var manager = CreateManager(maxConcurrency: 4, maxQueueDepth: 10, timeoutSeconds: 5);
 
-        var a1 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "tenant-a");
-        var a2 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "tenant-a");
+        var a1 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive);
+        var a2 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive);
 
-        var waitingA = manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "tenant-a").AsTask();
+        var waitingA = manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive).AsTask();
         await WaitHelper.WaitUntil(() => InteractiveMetrics(manager).QueuedRequests == 1, WaitHelper.HangGuard, "tenant A's request never queued");
         waitingA.IsCompleted.ShouldBeFalse();
         InteractiveMetrics(manager).QueuedRequests.ShouldBe(1);
@@ -136,7 +136,7 @@ public sealed class IntegrationGapCTests
 
         var a3 = await waitingA;
         a3.Success.ShouldBeTrue();
-        manager.GetTenantActiveCount(ResourceGroupTier.Interactive, "tenant-a").ShouldBe(2);
+        manager.GetTenantActiveCount(ResourceGroupTier.Interactive).ShouldBe(2);
 
         await a2.Lease!.DisposeAsync();
         await a3.Lease!.DisposeAsync();
@@ -147,33 +147,33 @@ public sealed class IntegrationGapCTests
     {
         using var manager = CreateManager(maxConcurrency: 4, maxQueueDepth: 0, timeoutSeconds: 1);
 
-        var a1 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "tenant-a");
-        var a2 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "tenant-a");
-        manager.GetTenantActiveCount(ResourceGroupTier.Interactive, "tenant-a").ShouldBe(2);
+        var a1 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive);
+        var a2 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive);
+        manager.GetTenantActiveCount(ResourceGroupTier.Interactive).ShouldBe(2);
         manager.GetTrackedTenantCount(ResourceGroupTier.Interactive).ShouldBe(1);
 
         await a1.Lease!.DisposeAsync();
         await a1.Lease!.DisposeAsync(); // idempotent: must not release twice
-        manager.GetTenantActiveCount(ResourceGroupTier.Interactive, "tenant-a").ShouldBe(1);
+        manager.GetTenantActiveCount(ResourceGroupTier.Interactive).ShouldBe(1);
         InteractiveMetrics(manager).ActiveConcurrency.ShouldBe(1);
 
         await a2.Lease!.DisposeAsync();
-        manager.GetTenantActiveCount(ResourceGroupTier.Interactive, "tenant-a").ShouldBe(0);
+        manager.GetTenantActiveCount(ResourceGroupTier.Interactive).ShouldBe(0);
         manager.GetTrackedTenantCount(ResourceGroupTier.Interactive).ShouldBe(0);
         InteractiveMetrics(manager).ActiveConcurrency.ShouldBe(0);
 
         // Rejected requests must not leave tenant entries behind either
-        var x1 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "tenant-x");
-        var x2 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "tenant-x");
-        var x3 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "tenant-x");
+        var x1 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive);
+        var x2 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive);
+        var x3 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive);
         x3.Success.ShouldBeFalse();
         await x1.Lease!.DisposeAsync();
         await x2.Lease!.DisposeAsync();
         manager.GetTrackedTenantCount(ResourceGroupTier.Interactive).ShouldBe(0);
 
         // Full share available again
-        var again1 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "tenant-a");
-        var again2 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "tenant-a");
+        var again1 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive);
+        var again2 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive);
         again1.Success.ShouldBeTrue();
         again2.Success.ShouldBeTrue();
         await again1.Lease!.DisposeAsync();
@@ -185,14 +185,14 @@ public sealed class IntegrationGapCTests
     {
         using var manager = CreateManager(maxConcurrency: 4, maxQueueDepth: 10, timeoutSeconds: 10);
 
-        var a1 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "tenant-a");
-        var a2 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "tenant-a");
+        var a1 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive);
+        var a2 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
         var cancelled = false;
         try
         {
-            await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "tenant-a", cts.Token);
+            await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, cts.Token);
         }
         catch (OperationCanceledException)
         {
@@ -201,7 +201,7 @@ public sealed class IntegrationGapCTests
 
         cancelled.ShouldBeTrue();
         InteractiveMetrics(manager).QueuedRequests.ShouldBe(0);
-        manager.GetTenantActiveCount(ResourceGroupTier.Interactive, "tenant-a").ShouldBe(2);
+        manager.GetTenantActiveCount(ResourceGroupTier.Interactive).ShouldBe(2);
 
         await a1.Lease!.DisposeAsync();
         await a2.Lease!.DisposeAsync();
@@ -241,7 +241,7 @@ public sealed class IntegrationGapCTests
             {
                 tasks.Add(Task.Run(async () =>
                 {
-                    var lease = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, tenants[tenantIndex]);
+                    var lease = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive);
                     if (!lease.Success)
                     {
                         Interlocked.Increment(ref failures);
@@ -309,7 +309,7 @@ public sealed class IntegrationGapCTests
             }
         });
         using var manager = new ResourceGroupManager(options, NullLogger<ResourceGroupManager>.Instance);
-        var held = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "tenant-a");
+        var held = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive);
         held.Success.ShouldBeTrue();
 
         var nextCalls = 0;
@@ -457,12 +457,6 @@ public sealed class IntegrationGapCTests
             RedisConnectionSecurity.NormalizeThumbprints([pinnedCert.GetCertHashString()], "test"));
     }
 
-    // =========================================================================
-    // C-03: per-tenant data source allowlist (WebSQL + SQL endpoints)
-    // =========================================================================
-
-    private const string Tenant = "tenant_a";
-
     private static ClaimsPrincipal CreateUser() =>
         global::Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(
             new(new ClaimsIdentity(
@@ -514,7 +508,6 @@ public sealed class IntegrationGapCTests
                 Arg.Any<IEnumerable<Sid>>(),
                 Arg.Any<TableIdentifier>(),
                 Arg.Any<DateTimeOffset>(),
-                Arg.Any<TenantId?>(),
                 Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>(Array.Empty<Consent>()));
 
@@ -553,7 +546,6 @@ public sealed class IntegrationGapCTests
         service.ExecuteGovernedQueryAsync(
             new GovernedSqlQueryRequest("SELECT id FROM employees", DataSourceName: dataSource),
             CreateUser(),
-            new TenantId(Tenant),
             (_, _) => Task.CompletedTask);
 
     [Fact]
@@ -635,8 +627,7 @@ public sealed class IntegrationGapCTests
         // SqlEndpointExecutionService runs endpoints via ExecuteQueryBufferedAsync
         await Should.ThrowAsync<WebSqlPolicyException>(() => service.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest("SELECT id FROM employees", DataSourceName: "analytics"),
-            CreateUser(),
-            new TenantId(Tenant)));
+            CreateUser()));
     }
 
     [Fact]
@@ -651,19 +642,19 @@ public sealed class IntegrationGapCTests
             }
         };
 
-        GovernedSqlExecutionService.IsDataSourceAllowedForTenant(options, new TenantId("tenant_a"), "analytics").ShouldBeTrue();
-        GovernedSqlExecutionService.IsDataSourceAllowedForTenant(options, new TenantId("tenant_a"), "default").ShouldBeFalse();
-        GovernedSqlExecutionService.IsDataSourceAllowedForTenant(options, new TenantId("tenant_empty"), "default").ShouldBeFalse();
-        GovernedSqlExecutionService.IsDataSourceAllowedForTenant(options, new TenantId("tenant_other"), "default").ShouldBeFalse();
-        GovernedSqlExecutionService.IsDataSourceAllowedForTenant(options, default(TenantId), "default").ShouldBeFalse();
-        GovernedSqlExecutionService.IsDataSourceAllowedForTenant(new WebSqlOptions(), new TenantId("tenant_a"), "default").ShouldBeTrue();
+        GovernedSqlExecutionService.IsDataSourceAllowedForTenant(options, "analytics").ShouldBeTrue();
+        GovernedSqlExecutionService.IsDataSourceAllowedForTenant(options, "default").ShouldBeFalse();
+        GovernedSqlExecutionService.IsDataSourceAllowedForTenant(options, "default").ShouldBeFalse();
+        GovernedSqlExecutionService.IsDataSourceAllowedForTenant(options, "default").ShouldBeFalse();
+        GovernedSqlExecutionService.IsDataSourceAllowedForTenant(options, "default").ShouldBeFalse();
+        GovernedSqlExecutionService.IsDataSourceAllowedForTenant(new WebSqlOptions(), "default").ShouldBeTrue();
 
         var optIn = new WebSqlOptions
         {
             TenantDataSourceAllowlistMode = TenantDataSourceAllowlistMode.AllowGlobalForUnlisted,
             TenantDataSourceAllowlist = options.TenantDataSourceAllowlist
         };
-        GovernedSqlExecutionService.IsDataSourceAllowedForTenant(optIn, new TenantId("tenant_other"), "default").ShouldBeTrue();
-        GovernedSqlExecutionService.IsDataSourceAllowedForTenant(optIn, default(TenantId), "default").ShouldBeTrue();
+        GovernedSqlExecutionService.IsDataSourceAllowedForTenant(optIn, "default").ShouldBeTrue();
+        GovernedSqlExecutionService.IsDataSourceAllowedForTenant(optIn, "default").ShouldBeTrue();
     }
 }

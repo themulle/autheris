@@ -85,7 +85,6 @@ public sealed partial class Query
         }
 
         var binding = new ListCursorBinding(
-            caller.Tenant.Value,
             callerId,
             MyActiveConsentsRouteId,
             ListCursorBinding.ComputeFilterHash(tableId is null ? [] : [new KeyValuePair<string, string?>("table", tableId.ToString())]));
@@ -144,8 +143,7 @@ public sealed partial class Query
         }
 
         context ??= SecurityPrincipalContext.FromPrincipal(
-            principal,
-            RequireCallerTenant(principal, "No valid tenant in the authentication token."));
+            principal);
 
         if (context.TenantClaimInvalid
             || context.ResolvedTenant is not { } tenant
@@ -160,7 +158,6 @@ public sealed partial class Query
 
         var caller = new GrantListCaller(
             context,
-            tenant,
             IsServicePrincipal: false,
             HasConsentReadAppRole: false,
             IsConsentReviewer: false,

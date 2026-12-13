@@ -45,7 +45,6 @@ public sealed partial class WriteConsentWorkflowTests
 {
     private static readonly Sid Requester = new("S-1-5-21-WRITE-REQ");
     private static readonly Sid Approver = new("S-1-5-21-WRITE-APP");
-    private static readonly TenantId Tenant = Autheris.Tests.Common.TestTenants.Default;
     private static readonly TableIdentifier OrdersId = new("sales", "dbo", "orders");
 
     private static TableMetadata CreateOrdersMetadata(string sensitivity = "LOW", bool requiresFourEyes = false)
@@ -119,7 +118,6 @@ public sealed partial class WriteConsentWorkflowTests
             RequestedGranteeRef = Requester.Value,
             BusinessJustification = "Round-trip",
             RequestedValidTo = DateTimeOffset.UtcNow.AddDays(5),
-            TenantId = Tenant,
             RequestedWriteRules = [rule],
             IncludeReadAccess = false
         };
@@ -133,7 +131,6 @@ public sealed partial class WriteConsentWorkflowTests
             RequestedGranteeRef = Requester.Value,
             BusinessJustification = "Round-trip rw",
             RequestedValidTo = DateTimeOffset.UtcNow.AddDays(5),
-            TenantId = Tenant,
             RequestedWriteRules = [rule],
             IncludeReadAccess = true
         };
@@ -170,7 +167,6 @@ public sealed partial class WriteConsentWorkflowTests
             Id = store.WriteRules[0].ConsentId,
             TableId = writeOnlyReq.TableId,
             TableIdentifier = OrdersId,
-            TenantId = Tenant,
             GranteeType = GranteeType.User,
             GranteeSid = Requester
         };
@@ -207,7 +203,6 @@ public sealed partial class WriteConsentWorkflowTests
             Id = Guid.NewGuid(),
             TableId = tableId,
             TableIdentifier = OrdersId,
-            TenantId = Tenant,
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = Requester,
@@ -242,10 +237,10 @@ public sealed partial class WriteConsentWorkflowTests
         string Id, Guid ConsentId, string TableColumnId, string ColumnName, int AccessLevel, string ApplicableScopes);
 
     private sealed record StoredRowScope(
-        string TenantId, Guid ConsentId, int EntryNo, string PolicyName, string ParamsJson, string? ColumnMapJson, string Uncovered);
+Guid ConsentId, int EntryNo, string PolicyName, string ParamsJson, string? ColumnMapJson, string Uncovered);
 
     private sealed record StoredWriteRule(
-        string Id, string TenantId, Guid ConsentId, int Operation, int RowScope, string? RowFilterJson, long? MaxRows, string ColumnsJson);
+        string Id, Guid ConsentId, int Operation, int RowScope, string? RowFilterJson, long? MaxRows, string ColumnsJson);
 
     private sealed record StoredAuditRow(
         long Seq, string Id, string OccurredAt, string EventType, string ActorSid, string TargetTable, string DetailsJson, string EntryHash);
@@ -369,7 +364,6 @@ public sealed partial class WriteConsentWorkflowTests
             if (CommandText.Contains("INSERT INTO CONSENT_ROW_SCOPES", StringComparison.OrdinalIgnoreCase))
             {
                 var rs = new StoredRowScope(
-                    Convert.ToString(dict["@tenantId"])!,
                     Guid.Parse(Convert.ToString(dict["@consentId"])!),
                     Convert.ToInt32(dict["@entryNo"]),
                     Convert.ToString(dict["@policyName"])!,
@@ -384,7 +378,6 @@ public sealed partial class WriteConsentWorkflowTests
             {
                 var r = new StoredWriteRule(
                     Convert.ToString(dict["@id"])!,
-                    Convert.ToString(dict["@tenantId"])!,
                     Guid.Parse(Convert.ToString(dict["@consentId"])!),
                     Convert.ToInt32(dict["@op"]),
                     Convert.ToInt32(dict["@scope"]),
@@ -591,7 +584,7 @@ public sealed partial class WriteConsentWorkflowTests
         public async Task<GrantRecord> InsertAndGrantAsync(DbTransaction transaction, Consent consent, GrantRecordInput input, CancellationToken ct = default)
         {
             await store.InsertConsentRowAsync(transaction, consent, 1L, ct).ConfigureAwait(false);
-            return new GrantRecord(input.TenantId, 1L, Guid.NewGuid(), GrantRecordType.Issued, consent.Id, input.RequestId, consent.GrantSource, consent.ProfileAssignmentId, input.GranteeType ?? "User", input.GranteeRef ?? "u", input.ObjectId ?? "t", input.ScopeJson, input.ValidFrom, input.ValidUntil, input.RequestedBy, input.DecisionJson, input.DecidedAt, input.DecidedAt, GrantRecordChain.GenesisHash);
+            return new GrantRecord(1L, Guid.NewGuid(), GrantRecordType.Issued, consent.Id, input.RequestId, consent.GrantSource, consent.ProfileAssignmentId, input.GranteeType ?? "User", input.GranteeRef ?? "u", input.ObjectId ?? "t", input.ScopeJson, input.ValidFrom, input.ValidUntil, input.RequestedBy, input.DecisionJson, input.DecidedAt, input.DecidedAt, GrantRecordChain.GenesisHash);
         }
 
         public Task<GrantRecord> GrantAsync(DbTransaction transaction, Consent consent, GrantRecordInput input, CancellationToken ct = default) => throw new NotSupportedException();

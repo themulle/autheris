@@ -48,7 +48,6 @@ public sealed class GovernedTreeQueryServiceProductTests
     private static ResolvedTableAccess Allowed(TableMetadata metadata) => new(
         metadata,
         TableAccessDecision.Allowed(metadata.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true),
-        new TenantId("t1"),
         new Sid("S-1-5-21-DAVID"),
         DefaultTenantCaller.Principal());
 
@@ -98,13 +97,13 @@ public sealed class GovernedTreeQueryServiceProductTests
         public List<GovernedSqlQueryRequest> Requests { get; } = [];
 
         public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(
-            GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default)
+            GovernedSqlQueryRequest request, ClaimsPrincipal user, CancellationToken ct = default)
         {
             Requests.Add(request);
             return Task.FromResult(respond(request));
         }
 
-        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) => Task.CompletedTask;
+        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, CancellationToken ct = default) => Task.CompletedTask;
     }
 
     private sealed class FakePlanner(DefaultOrderingKind ordering) : IGovernedTableReadPlanner
@@ -130,7 +129,7 @@ public sealed class GovernedTreeQueryServiceProductTests
 
         public string BuildFullTableSelect(TableIdentifier table) => throw new NotSupportedException();
 
-        public PlannedTableRead PlanKeysetStream(BulkTableStreamRequest request, TableMetadata metadata, TableAccessDecision decision, string? tenantId = null, string? callerSid = null) =>
+        public PlannedTableRead PlanKeysetStream(BulkTableStreamRequest request, TableMetadata metadata, TableAccessDecision decision, string? callerSid = null) =>
             throw new NotSupportedException();
     }
 

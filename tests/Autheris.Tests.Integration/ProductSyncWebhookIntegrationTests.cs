@@ -23,7 +23,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class ProductSyncWebhookIntegrationTests : IClassFixture<ProductSyncWebhookIntegrationTests.HostFixture>
 {
-    private const string Tenant = "acme";
     private const string WebhookSecretText = "webhook-integration-test-secret-32bytes";
     private readonly WebApplicationFactory<Program> _factory;
 
@@ -135,7 +134,7 @@ public sealed class ProductSyncWebhookIntegrationTests : IClassFixture<ProductSy
                 ["Gateway:RateLimiting:PreAuthIpRateLimit:PermitLimit"] = "1000",
                 ["Gateway:GovernanceDb:Provider"] = "PostgreSql",
                 ["Gateway:GovernanceDb:ConnectionString"] = GovernanceTestDatabase.Create("ProductSyncWebhookIntegrationTests"),
-                [ProductSyncWebhookService.SecretRef(new Autheris.Domain.Common.TenantId(Tenant))] = WebhookSecretText,
+                [ProductSyncWebhookService.SecretRef()] = WebhookSecretText,
             });
         }
     }

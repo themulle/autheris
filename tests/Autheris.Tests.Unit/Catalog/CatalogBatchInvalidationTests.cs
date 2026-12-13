@@ -45,7 +45,6 @@ public sealed class CatalogBatchInvalidationTests
         public List<(TenantId? Tenant, IReadOnlyList<TableIdentifier> Tables)> TableCalls { get; } = [];
 
         public Task InvalidateTablesAsync(
-            TenantId? tenant,
             IEnumerable<TableIdentifier> tables,
             CatalogVersion? catalogVersion = null,
             Action<string>? metadataInvalidator = null,
@@ -56,7 +55,6 @@ public sealed class CatalogBatchInvalidationTests
         }
 
         public Task InvalidateWideAsync(
-            TenantId? tenant,
             CatalogVersion? catalogVersion = null,
             long governanceEpoch = 0,
             Guid? tableId = null,

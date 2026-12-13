@@ -66,9 +66,6 @@ public sealed class LakehouseDataSourceExecutor : ILakehouseDataSourceExecutor, 
                 predicates.Remove(column);
             }
         }
-
-        // SEC M-35: tenant context is mandatory for governed scans (fail-closed).
-        var tenantId = context.Tenant?.Value ?? string.Empty;
         if (string.IsNullOrWhiteSpace(tenantId) && !_options.Value.IsLakehouseAuthBypassed)
         {
             _logger.LogWarning("Lakehouse scan of '{Table}' rejected: no tenant context available.", context.Metadata.Identifier);
@@ -79,7 +76,6 @@ public sealed class LakehouseDataSourceExecutor : ILakehouseDataSourceExecutor, 
             context.Metadata.Table.TableName,
             context.RequestedFields ?? Array.Empty<string>(),
             predicates,
-            tenantId,
             context.Limit);
 
         var result = await ScanCoreAsync(scanReq, ct).ConfigureAwait(false);
@@ -126,7 +122,7 @@ public sealed class LakehouseDataSourceExecutor : ILakehouseDataSourceExecutor, 
                         : new MaskingRule { RuleType = "REDACT" };
                     if (IsHmacRule(rule) && !string.IsNullOrWhiteSpace(tenantId))
                     {
-                        rule = MaskingRule.CreateTenantScopedHmacRule(rule, tenantId, _options.Value.DataMasking?.HmacKeyId);
+                        rule = MaskingRule.CreateTenantScopedHmacRule(rule, _options.Value.DataMasking?.HmacKeyId);
                     }
                     val = _maskingProvider.MaskValue(kvp.Key, val, rule);
                 }
@@ -361,7 +357,7 @@ public sealed class LakehouseDataSourceExecutor : ILakehouseDataSourceExecutor, 
                         row[TenantColumn] = stored;
                     }
 
-                    if (!LakehouseLocationGuard.RowBelongsToTenant(row, TenantColumn, request.TenantId))
+                    if (!LakehouseLocationGuard.RowBelongsToTenant(row, TenantColumn))
                     {
                         _logger.LogWarning("Lakehouse scan of '{TableName}' dropped a row of a foreign tenant (row-level isolation).", request.TableName);
                         continue;

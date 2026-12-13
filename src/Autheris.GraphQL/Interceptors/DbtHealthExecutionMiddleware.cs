@@ -82,7 +82,6 @@ public sealed partial class DbtHealthExecutionMiddleware
         var ownershipRepo = context.RequestServices.GetService<IContainerOwnership>();
 
         var targetMap = context.RequestServices.GetService<IDbtTestTargetMap>();
-        var tenant = principal.GetTenantId();
 
         // 1. Collect the tables the operation reads: catalog root fields and registered relations resolve to their real table ids;
         // other root fields and name/table arguments stay model names. Columns and other nested fields are never models.
@@ -91,7 +90,7 @@ public sealed partial class DbtHealthExecutionMiddleware
         var degradedModels = new List<DbtHealthState>();
 
         // 2. Check health for each referenced table or model
-        foreach (var candidate in BuildHealthCandidates(referenced, tenant, targetMap))
+        foreach (var candidate in BuildHealthCandidates(referenced, targetMap))
         {
             // The first key that is not healthy decides; otherwise the first key's (healthy) state stands.
             DbtHealthState? health = null;
@@ -122,7 +121,7 @@ public sealed partial class DbtHealthExecutionMiddleware
             {
                 var targetTable = candidate.Table
                     ?? await ResolveTargetTableAsync(tableRepo, tableId, modelName, context.RequestAborted).ConfigureAwait(false);
-                bool isGlobalAdmin = Autheris.GraphQL.Security.GraphQlCallerPrincipal.HasGatewayRole(principal, Autheris.Domain.Security.GatewayRole.GovernanceAdmin, tenant.Value) ||
+                bool isGlobalAdmin = Autheris.GraphQL.Security.GraphQlCallerPrincipal.HasGatewayRole(principal, Autheris.Domain.Security.GatewayRole.GovernanceAdmin) ||
                                      Autheris.Domain.Security.ClusterAdminPolicy.IsCanonicalClusterAdmin(principal);
                 bool isTableOwner = false;
                 if (!isGlobalAdmin && ownershipRepo != null && principal.GetUserSid() is { } userSid)

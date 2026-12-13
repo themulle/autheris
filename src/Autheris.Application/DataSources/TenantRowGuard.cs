@@ -11,7 +11,7 @@ using Autheris.Domain.Common;
 /// </summary>
 internal static class TenantRowGuard
 {
-    public static bool Matches(IReadOnlyDictionary<string, object?> row, string? tenantColumn, TenantId tenant)
+    public static bool Matches(IReadOnlyDictionary<string, object?> row, string? tenantColumn)
     {
         ArgumentNullException.ThrowIfNull(row);
         if (tenantColumn == null)

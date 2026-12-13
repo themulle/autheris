@@ -464,8 +464,6 @@ public sealed class DbtCatalogMinGroupSizeIngestionTests
         // Caller is neither ClusterAdmin nor GovernanceAdmin nor DataOwner
         var caller = new DbtGovernanceImportCaller(
             new VirtualFilterActor(new Sid("system:dbt-admin"), IsSync: false, null),
-            new TenantId("postgres"),
-            IsClusterAdmin: false,
             IsGovernanceAdmin: false,
             IsDataOwner: false);
 

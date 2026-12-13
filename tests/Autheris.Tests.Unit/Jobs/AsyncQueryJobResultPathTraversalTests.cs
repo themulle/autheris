@@ -36,11 +36,11 @@ public sealed class AsyncQueryJobResultPathTraversalTests : IDisposable
         var outside = Path.Combine(_root, "secret.txt");
         await File.WriteAllTextAsync(outside, "secret");
         manager.UpdateJob(new AsyncJobDescriptor(
-            "job-1", "tenant-a", "alice", "SELECT 1", "json", AsyncJobState.Completed, DateTimeOffset.UtcNow,
+            "job-1", "alice", "SELECT 1", "json", AsyncJobState.Completed, DateTimeOffset.UtcNow,
             ResultFilePath: outside));
 
         var ex = await Should.ThrowAsync<GatewaySecurityException>(
-            () => manager.GetJobResultStreamAsync("job-1", new TenantId("tenant-a"), "alice"));
+            () => manager.GetJobResultStreamAsync("job-1", "alice"));
 
         ex.ErrorCode.ShouldBe("JOB_RESULT_PATH_FORBIDDEN");
     }
@@ -58,11 +58,11 @@ public sealed class AsyncQueryJobResultPathTraversalTests : IDisposable
         var evilFile = Path.Combine(evilDir, "x");
         await File.WriteAllTextAsync(evilFile, "secret");
         manager.UpdateJob(new AsyncJobDescriptor(
-            "job-2", "tenant-a", "alice", "SELECT 1", "json", AsyncJobState.Completed, DateTimeOffset.UtcNow,
+            "job-2", "alice", "SELECT 1", "json", AsyncJobState.Completed, DateTimeOffset.UtcNow,
             ResultFilePath: evilFile));
 
         var ex = await Should.ThrowAsync<GatewaySecurityException>(
-            () => manager.GetJobResultStreamAsync("job-2", new TenantId("tenant-a"), "alice"));
+            () => manager.GetJobResultStreamAsync("job-2", "alice"));
 
         ex.ErrorCode.ShouldBe("JOB_RESULT_PATH_FORBIDDEN");
         audit.Entries.Count(e => e.Decision == "DENY").ShouldBe(1);
@@ -77,10 +77,10 @@ public sealed class AsyncQueryJobResultPathTraversalTests : IDisposable
         var inside = Path.Combine(manager.ScratchDirectory, "ok.json");
         await File.WriteAllTextAsync(inside, "{}");
         manager.UpdateJob(new AsyncJobDescriptor(
-            "job-3", "tenant-a", "alice", "SELECT 1", "json", AsyncJobState.Completed, DateTimeOffset.UtcNow,
+            "job-3", "alice", "SELECT 1", "json", AsyncJobState.Completed, DateTimeOffset.UtcNow,
             ResultFilePath: inside));
 
-        await using var stream = await manager.GetJobResultStreamAsync("job-3", new TenantId("tenant-a"), "alice");
+        await using var stream = await manager.GetJobResultStreamAsync("job-3", "alice");
 
         stream.ShouldNotBeNull();
     }

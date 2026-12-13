@@ -243,7 +243,7 @@ public class ProcedureEndpointTests
         f.Registry.MarkActive(def.Name, new ProcedureValidationResult(true, [], ["order_id", "secret", "salary", "extra"], ["sales.orders"], new Dictionary<string, string>()));
 
         f.Tables.GetTableMetadataAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>()).Returns(OrdersTable());
-        f.Consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        f.Consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(new List<Consent>());
 
         var columns = new Dictionary<string, ColumnAccessLevel>(StringComparer.OrdinalIgnoreCase)
@@ -264,8 +264,6 @@ public class ProcedureEndpointTests
         return f;
     }
 
-    private static readonly TenantId Tenant = new("tenant-a");
-
     [Fact]
     public async Task Execute_ResolvesTablesInTheProcedureDataSourceDomain()
     {
@@ -274,7 +272,7 @@ public class ProcedureEndpointTests
         f.Tables.GetTableMetadataAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>())
             .Returns(ci => ci.ArgAt<TableIdentifier>(0).Domain == "lwetem_prod" ? OrdersTable() : null);
 
-        var result = await f.Create().ExecuteAsync("get_orders", new Dictionary<string, object?> { ["customer_id"] = "7" }, User(), Tenant);
+        var result = await f.Create().ExecuteAsync("get_orders", new Dictionary<string, object?> { ["customer_id"] = "7" }, User());
 
         result.RowCount.ShouldBe(2);
         await f.Tables.Received().GetTableMetadataAsync(
@@ -301,7 +299,7 @@ public class ProcedureEndpointTests
         }.WithPii("salary");
 
         f.Tables.GetTableMetadataAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>()).Returns(meta);
-        f.Consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        f.Consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(new List<Consent>());
 
         // Unconstrained allow (no explicit column rules)
@@ -311,7 +309,7 @@ public class ProcedureEndpointTests
         var svc = new GovernedProcedureExecutionService(
             f.Registry, f.Invoker, Options.Create(new GatewayOptions()), f.Audit, f.Tables, f.Consents, f.Resolution, f.Masking);
 
-        var result = await svc.EvaluateTableAsync("default", "sales.orders", User(), new Sid("S-1-5-21-1001"), Tenant, consentBypassed: false, allowRowFilter: false, CancellationToken.None);
+        var result = await svc.EvaluateTableAsync("default", "sales.orders", User(), new Sid("S-1-5-21-1001"), consentBypassed: false, allowRowFilter: false, CancellationToken.None);
 
         result.ShouldNotBeNull();
         result.Value.Decision.GetEffectiveColumnAccess("order_id", meta).ShouldBe(ColumnAccessLevel.Clear);
@@ -330,7 +328,7 @@ public class ProcedureEndpointTests
     public async Task Execute_UnknownEndpoint_Throws()
     {
         var svc = new Fixture().Create();
-        await Should.ThrowAsync<KeyNotFoundException>(() => svc.ExecuteAsync("nope", null, User(), Tenant));
+        await Should.ThrowAsync<KeyNotFoundException>(() => svc.ExecuteAsync("nope", null, User()));
     }
 
     [Fact]
@@ -339,14 +337,14 @@ public class ProcedureEndpointTests
         // 503 is only visible to callers that pass the visibility stage (see ProcedureExecutionSecurityTests)
         var f = new Fixture();
         f.Registry.Register(TestProcedureYaml.Definition(ValidHeader, "x", false, 60));
-        await Should.ThrowAsync<KeyNotFoundException>(() => f.Create().ExecuteAsync("get_orders", null, User(), Tenant));
+        await Should.ThrowAsync<KeyNotFoundException>(() => f.Create().ExecuteAsync("get_orders", null, User()));
     }
 
     [Fact]
     public async Task Execute_AppliesColumnDenyMaskAndDropsUnknownColumns()
     {
         var f = Active();
-        var result = await f.Create().ExecuteAsync("get_orders", new Dictionary<string, object?> { ["customer_id"] = "7" }, User(), Tenant);
+        var result = await f.Create().ExecuteAsync("get_orders", new Dictionary<string, object?> { ["customer_id"] = "7" }, User());
 
         result.Columns.ShouldBe(["order_id", "salary"]); // 'secret' denied, 'extra' unknown -> removed
         result.RowCount.ShouldBe(2);
@@ -360,7 +358,7 @@ public class ProcedureEndpointTests
     public async Task Execute_PassesTenantAndUserOnlyThroughSecurityContext()
     {
         var f = Active();
-        await f.Create().ExecuteAsync("get_orders", new Dictionary<string, object?> { ["customer_id"] = 7 }, User(), Tenant);
+        await f.Create().ExecuteAsync("get_orders", new Dictionary<string, object?> { ["customer_id"] = 7 }, User());
 
         await f.Invoker.Received(1).ExecuteReadAsync(
             Arg.Any<ProcedureDefinition>(),
@@ -378,7 +376,7 @@ public class ProcedureEndpointTests
     {
         var f = Active();
         var inputs = new Dictionary<string, object?> { ["customer_id"] = 7, [name] = "other-tenant" };
-        await Should.ThrowAsync<ArgumentException>(() => f.Create().ExecuteAsync("get_orders", inputs, User(), Tenant));
+        await Should.ThrowAsync<ArgumentException>(() => f.Create().ExecuteAsync("get_orders", inputs, User()));
         await f.Invoker.DidNotReceiveWithAnyArgs().ExecuteReadAsync(default!, default!, default!, default, default);
     }
 
@@ -387,11 +385,11 @@ public class ProcedureEndpointTests
     {
         var f = Active();
         var svc = f.Create();
-        await Should.ThrowAsync<ArgumentException>(() => svc.ExecuteAsync("get_orders", null, User(), Tenant));
+        await Should.ThrowAsync<ArgumentException>(() => svc.ExecuteAsync("get_orders", null, User()));
         await Should.ThrowAsync<ArgumentException>(() => svc.ExecuteAsync(
-            "get_orders", new Dictionary<string, object?> { ["customer_id"] = 7, ["note"] = new string('x', 41) }, User(), Tenant));
+            "get_orders", new Dictionary<string, object?> { ["customer_id"] = 7, ["note"] = new string('x', 41) }, User()));
         await Should.ThrowAsync<ArgumentException>(() => svc.ExecuteAsync(
-            "get_orders", new Dictionary<string, object?> { ["customer_id"] = "abc" }, User(), Tenant));
+            "get_orders", new Dictionary<string, object?> { ["customer_id"] = "abc" }, User()));
     }
 
     [Fact]
@@ -399,7 +397,7 @@ public class ProcedureEndpointTests
     {
         var f = Active(rowFilter: "region = 'EMEA'");
         await Should.ThrowAsync<KeyNotFoundException>(() =>
-            f.Create().ExecuteAsync("get_orders", new Dictionary<string, object?> { ["customer_id"] = 7 }, User(), Tenant));
+            f.Create().ExecuteAsync("get_orders", new Dictionary<string, object?> { ["customer_id"] = 7 }, User()));
         await f.Invoker.DidNotReceiveWithAnyArgs().ExecuteReadAsync(default!, default!, default!, default, default);
     }
 
@@ -409,7 +407,7 @@ public class ProcedureEndpointTests
         var f = Active();
         f.Tables.GetTableMetadataAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>()).Returns((TableMetadata?)null);
         await Should.ThrowAsync<KeyNotFoundException>(() =>
-            f.Create().ExecuteAsync("get_orders", new Dictionary<string, object?> { ["customer_id"] = 7 }, User(), Tenant));
+            f.Create().ExecuteAsync("get_orders", new Dictionary<string, object?> { ["customer_id"] = 7 }, User()));
     }
 
     [Fact]
@@ -420,10 +418,10 @@ public class ProcedureEndpointTests
 
         // SEC (Low): a caller without the role gets the same answer as for an unknown endpoint (no existence oracle).
         await Should.ThrowAsync<KeyNotFoundException>(() =>
-            svc.ExecuteAsync("get_orders", new Dictionary<string, object?> { ["customer_id"] = 7 }, User("other"), Tenant));
+            svc.ExecuteAsync("get_orders", new Dictionary<string, object?> { ["customer_id"] = 7 }, User("other")));
         f.AuditEntries.ShouldContain(e => e.EventType == "PROCEDURE_DENIED" && e.Decision == "DENY");
 
-        var ok = await svc.ExecuteAsync("get_orders", new Dictionary<string, object?> { ["customer_id"] = 7 }, User("order-reader"), Tenant);
+        var ok = await svc.ExecuteAsync("get_orders", new Dictionary<string, object?> { ["customer_id"] = 7 }, User("order-reader"));
         ok.RowCount.ShouldBe(2);
     }
 
@@ -431,7 +429,7 @@ public class ProcedureEndpointTests
     public async Task Execute_AuditsWithoutRawParameterValues()
     {
         var f = Active();
-        await f.Create().ExecuteAsync("get_orders", new Dictionary<string, object?> { ["customer_id"] = 424242, ["note"] = "top-secret-note" }, User(), Tenant);
+        await f.Create().ExecuteAsync("get_orders", new Dictionary<string, object?> { ["customer_id"] = 424242, ["note"] = "top-secret-note" }, User());
 
         var entry = f.AuditEntries.Single(e => e.EventType == "PROCEDURE_EXECUTE");
         entry.TargetTable.ShouldBe("api.usp_GetOrders");
@@ -448,7 +446,7 @@ public class ProcedureEndpointTests
             f.Registry, f.Invoker, Options.Create(new GatewayOptions()), f.Audit, f.Tables, f.Consents, f.Resolution, f.Masking, concurrencyGate: global::Autheris.Tests.Unit.TestDoubles.GrantAllReadConcurrencyGate.Instance);
 
         var ex = await Should.ThrowAsync<Autheris.Application.Audit.AuditUnavailableException>(() =>
-            svc.ExecuteAsync("get_orders", new Dictionary<string, object?> { ["customer_id"] = 7 }, User(), Tenant));
+            svc.ExecuteAsync("get_orders", new Dictionary<string, object?> { ["customer_id"] = 7 }, User()));
         ex.InnerException.ShouldBeOfType<IOException>();
     }
 
@@ -469,7 +467,7 @@ public class ProcedureEndpointTests
         var svc = f.Create();
 
         var ex = await Should.ThrowAsync<ProcedureBusinessException>(() =>
-            svc.ExecuteAsync("get_orders", new Dictionary<string, object?> { ["customer_id"] = 7 }, User(), Tenant));
+            svc.ExecuteAsync("get_orders", new Dictionary<string, object?> { ["customer_id"] = 7 }, User()));
         ex.Message.ShouldBe("The procedure rejected the request.");
         ex.ErrorNumber.ShouldBe(50001);
         f.AuditEntries.ShouldContain(e => e.EventType == "PROCEDURE_REJECTED");
@@ -517,7 +515,6 @@ public class ProcedureEndpointTests
             [
                 new Autheris.Domain.Model.VirtualFilter
                 {
-                    TenantId = new TenantId("t1"),
                     Name = "f1",
                     Source = "default",
                     KeyColumns = ["t.order_id"],
@@ -527,7 +524,6 @@ public class ProcedureEndpointTests
             [
                 new Autheris.Domain.Model.VirtualFilterAccessProfile
                 {
-                    TenantId = new TenantId("t1"),
                     Name = "p1",
                     Scope = "default.sales.*",
                     Uncovered = UncoveredPolicy.Skip,
@@ -735,7 +731,7 @@ public class ProcedureEndpointTests
                 new TableColumn { ColumnName = "secret_token" }
             ]
         });
-        f.Consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        f.Consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(new List<Consent>());
         var columns = new Dictionary<string, ColumnAccessLevel>(StringComparer.OrdinalIgnoreCase)
         {
@@ -759,8 +755,7 @@ public class ProcedureEndpointTests
         var result = await svc.ExecuteAsync(
             "get_telemetry",
             new Dictionary<string, object?> { ["device_id"] = 42 },
-            User("telemetry-reader"),
-            Tenant);
+            User("telemetry-reader"));
 
         // Review P-1: declared outputs are governed like catalog columns (mask/deny), undeclared columns are removed.
         result.Columns.ShouldBe(["timestamp", "device_id", "temperature"]);
@@ -779,14 +774,14 @@ public class ProcedureEndpointTests
         f.Registry.Register(def);
         f.Registry.MarkActive(def.Name, new ProcedureValidationResult(true, [], def.DeclaredOutputs, ["api.telemetry"], new Dictionary<string, string>()));
         f.Tables.GetTableMetadataAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>()).Returns(OrdersTable());
-        f.Consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        f.Consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(new List<Consent>());
         f.Resolution.ResolveAccess(Arg.Any<Sid>(), Arg.Any<IReadOnlySet<Sid>>(), Arg.Any<IReadOnlySet<string>>(), Arg.Any<TableIdentifier>(), Arg.Any<IReadOnlyList<Consent>>(), Arg.Any<DatabaseDialect>())
             .Returns(ci => TableAccessDecision.Denied(ci.ArgAt<TableIdentifier>(3), "no consent"));
 
         var svc = f.Create();
         await Should.ThrowAsync<KeyNotFoundException>(() => svc.ExecuteAsync(
-            "get_telemetry", new Dictionary<string, object?> { ["device_id"] = 42 }, User("telemetry-reader"), Tenant));
+            "get_telemetry", new Dictionary<string, object?> { ["device_id"] = 42 }, User("telemetry-reader")));
         await f.Invoker.DidNotReceiveWithAnyArgs().ExecuteReadAsync(default!, default!, default!, default, default);
     }
 
@@ -870,7 +865,7 @@ public class ProcedureEndpointTests
         await invoker.ExecuteReadAsync(
             def,
             new Dictionary<string, object?> { ["crane_id"] = 123 },
-            new ProcedureSecurityContext("t-1", "s-1", "read"),
+            new ProcedureSecurityContext("s-1", "read"),
                         10,
             CancellationToken.None);
 
@@ -931,7 +926,7 @@ public class ProcedureEndpointTests
             """;
         var def = ProcedureDefinitionParser.ParseYaml(yaml, "x", false, 30);
 
-        await invoker.ExecuteReadAsync(def, new Dictionary<string, object?> { ["region"] = "EU" }, new ProcedureSecurityContext("t-1", "s-1", null), 10, CancellationToken.None);
+        await invoker.ExecuteReadAsync(def, new Dictionary<string, object?> { ["region"] = "EU" }, new ProcedureSecurityContext("s-1", null), 10, CancellationToken.None);
 
         // P-2: the client value must never land in the tenant argument.
         execCmd.CommandText.ShouldBe("SELECT * FROM api.fn_Telemetry(@tenant_id, @region)");
@@ -1137,7 +1132,7 @@ public class ProcedureEndpointTests
     private static IProcedureExecutionService VisibleService()
     {
         var service = Substitute.For<IProcedureExecutionService>();
-        service.IsVisibleAsync(default!, default!, default, default).ReturnsForAnyArgs(Task.FromResult(true));
+        service.IsVisibleAsync(default!, default!, default).ReturnsForAnyArgs(Task.FromResult(true));
         return service;
     }
 
@@ -1226,7 +1221,7 @@ public class ProcedureEndpointTests
         var def = ProcedureDefinitionParser.ParseYaml(yaml, "mssql_ds", allowRlsNone: false, maxTimeoutSeconds: 30);
 
         // Security context with invalid characters for TenantId (e.g., spaces or semicolons)
-        var security = new ProcedureSecurityContext("invalid tenant id; DROP TABLE", "S-1-5-21-ALICE", "AUDIT");
+        var security = new ProcedureSecurityContext("S-1-5-21-ALICE", "AUDIT");
 
         var ex = await Should.ThrowAsync<Autheris.Domain.Exceptions.GatewayForbiddenException>(() =>
             invoker.ExecuteReadAsync(def, new Dictionary<string, object?>(), security, 10, CancellationToken.None));

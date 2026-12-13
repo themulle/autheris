@@ -104,9 +104,7 @@ public class TenantResolutionIsolationTests
                         new BasicAuthUserConfig
                         {
                             Username = "tenant_user",
-                            Password = "secretPassword123",
-                            TenantId = "tenant-finance"
-                        }
+                            Password = "secretPassword123"                        }
                     ]
                 }
             }
@@ -171,7 +169,6 @@ public class TenantResolutionIsolationTests
             EventId: "evt-empty-tenant",
             Table: table,
             Operation: CdcOperation.Insert,
-            TenantId: null!, // Missing TenantId
             Before: null,
             After: new System.Collections.Generic.Dictionary<string, object?> { ["id"] = 1 },
             Timestamp: DateTimeOffset.UtcNow);

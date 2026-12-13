@@ -27,7 +27,6 @@ using Xunit;
 /// </summary>
 public sealed class WebSqlResultCacheIntegrationTests : IClassFixture<WebSqlResultCacheIntegrationTests.HostFixture>
 {
-    private const string Tenant = "tenant_rc";
     private const string SidA = "S-1-5-21-RC-A";
     private const string SidB = "S-1-5-21-RC-B";
     private const string Sql = "SELECT id, name FROM rc_items ORDER BY id";

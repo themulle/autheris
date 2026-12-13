@@ -31,7 +31,7 @@ public sealed class CatalogVisibilityServiceTests
     private static readonly TableIdentifier T1 = new("sales", "dbo", "t1");
     private static readonly TableIdentifier T2 = new("sales", "dbo", "t2");
 
-    private static ClaimsPrincipal Subject(string sid = "S-USER") => Wp0.User(sid, "tenant-a");
+    private static ClaimsPrincipal Subject(string sid = "S-USER") => Wp0.User(sid);
 
     private static TableMetadata Row(TableIdentifier id) => Wp0.Table(id.Domain, id.TableName, "Short " + id.TableName, ["id"]);
 
@@ -39,7 +39,7 @@ public sealed class CatalogVisibilityServiceTests
         Enumerable.Range(0, count).Select(i => Row(new TableIdentifier("sales", "dbo", $"tab{i:D4}"))).ToArray();
 
     private static IConsentRepository ConsentsFor(IEnumerable<TableMetadata> tables, string sid = "S-USER") =>
-        Wp0.Consents(tables.Select(t => Wp0.Allow(t.Identifier, sid, Wp0.TenantA, "id")).ToArray());
+        Wp0.Consents(tables.Select(t => Wp0.Allow(t.Identifier, sid, "id")).ToArray());
 
     private static GatewayOptions Opts(TenancyShape mode = TenancyShape.Multi) =>
         new()
@@ -73,8 +73,8 @@ public sealed class CatalogVisibilityServiceTests
         "null" => null,
         "unauthenticated" => new ClaimsPrincipal(new ClaimsIdentity()),
         "name-only-no-sid" => new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Name, "alice"), new Claim("tenant_id", "tenant-a")], "Bearer")),
-        "anonymous-mcp-sid" => Wp0.User("ANONYMOUS_MCP_CLIENT", "tenant-a"),
-        _ => Wp0.User("S-USER", "bad tenant!!")
+        "anonymous-mcp-sid" => Wp0.User("ANONYMOUS_MCP_CLIENT"),
+        _ => Wp0.User("S-USER")
     };
 
     [Theory]
@@ -83,10 +83,10 @@ public sealed class CatalogVisibilityServiceTests
     public async Task NullPrincipal_NoSid_AnonymousMcpSid_ScopeNone_ReturnEmpty_AllThreeMethods(string kind)
     {
         var tables = Wp0.Tables(Row(T1));
-        var consents = Wp0.Consents(Wp0.Allow(T1, "S-USER", Wp0.TenantA, "id"));
+        var consents = Wp0.Consents(Wp0.Allow(T1, "S-USER", "id"));
         var service = Svc(tables, consents);
         var denied = DeniedPrincipal(kind);
-        var caller = kind == "invalid-tenant-claim" ? new CatalogCaller(denied, Wp0.TenantA, CatalogChannel.Rest) : Caller(denied);
+        var caller = kind == "invalid-tenant-claim" ? new CatalogCaller(denied, CatalogChannel.Rest) : Caller(denied);
 
         (await service.GetVisibleAsync(caller)).Tables.ShouldBeEmpty();
         (await service.FindVisibleAsync(caller, T1)).ShouldBeNull();
@@ -98,12 +98,12 @@ public sealed class CatalogVisibilityServiceTests
     }
 
     [Theory]
-    [InlineData("global", "ClusterAdmin", "tenant-a")]
-    [InlineData("tenant", "GovernanceAdmin", "tenant-a")]
-    [InlineData("subject", "", "tenant-a")]
-    [InlineData("single-unrestricted", "GovernanceAdmin", null)]
+    [InlineData("global", "ClusterAdmin")]
+    [InlineData("tenant", "GovernanceAdmin")]
+    [InlineData("subject", "")]
+    [InlineData("single-unrestricted", "GovernanceAdmin")]
     [Trait("Category", "Security")]
-    public async Task NameOnlyPrincipal_NoSid_Empty_AllClasses_NoRepositoryCall(string label, string role, string? tenant)
+    public async Task NameOnlyPrincipal_NoSid_Empty_AllClasses_NoRepositoryCall(string label, string role)
     {
         _ = label;
         var claims = new List<Claim> { new(ClaimTypes.Name, "alice") };
@@ -123,7 +123,7 @@ public sealed class CatalogVisibilityServiceTests
         var mode = tenant == null ? TenancyShape.Single : TenancyShape.Multi;
         var service = Svc(tables, consents, Opts(mode));
 
-        CallerScopeResolver.Resolve(principal, mode.Owner()).ShouldBe(CallerScope.None);
+        CallerScopeResolver.Resolve(principal).ShouldBe(CallerScope.None);
         (await service.GetVisibleAsync(Caller(principal))).Tables.ShouldBeEmpty();
         (await service.FindVisibleAsync(Caller(principal), T1)).ShouldBeNull();
         (await service.FilterVisibleAsync(Caller(principal), [T1])).ShouldBeEmpty();
@@ -144,7 +144,7 @@ public sealed class CatalogVisibilityServiceTests
         var type = claimType == "cert-prefix" ? ClaimTypes.PrimarySid : claimType;
         var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim(type, sidValue), new Claim("tenant_id", "tenant-a")], "Bearer"));
         var row = Row(T1);
-        var consents = Wp0.Consents(Wp0.Allow(T1, principal.GetUserSid()!.Value.Value, Wp0.TenantA, "id"));
+        var consents = Wp0.Consents(Wp0.Allow(T1, principal.GetUserSid()!.Value.Value, "id"));
 
         var set = await Svc(Wp0.Tables(row), consents).GetVisibleAsync(Caller(principal));
 
@@ -155,7 +155,7 @@ public sealed class CatalogVisibilityServiceTests
     [Trait("Category", "Security")]
     public async Task MissingDependencies_AnswerEmpty()
     {
-        var consents = Wp0.Consents(Wp0.Allow(T1, "S-USER", Wp0.TenantA, "id"));
+        var consents = Wp0.Consents(Wp0.Allow(T1, "S-USER", "id"));
         (await Svc(null, consents).GetVisibleAsync(Caller(Subject()))).Tables.ShouldBeEmpty();
         (await Svc(Wp0.Tables(Row(T1)), null).GetVisibleAsync(Caller(Subject()))).Tables.ShouldBeEmpty();
         (await CatalogVisibilityTestFactory.Create(Wp0.Tables(Row(T1)), consents, null).GetVisibleAsync(Caller(Subject()))).Tables.ShouldNotBeEmpty();
@@ -170,7 +170,7 @@ public sealed class CatalogVisibilityServiceTests
     {
         var tables = Wp0.Tables(Row(T1));
         var consents = Substitute.For<IConsentRepository>();
-        consents.GetAllActiveConsentsForSubjectsAsync(default!, default, default, default, default)
+        consents.GetAllActiveConsentsForSubjectsAsync(default!, default, default, default)
             .ReturnsForAnyArgs<Task<IReadOnlyList<Consent>>>(_ => throw new InvalidOperationException("db down S-USER sales.dbo.t1"));
         var service = Svc(tables, consents);
 
@@ -223,7 +223,7 @@ public sealed class CatalogVisibilityServiceTests
     public async Task Memo_KeyedBySidTenantContractSurface_NotReferenceOnly_ReplacedPrincipalReEvaluates()
     {
         var rows = new[] { Row(T1), Row(T2) };
-        var consents = Wp0.Consents(Wp0.Allow(T1, "S-A", Wp0.TenantA, "id"), Wp0.Allow(T2, "S-B", Wp0.TenantA, "id"));
+        var consents = Wp0.Consents(Wp0.Allow(T1, "S-A", "id"), Wp0.Allow(T2, "S-B", "id"));
         var tables = Wp0.Tables(rows);
         var service = Svc(tables, consents);
 
@@ -235,7 +235,7 @@ public sealed class CatalogVisibilityServiceTests
         // same SID, new principal object -> same key; different tenant claim -> different key; contract -> different key
         var a2 = await service.GetVisibleAsync(Caller(Subject("S-A")));
         a2.ShouldBeSameAs(a);
-        var otherTenant = await service.GetVisibleAsync(Caller(Wp0.User("S-A", "tenant-b")));
+        var otherTenant = await service.GetVisibleAsync(Caller(Wp0.User("S-A")));
         otherTenant.Tables.ShouldBeEmpty();
         var contract = new SchemaContractDefinition("c1", allowedTables: ["sales.dbo.nothing"]);
         var withContract = await service.GetVisibleAsync(Caller(Subject("S-A")), contract);
@@ -243,7 +243,7 @@ public sealed class CatalogVisibilityServiceTests
         withContract.Tables.ShouldBeEmpty();
 
         // same SID but another role / group set is not the same key
-        var elevated = await service.GetVisibleAsync(Caller(Wp0.User("S-A", "tenant-a", ["GovernanceAdmin"])));
+        var elevated = await service.GetVisibleAsync(Caller(Wp0.User("S-A", ["GovernanceAdmin"])));
         elevated.ShouldNotBeSameAs(a);
         elevated.IsAdminView.ShouldBeTrue();
         a2.IsAdminView.ShouldBeFalse();
@@ -284,13 +284,13 @@ public sealed class CatalogVisibilityServiceTests
     public async Task Shape_ComesFromServiceResolver_NotRecomputedByChannel(string role, bool admin)
     {
         var row = Row(T1);
-        var principal = Wp0.User("S-USER", "tenant-a", role.Length == 0 ? null : [role]);
-        var consents = Wp0.Consents(Wp0.Allow(T1, "S-USER", Wp0.TenantA, "id"));
+        var principal = Wp0.User("S-USER", role.Length == 0 ? null : [role]);
+        var consents = Wp0.Consents(Wp0.Allow(T1, "S-USER", "id"));
 
         var set = await Svc(Wp0.Tables(row), consents).GetVisibleAsync(Caller(principal));
 
         set.IsAdminView.ShouldBe(admin);
-        set.IsAdminView.ShouldBe(CallerScopeResolver.IsAdminView(CallerScopeResolver.Resolve(principal, TenancyShape.Multi.Owner())));
+        set.IsAdminView.ShouldBe(CallerScopeResolver.IsAdminView(CallerScopeResolver.Resolve(principal)));
         set.Tables.Count.ShouldBe(1);
         set.ShapeOf(T1).ShouldBe(CatalogOutputShape.Full);
     }
@@ -300,8 +300,8 @@ public sealed class CatalogVisibilityServiceTests
     public async Task Multi_Mode_NoTenantClaim_HasNoCatalogStanding()
     {
         var rows = new[] { Row(T1), Row(T2) };
-        var consents = Wp0.Consents(Wp0.Allow(T1, "S-GOV", Autheris.Tests.Common.TestTenants.Default, "id"));
-        var claimless = Wp0.User("S-GOV", null, ["GovernanceAdmin"]);
+        var consents = Wp0.Consents(Wp0.Allow(T1, "S-GOV", "id"));
+        var claimless = Wp0.User("S-GOV", ["GovernanceAdmin"]);
 
         var set = await Svc(Wp0.Tables(rows), consents, options: Opts(TenancyShape.Multi)).GetVisibleAsync(Caller(claimless));
 
@@ -314,7 +314,7 @@ public sealed class CatalogVisibilityServiceTests
     public async Task Single_Mode_GovernanceAdminWithoutTenant_CatalogOwner_SeesWholeCatalog()
     {
         var rows = new[] { Row(T1), Row(T2) };
-        var admin = Wp0.User("S-GOV", null, ["GovernanceAdmin"]);
+        var admin = Wp0.User("S-GOV", ["GovernanceAdmin"]);
 
         var set = await Svc(Wp0.Tables(rows), Wp0.Consents(), options: Opts(TenancyShape.Single)).GetVisibleAsync(Caller(admin));
 

@@ -53,8 +53,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class Issue1098PolicyAndGrantsTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
-    private static readonly TenantId TenantB = new("tenant-b");
     private static readonly Sid UserSid = new("S-1-5-21-1098-1-1-1001");
     private static readonly Sid AltUserSid = new("S-1-5-21-1098-1-1-1002");
     private static readonly Sid GroupSid = new("S-1-5-21-1098-1-1-3001");
@@ -75,9 +73,9 @@ public sealed class Issue1098PolicyAndGrantsTests
             new Claim("tenant_id", TenantA.Value)
         ], "Bearer");
         var principal = PipelinePrincipals.MarkComplete(new ClaimsPrincipal(identity));
-        var subject = SecurityPrincipalContext.FromPrincipal(principal, TenantA, "Bearer");
+        var subject = SecurityPrincipalContext.FromPrincipal(principal, "Bearer");
 
-        var query = TableAccessQuery.ForPrincipal(principal, UserSid, TenantA, meta);
+        var query = TableAccessQuery.ForPrincipal(principal, UserSid, meta);
         var expected = new[] { GroupSid, OtherGroupSid, AltUserSid, UserSid }
             .OrderBy(static s => s.Value, StringComparer.OrdinalIgnoreCase)
             .ToArray();
@@ -87,7 +85,7 @@ public sealed class Issue1098PolicyAndGrantsTests
 
         // Fallback to UserSid when AllUserSids is null or empty.
         var fallbackQuery = new TableAccessQuery(
-            UserSid, TenantA, new HashSet<Sid> { GroupSid, new("  ") }, new HashSet<string>(), meta, AllUserSids: new HashSet<Sid>());
+            UserSid, new HashSet<Sid> { GroupSid, new("  ") }, new HashSet<string>(), meta, AllUserSids: new HashSet<Sid>());
         fallbackQuery.GetEffectiveSubjectSids().ShouldBe([UserSid, GroupSid]);
     }
 
@@ -95,7 +93,7 @@ public sealed class Issue1098PolicyAndGrantsTests
     public async Task C1_GroupGrantedClassificationAndDeny_AreEnforcedWhenAllUserSidsIsPopulated()
     {
         var time = new AdjustableClassificationTimeProvider(FixedNow);
-        var classStore = new TestInMemoryClassificationStore(TenantA.Value);
+        var classStore = new TestInMemoryClassificationStore();
         var resolver = new ClassificationAccessResolver(
             new SqlDataMaskingProvider(Options.Create(new GatewayOptions()), timeProvider: time), classStore, time);
 
@@ -132,7 +130,6 @@ public sealed class Issue1098PolicyAndGrantsTests
         var groupAllow = new Consent
         {
             Id = Guid.NewGuid(),
-            TenantId = TenantA,
             TableIdentifier = DomainBOrders,
             GranteeType = GranteeType.Group,
             GranteeSid = GroupSid,
@@ -149,7 +146,6 @@ public sealed class Issue1098PolicyAndGrantsTests
         var groupColumnDeny = new Consent
         {
             Id = Guid.NewGuid(),
-            TenantId = TenantA,
             TableIdentifier = DomainBOrders,
             GranteeType = GranteeType.Group,
             GranteeSid = GroupSid,
@@ -162,7 +158,7 @@ public sealed class Issue1098PolicyAndGrantsTests
         var consentRepo = new PatternAwareConsentRepository([groupAllow, groupColumnDeny]);
         var pdp = CreatePdp(resolver, consentRepo, time, protection: ConfidentialProtection());
         var principal = CreatePrincipal(UserSid, GroupSid);
-        var subject = SecurityPrincipalContext.FromPrincipal(principal, TenantA, "Bearer");
+        var subject = SecurityPrincipalContext.FromPrincipal(principal, "Bearer");
 
         var decision = await pdp.DecideAsync(new AccessRequest(subject, meta, AccessOperation.Read, AccessTransport.Rest));
         decision.IsAllowed.ShouldBeTrue(string.Join("; ", decision.DeniedReasons));
@@ -184,7 +180,6 @@ public sealed class Issue1098PolicyAndGrantsTests
         await store.CreateConsentAsync(new Consent
         {
             Id = Guid.NewGuid(),
-            TenantId = TenantA,
             TableIdentifier = DomainBOrders,
             GranteeType = GranteeType.Group,
             GranteeSid = GroupSid,
@@ -211,14 +206,14 @@ public sealed class Issue1098PolicyAndGrantsTests
             },
             Visibility: CatalogVisibilityMode.Open);
 
-        var classStore = new TestInMemoryClassificationStore(TenantA.Value);
+        var classStore = new TestInMemoryClassificationStore();
         var classResolver = new ClassificationAccessResolver(
             new SqlDataMaskingProvider(Options.Create(new GatewayOptions()), timeProvider: time), classStore, time);
 
         var pdp = CreatePdp(classResolver, registered, time, unmaskResolver: unmaskResolver, protection: protection);
         var meta = OrdersMetadata(DomainBOrders);
         var principal = CreatePrincipal(UserSid, GroupSid);
-        var subject = SecurityPrincipalContext.FromPrincipal(principal, TenantA, "Bearer");
+        var subject = SecurityPrincipalContext.FromPrincipal(principal, "Bearer");
 
         var decision = await pdp.DecideAsync(new AccessRequest(subject, meta, AccessOperation.Read, AccessTransport.Rest));
         decision.IsAllowed.ShouldBeTrue(string.Join("; ", decision.DeniedReasons));
@@ -230,7 +225,7 @@ public sealed class Issue1098PolicyAndGrantsTests
     public async Task H1_CrossTenantAndCrossDomainPatternConsents_CannotWeakenClassificationOrRowScope()
     {
         var time = new AdjustableClassificationTimeProvider(FixedNow);
-        var classStore = new TestInMemoryClassificationStore(TenantA.Value);
+        var classStore = new TestInMemoryClassificationStore();
         var resolver = new ClassificationAccessResolver(
             new SqlDataMaskingProvider(Options.Create(new GatewayOptions()), timeProvider: time), classStore, time);
 
@@ -238,7 +233,6 @@ public sealed class Issue1098PolicyAndGrantsTests
         var rowFilteredDomainB = new Consent
         {
             Id = Guid.NewGuid(),
-            TenantId = TenantA,
             TableIdentifier = DomainBOrders,
             GranteeType = GranteeType.User,
             GranteeSid = UserSid,
@@ -268,7 +262,6 @@ public sealed class Issue1098PolicyAndGrantsTests
         var unauthorizedDomainAPattern = new Consent
         {
             Id = Guid.NewGuid(),
-            TenantId = TenantA,
             DataSource = "domainB",
             ObjectPattern = "domainB.dbo.*",
             TableIdentifier = default,
@@ -287,7 +280,6 @@ public sealed class Issue1098PolicyAndGrantsTests
         var crossTenantPattern = new Consent
         {
             Id = Guid.NewGuid(),
-            TenantId = TenantB,
             DataSource = "domainB",
             ObjectPattern = "domainB.dbo.*",
             TableIdentifier = default,
@@ -312,7 +304,7 @@ public sealed class Issue1098PolicyAndGrantsTests
             rowScopeCompiler: rowCompiler);
 
         var principal = CreatePrincipal(UserSid);
-        var subject = SecurityPrincipalContext.FromPrincipal(principal, TenantA, "Bearer");
+        var subject = SecurityPrincipalContext.FromPrincipal(principal, "Bearer");
 
         var decision = await pdp.DecideAsync(new AccessRequest(subject, meta, AccessOperation.Read, AccessTransport.Rest)
         {
@@ -329,7 +321,7 @@ public sealed class Issue1098PolicyAndGrantsTests
     public async Task H2_DecideWriteAsync_EnforcesProtectionMasksAndPersistedClassifications_BlockingDmlSideChannelsUnlessUnmasked()
     {
         var time = new AdjustableClassificationTimeProvider(FixedNow);
-        var classStore = new TestInMemoryClassificationStore(TenantA.Value);
+        var classStore = new TestInMemoryClassificationStore();
         classStore.Definitions["LEGACY_INACTIVE"] = new DataClassification
         {
             Scope = TenantA.Value,
@@ -393,7 +385,6 @@ public sealed class Issue1098PolicyAndGrantsTests
         var writeConsent = new Consent
         {
             Id = Guid.NewGuid(),
-            TenantId = TenantA,
             TableId = tableGuid,
             TableIdentifier = DomainBOrders,
             GranteeType = GranteeType.User,
@@ -462,11 +453,11 @@ public sealed class Issue1098PolicyAndGrantsTests
             writeGrantEvaluator: new WriteGrantEvaluator(consentStore, timeProvider: time),
             timeProvider: time,
             protectionProvider: new StubProtection(protection),
-            accessPolicySettings: new StubPolicySettings(TenantA),
+            accessPolicySettings: new StubPolicySettings(),
             unmaskResolver: unmaskStore);
 
         var principal = CreatePrincipal(UserSid, GroupSid, extraScope: "Sql.Write");
-        var subject = SecurityPrincipalContext.FromPrincipal(principal, TenantA, "Bearer");
+        var subject = SecurityPrincipalContext.FromPrincipal(principal, "Bearer");
 
         // 1) Without UNMASK: W5 category masks (email, api_key) and DB classifications (db_pii, legacy_col -> Deny) are enforced on write decision.
         var writeDecision = await pdp.DecideAsync(
@@ -498,20 +489,19 @@ public sealed class Issue1098PolicyAndGrantsTests
         // Side-channel probing in WHERE or copying via SET assignment RHS is rejected fail-closed.
         var exEmailWhere = await Should.ThrowAsync<WebSqlPolicyException>(() => service.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest("UPDATE domainB.dbo.orders SET amount = 1 WHERE email = 'ceo@corp.com'", null, "domainB", Transport: SqlTransports.WebSql),
-            principal, TenantA));
+            principal));
         exEmailWhere.Code.ShouldBe(TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.FilterOnMaskedColumn);
         await Should.ThrowAsync<System.Security.SecurityException>(() => service.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest("UPDATE domainB.dbo.orders SET status = db_pii WHERE id = 1", null, "domainB", Transport: SqlTransports.WebSql),
-            principal, TenantA));
+            principal));
         await Should.ThrowAsync<System.Security.SecurityException>(() => service.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest("UPDATE domainB.dbo.orders SET legacy_col = 'x' WHERE id = 1", null, "domainB", Transport: SqlTransports.WebSql),
-            principal, TenantA));
+            principal));
 
         // 2) Grant group-targeted UNMASK on email, db_pii, api_key -> PII is clear in WHERE, CREDENTIALS stays masked!
         await consentStore.CreateConsentAsync(new Consent
         {
             Id = Guid.NewGuid(),
-            TenantId = TenantA,
             TableIdentifier = DomainBOrders,
             GranteeType = GranteeType.Group,
             GranteeSid = GroupSid,
@@ -521,7 +511,7 @@ public sealed class Issue1098PolicyAndGrantsTests
             ValidFrom = FixedNow.AddDays(-1),
             ValidTo = FixedNow.AddDays(5)
         });
-        epochProvider.InvalidateTenant(TenantA.Value);
+        epochProvider.InvalidateTenant();
 
         var unmaskedDecision = await pdp.DecideAsync(
             new AccessRequest(subject, meta, AccessOperation.Update, AccessTransport.WebSql, Columns: ["amount"]));
@@ -531,10 +521,10 @@ public sealed class Issue1098PolicyAndGrantsTests
 
         await service.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest("UPDATE domainB.dbo.orders SET amount = 2 WHERE email = 'ceo@corp.com'", null, "domainB", Transport: SqlTransports.WebSql),
-            principal, TenantA);
+            principal);
         var exKeyWhere = await Should.ThrowAsync<WebSqlPolicyException>(() => service.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest("UPDATE domainB.dbo.orders SET amount = 2 WHERE api_key = 'secret'", null, "domainB", Transport: SqlTransports.WebSql),
-            principal, TenantA));
+            principal));
         exKeyWhere.Code.ShouldBe(TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.FilterOnMaskedColumn);
     }
 
@@ -613,13 +603,13 @@ public sealed class Issue1098PolicyAndGrantsTests
             rowScopeCompiler: rowScopeCompiler,
             ownershipRepository: ownership,
             protectionProvider: protection is not null ? new StubProtection(protection) : null,
-            accessPolicySettings: new StubPolicySettings(TenantA),
+            accessPolicySettings: new StubPolicySettings(),
             unmaskResolver: unmaskResolver);
     }
 
     private sealed class PatternAwareConsentRepository(IReadOnlyList<Consent> consents) : IConsentRepository
     {
-        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, TenantId? tenantId, CancellationToken ct = default)
+        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default)
         {
             var set = subjects.ToHashSet();
             return Task.FromResult<IReadOnlyList<Consent>>(consents.Where(c =>
@@ -628,13 +618,13 @@ public sealed class Issue1098PolicyAndGrantsTests
                 c.GranteeSid is { } sid && set.Contains(sid)).ToList());
         }
 
-        public Task<IReadOnlyList<Consent>> GetActivePatternConsentsAsync(TenantId tenantId, DateTimeOffset atTime, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<Consent>> GetActivePatternConsentsAsync(DateTimeOffset atTime, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<Consent>>(consents.Where(c => c.IsPatternGrant && c.TenantId == tenantId && c.IsActive(atTime, IndividualGrantLimits.Unbounded)).ToList());
 
-        public Task<IReadOnlyList<Consent>> GetPatternConsentsWithPendingDeniesAsync(TenantId tenantId, DateTimeOffset atTime, CancellationToken ct = default) =>
-            GetActivePatternConsentsAsync(tenantId, atTime, ct);
+        public Task<IReadOnlyList<Consent>> GetPatternConsentsWithPendingDeniesAsync(DateTimeOffset atTime, CancellationToken ct = default) =>
+            GetActivePatternConsentsAsync(atTime, ct);
 
-        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, TenantId? tenantId, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<Consent>>([]);
         public Task<Consent> CreateConsentAsync(Consent consent, CancellationToken ct = default) => Task.FromResult(consent);
         public Task<Consent?> GetConsentByIdAsync(Guid consentId, CancellationToken ct = default) => Task.FromResult<Consent?>(null);
@@ -657,28 +647,28 @@ public sealed class Issue1098PolicyAndGrantsTests
 
     private sealed class StubProtection(EffectiveProtection protection) : IProtectionSnapshotProvider
     {
-        public ValueTask<EffectiveProtection> GetAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default) =>
+        public ValueTask<EffectiveProtection> GetAsync(TableIdentifier table, CancellationToken ct = default) =>
             ValueTask.FromResult(protection);
     }
 
-    private sealed class StubPolicySettings(TenantId tenant) : IAccessPolicySettingsProvider
+    private sealed class StubPolicySettings() : IAccessPolicySettingsProvider
     {
-        public Task<TenantAccessPolicy> GetEffectiveAsync(TenantId tenantId, CancellationToken ct = default) =>
-            Task.FromResult(TenantAccessPolicy.FromDeploymentDefaults(tenant, new AccessPolicyOptions()));
-        public Task<AccessPolicyUpdateResult> UpdateAsync(TenantId tenantId, TenantAccessPolicyUpdate update, int expectedVersion, Sid actor, bool dryRun = false, CancellationToken ct = default) =>
+        public Task<TenantAccessPolicy> GetEffectiveAsync(CancellationToken ct = default) =>
+            Task.FromResult(TenantAccessPolicy.FromDeploymentDefaults(new AccessPolicyOptions()));
+        public Task<AccessPolicyUpdateResult> UpdateAsync(TenantAccessPolicyUpdate update, int expectedVersion, Sid actor, bool dryRun = false, CancellationToken ct = default) =>
             throw new NotSupportedException();
     }
 
     private sealed class NoOpMaterializationGuard : IConsentMaterializationGuard
     {
-        public ValueTask EnsureMayMaterializeAsync(TenantId tenant, TableIdentifier table, IReadOnlyList<ConsentRowFilter> filters, CancellationToken ct = default) =>
+        public ValueTask EnsureMayMaterializeAsync(TableIdentifier table, IReadOnlyList<ConsentRowFilter> filters, CancellationToken ct = default) =>
             ValueTask.CompletedTask;
     }
 
     private sealed class FixedEpochStore : IGovernanceEpochStore
     {
-        public Task<long> GetEpochAsync(TenantId tenant, CancellationToken ct = default) => Task.FromResult(1L);
-        public Task<long> BumpEpochAsync(TenantId tenant, CancellationToken ct = default) => Task.FromResult(2L);
+        public Task<long> GetEpochAsync(CancellationToken ct = default) => Task.FromResult(1L);
+        public Task<long> BumpEpochAsync(CancellationToken ct = default) => Task.FromResult(2L);
     }
 
     private sealed class SingleTableRepo(TableMetadata table) : ITableMetadataRepository

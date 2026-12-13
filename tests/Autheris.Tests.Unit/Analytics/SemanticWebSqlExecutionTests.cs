@@ -34,7 +34,6 @@ using Xunit;
 
 public sealed class SemanticWebSqlExecutionTests
 {
-    private static readonly TenantId DefaultTenant = new("default");
 
     private static ClaimsPrincipal MakeUser(string sid = "user-1", string? role = null)
     {
@@ -82,7 +81,7 @@ public sealed class SemanticWebSqlExecutionTests
             ],
             Version: "1.12");
 
-        await catalog.RegisterManifestAsync(manifest, DefaultTenant);
+        await catalog.RegisterManifestAsync(manifest);
 
         var metricService = new FakeMetricQueryService(
         [
@@ -116,7 +115,7 @@ public sealed class SemanticWebSqlExecutionTests
             OnSemanticMetadata = m => meta = m
         };
 
-        var result = await webSql.ExecuteQueryBufferedAsync(request, MakeUser(), DefaultTenant);
+        var result = await webSql.ExecuteQueryBufferedAsync(request, MakeUser());
 
         result.RowCount.ShouldBe(3);
         result.Rows[0]["region"].ShouldBe("APAC");
@@ -151,7 +150,7 @@ public sealed class SemanticWebSqlExecutionTests
             OnSemanticMetadata = m => meta = m
         };
 
-        var result = await webSql.ExecuteQueryBufferedAsync(request, MakeUser(), DefaultTenant);
+        var result = await webSql.ExecuteQueryBufferedAsync(request, MakeUser());
 
         result.RowCount.ShouldBe(3);
         result.Rows[0]["region"].ShouldBe("APAC");
@@ -182,21 +181,21 @@ public sealed class SemanticWebSqlExecutionTests
         // 1. Null parameter drops the optional filter.
         var nullResult = await webSql.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest(sql, new Dictionary<string, object?> { ["region"] = null }),
-            MakeUser(), DefaultTenant);
+            MakeUser());
         nullResult.RowCount.ShouldBe(3);
         metricService.LastRequest!.Where.ShouldBeNull();
 
         // 2. Non-null parameter binds the predicate.
         var filteredResult = await webSql.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest(sql, new Dictionary<string, object?> { ["region"] = "EU" }),
-            MakeUser(), DefaultTenant);
+            MakeUser());
         filteredResult.RowCount.ShouldBe(1);
         filteredResult.Rows[0]["region"].ShouldBe("EU");
         metricService.LastRequest!.Where.ShouldNotBeNull().SqlPredicate.ShouldNotContain("EU");
 
         // 3. Omitted parameter fails closed with SQL_PARAMETER_MISSING.
         var ex = await Should.ThrowAsync<GovernedSqlException>(() =>
-            webSql.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest(sql), MakeUser(), DefaultTenant));
+            webSql.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest(sql), MakeUser()));
         ex.Code.ShouldBe(GovernedSqlErrorCodes.ParameterMissing);
     }
 
@@ -217,11 +216,11 @@ public sealed class SemanticWebSqlExecutionTests
         var dataReq = plan.Apply(new GovernedSqlQueryRequest(plan.Sql));
         var countReq = plan.ApplyCount(new GovernedSqlQueryRequest(plan.Sql))!;
 
-        var countResult = await webSql.ExecuteQueryBufferedAsync(countReq, MakeUser(), DefaultTenant);
+        var countResult = await webSql.ExecuteQueryBufferedAsync(countReq, MakeUser());
         countResult.RowCount.ShouldBe(1);
         countResult.Rows[0]["total_count"].ShouldBe(2L);
 
-        var dataResult = await webSql.ExecuteQueryBufferedAsync(dataReq, MakeUser(), DefaultTenant);
+        var dataResult = await webSql.ExecuteQueryBufferedAsync(dataReq, MakeUser());
         dataResult.RowCount.ShouldBe(2);
         dataResult.Rows[0]["region"].ShouldBe("APAC");
         dataResult.Rows[1]["region"].ShouldBe("EU");
@@ -297,7 +296,7 @@ public sealed class SemanticWebSqlExecutionTests
         // 1. First call executes backend and stores in shared result cache.
         await webSql.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest(sql) { ResultCache = new WebSqlResultCacheRequest(WebSqlResultCacheMode.Default, "json", outcomes.Add) },
-            MakeUser(), DefaultTenant);
+            MakeUser());
         backend.CallCount.ShouldBe(1);
         outcomes.Select(o => o.Status).ShouldBe([WebSqlResultCacheStatus.Miss, WebSqlResultCacheStatus.Store]);
 
@@ -305,7 +304,7 @@ public sealed class SemanticWebSqlExecutionTests
         outcomes.Clear();
         await webSql.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest(sql) { ResultCache = new WebSqlResultCacheRequest(WebSqlResultCacheMode.Default, "json", outcomes.Add) },
-            MakeUser(), DefaultTenant);
+            MakeUser());
         backend.CallCount.ShouldBe(1);
         pdp.CallCount.ShouldBe(2);
         outcomes.ShouldHaveSingleItem().Status.ShouldBe(WebSqlResultCacheStatus.Hit);
@@ -314,7 +313,7 @@ public sealed class SemanticWebSqlExecutionTests
         outcomes.Clear();
         await webSql.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest(sql) { ResultCache = new WebSqlResultCacheRequest(WebSqlResultCacheMode.Bypass, "json", outcomes.Add) },
-            MakeUser(), DefaultTenant);
+            MakeUser());
         backend.CallCount.ShouldBe(2);
         outcomes.ShouldHaveSingleItem().Status.ShouldBe(WebSqlResultCacheStatus.Bypass);
 
@@ -323,7 +322,7 @@ public sealed class SemanticWebSqlExecutionTests
         outcomes.Clear();
         await webSql.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest(sql) { ResultCache = new WebSqlResultCacheRequest(WebSqlResultCacheMode.Default, "json", outcomes.Add, MaxAgeSeconds: 10) },
-            MakeUser(), DefaultTenant);
+            MakeUser());
         backend.CallCount.ShouldBe(2);
         outcomes.ShouldHaveSingleItem().Status.ShouldBe(WebSqlResultCacheStatus.Hit);
 
@@ -331,7 +330,7 @@ public sealed class SemanticWebSqlExecutionTests
         outcomes.Clear();
         await webSql.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest(sql) { ResultCache = new WebSqlResultCacheRequest(WebSqlResultCacheMode.Default, "json", outcomes.Add, MaxAgeSeconds: 10) },
-            MakeUser(), DefaultTenant);
+            MakeUser());
         backend.CallCount.ShouldBe(3);
         outcomes.ShouldHaveSingleItem().Status.ShouldBe(WebSqlResultCacheStatus.Miss);
         outcomes[0].Reason.ShouldBe(WebSqlResultCacheReasons.MaxAge);
@@ -344,14 +343,14 @@ public sealed class SemanticWebSqlExecutionTests
         outcomes.Clear();
         await webSql.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest(sql) { ResultCache = new WebSqlResultCacheRequest(WebSqlResultCacheMode.Default, "json", outcomes.Add, Store: false) },
-            MakeUser(), DefaultTenant);
+            MakeUser());
         backend.CallCount.ShouldBe(3);
         outcomes.ShouldHaveSingleItem().Status.ShouldBe(WebSqlResultCacheStatus.Hit);
 
         outcomes.Clear();
         await webSql.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest(sql) { ResultCache = new WebSqlResultCacheRequest(WebSqlResultCacheMode.Default, "json", outcomes.Add, MaxAgeSeconds: 0, Store: false) },
-            MakeUser(), DefaultTenant);
+            MakeUser());
         backend.CallCount.ShouldBe(4);
         outcomes.ShouldHaveSingleItem().Status.ShouldBe(WebSqlResultCacheStatus.Miss);
         outcomes[0].Reason.ShouldBe(WebSqlResultCacheReasons.StoreDisabled);
@@ -365,7 +364,7 @@ public sealed class SemanticWebSqlExecutionTests
         outcomes.Clear();
         await webSql.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest(sql) { ResultCache = new WebSqlResultCacheRequest(WebSqlResultCacheMode.Default, "json", outcomes.Add, MaxAgeSeconds: 3600) },
-            MakeUser(), DefaultTenant);
+            MakeUser());
         backend.CallCount.ShouldBe(5);
         outcomes.Select(o => o.Status).ShouldBe([WebSqlResultCacheStatus.Miss, WebSqlResultCacheStatus.Store]);
         outcomes[0].Reason.ShouldBeNull();
@@ -379,7 +378,7 @@ public sealed class SemanticWebSqlExecutionTests
 
         var page1 = await webSql.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest(sql, Page: new SqlPageWindow(0, 2, 1)),
-            MakeUser(), DefaultTenant);
+            MakeUser());
         page1.RowCount.ShouldBe(2);
         page1.Truncated.ShouldBeTrue();
         page1.Next.ShouldNotBeNullOrWhiteSpace();
@@ -388,7 +387,7 @@ public sealed class SemanticWebSqlExecutionTests
 
         var page2 = await webSql.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest(sql, NextToken: page1.Next),
-            MakeUser(), DefaultTenant);
+            MakeUser());
         page2.RowCount.ShouldBe(1);
         page2.Truncated.ShouldBeFalse();
         page2.Next.ShouldBeNull();
@@ -404,20 +403,20 @@ public sealed class SemanticWebSqlExecutionTests
         await Should.ThrowAsync<WebSqlTableDeniedException>(() =>
             webSql.ExecuteQueryBufferedAsync(
                 new GovernedSqlQueryRequest("SELECT region FROM semantic.orders"),
-                MakeUser(), DefaultTenant));
+                MakeUser()));
 
         // 2. Unknown semantic model is refused with the exact same exception type and message.
         var unknownModelEx = await Should.ThrowAsync<WebSqlTableDeniedException>(() =>
             webSql.ExecuteQueryBufferedAsync(
                 new GovernedSqlQueryRequest("SELECT region, total_revenue FROM semantic.nonexistent_model GROUP BY region"),
-                MakeUser(), DefaultTenant));
+                MakeUser()));
 
         // 3. Denied caller gets the exact same exception type and message (no existence oracle).
         metricService.DenyAll = true;
         var deniedEx = await Should.ThrowAsync<WebSqlTableDeniedException>(() =>
             webSql.ExecuteQueryBufferedAsync(
                 new GovernedSqlQueryRequest("SELECT region, total_revenue FROM semantic.metrics GROUP BY region"),
-                MakeUser(), DefaultTenant));
+                MakeUser()));
 
         deniedEx.Message.ShouldBe(unknownModelEx.Message);
     }
@@ -427,29 +426,29 @@ public sealed class SemanticWebSqlExecutionTests
     public async Task Issue1762_FullForm_OwnTenantSchemaAccepted_ForeignHashAnswersLikeUnknownModel()
     {
         var (_, _, webSql) = await CreateHarnessAsync();
-        var own = SemanticVirtualTables.TenantSchema(DefaultTenant);
-        var foreign = SemanticVirtualTables.TenantSchema(new TenantId("tenant-b"));
+        var own = SemanticVirtualTables.TenantSchema();
+        var foreign = SemanticVirtualTables.TenantSchema();
 
         var ownResult = await webSql.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest($"SELECT region, MEASURE(total_revenue) AS rev FROM semantic.{own}.orders GROUP BY region"),
-            MakeUser(), DefaultTenant);
+            MakeUser());
         var shortResult = await webSql.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest("SELECT region, MEASURE(total_revenue) AS rev FROM semantic.orders GROUP BY region"),
-            MakeUser(), DefaultTenant);
+            MakeUser());
         ownResult.RowCount.ShouldBe(shortResult.RowCount);
 
         var foreignEx = await Should.ThrowAsync<WebSqlTableDeniedException>(() =>
             webSql.ExecuteQueryBufferedAsync(
                 new GovernedSqlQueryRequest($"SELECT region, MEASURE(total_revenue) AS rev FROM semantic.{foreign}.orders GROUP BY region"),
-                MakeUser(), DefaultTenant));
+                MakeUser()));
         var foreignMetricsEx = await Should.ThrowAsync<WebSqlTableDeniedException>(() =>
             webSql.ExecuteQueryBufferedAsync(
                 new GovernedSqlQueryRequest($"SELECT region, MEASURE(total_revenue) AS rev FROM semantic.{foreign}.metrics GROUP BY region"),
-                MakeUser(), DefaultTenant));
+                MakeUser()));
         var unknownEx = await Should.ThrowAsync<WebSqlTableDeniedException>(() =>
             webSql.ExecuteQueryBufferedAsync(
                 new GovernedSqlQueryRequest("SELECT region, MEASURE(total_revenue) AS rev FROM semantic.nonexistent_model GROUP BY region"),
-                MakeUser(), DefaultTenant));
+                MakeUser()));
 
         foreignEx.Message.ShouldBe(unknownEx.Message);
         foreignMetricsEx.Message.ShouldBe(unknownEx.Message);
@@ -460,17 +459,17 @@ public sealed class SemanticWebSqlExecutionTests
     {
         var (catalog, _, _) = await CreateHarnessAsync();
 
-        var metric = await catalog.GetMetricAsync("total_revenue", DefaultTenant);
+        var metric = await catalog.GetMetricAsync("total_revenue");
         var summary = MetricDefinitionSummary.From(metric!);
         summary.Description.ShouldBe("Gross revenue in EUR");
         summary.Unit.ShouldBe("EUR");
 
         var virtualTable = new TableMetadata
         {
-            Identifier = SemanticVirtualTables.IdentifierFor(DefaultTenant, "orders"),
+            Identifier = SemanticVirtualTables.IdentifierFor("orders"),
             Table = new Table
             {
-                SchemaName = SemanticVirtualTables.SchemaFor(DefaultTenant),
+                SchemaName = SemanticVirtualTables.SchemaFor(),
                 TableName = "orders",
                 DocumentationSource = SemanticVirtualTables.SourceMarker,
                 IsActive = true,
@@ -479,7 +478,7 @@ public sealed class SemanticWebSqlExecutionTests
             Columns = []
         };
 
-        var info = await SemanticDiscoveryEnricher.BuildForTableAsync(virtualTable, DefaultTenant, catalog, metadataRepository: null);
+        var info = await SemanticDiscoveryEnricher.BuildForTableAsync(virtualTable, catalog, metadataRepository: null);
         info.ShouldNotBeNull();
         info!.Backend.ShouldBe(SemanticBackendKind.SqlEngine);
         info.Enforcement.ShouldBe(SemanticEnforcementMode.AutherisGateway);
@@ -498,7 +497,7 @@ public sealed class SemanticWebSqlExecutionTests
             ]
         };
 
-        var mvInfo = await SemanticDiscoveryEnricher.BuildForTableAsync(mvTable, DefaultTenant, catalog, metadataRepository: null);
+        var mvInfo = await SemanticDiscoveryEnricher.BuildForTableAsync(mvTable, catalog, metadataRepository: null);
         mvInfo.ShouldNotBeNull();
         mvInfo!.Backend.ShouldBe(SemanticBackendKind.DatabricksMetricView);
         mvInfo.Enforcement.ShouldBe(SemanticEnforcementMode.Hybrid);
@@ -514,7 +513,7 @@ public sealed class SemanticWebSqlExecutionTests
         var result = await webSql.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest(
                 "SELECT metric_time__month AS month, MEASURE(total_revenue) AS rev FROM semantic.metrics GROUP BY metric_time__month ORDER BY rev DESC LIMIT 2"),
-            MakeUser(), DefaultTenant);
+            MakeUser());
 
         metricService.LastRequest.ShouldNotBeNull();
         metricService.LastRequest!.TimeGranularity.ShouldBe("month");
@@ -602,7 +601,7 @@ public sealed class SemanticWebSqlExecutionTests
         public int Priority => 100;
         public bool CanHandle(SemanticQueryPlan plan) => true;
 
-        public Task<SemanticBackendResult> ExecuteAsync(ClaimsPrincipal principal, TenantId tenantId, SemanticQueryPlan plan, CancellationToken ct = default)
+        public Task<SemanticBackendResult> ExecuteAsync(ClaimsPrincipal principal, SemanticQueryPlan plan, CancellationToken ct = default)
         {
             CallCount++;
             var meta = new AggregationMetadata(5, SmallGroupStrategy.Suppress, false, 0, 0, false, false, MinGroupSizeSource.Default);

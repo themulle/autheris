@@ -19,7 +19,6 @@ using Xunit;
 
 public sealed class UsageFlushWorkerTests
 {
-    private static readonly TenantId Tenant = new("t1");
     private static readonly Sid UserSid = new("S-1-5-21-100-200-300");
     private static readonly TableIdentifier TableId = new("sales", "dbo", "orders");
 
@@ -33,7 +32,7 @@ public sealed class UsageFlushWorkerTests
         using var worker = new UsageFlushWorker(agg, repo, opts, new CapturingLogger<UsageFlushWorker>(), time);
 
         agg.Record(
-            new UsageIdentity(Tenant, UserSid, new HashSet<Sid>()),
+            new UsageIdentity(UserSid, new HashSet<Sid>()),
             DataSourceTransportFlags.Rest,
             null,
             15,
@@ -72,7 +71,7 @@ public sealed class UsageFlushWorkerTests
         listener.Start();
 
         agg.Record(
-            new UsageIdentity(Tenant, UserSid, new HashSet<Sid>()),
+            new UsageIdentity(UserSid, new HashSet<Sid>()),
             DataSourceTransportFlags.Rest,
             null,
             10,
@@ -102,7 +101,7 @@ public sealed class UsageFlushWorkerTests
 
         await worker.StartAsync(CancellationToken.None);
         agg.Record(
-            new UsageIdentity(Tenant, UserSid, new HashSet<Sid>()),
+            new UsageIdentity(UserSid, new HashSet<Sid>()),
             DataSourceTransportFlags.GraphQL,
             null,
             5,
@@ -146,7 +145,7 @@ public sealed class UsageFlushWorkerTests
         using var worker = new UsageFlushWorker(agg, repo, opts, logger, time);
 
         agg.Record(
-            new UsageIdentity(Tenant, UserSid, new HashSet<Sid>()),
+            new UsageIdentity(UserSid, new HashSet<Sid>()),
             DataSourceTransportFlags.Rest,
             null,
             10,
@@ -185,20 +184,18 @@ public sealed class UsageFlushWorkerTests
             return Task.FromResult(0);
         }
 
-        public Task<int> EraseUserAsync(TenantId tenant, string userKey, CancellationToken ct = default) => Task.FromResult(0);
-        public Task<IReadOnlyList<UsageTariffVersion>> GetTariffsAsync(TenantId tenant, DateOnly fromUtc, DateOnly toUtc, CancellationToken ct = default) =>
+        public Task<int> EraseUserAsync(string userKey, CancellationToken ct = default) => Task.FromResult(0);
+        public Task<IReadOnlyList<UsageTariffVersion>> GetTariffsAsync(DateOnly fromUtc, DateOnly toUtc, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<UsageTariffVersion>>(Array.Empty<UsageTariffVersion>());
         public Task<UsageTariffVersion> AddTariffVersionAsync(UsageTariffVersion tariff, int? expectedLatestVersion, CancellationToken ct = default) => Task.FromResult(tariff);
-        public Task<UsageGrantRefRecord?> GetGrantRefAsync(TenantId tenant, string grantId, CancellationToken ct = default) =>
+        public Task<UsageGrantRefRecord?> GetGrantRefAsync(string grantId, CancellationToken ct = default) =>
             Task.FromResult<UsageGrantRefRecord?>(null);
-        public Task<IReadOnlyList<ConsumerAppDailySummary>> QueryConsumerAppDailyAsync(TableIdentifier tableId, TenantId tenantId, DateTimeOffset fromUtc, DateTimeOffset toUtc, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<ConsumerAppDailySummary>> QueryConsumerAppDailyAsync(TableIdentifier tableId, DateTimeOffset fromUtc, DateTimeOffset toUtc, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<ConsumerAppDailySummary>>(Array.Empty<ConsumerAppDailySummary>());
-        public Task<IReadOnlyDictionary<string, int>> QueryDistinctActorCountsAsync(TableIdentifier tableId, TenantId tenantId, DateTimeOffset fromUtc, DateTimeOffset toUtc, CancellationToken ct = default) =>
+        public Task<IReadOnlyDictionary<string, int>> QueryDistinctActorCountsAsync(TableIdentifier tableId, DateTimeOffset fromUtc, DateTimeOffset toUtc, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyDictionary<string, int>>(new Dictionary<string, int>());
-        public Task<UsageQuotaTenantSnapshot> GetQuotaSnapshotAsync(TenantId tenant, DateOnly fromUtc, DateOnly toUtc, CancellationToken ct = default) =>
+        public Task<UsageQuotaTenantSnapshot> GetQuotaSnapshotAsync(DateOnly fromUtc, DateOnly toUtc, CancellationToken ct = default) =>
             Task.FromResult(UsageQuotaTenantSnapshot.Empty);
-        public Task<IReadOnlyList<TenantId>> GetActiveUsageTenantsAsync(DateOnly fromUtc, DateOnly toUtc, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<TenantId>>([]);
     }
 
     private sealed class CapturingLogger<T> : ILogger<T>

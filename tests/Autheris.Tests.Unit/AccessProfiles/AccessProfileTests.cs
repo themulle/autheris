@@ -35,7 +35,6 @@ using Xunit;
 public sealed class AccessProfileTests
 {
     private static readonly TableIdentifier TelemetryTable = new("telemetry", "tem", "gps_position");
-    private static readonly TenantId TenantLiebherr = new("liebherr");
 
     private static TableMetadata CreateTelemetryTableMetadata()
     {
@@ -105,7 +104,6 @@ public sealed class AccessProfileTests
         {
             ProfileId = "prof-david-unmasked",
             Name = "David Telemetry Cleartext Exception",
-            TenantId = TenantLiebherr,
             MaskingMode = MaskingPolicyMode.Unmasked,
             TargetTables = ["tem.*"],
             Assignments = TestAssign.Users("david", "S-1-5-21-DAVID"),
@@ -121,7 +119,6 @@ public sealed class AccessProfileTests
 
         var query = new TableAccessQuery(
             UserSid: new Sid("S-1-5-21-DAVID"),
-            Tenant: TenantLiebherr,
             GroupSids: new HashSet<Sid>(),
             Roles: new HashSet<string> { "TelemetryLead" },
             Metadata: meta,
@@ -149,7 +146,6 @@ public sealed class AccessProfileTests
         {
             ProfileId = "prof-philipp-default",
             Name = "Philipp Telemetry Masked",
-            TenantId = TenantLiebherr,
             MaskingMode = MaskingPolicyMode.Default,
             TargetTables = ["tem.*"],
             Assignments = TestAssign.Users("philipp", "S-1-5-21-PHILIPP"),
@@ -165,7 +161,6 @@ public sealed class AccessProfileTests
 
         var query = new TableAccessQuery(
             UserSid: new Sid("S-1-5-21-PHILIPP"),
-            Tenant: TenantLiebherr,
             GroupSids: new HashSet<Sid>(),
             Roles: new HashSet<string> { "Analyst" },
             Metadata: meta);
@@ -190,7 +185,6 @@ public sealed class AccessProfileTests
         {
             ProfileId = "prof-strict",
             Name = "Strict Profile",
-            TenantId = TenantLiebherr,
             MaskingMode = MaskingPolicyMode.Strict,
             TargetTables = ["tem.*"],
             Assignments = TestAssign.Users("restricted-user"),
@@ -201,7 +195,7 @@ public sealed class AccessProfileTests
         var policy = CreatePolicy(repo);
         var meta = CreateTelemetryTableMetadata();
 
-        var query = new TableAccessQuery(new Sid("restricted-user"), TenantLiebherr, new HashSet<Sid>(), new HashSet<string>(), meta);
+        var query = new TableAccessQuery(new Sid("restricted-user"), new HashSet<Sid>(), new HashSet<string>(), meta);
         var decision = await policy.DecideAsync(query, CancellationToken.None);
 
         decision.IsAllowed.ShouldBeTrue();
@@ -218,7 +212,6 @@ public sealed class AccessProfileTests
         {
             ProfileId = "prof-expired",
             Name = "Expired David Profile",
-            TenantId = TenantLiebherr,
             MaskingMode = MaskingPolicyMode.Unmasked,
             TargetTables = ["tem.*"],
             Assignments = TestAssign.Users("david-expired"),
@@ -229,7 +222,7 @@ public sealed class AccessProfileTests
         var policy = CreatePolicy(repo);
         var meta = CreateTelemetryTableMetadata();
 
-        var query = new TableAccessQuery(new Sid("david-expired"), TenantLiebherr, new HashSet<Sid>(), new HashSet<string>(), meta);
+        var query = new TableAccessQuery(new Sid("david-expired"), new HashSet<Sid>(), new HashSet<string>(), meta);
         var decision = await policy.DecideAsync(query, CancellationToken.None);
 
         // An expired profile is not applied: sensitive columns stay masked.
@@ -256,7 +249,6 @@ public sealed class AccessProfileTests
         {
             ProfileId = "prof-srm07",
             Name = "SR-M-07",
-            TenantId = TenantLiebherr,
             MaskingMode = mode,
             TargetTables = ["tem.*"],
             Assignments = TestAssign.Users(subject),
@@ -271,7 +263,7 @@ public sealed class AccessProfileTests
         var repo = await RepoWithProfileAsync("srm07-user", MaskingPolicyMode.Unmasked);
         var meta = CreateTelemetryTableMetadata();
         var policy = CreatePolicyWithConsent(repo, TableAccessDecision.Denied(TelemetryTable, "Deny consent"));
-        var query = new TableAccessQuery(new Sid("srm07-user"), TenantLiebherr, new HashSet<Sid>(), new HashSet<string>(), meta);
+        var query = new TableAccessQuery(new Sid("srm07-user"), new HashSet<Sid>(), new HashSet<string>(), meta);
 
         var decision = await policy.DecideAsync(query, CancellationToken.None);
 
@@ -291,7 +283,7 @@ public sealed class AccessProfileTests
             NullMandatoryRowFilterResolver.Instance,
             contractManager: null,
             accessProfileRepository: repo);
-        var query = new TableAccessQuery(new Sid("srm07-user2"), TenantLiebherr, new HashSet<Sid>(), new HashSet<string>(), meta);
+        var query = new TableAccessQuery(new Sid("srm07-user2"), new HashSet<Sid>(), new HashSet<string>(), meta);
 
         var decision = await resolutionless.DecideAsync(query, CancellationToken.None);
 
@@ -315,7 +307,7 @@ public sealed class AccessProfileTests
             },
             rowFilterSql: "crane_id = 'C1'");
         var policy = CreatePolicyWithConsent(repo, consent);
-        var query = new TableAccessQuery(new Sid("srm07-user3"), TenantLiebherr, new HashSet<Sid>(), new HashSet<string>(), meta, System.Array.Empty<System.Security.Claims.Claim>());
+        var query = new TableAccessQuery(new Sid("srm07-user3"), new HashSet<Sid>(), new HashSet<string>(), meta, System.Array.Empty<System.Security.Claims.Claim>());
 
         var decision = await policy.DecideAsync(query, CancellationToken.None);
 
@@ -337,7 +329,6 @@ public sealed class AccessProfileTests
         {
             ProfileId = "prof-cache-test",
             Name = "Cache Test Profile",
-            TenantId = TenantLiebherr,
             MaskingMode = MaskingPolicyMode.Strict,
             TargetTables = ["tem.*"],
             Assignments = TestAssign.Users(subject),
@@ -350,7 +341,7 @@ public sealed class AccessProfileTests
         var cache = new Autheris.Application.Policy.Services.AccessProfileCache(repo, clusterState, l1);
         var policy = CreatePolicy(repo, memoryCache: l1, accessProfileCache: cache);
         var meta = CreateTelemetryTableMetadata();
-        var query = new TableAccessQuery(new Sid(subject), TenantLiebherr, new HashSet<Sid>(), new HashSet<string>(), meta);
+        var query = new TableAccessQuery(new Sid(subject), new HashSet<Sid>(), new HashSet<string>(), meta);
 
         var decision1 = await policy.DecideAsync(query, CancellationToken.None);
         decision1.GetEffectiveColumnAccess("latitude", meta).ShouldBe(ColumnAccessLevel.Deny);
@@ -360,7 +351,6 @@ public sealed class AccessProfileTests
         {
             ProfileId = "prof-cache-test",
             Name = "Cache Test Profile",
-            TenantId = TenantLiebherr,
             MaskingMode = MaskingPolicyMode.Default,
             TargetTables = ["tem.*"],
             Assignments = TestAssign.Users(subject),
@@ -373,7 +363,7 @@ public sealed class AccessProfileTests
         decisionCached.GetEffectiveColumnAccess("latitude", meta).ShouldBe(ColumnAccessLevel.Deny);
 
         // Invalidate cache
-        await cache.InvalidateTenantAsync(TenantLiebherr);
+        await cache.InvalidateTenantAsync();
 
         // Now policy returns updated masking mode
         var decisionUpdated = await policy.DecideAsync(query, CancellationToken.None);
@@ -402,7 +392,6 @@ public sealed class AccessProfileTests
         {
             ProfileId = "test-prof-1",
             Name = "Test Profile",
-            TenantId = TenantLiebherr,
             MaskingMode = MaskingPolicyMode.Unmasked,
             TargetTables = ["tem.*"],
             Assignments = TestAssign.Users("alice", "bob"),
@@ -411,31 +400,30 @@ public sealed class AccessProfileTests
 
         await repo.UpsertProfileAsync(profile);
 
-        var retrieved = await repo.GetProfileAsync(TenantLiebherr, "test-prof-1");
+        var retrieved = await repo.GetProfileAsync("test-prof-1");
         retrieved.ShouldNotBeNull();
         retrieved.Name.ShouldBe("Test Profile");
         retrieved.Assignments.Select(a => a.Subject).ShouldContain("alice");
         retrieved.Assignments.Select(a => a.Subject).ShouldContain("bob");
 
-        var aliceProfiles = await repo.GetProfilesForSubjectAsync(TenantLiebherr, "alice");
+        var aliceProfiles = await repo.GetProfilesForSubjectAsync("alice");
         aliceProfiles.Count.ShouldBe(1);
         aliceProfiles[0].ProfileId.ShouldBe("test-prof-1");
 
-        var all = await repo.GetAllProfilesAsync(TenantLiebherr);
+        var all = await repo.GetAllProfilesAsync();
         all.Count.ShouldBe(1);
 
-        var deleted = await repo.DeleteProfileAsync(TenantLiebherr, "test-prof-1");
+        var deleted = await repo.DeleteProfileAsync("test-prof-1");
         deleted.ShouldBeTrue();
 
-        var afterDelete = await repo.GetProfileAsync(TenantLiebherr, "test-prof-1");
+        var afterDelete = await repo.GetProfileAsync("test-prof-1");
         afterDelete.ShouldBeNull();
 
-        var aliceAfter = await repo.GetProfilesForSubjectAsync(TenantLiebherr, "alice");
+        var aliceAfter = await repo.GetProfilesForSubjectAsync("alice");
         aliceAfter.ShouldBeEmpty();
     }
 
     private static HttpContext CreateEndpointContext(
-        string tenant = "liebherr",
         string callerSid = "S-1-5-21-ADMIN",
         string callerName = "admin@autheris.internal",
         IAuditLogRepository? auditRepo = null,
@@ -466,10 +454,8 @@ public sealed class AccessProfileTests
         context.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext
         {
             UserSid = new Sid(callerSid),
-            TenantId = new TenantId(tenant),
             GroupSids = new HashSet<Sid>(),
             TenantRoles = new HashSet<string>(effectiveRoles.Where(r => r is not ("ClusterAdmin" or "GovernanceAdmin"))),
-            ClusterRoles = new HashSet<string>(effectiveRoles.Where(r => r is "ClusterAdmin" or "GovernanceAdmin")),
             AuthenticationScheme = "Test"
         };
 
@@ -562,7 +548,7 @@ public sealed class AccessProfileTests
         status.ShouldBe(StatusCodes.Status400BadRequest);
         body.ShouldContain("ACCESS_PROFILE_PLAIN_SUBJECTS_REMOVED");
         body.ShouldNotContain("mallory");
-        (await repo.GetAllProfilesAsync(TenantLiebherr)).ShouldBeEmpty();
+        (await repo.GetAllProfilesAsync()).ShouldBeEmpty();
     }
 
     [Fact]
@@ -729,7 +715,7 @@ public sealed class AccessProfileTests
         var (status, _) = await ExecuteResultAsync(result, context);
 
         status.ShouldBe(StatusCodes.Status403Forbidden);
-        (await repo.GetProfilesForSubjectAsync(TenantLiebherr, "david")).Count.ShouldBe(0);
+        (await repo.GetProfilesForSubjectAsync("david")).Count.ShouldBe(0);
     }
 
     [Theory]
@@ -753,7 +739,7 @@ public sealed class AccessProfileTests
         var (status, _) = await ExecuteResultAsync(result, context);
 
         status.ShouldBe(StatusCodes.Status400BadRequest);
-        (await repo.GetProfilesForSubjectAsync(TenantLiebherr, "david")).Count.ShouldBe(0);
+        (await repo.GetProfilesForSubjectAsync("david")).Count.ShouldBe(0);
     }
 
     [Theory]
@@ -825,7 +811,7 @@ public sealed class AccessProfileTests
         body.ShouldSatisfyAllConditions(() => body.ShouldContain("prof-david-strict-"), () => body.ShouldContain("\"maskingMode\":\"STRICT\"", Case.Sensitive)); // #1822
 
         // Verify stored in repository
-        var profiles = await repo.GetProfilesForSubjectAsync(TenantLiebherr, "david");
+        var profiles = await repo.GetProfilesForSubjectAsync("david");
         profiles.Count.ShouldBe(1);
         var stored = profiles[0];
         stored.MaskingMode.ShouldBe(MaskingPolicyMode.Strict);
@@ -862,7 +848,7 @@ public sealed class AccessProfileTests
 
         status.ShouldBe(StatusCodes.Status201Created);
 
-        var profiles = await repo.GetProfilesForSubjectAsync(TenantLiebherr, "philipp");
+        var profiles = await repo.GetProfilesForSubjectAsync("philipp");
         profiles.Count.ShouldBe(1);
         profiles[0].MaskingMode.ShouldBe(MaskingPolicyMode.Default);
     }
@@ -870,9 +856,9 @@ public sealed class AccessProfileTests
     private static async Task<InMemoryAccessProfileRepository> RepoWithPendingMappingAsync(MaskingPolicyMode mode, string createdBy, Action<AuditLogEntry>? decisionAuditSink = null)
     {
         var repo = new InMemoryAccessProfileRepository(decisionAuditSink);
-        var profile = new AccessProfile { ProfileId = "prof-map", Name = "Mapping", TenantId = TenantLiebherr, MaskingMode = mode, TargetTables = ["tem.*"], CreatedBy = createdBy };
+        var profile = new AccessProfile { ProfileId = "prof-map", Name = "Mapping", MaskingMode = mode, TargetTables = ["tem.*"], CreatedBy = createdBy };
         await repo.UpsertProfileAsync(profile);
-        await repo.AssignProfileAsync(TenantLiebherr, "prof-map", new AccessProfileAssignment { Subject = "AUT-Unmask", SubjectType = AccessProfileSubjectType.Group, CreatedBy = createdBy, Justification = "mapping" });
+        await repo.AssignProfileAsync("prof-map", new AccessProfileAssignment { Subject = "AUT-Unmask", SubjectType = AccessProfileSubjectType.Group, CreatedBy = createdBy, Justification = "mapping" });
         return repo;
     }
 
@@ -885,10 +871,10 @@ public sealed class AccessProfileTests
         var cache = new StubAccessProfileCache();
         var context = CreateEndpointContext(callerSid: "adm2", callerName: "adm2", auditRepo: auditRepo, profileCache: cache);
 
-        var (status, _) = await ProfileAssignmentDecisionCalls.DecideAsync(context, repo, TenantLiebherr, "prof-map", "APPROVE");
+        var (status, _) = await ProfileAssignmentDecisionCalls.DecideAsync(context, repo, "prof-map", "APPROVE");
 
         status.ShouldBe(StatusCodes.Status200OK);
-        var stored = (await repo.GetProfileAsync(TenantLiebherr, "prof-map"))!.Assignments.Single();
+        var stored = (await repo.GetProfileAsync("prof-map"))!.Assignments.Single();
         stored.ApprovedBy.ShouldBe("adm2");
         stored.ApprovedAt.ShouldNotBeNull();
         decisionAudits.ShouldHaveSingleItem().EventType.ShouldBe(Autheris.Domain.Audit.AuditEventTypes.ConsentApproved);
@@ -904,10 +890,10 @@ public sealed class AccessProfileTests
         var cache = new StubAccessProfileCache();
         var context = CreateEndpointContext(callerSid: "adm1", callerName: "adm1", profileCache: cache);
 
-        var (status, _) = await ProfileAssignmentDecisionCalls.DecideAsync(context, repo, TenantLiebherr, "prof-map", "APPROVE");
+        var (status, _) = await ProfileAssignmentDecisionCalls.DecideAsync(context, repo, "prof-map", "APPROVE");
 
         status.ShouldBe(StatusCodes.Status403Forbidden);
-        (await repo.GetProfileAsync(TenantLiebherr, "prof-map"))!.Assignments.Single().ApprovedBy.ShouldBeNull();
+        (await repo.GetProfileAsync("prof-map"))!.Assignments.Single().ApprovedBy.ShouldBeNull();
         cache.InvalidatedTenants.ShouldBeEmpty();
     }
 
@@ -917,7 +903,7 @@ public sealed class AccessProfileTests
         var repo = await RepoWithPendingMappingAsync(MaskingPolicyMode.Default, "adm1");
         var context = CreateEndpointContext(callerSid: "adm2", callerName: "adm2", roles: "Analyst");
 
-        var (status, _) = await ProfileAssignmentDecisionCalls.DecideAsync(context, repo, TenantLiebherr, "prof-map", "APPROVE");
+        var (status, _) = await ProfileAssignmentDecisionCalls.DecideAsync(context, repo, "prof-map", "APPROVE");
 
         status.ShouldBe(StatusCodes.Status403Forbidden);
     }
@@ -930,7 +916,6 @@ public sealed class AccessProfileTests
         {
             ProfileId = "prof-test-123",
             Name = "Test Profile",
-            TenantId = TenantLiebherr,
             MaskingMode = MaskingPolicyMode.Default,
             TargetTables = ["tem.*"],
             Assignments = TestAssign.Users("user1"),
@@ -968,7 +953,6 @@ public sealed class AccessProfileTests
         {
             ProfileId = "prof-to-revoke",
             Name = "Revoke Target Profile",
-            TenantId = TenantLiebherr,
             MaskingMode = MaskingPolicyMode.Unmasked,
             TargetTables = ["tem.*"],
             Assignments = TestAssign.Users("david-revoke"),
@@ -996,7 +980,7 @@ public sealed class AccessProfileTests
         body.ShouldContain("\"revoked\":true");
 
         // Verify deleted from repo
-        var fetched = await repo.GetProfileAsync(TenantLiebherr, "prof-to-revoke");
+        var fetched = await repo.GetProfileAsync("prof-to-revoke");
         fetched.ShouldBeNull();
 
         // Verify audit log recorded Tier-A CONSENT_REVOKED
@@ -1037,7 +1021,7 @@ public sealed class AccessProfileTests
         var (status, body) = await ExecuteResultAsync(result, context);
 
         status.ShouldBe(StatusCodes.Status201Created, body);
-        var profile = (await repo.GetAllProfilesAsync(TenantLiebherr)).ShouldHaveSingleItem();
+        var profile = (await repo.GetAllProfilesAsync()).ShouldHaveSingleItem();
         var assignment = profile.Assignments.ShouldHaveSingleItem();
         assignment.Subject.ShouldBe("alice");
         assignment.SubjectType.ShouldBe(AccessProfileSubjectType.User);
@@ -1061,7 +1045,7 @@ public sealed class AccessProfileTests
         var (status, body) = await ExecuteResultAsync(result, context);
 
         status.ShouldBe(StatusCodes.Status201Created, body);
-        var profile = (await repo.GetAllProfilesAsync(TenantLiebherr)).ShouldHaveSingleItem();
+        var profile = (await repo.GetAllProfilesAsync()).ShouldHaveSingleItem();
         profile.Assignments.ShouldHaveSingleItem().SubjectType.ShouldBe(AccessProfileSubjectType.Group);
     }
 
@@ -1072,9 +1056,9 @@ public sealed class AccessProfileTests
         var repo = Substitute.For<IAccessProfileRepository>();
         repo.UpsertProfileAsync(Arg.Any<AccessProfile>(), Arg.Any<CancellationToken>())
             .Returns(ci => inner.UpsertProfileAsync(ci.Arg<AccessProfile>()));
-        repo.DeleteProfileAsync(Arg.Any<TenantId>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(ci => inner.DeleteProfileAsync(ci.Arg<TenantId>(), ci.Arg<string>()));
-        repo.AssignProfileAsync(Arg.Any<TenantId>(), Arg.Any<string>(), Arg.Any<AccessProfileAssignment>(), Arg.Any<CancellationToken>())
+        repo.DeleteProfileAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(ci => inner.DeleteProfileAsync(ci.Arg<string>()));
+        repo.AssignProfileAsync(Arg.Any<string>(), Arg.Any<AccessProfileAssignment>(), Arg.Any<CancellationToken>())
             .Returns<Task<AccessProfileAssignment>>(_ => throw new AccessProfileAssignmentRejectedException(AccessProfileAssignmentRules.TooLong, "too long"));
         var context = CreateEndpointContext();
         var req = new BulkConsentRequest
@@ -1088,7 +1072,7 @@ public sealed class AccessProfileTests
 
         status.ShouldBe(StatusCodes.Status400BadRequest);
         body.ShouldContain(AccessProfileAssignmentRules.TooLong);
-        (await inner.GetAllProfilesAsync(TenantLiebherr)).ShouldBeEmpty();
+        (await inner.GetAllProfilesAsync()).ShouldBeEmpty();
     }
 
     // ---------------------------------------------------------------- undefined masking modes
@@ -1117,7 +1101,7 @@ public sealed class AccessProfileTests
 
         status.ShouldBe(StatusCodes.Status400BadRequest);
         body.ShouldContain("The maskingMode is invalid");
-        (await repo.GetAllProfilesAsync(TenantLiebherr)).ShouldBeEmpty();
+        (await repo.GetAllProfilesAsync()).ShouldBeEmpty();
     }
 
     [Fact]
@@ -1127,7 +1111,7 @@ public sealed class AccessProfileTests
         var policy = CreatePolicy(repo);
         var meta = CreateTelemetryTableMetadata();
         // A scope-less token, so the restricted-scope clearance does not mask on its own.
-        var query = new TableAccessQuery(new Sid("undefined-mode-user"), TenantLiebherr, new HashSet<Sid>(), new HashSet<string>(), meta, System.Array.Empty<Claim>());
+        var query = new TableAccessQuery(new Sid("undefined-mode-user"), new HashSet<Sid>(), new HashSet<string>(), meta, System.Array.Empty<Claim>());
 
         var decision = await policy.DecideAsync(query, CancellationToken.None);
 
@@ -1164,7 +1148,7 @@ public sealed class AccessProfileTests
             rowFilterSql: null,
             hasUnconstrainedColumnAllow: true);
         var policy = CreatePolicyWithConsent(repo, consent);
-        var query = new TableAccessQuery(new Sid("unmasked-lift-user"), TenantLiebherr, new HashSet<Sid>(), new HashSet<string>(), meta, System.Array.Empty<Claim>());
+        var query = new TableAccessQuery(new Sid("unmasked-lift-user"), new HashSet<Sid>(), new HashSet<string>(), meta, System.Array.Empty<Claim>());
 
         var decision = await policy.DecideAsync(query, CancellationToken.None);
 
@@ -1186,7 +1170,6 @@ public sealed class AccessProfileTests
         {
             ProfileId = "prof-a-unmasked",
             Name = "A",
-            TenantId = TenantLiebherr,
             MaskingMode = MaskingPolicyMode.Unmasked,
             TargetTables = ["tem.*"],
             Assignments = TestAssign.Users("multi-profile-user"),
@@ -1196,7 +1179,6 @@ public sealed class AccessProfileTests
         {
             ProfileId = "prof-b-default",
             Name = "B",
-            TenantId = TenantLiebherr,
             MaskingMode = MaskingPolicyMode.Default,
             TargetTables = ["tem.gps_position"],
             Assignments = TestAssign.Users("multi-profile-user"),
@@ -1205,7 +1187,7 @@ public sealed class AccessProfileTests
 
         var policy = CreatePolicy(repo);
         var meta = CreateTelemetryTableMetadata();
-        var query = new TableAccessQuery(new Sid("multi-profile-user"), TenantLiebherr, new HashSet<Sid>(), new HashSet<string>(), meta, System.Array.Empty<Claim>());
+        var query = new TableAccessQuery(new Sid("multi-profile-user"), new HashSet<Sid>(), new HashSet<string>(), meta, System.Array.Empty<Claim>());
 
         var decision = await policy.DecideAsync(query, CancellationToken.None);
 

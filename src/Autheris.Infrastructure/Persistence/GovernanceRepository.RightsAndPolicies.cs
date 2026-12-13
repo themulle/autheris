@@ -21,18 +21,18 @@ public partial class GovernanceRepository : IFunctionalRightRepository
             return new RightsAndPoliciesScope(connection, connection.DisposeAsync);
         });
 
-    public Task<IReadOnlyList<FunctionalRightMapping>> GetMappingsAsync(TenantId tenantId, string realmId, CancellationToken ct = default) =>
-        RightsAndPoliciesInstance.GetMappingsAsync(tenantId, realmId, ct);
+    public Task<IReadOnlyList<FunctionalRightMapping>> GetMappingsAsync(string realmId, CancellationToken ct = default) =>
+        RightsAndPoliciesInstance.GetMappingsAsync(realmId, ct);
 
-    public Task<IReadOnlyList<FunctionalRightMapping>> GetApprovedMappingsForGroupsAndRolesAsync(TenantId tenantId, string realmId, IReadOnlyCollection<string> groupsAndRoles, CancellationToken ct = default) =>
-        RightsAndPoliciesInstance.GetApprovedMappingsForGroupsAndRolesAsync(tenantId, realmId, groupsAndRoles, ct);
+    public Task<IReadOnlyList<FunctionalRightMapping>> GetApprovedMappingsForGroupsAndRolesAsync(string realmId, IReadOnlyCollection<string> groupsAndRoles, CancellationToken ct = default) =>
+        RightsAndPoliciesInstance.GetApprovedMappingsForGroupsAndRolesAsync(realmId, groupsAndRoles, ct);
 
-    public Task<FunctionalRightMapping?> GetMappingAsync(TenantId tenantId, string realmId, string groupOrRole, FunctionalRight functionalRight, CancellationToken ct = default) =>
-        RightsAndPoliciesInstance.GetMappingAsync(tenantId, realmId, groupOrRole, functionalRight, ct);
+    public Task<FunctionalRightMapping?> GetMappingAsync(string realmId, string groupOrRole, FunctionalRight functionalRight, CancellationToken ct = default) =>
+        RightsAndPoliciesInstance.GetMappingAsync(realmId, groupOrRole, functionalRight, ct);
 
     public Task CreateMappingAsync(FunctionalRightMapping mapping, CancellationToken ct = default) =>
         RightsAndPoliciesInstance.CreateMappingAsync(mapping, ct);
 
-    public Task DeleteMappingAsync(TenantId tenantId, string realmId, string groupOrRole, FunctionalRight functionalRight, CancellationToken ct = default) =>
-        RightsAndPoliciesInstance.DeleteMappingAsync(tenantId, realmId, groupOrRole, functionalRight, ct);
+    public Task DeleteMappingAsync(string realmId, string groupOrRole, FunctionalRight functionalRight, CancellationToken ct = default) =>
+        RightsAndPoliciesInstance.DeleteMappingAsync(realmId, groupOrRole, functionalRight, ct);
 }

@@ -23,7 +23,6 @@ using Xunit;
 /// <summary>Issue #1556 (B3): the MCP async query job tools return handles only and keep jobs owner-only.</summary>
 public sealed class McpQueryJobToolsTests : IDisposable
 {
-    private const string Tenant = "tenant-a";
     private readonly string _scratch = Path.Combine(Path.GetTempPath(), $"autheris_mcp_jobs_{Guid.NewGuid():N}");
 
     public McpQueryJobToolsTests() => Directory.CreateDirectory(_scratch);
@@ -39,8 +38,8 @@ public sealed class McpQueryJobToolsTests : IDisposable
     private static McpToolExecutionHandler Handler(IAsyncQueryJobManager? jobs, IReadPathSwitches? switches = null) =>
         McpParityTestDoubles.Handler(jobManager: jobs, switches: switches);
 
-    private static McpSessionContext Session(string user, string tenant = Tenant) =>
-        new("sess-" + user, user, tenant, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: user, Roles: ["Viewer"]);
+    private static McpSessionContext Session(string user) =>
+        new("sess-" + user, user, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: user, Roles: ["Viewer"]);
 
     private static McpToolDefinition Tool(string name) =>
         McpDatasetTools.Definitions().Single(t => t.Name == name);
@@ -85,7 +84,7 @@ public sealed class McpQueryJobToolsTests : IDisposable
     [Fact]
     public async Task SubmitQueryJob_UsesMcpIngressAndSessionPrincipal()
     {
-        var jobs = new RecordingAsyncQueryJobManager(request => new AsyncJobDescriptor(Guid.NewGuid().ToString("D"), Tenant, "user-a", request.Query, "json", AsyncJobState.Queued, DateTimeOffset.UtcNow));
+        var jobs = new RecordingAsyncQueryJobManager(request => new AsyncJobDescriptor(Guid.NewGuid().ToString("D"), "user-a", request.Query, "json", AsyncJobState.Queued, DateTimeOffset.UtcNow));
         var handler = Handler(jobs);
 
         await Call(handler, McpDatasetTools.SubmitQueryJob, new { sql = "SELECT 1", format = "csv", maxRows = 500 }, Session("user-a"));
@@ -164,7 +163,6 @@ public sealed class McpQueryJobToolsTests : IDisposable
         var jobId = await SubmitAsync(handler, Session("user-a"));
 
         var otherUser = await Call(handler, McpDatasetTools.GetQueryJob, new { jobId }, Session("user-b"));
-        var otherTenant = await Call(handler, McpDatasetTools.GetQueryJob, new { jobId }, Session("user-a", "tenant-b"));
         var unknown = await Call(handler, McpDatasetTools.GetQueryJob, new { jobId = Guid.NewGuid().ToString("D") }, Session("user-b"));
         var malformed = await Call(handler, McpDatasetTools.GetQueryJob, new { jobId = "../" + jobId }, Session("user-b"));
 
@@ -186,7 +184,7 @@ public sealed class McpQueryJobToolsTests : IDisposable
         var foreign = await Call(handler, McpDatasetTools.CancelQueryJob, new { jobId }, Session("user-b"));
 
         ErrorCode(foreign).ShouldBe(McpErrorCodes.JobNotFound);
-        (await manager.GetJobAsync(jobId, new TenantId(Tenant), "user-a"))!.State.ShouldBe(AsyncJobState.Queued);
+        (await manager.GetJobAsync(jobId, "user-a"))!.State.ShouldBe(AsyncJobState.Queued);
 
         var own = await Call(handler, McpDatasetTools.CancelQueryJob, new { jobId }, Session("user-a"));
 

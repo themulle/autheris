@@ -63,7 +63,6 @@ public class TableDownstreamConsumersAndGdprTests
             actorSid: null,
             since: Arg.Any<DateTimeOffset>(),
             limit: Arg.Any<int>(),
-            tenantId: Arg.Any<TenantId?>(),
             ct: Arg.Any<CancellationToken>())
             .Returns(fakeLogs);
 
@@ -72,9 +71,7 @@ public class TableDownstreamConsumersAndGdprTests
             new Sid("S-1-5-21-ADMIN"),
             [],
             ["GovernanceAdmin"],
-            new TenantId("tenant-1"),
-            IsGovernanceAdmin: true,
-            IsClusterAdmin: false);
+            IsGovernanceAdmin: true);
 
         var report = await _sut.GetTableConsumersAsync(table, timeWindowDays: 30, callerContext: adminContext);
 
@@ -130,9 +127,7 @@ public class TableDownstreamConsumersAndGdprTests
             new Sid("S-1-5-21-REGULAR-USER"),
             [],
             ["Analyst"],
-            new TenantId("tenant-1"),
-            IsGovernanceAdmin: false,
-            IsClusterAdmin: false);
+            IsGovernanceAdmin: false);
 
         _ownershipRepo.IsAuthorizedApproverForTableAsync(table, nonAdmin.UserSid, Arg.Any<CancellationToken>())
             .Returns(false);
@@ -196,7 +191,6 @@ public class TableDownstreamConsumersAndGdprTests
             actorSid: null,
             since: Arg.Any<DateTimeOffset>(),
             limit: Arg.Any<int>(),
-            tenantId: Arg.Any<TenantId?>(),
             ct: Arg.Any<CancellationToken>())
             .Returns(auditLogs);
 
@@ -204,9 +198,7 @@ public class TableDownstreamConsumersAndGdprTests
             new Sid("S-1-5-21-PRIVACY-OFFICER"),
             [],
             ["GovernanceAdmin"],
-            Autheris.Tests.Common.TestTenants.Default,
-            IsGovernanceAdmin: false,
-            IsClusterAdmin: false);
+            IsGovernanceAdmin: false);
         var gdprService = new GdprDisclosureReportService(_ownershipRepo, _auditRepo, _tableMetadataRepo);
         var report = await gdprService.GetGdprDataDisclosureReportAsync(table, subjectSid: null, timeWindowDays: 365, callerContext: callerContext);
 

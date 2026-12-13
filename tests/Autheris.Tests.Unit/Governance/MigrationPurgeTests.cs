@@ -34,7 +34,7 @@ public sealed class MigrationPurgeTests
         ];
         IReadOnlyList<GrantRecordHeadArchiveEntry> archivedHeads =
         [
-            new(MigrationPurgeStore.PermissionRequestsPurgeStep, "tenant-a", 7, new string('a', 64), now.AddMinutes(-5))
+            new(MigrationPurgeStore.PermissionRequestsPurgeStep, 7, new string('a', 64), now.AddMinutes(-5))
         ];
 
         var markedAudited = false;

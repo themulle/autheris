@@ -151,8 +151,8 @@ public sealed class TransportDiscoveryTests
     private static CatalogVisibilityService Visibility(ITableMetadataRepository tables, IIngressTransportContext? ingress, IDataSourceOptionsResolver? resolver)
     {
         var consents = Wp0.Consents(
-            Wp0.Allow(new TableIdentifier("corp", "sales", "a"), "S-USER", Wp0.TenantA, "id"),
-            Wp0.Allow(new TableIdentifier("corp", "sales", "b"), "S-USER", Wp0.TenantA, "id"));
+            Wp0.Allow(new TableIdentifier("corp", "sales", "a"), "S-USER", "id"),
+            Wp0.Allow(new TableIdentifier("corp", "sales", "b"), "S-USER", "id"));
         var options = new GatewayOptions { Tenancy = TenancyShape.Multi.Options() };
         return new CatalogVisibilityService(
             tables, consents, Options.Create(options), NullLogger<CatalogVisibilityService>.Instance,
@@ -166,7 +166,7 @@ public sealed class TransportDiscoveryTests
         var secret = Row(SecretSource, "a");
         var open = Row(OpenSource, "b");
         var service = Visibility(Wp0.Tables(secret, open), Ingress(DataSourceTransportFlags.GraphQL), resolver);
-        var caller = CatalogVisibilityTestFactory.Caller(Wp0.User("S-USER", "tenant-a"));
+        var caller = CatalogVisibilityTestFactory.Caller(Wp0.User("S-USER"));
 
         var set = await service.GetVisibleAsync(caller);
         set.Tables.Select(t => t.Identifier.TableName).ShouldBe(["b"]);
@@ -182,7 +182,7 @@ public sealed class TransportDiscoveryTests
     {
         using var resolver = NewResolver();
         var tables = Wp0.Tables(Row(SecretSource, "a"), Row(OpenSource, "b"));
-        var caller = CatalogVisibilityTestFactory.Caller(Wp0.User("S-USER", "tenant-a"));
+        var caller = CatalogVisibilityTestFactory.Caller(Wp0.User("S-USER"));
 
         (await Visibility(tables, Ingress(DataSourceTransportFlags.Mcp), resolver).GetVisibleAsync(caller)).Tables.Select(t => t.Identifier.TableName).ShouldBe(["b"]);
         (await Visibility(tables, Ingress(DataSourceTransportFlags.WebSql), resolver).GetVisibleAsync(caller)).Tables.Count.ShouldBe(2);
@@ -193,7 +193,7 @@ public sealed class TransportDiscoveryTests
     {
         using var resolver = NewResolver();
         var tables = Wp0.Tables(Row(SecretSource, "a"), Row(OpenSource, "b"));
-        var caller = CatalogVisibilityTestFactory.Caller(Wp0.User("S-USER", "tenant-a"));
+        var caller = CatalogVisibilityTestFactory.Caller(Wp0.User("S-USER"));
 
         (await Visibility(tables, Ingress(DataSourceTransportFlags.None), resolver).GetVisibleAsync(caller)).Tables.Count.ShouldBe(2);
         (await Visibility(tables, null, resolver).GetVisibleAsync(caller)).Tables.Count.ShouldBe(2);

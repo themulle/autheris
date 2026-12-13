@@ -146,7 +146,7 @@ public sealed class WebSqlDbtMappedTableTests : IAsyncLifetime
             Autheris.Domain.Identity.GroupResolutionClaims.CreateMarker(),
             Autheris.Domain.Identity.GroupResolutionClaims.CreateStatus(Autheris.Domain.Identity.GroupResolutionStatus.Complete)
         ], "Test"));
-        return await service.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest(sql, null, Logical), user, new TenantId("acme"));
+        return await service.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest(sql, null, Logical), user);
     }
 
     [Fact]

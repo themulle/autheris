@@ -18,7 +18,6 @@ public sealed class CatalogGrantRevocationWriter(GovernanceRepository repository
     private readonly CatalogVisibilityGrantStore _store = store ?? throw new ArgumentNullException(nameof(store));
 
     public async Task<bool> RevokeWithAuditAsync(
-        TenantId tenantId,
         Guid grantId,
         Sid revokedBySid,
         string reason,
@@ -33,14 +32,14 @@ public sealed class CatalogGrantRevocationWriter(GovernanceRepository repository
         }
 
         var (revoked, epoch) = await _repository.WriteWithAuditAsync(
-            (conn, tx) => _store.RevokeInTransactionAsync(conn, tx, tenantId, grantId, revokedBySid, reason, revokedAt, ct),
+            (conn, tx) => _store.RevokeInTransactionAsync(conn, tx, grantId, revokedBySid, reason, revokedAt, ct),
             static result => result.Revoked,
             [audit],
             ct).ConfigureAwait(false);
 
         if (revoked)
         {
-            await _store.NotifyRevokedAsync(tenantId, epoch, revokedAt, ct).ConfigureAwait(false);
+            await _store.NotifyRevokedAsync(epoch, revokedAt, ct).ConfigureAwait(false);
         }
 
         return revoked;

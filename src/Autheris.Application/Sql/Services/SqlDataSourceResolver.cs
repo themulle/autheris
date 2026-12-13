@@ -47,9 +47,9 @@ public sealed class SqlDataSourceResolver
         exception is WebSqlPolicyException { AuditDenyCode: DmlDenyCodes.DataSourceNotAllowed or DmlDenyCodes.DataSourceNotMapped }
             or Autheris.Domain.Exceptions.TransportNotAllowedException { SourceNotUsable: true };
 
-    public string ResolveAllowedDataSource(string? requested, TenantId tenantId)
+    public string ResolveAllowedDataSource(string? requested)
     {
-        string? denial = EvaluateAllowed(requested, tenantId, out string resolved);
+        string? denial = EvaluateAllowed(requested, out string resolved);
         if (denial != null)
         {
             throw new WebSqlPolicyException(denial) { AuditDenyCode = DmlDenyCodes.DataSourceNotAllowed };
@@ -62,17 +62,17 @@ public sealed class SqlDataSourceResolver
     /// non-throwing form of<see cref="ResolveAllowedDataSource"/> (one shared decision, in memory only) so a statement that
     /// names a source the caller may not use can be answered exactly like an unknown table.
     /// </summary>
-    public bool TryResolveAllowedDataSource(string? requested, TenantId tenantId, out string resolved) =>
-        EvaluateAllowed(requested, tenantId, out resolved) == null;
+    public bool TryResolveAllowedDataSource(string? requested, out string resolved) =>
+        EvaluateAllowed(requested, out resolved) == null;
 
-    private string? EvaluateAllowed(string? requested, TenantId tenantId, out string resolved)
+    private string? EvaluateAllowed(string? requested, out string resolved)
     {
         if (!TryResolveGloballyEnabled(requested, out resolved))
         {
             return DataSourceNotEnabledMessage;
         }
 
-        return GovernedSqlExecutionService.IsDataSourceAllowedForTenant(_options.Value.WebSql, tenantId, resolved, _logger)
+        return GovernedSqlExecutionService.IsDataSourceAllowedForTenant(_options.Value.WebSql, resolved, _logger)
             ? null
             : DataSourceNotEnabledMessage;
     }

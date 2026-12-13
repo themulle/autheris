@@ -174,7 +174,7 @@ public sealed class SourceLeastPrivilegeContainerTests
         // amount is not unique: 10 spans two rows of the caller's tenant (closed), 20 also holds a row of another tenant (never admitted).
         var allowed = await resolver.GetAllowedKeysAsync(
             definition, table, decision, ["amount"], [[10L], [20L], [30L]],
-            new ProcedureSecurityContext("tenant_a", "S-1-5-21-1", null), CancellationToken.None);
+            new ProcedureSecurityContext("S-1-5-21-1", null), CancellationToken.None);
 
         allowed.ShouldBe(new[] { RowScopeKeys.Normalize([10L])! });
     }

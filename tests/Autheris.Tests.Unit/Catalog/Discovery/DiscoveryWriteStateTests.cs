@@ -39,7 +39,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class DiscoveryWriteStateTests
 {
-    private static readonly TenantId Tenant = new("tenant-a");
     private static readonly Sid CallerSid = new("S-1-5-21-CALLER");
     private static readonly Sid DataOwnerSid = new("S-1-5-21-OWNER");
     private static readonly Sid NonOwnerSid = new("S-1-5-21-OTHER");
@@ -61,7 +60,6 @@ public sealed class DiscoveryWriteStateTests
                     Id = Guid.NewGuid(),
                     TableId = orders.Table.Id,
                     TableIdentifier = orders.Identifier,
-                    TenantId = Tenant,
                     GranteeType = GranteeType.User,
                     GranteeSid = CallerSid,
                     Effect = ConsentEffect.Allow,
@@ -79,7 +77,6 @@ public sealed class DiscoveryWriteStateTests
                     Id = Guid.NewGuid(),
                     TableId = readOnly.Table.Id,
                     TableIdentifier = readOnly.Identifier,
-                    TenantId = Tenant,
                     GranteeType = GranteeType.User,
                     GranteeSid = CallerSid,
                     Effect = ConsentEffect.Allow,
@@ -94,8 +91,8 @@ public sealed class DiscoveryWriteStateTests
         var discovery = CreateDiscoveryService([orders, policyDep, readOnly], consents, pdp: pdp);
 
         var callerPrincipal = BuildPrincipal(CallerSid);
-        var caller = new CatalogCaller(callerPrincipal, Tenant, CatalogChannel.Rest);
-        var subject = SecurityPrincipalContext.FromPrincipal(callerPrincipal, Tenant);
+        var caller = new CatalogCaller(callerPrincipal, CatalogChannel.Rest);
+        var subject = SecurityPrincipalContext.FromPrincipal(callerPrincipal);
 
         // Compare DiscoveryObject.Write against direct AccessDecisionPoint write decisions
         var ordersObj = await discovery.GetAsync(orders.Identifier, caller);
@@ -177,7 +174,6 @@ public sealed class DiscoveryWriteStateTests
                     Id = Guid.NewGuid(),
                     TableId = orders.Table.Id,
                     TableIdentifier = orders.Identifier,
-                    TenantId = Tenant,
                     GranteeType = GranteeType.User,
                     GranteeSid = CallerSid,
                     Effect = ConsentEffect.Allow,
@@ -194,7 +190,7 @@ public sealed class DiscoveryWriteStateTests
 
         var spyPdp = new RecordingAccessDecisionPoint(CreateRealPdp(consents));
         var discovery = CreateDiscoveryService([orders], consents, pdp: spyPdp);
-        var caller = new CatalogCaller(BuildPrincipal(CallerSid), Tenant, CatalogChannel.Rest);
+        var caller = new CatalogCaller(BuildPrincipal(CallerSid), CatalogChannel.Rest);
 
         var page = await discovery.ListAsync(new DiscoveryQuery(Surface: DiscoverySurface.Rest), caller);
         page.Items.Count.ShouldBe(1);
@@ -238,7 +234,7 @@ public sealed class DiscoveryWriteStateTests
         var discovery = CreateDiscoveryService([orders], consents, approvals, ownership, pdp);
 
         var callerPrincipal = BuildPrincipal(CallerSid);
-        var caller = new CatalogCaller(callerPrincipal, Tenant, CatalogChannel.Rest);
+        var caller = new CatalogCaller(callerPrincipal, CatalogChannel.Rest);
 
         // Before request: Discovery shows Requestable = true, CanInsert = false, and exposes DataOwner info
         var before = await discovery.GetAsync(orders.Identifier, caller);
@@ -259,7 +255,6 @@ public sealed class DiscoveryWriteStateTests
             null,
             CallerSid,
             callerPrincipal,
-            Tenant,
             RequestedWriteRules: [new WriteRule(Guid.Empty, WriteOperation.Insert, ["status", "amount"], WriteRowScope.OwnRows)],
             RequestWriteOnly: true));
         submitResult.Status.ShouldBe("PENDING");
@@ -274,7 +269,6 @@ public sealed class DiscoveryWriteStateTests
         return new TableMetadata
         {
             Identifier = new TableIdentifier("sales", "dbo", name),
-            OwnerTenantId = Tenant.Value,
             PrimaryKeyColumns = ["id"],
             Table = new Table
             {
@@ -399,8 +393,8 @@ public sealed class DiscoveryWriteStateTests
     private sealed class InMemoryPolicyDepIndex : IRowPolicyDependencyIndex
     {
         public HashSet<TableIdentifier> PolicyTables { get; } = [];
-        public bool IsPolicyDependency(TenantId tenant, TableIdentifier table) => PolicyTables.Contains(table);
-        public IReadOnlySet<TableIdentifier> GetPolicyDependencies(TenantId tenant) => PolicyTables;
+        public bool IsPolicyDependency(TableIdentifier table) => PolicyTables.Contains(table);
+        public IReadOnlySet<TableIdentifier> GetPolicyDependencies() => PolicyTables;
     }
 
     private sealed class InMemoryTableRepo(IReadOnlyList<TableMetadata> tables) : ITableMetadataRepository
@@ -418,7 +412,7 @@ public sealed class DiscoveryWriteStateTests
     {
         public List<Consent> Consents { get; } = [];
 
-        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, TenantId? tenantId, CancellationToken ct = default)
+        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default)
         {
             var subjectSet = subjects.ToHashSet();
             return Task.FromResult<IReadOnlyList<Consent>>(Consents
@@ -430,7 +424,7 @@ public sealed class DiscoveryWriteStateTests
                 .ToList());
         }
 
-        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, TenantId? tenantId, CancellationToken ct = default)
+        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<Consent>>(Consents);
 
         public Task<Consent> CreateConsentAsync(Consent consent, CancellationToken ct = default)
@@ -463,13 +457,13 @@ public sealed class DiscoveryWriteStateTests
         public Task<ConsentRequest?> GetConsentRequestAsync(Guid requestId, CancellationToken ct = default)
             => Task.FromResult(Requests.FirstOrDefault(r => r.Id == requestId));
 
-        public Task<IReadOnlyList<ConsentRequest>> GetRequestsByRequesterSidAsync(Sid requesterSid, TenantId tenantId, string? status = null, CancellationToken ct = default)
+        public Task<IReadOnlyList<ConsentRequest>> GetRequestsByRequesterSidAsync(Sid requesterSid, string? status = null, CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<ConsentRequest>>(Requests.Where(r => r.RequesterSid == requesterSid && (r.TenantId == default || r.TenantId == tenantId)).ToList());
 
-        public Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForApproverAsync(Sid approverSid, TenantId tenantId, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ConsentRequest>>([]);
+        public Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForApproverAsync(Sid approverSid, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ConsentRequest>>([]);
 
         public Task<ConsentRequest> RejectConsentRequestAsync(Guid requestId, Sid approverSid, string reason, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ConsentRequest?> GetConsentRequestByExternalReferenceAsync(Guid externalSystemId, string externalReference, TenantId tenantId, CancellationToken ct = default) => Task.FromResult<ConsentRequest?>(null);
+        public Task<ConsentRequest?> GetConsentRequestByExternalReferenceAsync(Guid externalSystemId, string externalReference, CancellationToken ct = default) => Task.FromResult<ConsentRequest?>(null);
         public Task ActivateConsentAsync(Guid requestId, CancellationToken ct = default) => Task.CompletedTask;
         public Task DeleteConsentRequestAsync(Guid requestId, CancellationToken ct = default) => Task.CompletedTask;
     }

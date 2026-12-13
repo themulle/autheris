@@ -112,7 +112,7 @@ public sealed partial class HttpApiSyncService(
         IAsyncDisposable? tenantLock = null;
         if (request.Caller is not null && !string.IsNullOrWhiteSpace(request.Caller.Tenant.Value))
         {
-            tenantLock = await GitSyncTenantLock.Shared.AcquireAsync(request.Caller.Tenant.Value, ct).ConfigureAwait(false);
+            tenantLock = await GitSyncTenantLock.Shared.AcquireAsync(ct).ConfigureAwait(false);
         }
 
         await using var _ = tenantLock;
@@ -603,7 +603,7 @@ public sealed partial class HttpApiSyncService(
         }
 
         work.AddRange(deactivations);
-        var planHash = ComputePlanHash(caller.Tenant, request.Commit, normalizedRepo, request.AllowEmpty, retireTargets, work);
+        var planHash = ComputePlanHash(request.Commit, normalizedRepo, request.AllowEmpty, retireTargets, work);
         var hasExplicitRemovals = retireTargets.Count > 0 || entries.Any(static e => e.RemoveAll);
         return new BuildOutcome(work, warnings, planHash, deactivations.Count, hasExplicitRemovals, finalCommitScopes, persistedByScope);
     }
@@ -739,7 +739,6 @@ public sealed partial class HttpApiSyncService(
             var metadata = new TableMetadata
             {
                 Identifier = tableId,
-                OwnerTenantId = domain,
                 Table = new Table
                 {
                     SourceName = domain,
@@ -869,7 +868,6 @@ public sealed partial class HttpApiSyncService(
         _audit.RecordRequiredAsync(new AuditLogEntry
         {
             EventType = eventType,
-            TenantId = request.Caller?.Tenant ?? TenantId.Platform,
             ActorSid = request.Caller?.Sid ?? new Sid("S-1-5-21-UNKNOWN"),
             TargetTable = "catalog.apis.sync",
             Decision = decision,

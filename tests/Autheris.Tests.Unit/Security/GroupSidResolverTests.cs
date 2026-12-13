@@ -23,10 +23,9 @@ public sealed class GroupSidResolverTests
     private const string SidC = "S-1-5-21-1-2-3-1107";
     private const string ObjectId = "11223344-5566-7788-99aa-bbccddeeff00";
     private const string CloudSid = "S-1-12-1-287454020-2005423462-3434850969-16772829";
-    private static readonly TenantId Tenant = new("tenant-1");
 
     private static IdentityRealm Realm(RealmGroupSource source, params string[] chain) => new(
-        "realm-1", IdentityRealmKind.EntraWorkforce, TenantBindingSpecification.Fixed(Tenant), source, RealmProvisioningMode.Scim,
+        "realm-1", IdentityRealmKind.EntraWorkforce, TenantBindingSpecification.Fixed(), source, RealmProvisioningMode.Scim,
         issuers: ["https://issuer.example.org"], resolverChain: chain);
 
     private static ClaimsPrincipal Token(params Claim[] claims) =>
@@ -58,7 +57,7 @@ public sealed class GroupSidResolverTests
     }
 
     private static async Task<GroupResolution> ResolveAsync(GroupSidResolver sut, ClaimsPrincipal principal, IdentityRealm realm, string scheme = "Bearer") =>
-        await sut.ResolveAsync(principal, realm, Tenant, scheme, CancellationToken.None);
+        await sut.ResolveAsync(principal, realm, scheme, CancellationToken.None);
 
     private static string[] Values(GroupResolution r) => r.GroupSids.Select(s => s.Value).OrderBy(x => x, StringComparer.Ordinal).ToArray();
 

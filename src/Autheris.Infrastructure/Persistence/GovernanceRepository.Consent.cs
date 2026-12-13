@@ -138,14 +138,13 @@ public partial class GovernanceRepository
         BuildLockRowsQuery("t.source_name, t.schema_name, t.table_name, c.tenant_id, c.table_id, c.effect, c.grantee_type, c.grantee_sid, c.grant_source, c.profile_assignment_id, c.valid_from, c.valid_to", "CONSENTS c", "JOIN TABLES t ON c.table_id = t.id WHERE c.id = @id AND c.grant_source = @source AND c.consent_request_id IS NULL AND c.is_revoked = 0", null);
 
     public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(
-        IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, TenantId? tenantId, CancellationToken ct = default) =>
-        ActiveForSubjectsCoreAsync(subjects, table, atTime, TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.Consents)), ct);
+        IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default) =>
+        ActiveForSubjectsCoreAsync(subjects, table, atTime, ct);
 
     private async Task<IReadOnlyList<Consent>> ActiveForSubjectsCoreAsync(
         IEnumerable<Sid> subjects,
         TableIdentifier table,
         DateTimeOffset atTime,
-        TenantId tenantId,
         CancellationToken ct)
     {
         var subjectEnumerated = subjects.ToList();
@@ -183,25 +182,25 @@ public partial class GovernanceRepository
         }
 
         await ConsentPatternSql.ReadActivePatternConsentsForDomainAsync(
-            conn, table.Domain, tenantId, atTime, subjectSet, seen, consents, ct).ConfigureAwait(false);
+            conn, table.Domain, atTime, subjectSet, seen, consents, ct).ConfigureAwait(false);
         consents.RemoveAll(c => !c.IsActive(atTime, _grantLimits) && !(c.Effect == ConsentEffect.Deny && c.ValidFrom > atTime));
         await HydrateConsentsBatchAsync(conn, consents, ct).ConfigureAwait(false);
         return consents;
     }
 
     public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(
-        IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, TenantId? tenantId, CancellationToken ct = default) =>
-        AllActiveCoreAsync(subjects, atTime, TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.Consents)), true, 0, ct);
+        IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, CancellationToken ct = default) =>
+        AllActiveCoreAsync(subjects, atTime, true, 0, ct);
 
     public Task<IReadOnlyList<Consent>> GetAllActiveConsentHeadersForSubjectsAsync(
-        IEnumerable<Sid> subjects, DateTimeOffset? atTime, TenantId tenantId, CancellationToken ct = default) =>
-        AllActiveCoreAsync(subjects, atTime, TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.Consents)), true, 0, ct, hydrateChildren: false);
+        IEnumerable<Sid> subjects, DateTimeOffset? atTime, CancellationToken ct = default) =>
+        AllActiveCoreAsync(subjects, atTime, true, 0, ct, hydrateChildren: false);
 
-    public Task<DateTimeOffset?> GetNextScheduledAllowAsync(IEnumerable<Sid> subjects, DateTimeOffset atTime, TenantId tenantId, CancellationToken ct = default) =>
-        ScheduledAllowReader.ReadAsync(OpenConnectionAsync, static (c, s) => { var cmd = c.CreateCommand(); cmd.CommandText = s; return cmd; }, ExecuteReaderAsync, subjects, atTime, tenantId, ct);
+    public Task<DateTimeOffset?> GetNextScheduledAllowAsync(IEnumerable<Sid> subjects, DateTimeOffset atTime, CancellationToken ct = default) =>
+        ScheduledAllowReader.ReadAsync(OpenConnectionAsync, static (c, s) => { var cmd = c.CreateCommand(); cmd.CommandText = s; return cmd; }, ExecuteReaderAsync, subjects, atTime, ct);
 
     private async Task<IReadOnlyList<Consent>> AllActiveCoreAsync(
-        IEnumerable<Sid> subjects, DateTimeOffset? atTime, TenantId tenantId, bool dataOnly, int maxRows, CancellationToken ct, bool includeFuture = false, Guid? afterId = null, bool hydrateChildren = true)
+        IEnumerable<Sid> subjects, DateTimeOffset? atTime, bool dataOnly, int maxRows, CancellationToken ct, bool includeFuture = false, Guid? afterId = null, bool hydrateChildren = true)
     {
         var effectiveAt = atTime ?? TimeProvider.System.GetUtcNow();
         var subjectEnumerated = subjects.ToList();
@@ -250,7 +249,7 @@ public partial class GovernanceRepository
         }
 
         await ConsentPatternSql.ReadActivePatternConsentsForDomainAsync(
-            conn, domain: null, tenantId, effectiveAt, subjectSet, seen, consents, ct, includeFuture, afterId, allowOnly: maxRows > 0).ConfigureAwait(false);
+            conn, domain: null, effectiveAt, subjectSet, seen, consents, ct, includeFuture, afterId, allowOnly: maxRows > 0).ConfigureAwait(false);
         consents.RemoveAll(c => includeFuture
             ? (c.IsRevoked || effectiveAt >= c.ValidTo)
             : (!c.IsActive(effectiveAt, _grantLimits) && !(c.Effect == ConsentEffect.Deny && c.ValidFrom > effectiveAt)));
@@ -289,8 +288,8 @@ public partial class GovernanceRepository
     public async Task<Consent> CreateConsentAsync(Consent consent, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(consent);
-        StoredTenant.RequireWritable(consent.TenantId);
-        TenantScope.RequireTenant(consent.TenantId, nameof(GovernanceTable.Consents));
+        StoredTenant.RequireWritable();
+        TenantScope.RequireTenant(nameof(GovernanceTable.Consents));
         consent.Validate();
 
         if (consent.RowScope.Count > 0 && !consent.IsPatternGrant)
@@ -298,7 +297,7 @@ public partial class GovernanceRepository
             var tableMeta = await GetTableMetadataAsync(consent.TableIdentifier, ct).ConfigureAwait(false);
             await using var readConn = await OpenConnectionAsync(ct).ConfigureAwait(false);
             var snapshot = await VirtualFilterStore.LoadSnapshotAsync(readConn, ct).ConfigureAwait(false);
-            Autheris.Application.Policy.RowScopes.GrantRowScopeValidator.Validate(consent.RowScope, consent.TenantId, snapshot, tableMeta);
+            Autheris.Application.Policy.RowScopes.GrantRowScopeValidator.Validate(consent.RowScope, snapshot, tableMeta);
         }
 
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
@@ -321,8 +320,8 @@ public partial class GovernanceRepository
         }
 
         await (patternVersion is { } v
-            ? _writeInvalidator.InvalidateWideAsync(consent.TenantId, v, ct: ct)
-            : _writeInvalidator.InvalidateTablesAsync(consent.TenantId, [consent.TableIdentifier], metadataInvalidator: InvalidateTableMetadata, ct: ct)).ConfigureAwait(false);
+            ? _writeInvalidator.InvalidateWideAsync(v, ct: ct)
+            : _writeInvalidator.InvalidateTablesAsync([consent.TableIdentifier], metadataInvalidator: InvalidateTableMetadata, ct: ct)).ConfigureAwait(false);
         return created;
     }
 
@@ -337,7 +336,6 @@ public partial class GovernanceRepository
             TableIdentifier = source.TableIdentifier,
             ConsentRequestId = source.ConsentRequestId,
             Effect = source.Effect,
-            TenantId = source.TenantId,
             GranteeType = source.GranteeType,
             GranteeSid = source.GranteeSid,
             CreatedBySid = source.CreatedBySid,
@@ -369,9 +367,8 @@ public partial class GovernanceRepository
             TargetColumns = source.TargetColumns?.ToArray()
         };
 
-    private static GrantRecordInput BuildConsentGrantInput(Consent consent, string tenantId, string requestedBy, string decisionJson, DateTimeOffset decidedAt, GrantRecordType? recordType = null) =>
+    private static GrantRecordInput BuildConsentGrantInput(Consent consent, string requestedBy, string decisionJson, DateTimeOffset decidedAt, GrantRecordType? recordType = null) =>
         new(
-            tenantId,
             consent.RowScope.Count == 0
                 ? "{}"
                 : JsonSerializer.Serialize(new { row_scope = consent.RowScope }),
@@ -397,7 +394,6 @@ public partial class GovernanceRepository
         var tableId = consent.IsPatternGrant
             ? Guid.Empty
             : await ConsentSqlCore.ResolveTableIdOrThrowAsync(conn, tx, ConsentSql.FindTableIdSql, consent.TableId, consent.TableIdentifier, "consent", ct).ConfigureAwait(false);
-        var tenantIdStr = StoredTenant.RequireWritable(consent.TenantId);
 
         var draft = BuildPersistedConsent(consent, consentId, tableId, consent.GrantRecordSeq);
         var requestedBy = consent.CreatedBySid?.Value ?? consent.GranteeSid?.Value ?? "SYSTEM";
@@ -405,7 +401,6 @@ public partial class GovernanceRepository
         var recordType = consent.RenewalCount > 0 ? GrantRecordType.Renewed : GrantRecordType.Issued;
         var input = BuildConsentGrantInput(
             draft,
-            tenantIdStr,
             requestedBy,
             JsonSerializer.Serialize(new { Source = consent.GrantSource.ToSqlString(), Effect = PersistedVocabularies.GrantLedgerEffect.ToStored(consent.Effect) }),
             now,
@@ -417,7 +412,6 @@ public partial class GovernanceRepository
 
         var auditEntry = new AuditLogEntry
         {
-            TenantId = consent.TenantId,
             EventType = AuditEventTypes.ConsentGranted,
             ActorSid = consent.GranteeSid ?? new Sid("UNKNOWN"),
             TargetTable = consent.IsPatternGrant ? consent.ObjectPattern! : consent.TableIdentifier.ToString(),
@@ -461,7 +455,6 @@ public partial class GovernanceRepository
         owner.EnsureDefined();
         var grantWriter = RequireGrantWriter();
         TableIdentifier? tableId = null;
-        TenantId? revokedTenant = null;
 
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
@@ -476,10 +469,8 @@ public partial class GovernanceRepository
             }
 
             tableId = foundTable;
-            var tenant = ConsentGrantSqlCore.ResolveConsentTenant(rawTenant, consentId, tableId.Value.ToString());
-            revokedTenant = tenant;
-            TenantScope.RequireTenant(tenant, nameof(GovernanceTable.Consents));
-            StoredTenant.RequireWritable(tenant);
+            TenantScope.RequireTenant(nameof(GovernanceTable.Consents));
+            StoredTenant.RequireWritable();
 
             var now = TimeProvider.System.GetUtcNow();
             var updated = await ConsentSqlCore.ExecuteSystemRevokeUpdateAsync(
@@ -492,7 +483,6 @@ public partial class GovernanceRepository
 
             var revokeInput = BuildConsentGrantInput(
                 targetConsent,
-                tenant.Value,
                 revokedBySid.Value,
                 JsonSerializer.Serialize(new { Action = "SystemRevoke", Reason = reason }),
                 now,
@@ -501,7 +491,6 @@ public partial class GovernanceRepository
 
             var entry = new AuditLogEntry
             {
-                TenantId = tenant,
                 EventType = AuditEventTypes.ConsentRevoked,
                 ActorSid = revokedBySid,
                 TargetTable = tableId.Value.ToString(),
@@ -521,7 +510,7 @@ public partial class GovernanceRepository
             await RecordAuditEventAsync(entry, tx, ct).ConfigureAwait(false);
 
             // The revocation appends its grant.revoked itself, as its last write (the event lock is the last lock of the transaction).
-            await EmitGrantRevokedEventsInTransactionAsync(conn, tx, [new PendingGrantRevokedEvent(consentId, tenant, tableId.Value, now)], ct)
+            await EmitGrantRevokedEventsInTransactionAsync(conn, tx, [new PendingGrantRevokedEvent(consentId, tableId.Value, now)], ct)
                 .ConfigureAwait(false);
             await CommitTransactionAsync(tx, ct).ConfigureAwait(false);
         }
@@ -534,8 +523,8 @@ public partial class GovernanceRepository
         if (tableId.HasValue)
         {
             await (string.IsNullOrWhiteSpace(tableId.Value.TableName)
-                ? _writeInvalidator.InvalidateWideAsync(revokedTenant, ct: ct)
-                : _writeInvalidator.InvalidateTablesAsync(revokedTenant, [tableId.Value], metadataInvalidator: InvalidateTableMetadata, ct: ct)).ConfigureAwait(false);
+                ? _writeInvalidator.InvalidateWideAsync(ct: ct)
+                : _writeInvalidator.InvalidateTablesAsync([tableId.Value], metadataInvalidator: InvalidateTableMetadata, ct: ct)).ConfigureAwait(false);
         }
 
         return true;
@@ -550,8 +539,8 @@ public partial class GovernanceRepository
     public async Task<ConsentRequest> CreateConsentRequestAsync(ConsentRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        TenantScope.RequireTenant(request.TenantId, nameof(GovernanceTable.ConsentRequests));
-        StoredTenant.RequireWritable(request.TenantId);
+        TenantScope.RequireTenant(nameof(GovernanceTable.ConsentRequests));
+        StoredTenant.RequireWritable();
 
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         return await ConsentSqlCore.CreateConsentRequestAsync(conn, ConsentSql.FindTableIdSql, request, ct).ConfigureAwait(false);
@@ -563,41 +552,37 @@ public partial class GovernanceRepository
         return await ConsentSqlCore.ReadConsentRequestAsync(conn, null, ConsentSql.SelectConsentRequestByIdSql, requestId, loadSteps: true, ct).ConfigureAwait(false);
     }
 
-    public async Task<ConsentRequest?> GetConsentRequestAsync(TenantId tenantId, Guid requestId, CancellationToken ct = default)
+    public async Task<ConsentRequest?> GetConsentRequestAsync(Guid requestId, CancellationToken ct = default)
     {
-        var validTenant = TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.ConsentRequests));
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        return await ConsentSqlCore.ReadConsentRequestAsync(conn, null, ConsentSql.SelectConsentRequestByIdAndTenantSql, requestId, loadSteps: true, ct, validTenant).ConfigureAwait(false);
+        return await ConsentSqlCore.ReadConsentRequestAsync(conn, null, ConsentSql.SelectConsentRequestByIdAndTenantSql, requestId, loadSteps: true, ct).ConfigureAwait(false);
     }
 
-    public async Task<IReadOnlyList<ConsentRequest>> GetRequestsByRequesterSidAsync(Sid requesterSid, TenantId tenantId, string? status = null, CancellationToken ct = default)
+    public async Task<IReadOnlyList<ConsentRequest>> GetRequestsByRequesterSidAsync(Sid requesterSid, string? status = null, CancellationToken ct = default)
     {
-        var validTenant = TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.ConsentRequests));
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        return await ConsentSqlCore.GetRequestsByRequesterSidAsync(conn, ConsentSql.SelectRequestsByRequesterBaseSql, requesterSid, validTenant, status, ct).ConfigureAwait(false);
+        return await ConsentSqlCore.GetRequestsByRequesterSidAsync(conn, ConsentSql.SelectRequestsByRequesterBaseSql, requesterSid, status, ct).ConfigureAwait(false);
     }
 
-    public async Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForApproverAsync(Sid approverSid, TenantId tenantId, CancellationToken ct = default)
+    public async Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForApproverAsync(Sid approverSid, CancellationToken ct = default)
     {
-        var validTenant = TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.ConsentRequests));
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        return await ConsentSqlCore.GetPendingRequestsForApproverAsync(conn, ConsentSql.SelectPendingRequestsForApproverSql, approverSid, validTenant, ct).ConfigureAwait(false);
+        return await ConsentSqlCore.GetPendingRequestsForApproverAsync(conn, ConsentSql.SelectPendingRequestsForApproverSql, approverSid, ct).ConfigureAwait(false);
     }
 
     private PermissionRequestStore? _permissionRequestStore;
 
     private PermissionRequestStore PermissionRequests => _permissionRequestStore ??= new PermissionRequestStore(_dialect, TimeProvider.System, _grantLimits);
 
-    public Task<int> CountPendingRequestsForRequesterAsync(TenantId tenantId, Sid requesterSid, CancellationToken ct = default) =>
-        PermissionRequests.CountPendingRequestsForRequesterAsync(tenantId, requesterSid, ct);
+    public Task<int> CountPendingRequestsForRequesterAsync(Sid requesterSid, CancellationToken ct = default) =>
+        PermissionRequests.CountPendingRequestsForRequesterAsync(requesterSid, ct);
 
     public Task<IReadOnlyList<Consent>> GetActiveUnmaskGrantsForSubjectsAsync(
         IEnumerable<Sid> subjects,
         TableIdentifier table,
         DateTimeOffset atTime,
-        TenantId tenantId,
         CancellationToken ct = default) =>
-        PermissionRequests.GetActiveUnmaskGrantsForSubjectsAsync(tenantId, table, subjects, atTime, ct);
+        PermissionRequests.GetActiveUnmaskGrantsForSubjectsAsync(table, subjects, atTime, ct);
 
     public Task<Autheris.Application.Governance.Requests.DecisionCasResult> TryDecideAsync(
         Guid requestId,
@@ -608,18 +593,18 @@ public partial class GovernanceRepository
         PermissionRequests.TryDecideAsync(requestId, expectedVersion, decideInTransaction, applyEffect, ct);
 
     public Task<bool> WithdrawConsentRequestAsync(Guid requestId, Sid requesterSid, CancellationToken ct = default) =>
-        WithdrawConsentRequestCoreAsync(tenantId: null, requestId, requesterSid, ct);
+        WithdrawConsentRequestCoreAsync(requestId, requesterSid, ct);
 
-    public Task<bool> WithdrawConsentRequestAsync(TenantId tenantId, Guid requestId, Sid requesterSid, CancellationToken ct = default) =>
-        WithdrawConsentRequestCoreAsync(TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.ConsentRequests)), requestId, requesterSid, ct);
+    public Task<bool> WithdrawConsentRequestAsync(Guid requestId, Sid requesterSid, CancellationToken ct = default) =>
+        WithdrawConsentRequestCoreAsync(requestId, requesterSid, ct);
 
-    private async Task<bool> WithdrawConsentRequestCoreAsync(TenantId? tenantId, Guid requestId, Sid requesterSid, CancellationToken ct)
+    private async Task<bool> WithdrawConsentRequestCoreAsync(Guid requestId, Sid requesterSid, CancellationToken ct)
     {
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
         try
         {
-            if (!await ConsentSqlCore.ExecuteWithdrawUpdateAsync(conn, tx, requestId, requesterSid, ct, tenantId).ConfigureAwait(false))
+            if (!await ConsentSqlCore.ExecuteWithdrawUpdateAsync(conn, tx, requestId, requesterSid, ct).ConfigureAwait(false))
             {
                 await RollbackTransactionAsync(tx, ct).ConfigureAwait(false);
                 return false;
@@ -630,7 +615,7 @@ public partial class GovernanceRepository
             var selectSql = tenantId.HasValue
                 ? ConsentSql.SelectConsentRequestByIdAndTenantSql
                 : ConsentSql.SelectConsentRequestByIdSql;
-            var req = await ConsentSqlCore.ReadConsentRequestAsync(conn, tx, selectSql, requestId, loadSteps: true, ct, tenantId)
+            var req = await ConsentSqlCore.ReadConsentRequestAsync(conn, tx, selectSql, requestId, loadSteps: true, ct)
                 .ConfigureAwait(false);
             if (req != null)
             {
@@ -668,7 +653,6 @@ public partial class GovernanceRepository
             conn,
             tx,
             new Autheris.Application.ConsentRequests.Events.ConsentEventWrite(
-                withdrawn.TenantId.Value,
                 Guid.NewGuid(),
                 Autheris.Application.ConsentRequests.Events.ConsentEventTypes.RequestUpdated,
                 withdrawn.Id.ToString("D"),
@@ -676,22 +660,21 @@ public partial class GovernanceRepository
                     Autheris.Application.ConsentRequests.Events.ConsentEventPayloads.ForRequest(withdrawn, occurredAt)),
                 occurredAt,
                 withdrawn.ExternalSystemId),
-            withdrawn.TenantId,
             ct).ConfigureAwait(false);
     }
 
-    private ValueTask EnsureMayMaterializeAsync(TenantId tenant, TableIdentifier table, IReadOnlyList<ConsentRowFilter> filters, CancellationToken ct) =>
+    private ValueTask EnsureMayMaterializeAsync(TableIdentifier table, IReadOnlyList<ConsentRowFilter> filters, CancellationToken ct) =>
         _materializationGuard is null
             ? ValueTask.CompletedTask
-            : _materializationGuard.EnsureMayMaterializeAsync(tenant, table, filters, ct);
+            : _materializationGuard.EnsureMayMaterializeAsync(table, filters, ct);
 
     public async Task<ConsentRequest> RejectConsentRequestAsync(Guid requestId, Sid approverSid, string reason, CancellationToken ct = default)
     {
         var req = await GetConsentRequestAsync(requestId, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"Request {requestId} not found.");
 
-        TenantScope.RequireTenant(req.TenantId, nameof(GovernanceTable.ConsentRequests));
-        StoredTenant.RequireWritable(req.TenantId);
+        TenantScope.RequireTenant(nameof(GovernanceTable.ConsentRequests));
+        StoredTenant.RequireWritable();
 
         if (req.WorkflowMode == ConsentWorkflowMode.External)
         {
@@ -703,7 +686,7 @@ public partial class GovernanceRepository
             throw new Autheris.Application.Governance.ConsentRequests.ConsentRequestStatusConflictException(requestId);
         }
 
-        if (!await IsContainerOwnerGroupInternalAsync(req.TenantId, req.TableIdentifier, approverSid, ct).ConfigureAwait(false))
+        if (!await IsContainerOwnerGroupInternalAsync(req.TableIdentifier, approverSid, ct).ConfigureAwait(false))
         {
             throw new UnauthorizedAccessException($"User '{approverSid}' is not the owner group of the container of table '{req.TableIdentifier}'.");
         }
@@ -712,7 +695,7 @@ public partial class GovernanceRepository
         await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
         try
         {
-            string currentStatus = await ConsentSqlCore.ReadRequestStatusOrThrowAsync(conn, tx, SelectRequestStatusForUpdateSql, requestId, req.TenantId, ct).ConfigureAwait(false);
+            string currentStatus = await ConsentSqlCore.ReadRequestStatusOrThrowAsync(conn, tx, SelectRequestStatusForUpdateSql, requestId, ct).ConfigureAwait(false);
             if (!ConsentApprovalPolicy.IsRejectableStatus(currentStatus))
             {
                 throw new Autheris.Application.Governance.ConsentRequests.ConsentRequestStatusConflictException(requestId);
@@ -750,9 +733,9 @@ public partial class GovernanceRepository
         var req = await GetConsentRequestAsync(requestId, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"ConsentRequest {requestId} not found.");
 
-        TenantScope.RequireTenant(req.TenantId, nameof(GovernanceTable.ConsentRequests));
-        StoredTenant.RequireWritable(req.TenantId);
-        await EnsureMayMaterializeAsync(req.TenantId, req.TableIdentifier, Array.Empty<ConsentRowFilter>(), ct).ConfigureAwait(false);
+        TenantScope.RequireTenant(nameof(GovernanceTable.ConsentRequests));
+        StoredTenant.RequireWritable();
+        await EnsureMayMaterializeAsync(req.TableIdentifier, Array.Empty<ConsentRowFilter>(), ct).ConfigureAwait(false);
 
         var now = TimeProvider.System.GetUtcNow();
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
@@ -769,7 +752,6 @@ public partial class GovernanceRepository
             var actorSid = approvedBy ?? req.RequesterSid;
             var grantInput = BuildConsentGrantInput(
                 consentDraft,
-                req.TenantId.Value,
                 actorSid.Value,
                 JsonSerializer.Serialize(new { Source = consentDraft.GrantSource.ToSqlString(), Effect = "Allow" }),
                 now,
@@ -786,9 +768,7 @@ public partial class GovernanceRepository
                 TargetTable = req.TableIdentifier.ToString(),
                 Decision = "ALLOW",
                 TraceId = Guid.NewGuid().ToString(),
-                DetailsJson = JsonSerializer.Serialize(new { RequestId = requestId, Grantee = req.RequestedGranteeRef }),
-                TenantId = req.TenantId
-            };
+                DetailsJson = JsonSerializer.Serialize(new { RequestId = requestId, Grantee = req.RequestedGranteeRef })            };
             await RecordAuditEventAsync(auditEntry, tx, ct).ConfigureAwait(false);
             if (req.RequestedWriteRules.Count > 0)
             {
@@ -797,7 +777,6 @@ public partial class GovernanceRepository
                     Id = activatedConsentId,
                     TableId = req.TableId,
                     TableIdentifier = req.TableIdentifier,
-                    TenantId = req.TenantId,
                     WriteRules = req.RequestedWriteRules
                 };
                 await RecordAuditEventAsync(ConsentWriteRulesSql.BuildWriteGrantChangedAudit(writeConsent, actorSid), tx, ct).ConfigureAwait(false);
@@ -811,6 +790,6 @@ public partial class GovernanceRepository
             throw;
         }
 
-        await _writeInvalidator.InvalidateTablesAsync(req.TenantId, [req.TableIdentifier], metadataInvalidator: InvalidateTableMetadata, ct: ct).ConfigureAwait(false);
+        await _writeInvalidator.InvalidateTablesAsync([req.TableIdentifier], metadataInvalidator: InvalidateTableMetadata, ct: ct).ConfigureAwait(false);
     }
 }

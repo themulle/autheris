@@ -35,7 +35,6 @@ using Xunit;
 
 public sealed class MetricViewGroupSizeExecutionTests
 {
-    private const string Tenant = "tenant_a";
 
     [Fact]
     [Trait("Category", "Security")]
@@ -48,7 +47,7 @@ public sealed class MetricViewGroupSizeExecutionTests
             Identifier = new TableIdentifier("dbx", "analytics", "sales_mv"),
             Table = new Table { Id = Guid.NewGuid(), SchemaName = "analytics", TableName = "sales_mv", ObjectKind = DiscoveryObjectKind.MetricView }
         };
-        int k = await rewriter.ResolveMetricViewMinGroupSizeAsync(view, new TenantId(Tenant), CancellationToken.None);
+        int k = await rewriter.ResolveMetricViewMinGroupSizeAsync(view, CancellationToken.None);
         k.ShouldBe(5);
 
         await using var raw = new SequentialAccessReader(
@@ -167,7 +166,7 @@ public sealed class MetricViewGroupSizeExecutionTests
         factory.CreateOpenConnectionAsync(Arg.Any<DataSourceConnectionOptions>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<DbConnection>(conn));
         var session = Substitute.For<IDbSessionContextInitializer>();
-        session.InitializeSessionAsync(Arg.Any<DbConnection>(), Arg.Any<DatabaseDialect>(), Arg.Any<TenantId>(), Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
+        session.InitializeSessionAsync(Arg.Any<DbConnection>(), Arg.Any<DatabaseDialect>(), Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<DbTransaction?>(null));
 
         var auditRepo = Substitute.For<IAuditLogRepository>();
@@ -199,7 +198,6 @@ public sealed class MetricViewGroupSizeExecutionTests
         await executor.ExecuteRewrittenAsync(
             new GovernedSqlQueryRequest("SELECT region, MEASURE(revenue) AS total_rev FROM analytics.sales_mv GROUP BY region"),
             principal,
-            new TenantId(Tenant),
             rewrite,
             new DmlAuditContext(),
             new Dictionary<string, object?>(),
@@ -231,7 +229,6 @@ public sealed class MetricViewGroupSizeExecutionTests
         var missingEx = await Should.ThrowAsync<GovernedSqlException>(() => executor.ExecuteRewrittenAsync(
             new GovernedSqlQueryRequest("SELECT region, MEASURE(revenue) AS total_rev FROM analytics.sales_mv GROUP BY region"),
             principal,
-            new TenantId(Tenant),
             rewrite,
             new DmlAuditContext(),
             new Dictionary<string, object?>(),
@@ -313,7 +310,6 @@ public sealed class MetricViewGroupSizeExecutionTests
         };
         var input = new GovernedPolicyInput(
             "dbx",
-            new TenantId(Tenant),
             decisions,
             new HashSet<TableIdentity> { new("analytics", "sales_mv") },
             GovernedSubqueryStrategy.Correlated)

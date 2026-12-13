@@ -181,7 +181,6 @@ public sealed class AuditAnchorTruncationGovernanceTests : IDisposable
 
     private static AuditLogEntry NewAuditEntry(int i) => new()
     {
-        TenantId = Autheris.Tests.Common.TestTenants.Default,
         EventType = $"EVENT_{i}",
         ActorSid = new Sid($"S-1-5-21-ACTOR-{i}"),
         TargetTable = "hr.dbo.salaries",

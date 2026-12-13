@@ -30,7 +30,7 @@ public sealed class FederatedGatewayParametersTests
         };
 
         var ex = await Should.ThrowAsync<WebSqlPolicyException>(() =>
-            pipeline.Service.ExecuteQueryBufferedAsync(request, User(), Tenant));
+            pipeline.Service.ExecuteQueryBufferedAsync(request, User()));
 
         ex.Message.ShouldNotContain("SENTINEL-280");
         ex.Message.ShouldNotContain("__gql_tf_0");
@@ -50,7 +50,7 @@ public sealed class FederatedGatewayParametersTests
             PlannedTableRead: true);
 
         var ex = await Should.ThrowAsync<WebSqlPolicyException>(() =>
-            pipeline.Service.ExecuteQueryBufferedAsync(request, User(), Tenant));
+            pipeline.Service.ExecuteQueryBufferedAsync(request, User()));
 
         ex.Message.ShouldContain("reserved gateway parameter name");
         erp.UpstreamCalls.ShouldBe(0);

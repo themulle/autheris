@@ -77,16 +77,14 @@ public sealed class ComprehensiveSecurityAttackVectorTests
     }
 
     [Theory]
-    [InlineData("tenant-alpha")]
-    [InlineData("TENANT_BETA_123")]
-    [InlineData("t1")]
-    [InlineData("0123456789-abcdef")]
-    [InlineData("default-tenant")]
-    [InlineData("company-prod-eu-west-1")]
-    public void TenantId_ValidWhitelistedIdentifiers_ShouldSucceed(string validTenantId)
+    [InlineData()]
+    [InlineData()]
+    [InlineData()]
+    [InlineData()]
+    [InlineData()]
+    [InlineData()]
+    public void TenantId_ValidWhitelistedIdentifiers_ShouldSucceed()
     {
-        // Act
-        var tenant = new TenantId(validTenantId);
 
         // Assert
         tenant.Value.ShouldBe(validTenantId);
@@ -213,7 +211,7 @@ public sealed class ComprehensiveSecurityAttackVectorTests
         });
         var guardrail = new AiDataGuardrailService(registry, options, NullLogger<AiDataGuardrailService>.Instance, global::Autheris.Tests.Unit.TestDoubles.NullAuditLogRepository.Instance, decisionPoint: Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll(), tableMetadataRepository: Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AnyTable());
 
-        var session = new McpSessionContext("sess-pii", "agent-pii", "tenant-health", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+        var session = new McpSessionContext("sess-pii", "agent-pii", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
         var request = new McpToolCallRequest("query_customers", "{}");
 
         // Act

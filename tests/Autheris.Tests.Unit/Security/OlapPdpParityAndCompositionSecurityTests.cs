@@ -51,7 +51,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class OlapPdpParityAndCompositionSecurityTests
 {
-    private static readonly TenantId Tenant = new("tenant-a");
     private static readonly Sid UserSid = new("S-1-5-21-1001");
     private static readonly TableIdentifier OrdersId = new("sales", "public", "orders");
 
@@ -161,10 +160,10 @@ public sealed class OlapPdpParityAndCompositionSecurityTests
         var domainRepo = new InMemoryProtectionDomainRepository();
         var now = DateTimeOffset.UtcNow;
         await domainRepo.SeedAsync(new GovernanceDomain(
-            domainId, Tenant, "SecretSales", null, null, null,
+            domainId, "SecretSales", null, null, null,
             ProtectionClass.Secret, CatalogVisibilityMode.OnRequest, false, 1, now, now));
-        await domainRepo.AssignTablesAsync(Tenant, domainId, [meta.Table.Id], UserSid);
-        await domainRepo.SetProtectionAsync(Tenant, meta.Table.Id, "ssn", new ObjectProtection(ProtectionClass.Secret, ClassificationScopes.PiiCode), UserSid);
+        await domainRepo.AssignTablesAsync(domainId, [meta.Table.Id], UserSid);
+        await domainRepo.SetProtectionAsync(meta.Table.Id, "ssn", new ObjectProtection(ProtectionClass.Secret, ClassificationScopes.PiiCode), UserSid);
 
         var tableRepo = new InMemoryTableMetadataRepository(meta);
         var consentRepo = new InMemoryConsentRepository();
@@ -198,21 +197,20 @@ public sealed class OlapPdpParityAndCompositionSecurityTests
             accessDecisionPoint: pdp);
 
         var user = AuthenticatedUser();
-        var secCtx = SecurityPrincipalContext.FromPrincipal(user, Tenant);
+        var secCtx = SecurityPrincipalContext.FromPrincipal(user);
 
         // 1. Secret table without consent: both OLAP and WebSQL deny.
-        var olapDenied = await olapResolver.ResolveAccessAsync(user, OrdersId, meta, Tenant);
+        var olapDenied = await olapResolver.ResolveAccessAsync(user, OrdersId, meta);
         var webSqlDenied = await pdp.DecideAsync(new AccessRequest(secCtx, meta, AccessOperation.Read, AccessTransport.WebSql));
         olapDenied.IsAllowed.ShouldBeFalse();
         webSqlDenied.IsAllowed.ShouldBeFalse();
-        await Should.ThrowAsync<WebSqlPolicyException>(() => rewriter.CompileAsync("SELECT id, region, ssn FROM orders", user, Tenant));
+        await Should.ThrowAsync<WebSqlPolicyException>(() => rewriter.CompileAsync("SELECT id, region, ssn FROM orders", user));
 
         // 2. Secret table with ordinary user Allow consent and PII column from ProtectionSnapshotProvider:
         // both OLAP and WebSQL allow, and both mask 'ssn'.
         consentRepo.Add(new Consent
         {
             TableIdentifier = OrdersId,
-            TenantId = Tenant,
             GranteeType = GranteeType.User,
             GranteeSid = UserSid,
             Effect = ConsentEffect.Allow,
@@ -220,7 +218,7 @@ public sealed class OlapPdpParityAndCompositionSecurityTests
             ValidTo = now.AddDays(1)
         });
 
-        var olapAllowed = await olapResolver.ResolveAccessAsync(user, OrdersId, meta, Tenant);
+        var olapAllowed = await olapResolver.ResolveAccessAsync(user, OrdersId, meta);
         var webSqlAllowed = await pdp.DecideAsync(new AccessRequest(secCtx, meta, AccessOperation.Read, AccessTransport.WebSql));
 
         olapAllowed.IsAllowed.ShouldBeTrue();
@@ -235,14 +233,13 @@ public sealed class OlapPdpParityAndCompositionSecurityTests
         {
             ProfileId = "prof-unmasked-secret",
             Name = "Unmasked",
-            TenantId = Tenant,
             MaskingMode = MaskingPolicyMode.Unmasked,
             TargetTables = ["public.orders"],
             Assignments = TestAssign.Users(UserSid.Value),
             ValidTo = now.AddDays(1)
         });
 
-        var olapProfiled = await olapResolver.ResolveAccessAsync(user, OrdersId, meta, Tenant);
+        var olapProfiled = await olapResolver.ResolveAccessAsync(user, OrdersId, meta);
         var webSqlProfiled = await pdp.DecideAsync(new AccessRequest(secCtx, meta, AccessOperation.Read, AccessTransport.WebSql));
         olapProfiled.GetEffectiveColumnAccess("ssn", meta).ShouldBe(ColumnAccessLevel.Mask);
         webSqlProfiled.GetEffectiveColumnAccess("ssn", meta).ShouldBe(ColumnAccessLevel.Mask);
@@ -265,11 +262,11 @@ public sealed class OlapPdpParityAndCompositionSecurityTests
         tableRepo.Add(publicTable);
         var publicDomainId = Guid.Parse("22222222-3333-4444-5555-666666666666");
         await domainRepo.SeedAsync(new GovernanceDomain(
-            publicDomainId, Tenant, "PublicCatalog", null, null, null,
+            publicDomainId, "PublicCatalog", null, null, null,
             ProtectionClass.Public, CatalogVisibilityMode.Open, false, 1, now, now));
-        await domainRepo.AssignTablesAsync(Tenant, publicDomainId, [publicTable.Table.Id], UserSid);
+        await domainRepo.AssignTablesAsync(publicDomainId, [publicTable.Table.Id], UserSid);
 
-        var olapPublic = await olapResolver.ResolveAccessAsync(user, publicTable.Identifier, publicTable, Tenant);
+        var olapPublic = await olapResolver.ResolveAccessAsync(user, publicTable.Identifier, publicTable);
         var webSqlPublic = await pdp.DecideAsync(new AccessRequest(secCtx, publicTable, AccessOperation.Read, AccessTransport.WebSql));
         olapPublic.IsAllowed.ShouldBeTrue();
         webSqlPublic.IsAllowed.ShouldBeTrue();
@@ -289,20 +286,20 @@ public sealed class OlapPdpParityAndCompositionSecurityTests
             return Task.CompletedTask;
         }
 
-        public Task<long> GetEpochAsync(TenantId tenant, CancellationToken ct = default) => Task.FromResult(1L);
-        public Task<long> BumpEpochAsync(TenantId tenant, CancellationToken ct = default) => Task.FromResult(2L);
-        public Task<IReadOnlyList<GovernanceDomain>> ListAsync(TenantId tenant, int limit = 100, int offset = 0, CancellationToken ct = default) =>
+        public Task<long> GetEpochAsync(CancellationToken ct = default) => Task.FromResult(1L);
+        public Task<long> BumpEpochAsync(CancellationToken ct = default) => Task.FromResult(2L);
+        public Task<IReadOnlyList<GovernanceDomain>> ListAsync(int limit = 100, int offset = 0, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<GovernanceDomain>>(_domains.Values.Where(d => d.Tenant == tenant).Skip(offset).Take(limit).ToList());
-        public Task<GovernanceDomain?> GetAsync(TenantId tenant, Guid domainId, CancellationToken ct = default) =>
+        public Task<GovernanceDomain?> GetAsync(Guid domainId, CancellationToken ct = default) =>
             Task.FromResult(_domains.GetValueOrDefault((tenant, domainId)));
         public Task<GovernanceDomainUpsertResult> UpsertAsync(GovernanceDomain domain, int expectedVersion, Sid actor, CancellationToken ct = default) =>
             throw new NotSupportedException();
-        public Task<bool> DeleteAsync(TenantId tenant, Guid domainId, int expectedVersion, CancellationToken ct = default) =>
+        public Task<bool> DeleteAsync(Guid domainId, int expectedVersion, CancellationToken ct = default) =>
             throw new NotSupportedException();
-        public Task<GovernanceDomain> EnsureUnassignedAsync(TenantId tenant, CancellationToken ct = default) =>
+        public Task<GovernanceDomain> EnsureUnassignedAsync(CancellationToken ct = default) =>
             throw new NotSupportedException();
 
-        public Task AssignTablesAsync(TenantId tenant, Guid domainId, IReadOnlyList<Guid> tableIds, Sid actor, CancellationToken ct = default)
+        public Task AssignTablesAsync(Guid domainId, IReadOnlyList<Guid> tableIds, Sid actor, CancellationToken ct = default)
         {
             foreach (var tableId in tableIds)
             {
@@ -312,7 +309,7 @@ public sealed class OlapPdpParityAndCompositionSecurityTests
         }
 
         public Task<(ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns)> GetProtectionAsync(
-            TenantId tenant, Guid tableId, CancellationToken ct = default)
+Guid tableId, CancellationToken ct = default)
         {
             _tableProtections.TryGetValue((tenant, tableId), out var tbl);
             IReadOnlyDictionary<string, ObjectProtection> cols = _columnProtections.TryGetValue((tenant, tableId), out var map)
@@ -321,7 +318,7 @@ public sealed class OlapPdpParityAndCompositionSecurityTests
             return Task.FromResult((tbl, cols));
         }
 
-        public Task SetProtectionAsync(TenantId tenant, Guid tableId, string column, ObjectProtection protection, Sid actor, CancellationToken ct = default)
+        public Task SetProtectionAsync(Guid tableId, string column, ObjectProtection protection, Sid actor, CancellationToken ct = default)
         {
             if (!_columnProtections.TryGetValue((tenant, tableId), out var map))
             {
@@ -332,13 +329,13 @@ public sealed class OlapPdpParityAndCompositionSecurityTests
             return Task.CompletedTask;
         }
 
-        public Task SetTableProtectionAsync(TenantId tenant, Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default)
+        public Task SetTableProtectionAsync(Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default)
         {
             _tableProtections[(tenant, tableId)] = protection;
             return Task.CompletedTask;
         }
 
-        public Task<ContainerDefaults> GetContainerForTableAsync(TenantId tenant, Guid tableId, CancellationToken ct = default)
+        public Task<ContainerDefaults> GetContainerForTableAsync(Guid tableId, CancellationToken ct = default)
         {
             if (_tableToDomain.TryGetValue((tenant, tableId), out var domainId) &&
                 _domains.TryGetValue((tenant, domainId), out var dom))

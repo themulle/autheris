@@ -141,7 +141,6 @@ public sealed class UsageAccountingOptionsValidator : IValidateOptions<UsageAcco
                 }
 
                 UsageTariffValidation.ValidateRatesAndMetadata(
-                    entry.TenantId,
                     entry.DataSource,
                     entry.BasePerQuery,
                     entry.PerRow,

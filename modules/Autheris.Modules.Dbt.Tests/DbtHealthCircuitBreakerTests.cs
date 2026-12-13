@@ -16,7 +16,6 @@ public class DbtHealthCircuitBreakerTests
 {
     private readonly DbtTestTargetMap _testTargetMap;
     private readonly DbtHealthCircuitBreaker _circuitBreaker;
-    private static readonly TenantId TestTenant = new("corp_dw");
 
     public DbtHealthCircuitBreakerTests()
     {
@@ -34,8 +33,8 @@ public class DbtHealthCircuitBreakerTests
             ["test.corp_dw.not_null_monthly_revenue_account_id.abc123"] = ["monthly_revenue"],
             ["test.corp_dw.unique_customers_email.def456"] = ["customers"]
         };
-        _testTargetMap.Replace(TestTenant, models, tests);
-        _testTargetMap.Replace(Autheris.Tests.Common.TestTenants.Default, models, tests);
+        _testTargetMap.Replace(models, tests);
+        _testTargetMap.Replace(models, tests);
     }
 
     private const string PassingRunResults = """
@@ -106,7 +105,7 @@ public class DbtHealthCircuitBreakerTests
     public async Task RecordRunResultsAsync_WithPassingResults_MaintainsHealthyStatus()
     {
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(PassingRunResults));
-        var report = await _circuitBreaker.RecordRunResultsAsync(stream, TestTenant);
+        var report = await _circuitBreaker.RecordRunResultsAsync(stream);
 
         report.DbtVersion.ShouldBe("1.8.0");
         report.Results.Count.ShouldBe(2);
@@ -120,7 +119,7 @@ public class DbtHealthCircuitBreakerTests
     public async Task RecordRunResultsAsync_WithTestFailures_QuarantinesTargetModel()
     {
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(FailingRunResults));
-        await _circuitBreaker.RecordRunResultsAsync(stream, TestTenant);
+        await _circuitBreaker.RecordRunResultsAsync(stream);
 
         // Model with failing test should be Quarantined
         var tableRevenue = new TableIdentifier("corp_dw", "finance", "monthly_revenue");
@@ -143,7 +142,7 @@ public class DbtHealthCircuitBreakerTests
     public async Task ResetTableHealthAsync_RestoresHealthyState()
     {
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(FailingRunResults));
-        await _circuitBreaker.RecordRunResultsAsync(stream, TestTenant);
+        await _circuitBreaker.RecordRunResultsAsync(stream);
 
         var tableRevenue = new TableIdentifier("corp_dw", "finance", "monthly_revenue");
         var healthBefore = await _circuitBreaker.GetTableHealthAsync(tableRevenue);
@@ -159,7 +158,7 @@ public class DbtHealthCircuitBreakerTests
     public async Task ResetAllAsync_ClearsAllQuarantines()
     {
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(FailingRunResults));
-        await _circuitBreaker.RecordRunResultsAsync(stream, TestTenant);
+        await _circuitBreaker.RecordRunResultsAsync(stream);
 
         var allBefore = await _circuitBreaker.GetAllHealthStatesAsync();
         allBefore.Count.ShouldBeGreaterThanOrEqualTo(2);
@@ -182,7 +181,7 @@ public class DbtHealthCircuitBreakerTests
         {
             ["test.corp_dw.not_null_users_first_name_normalized.abc"] = ["users"]
         };
-        _testTargetMap.Replace(TestTenant, models, tests);
+        _testTargetMap.Replace(models, tests);
 
         const string runResults = """
         {
@@ -199,7 +198,7 @@ public class DbtHealthCircuitBreakerTests
         """;
 
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(runResults));
-        await _circuitBreaker.RecordRunResultsAsync(stream, TestTenant);
+        await _circuitBreaker.RecordRunResultsAsync(stream);
 
         var targetTable = new TableIdentifier("corp_dw", "core", "users");
         var health = await _circuitBreaker.GetTableHealthAsync(targetTable);
@@ -238,8 +237,6 @@ public class DbtHealthCircuitBreakerTests
     [Fact]
     public async Task RunResults_TenantA_DoesNotQuarantineTenantB()
     {
-        var tenantA = new TenantId("tenant_a");
-        var tenantB = new TenantId("tenant_b");
 
         var modelsA = new Dictionary<string, TableIdentifier>(StringComparer.OrdinalIgnoreCase)
         {
@@ -249,7 +246,7 @@ public class DbtHealthCircuitBreakerTests
         {
             ["test.tenant_a.not_null_customers_id.1"] = ["customers"]
         };
-        _testTargetMap.Replace(tenantA, modelsA, testsA);
+        _testTargetMap.Replace(modelsA, testsA);
 
         const string runResultsA = """
         {
@@ -266,7 +263,7 @@ public class DbtHealthCircuitBreakerTests
         """;
 
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(runResultsA));
-        await _circuitBreaker.RecordRunResultsAsync(stream, tenantA);
+        await _circuitBreaker.RecordRunResultsAsync(stream);
 
         var tableA = new TableIdentifier("tenant_a", "sales", "customers");
         var tableB = new TableIdentifier("tenant_b", "sales", "customers");
@@ -278,7 +275,6 @@ public class DbtHealthCircuitBreakerTests
     [Fact]
     public async Task UnresolvableTest_QuarantinesAllCandidates()
     {
-        var tenant = new TenantId("tenant_multi");
         // Two models: "users" and "users_audit"
         var models = new Dictionary<string, TableIdentifier>(StringComparer.OrdinalIgnoreCase)
         {
@@ -286,7 +282,7 @@ public class DbtHealthCircuitBreakerTests
             ["users_audit"] = new TableIdentifier("tenant_multi", "core", "users_audit")
         };
         // No explicit test mapping
-        _testTargetMap.Replace(tenant, models, new Dictionary<string, IReadOnlyList<string>>());
+        _testTargetMap.Replace(models, new Dictionary<string, IReadOnlyList<string>>());
 
         // Test without explicit testToModels map, matches both candidates
         const string runResults = """
@@ -304,7 +300,7 @@ public class DbtHealthCircuitBreakerTests
         """;
 
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(runResults));
-        var report = await _circuitBreaker.RecordRunResultsAsync(stream, tenant);
+        var report = await _circuitBreaker.RecordRunResultsAsync(stream);
 
         // Fail-closed: both candidates should be quarantined
         var healthUsers = await _circuitBreaker.GetTableHealthAsync(new TableIdentifier("tenant_multi", "core", "users"));
@@ -314,8 +310,7 @@ public class DbtHealthCircuitBreakerTests
     [Fact]
     public async Task UnresolvableTest_NoCandidate_ReportedUnattributed()
     {
-        var tenant = new TenantId("tenant_empty");
-        _testTargetMap.Replace(tenant, new Dictionary<string, TableIdentifier>(), new Dictionary<string, IReadOnlyList<string>>());
+        _testTargetMap.Replace(new Dictionary<string, TableIdentifier>(), new Dictionary<string, IReadOnlyList<string>>());
 
         const string runResults = """
         {
@@ -332,7 +327,7 @@ public class DbtHealthCircuitBreakerTests
         """;
 
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(runResults));
-        var report = await _circuitBreaker.RecordRunResultsAsync(stream, tenant);
+        var report = await _circuitBreaker.RecordRunResultsAsync(stream);
 
         report.UnattributedFailures.ShouldNotBeNull();
         report.UnattributedFailures.ShouldContain("test.unknown_project.not_null_nonexistent_col.999");

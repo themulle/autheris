@@ -90,8 +90,8 @@ public sealed class DiscoveryArtifactServingTests
     {
         public Task RecordAuditEventAsync(AuditLogEntry entry, CancellationToken ct = default) => Task.CompletedTask;
         public Task RecordAuditEventAsync(AuditLogEntry entry, System.Data.Common.DbTransaction existingTx, CancellationToken ct = default) => Task.CompletedTask;
-        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, TenantId? tenantId = null, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>([]);
-        public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(string? targetTable = null, Sid? actorSid = null, DateTimeOffset? since = null, int limit = 1000, TenantId? tenantId = null, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>([]);
+        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>([]);
+        public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(string? targetTable = null, Sid? actorSid = null, DateTimeOffset? since = null, int limit = 1000, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>([]);
         public Task<bool> VerifyAuditHashChainAsync(CancellationToken ct = default) => Task.FromResult(true);
     }
 
@@ -111,7 +111,6 @@ public sealed class DiscoveryArtifactServingTests
         var orders = DiscoveryTestBuilder.MakeTable(
             "sales",
             "orders",
-            ownerTenantId: "tenant-a",
             columns:
             [
                 ("id", false, false),
@@ -123,7 +122,6 @@ public sealed class DiscoveryArtifactServingTests
         var store = new CapturingArtifactStore();
         store.Items[orders.Table.Id] = new DiscoveryArtifacts(
             orders.Table.Id,
-            "tenant-a",
             SamplesJson: """[{"id":1,"secret_note":"hidden_leak","total":10},{"id":2,"secret_note":"hidden2","total":20},{"id":3,"secret_note":"hidden3","total":30}]""",
             StatisticsJson: null,
             ContentSha256: "abc",
@@ -143,7 +141,7 @@ public sealed class DiscoveryArtifactServingTests
             Options.Create(new CatalogDiscoveryOptions { Discovery = new CatalogDiscoverySettings { MaxSampleRows = 2 } }),
             decisionPoint: allowAllPdp);
 
-        var caller = DiscoveryTestBuilder.User("S-USER", "tenant-a");
+        var caller = DiscoveryTestBuilder.User("S-USER");
         var res = await service.GetSamplesAsync(caller, orders.Identifier.ToString());
 
         res.Outcome.ShouldBe(DiscoveryArtifactOutcome.Ok);
@@ -167,17 +165,17 @@ public sealed class DiscoveryArtifactServingTests
     public async Task GetSamples_Hidden_Disabled_CrossTenant_AndMissingArtifact_AllReturnUnavailableIdentically()
     {
         var tables = new FakeDiscoveryTableRepository();
-        var hidden = DiscoveryTestBuilder.MakeTable("sales", "hidden_t", ownerTenantId: "tenant-a", hidden: true);
-        var disabled = DiscoveryTestBuilder.MakeTable("sales", "disabled_t", ownerTenantId: "tenant-a", samplesDisabled: true);
-        var foreign = DiscoveryTestBuilder.MakeTable("sales", "foreign_t", ownerTenantId: "tenant-b");
-        var noArtifact = DiscoveryTestBuilder.MakeTable("sales", "empty_t", ownerTenantId: "tenant-a");
+        var hidden = DiscoveryTestBuilder.MakeTable("sales", "hidden_t", hidden: true);
+        var disabled = DiscoveryTestBuilder.MakeTable("sales", "disabled_t", samplesDisabled: true);
+        var foreign = DiscoveryTestBuilder.MakeTable("sales", "foreign_t");
+        var noArtifact = DiscoveryTestBuilder.MakeTable("sales", "empty_t");
         tables.Tables.AddRange([hidden, disabled, foreign, noArtifact]);
 
         var store = new CapturingArtifactStore();
         foreach (var t in new[] { hidden, disabled, foreign })
         {
             store.Items[t.Table.Id] = new DiscoveryArtifacts(
-                t.Table.Id, t.OwnerTenantId!, """[{"id":1}]""", null, "sha", "up", DateTimeOffset.UtcNow, 1);
+                t.Table.Id, """[{"id":1}]""", null, "sha", "up", DateTimeOffset.UtcNow, 1);
         }
 
         var allowAllPdp = FakeAccessDecisionPoint.AllowAll();
@@ -191,7 +189,7 @@ public sealed class DiscoveryArtifactServingTests
             Options.Create(new CatalogDiscoveryOptions()),
             decisionPoint: allowAllPdp);
 
-        var caller = DiscoveryTestBuilder.User("S-USER", "tenant-a");
+        var caller = DiscoveryTestBuilder.User("S-USER");
 
         foreach (var target in new[]
         {
@@ -216,7 +214,6 @@ public sealed class DiscoveryArtifactServingTests
         var orders = DiscoveryTestBuilder.MakeTable(
             "sales",
             "orders",
-            ownerTenantId: "tenant-a",
             columns:
             [
                 ("id", false, false),
@@ -228,7 +225,6 @@ public sealed class DiscoveryArtifactServingTests
         var store = new FakeDiscoveryArtifactStore();
         store.Artifacts[orders.Table.Id] = new DiscoveryArtifacts(
             orders.Table.Id,
-            "tenant-a",
             SamplesJson: """[{"id":1}]""",
             StatisticsJson: JsonSerializer.Serialize(new
             {
@@ -258,7 +254,7 @@ public sealed class DiscoveryArtifactServingTests
             }));
 
         var discovery = DiscoveryTestBuilder.CreateService(tables: tables, pdp: pdp, artifacts: store);
-        var caller = DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User("S-USER", "tenant-a"));
+        var caller = DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User("S-USER"));
 
         var obj = await discovery.GetAsync(orders.Identifier, caller);
         obj.ShouldNotBeNull();
@@ -370,7 +366,6 @@ public sealed class DiscoveryArtifactServingTests
         var orders = DiscoveryTestBuilder.MakeTable(
             "sales",
             "orders",
-            ownerTenantId: "tenant-a",
             columns:
             [
                 ("id", false, false),
@@ -388,7 +383,6 @@ public sealed class DiscoveryArtifactServingTests
         var store = new FakeDiscoveryArtifactStore();
         var artifact = new DiscoveryArtifacts(
             orders.Table.Id,
-            "tenant-a",
             SamplesJson: JsonSerializer.Serialize(new[]
             {
                 new Dictionary<string, object?>
@@ -505,8 +499,8 @@ public sealed class DiscoveryArtifactServingTests
             Substitute.For<IGatewayExecutionService>(),
             discoveryService: discovery);
 
-        var restrictedUser = DiscoveryTestBuilder.User("S-AGENT", "tenant-a", scopes: "api://app/Agent.Read");
-        var restrictedCaller = DiscoveryTestBuilder.Caller(restrictedUser, new TenantId("tenant-a"));
+        var restrictedUser = DiscoveryTestBuilder.User("S-AGENT", scopes: "api://app/Agent.Read");
+        var restrictedCaller = DiscoveryTestBuilder.Caller(restrictedUser);
 
         // 1. REST Discovery statistics: non-value stats remain served, value-bearing members withheld for non-Clear columns
         var restObj = await discovery.GetAsync(orders.Identifier, restrictedCaller);
@@ -583,7 +577,7 @@ public sealed class DiscoveryArtifactServingTests
         gqlSamplesJson.ShouldContain("CLEARED_SAMPLE_VAL");
 
         // 6. Unrestricted caller receives their PDP-cleared columns (including Clear ssn) while denied columns remain stripped
-        var normalUser = DiscoveryTestBuilder.User("S-USER", "tenant-a");
+        var normalUser = DiscoveryTestBuilder.User("S-USER");
         var normalObj = await discovery.GetAsync(orders.Identifier, DiscoveryTestBuilder.Caller(normalUser));
         normalObj!.Columns.Single(c => c.Name == "ssn").Statistics!.TopValues.ShouldBe([canaryTop]);
         var normalSamples = await artifactService.GetSamplesAsync(normalUser, orders.Identifier.ToString());
@@ -600,13 +594,11 @@ public sealed class DiscoveryArtifactServingTests
         var secrets = DiscoveryTestBuilder.MakeTable(
             "sales",
             "secrets",
-            ownerTenantId: "tenant-a",
             columns: [("ssn", true, false)]);
         tables.Tables.Add(secrets);
 
         var artifact = new DiscoveryArtifacts(
             secrets.Table.Id,
-            "tenant-a",
             SamplesJson: """[{"ssn":"CANARY_ONLY_MASKED"}]""",
             StatisticsJson: JsonSerializer.Serialize(new
             {
@@ -641,7 +633,7 @@ public sealed class DiscoveryArtifactServingTests
         });
 
         var discovery = DiscoveryTestBuilder.CreateService(tables: tables, pdp: pdp, artifacts: store);
-        var restrictedUser = DiscoveryTestBuilder.User("S-AGENT", "tenant-a", scopes: "Agent.Read");
+        var restrictedUser = DiscoveryTestBuilder.User("S-AGENT", scopes: "Agent.Read");
         var obj = await discovery.GetAsync(secrets.Identifier, DiscoveryTestBuilder.Caller(restrictedUser));
         obj.ShouldNotBeNull();
         obj!.SamplesAvailable.ShouldBeFalse();
@@ -675,7 +667,7 @@ public sealed class DiscoveryArtifactServingTests
         resWithoutPdp.Payload!.Available.ShouldBeFalse();
         resWithoutPdp.Payload.Samples.ShouldBeEmpty();
 
-        var normalUser = DiscoveryTestBuilder.User("S-NORMAL", "tenant-a");
+        var normalUser = DiscoveryTestBuilder.User("S-NORMAL");
         var normalWithPdp = await withPdp.GetSamplesAsync(normalUser, secrets.Identifier.ToString());
         normalWithPdp.Payload!.Available.ShouldBeFalse();
         normalWithPdp.Payload.Samples.ShouldBeEmpty();

@@ -83,7 +83,6 @@ public sealed class IdempotencyKeyEndpointFilterTests
         string path = "/api/v1/things",
         string query = "",
         string body = "{\"a\":1}",
-        string tenant = "tenant_a",
         string? sid = "S-1-5-21-1",
         string? clientId = null,
         bool withTenant = true)
@@ -118,11 +117,10 @@ public sealed class IdempotencyKeyEndpointFilterTests
             UserSid = new Sid(sid ?? string.Empty),
             GroupSids = new HashSet<Sid>(),
             TenantRoles = new HashSet<string>(),
-            ClusterRoles = new HashSet<string>(),
             AuthenticationScheme = "Bearer",
             GroupResolutionStatus = GroupResolutionStatus.Complete
         };
-        ctx.Items[SecurityPrincipalContext.ItemKey] = withTenant ? security with { TenantId = new TenantId(tenant) } : security;
+        ctx.Items[SecurityPrincipalContext.ItemKey] = withTenant ? security with { } : security;
         return ctx;
     }
 
@@ -249,8 +247,8 @@ public sealed class IdempotencyKeyEndpointFilterTests
         var store = NewStore();
         var handler = new Handler();
 
-        await RunAsync(Ctx(store, tenant: "tenant_a"), handler);
-        await RunAsync(Ctx(store, tenant: "tenant_b"), handler);
+        await RunAsync(Ctx(store), handler);
+        await RunAsync(Ctx(store), handler);
 
         handler.Calls.ShouldBe(2);
     }
@@ -636,10 +634,8 @@ public sealed class IdempotencyKeyEndpointFilterTests
                         context.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext
                         {
                             UserSid = new Sid("S-1-5-21-9"),
-                            TenantId = new TenantId("tenant_a"),
                             GroupSids = new HashSet<Sid>(),
                             TenantRoles = new HashSet<string>(),
-                            ClusterRoles = new HashSet<string>(),
                             AuthenticationScheme = "Bearer",
                             GroupResolutionStatus = GroupResolutionStatus.Complete
                         };

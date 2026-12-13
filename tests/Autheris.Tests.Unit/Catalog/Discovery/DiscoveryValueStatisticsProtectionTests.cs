@@ -34,7 +34,7 @@ public sealed class DiscoveryValueStatisticsProtectionTests
         var (discovery, mcp, table) = CreateChannels(
             rowCount: 500,
             req => Allowed(req.Object.Identifier) with { CombinedRowFilterSql = "region = 'EU'" });
-        var user = DiscoveryTestBuilder.User("S-USER", "tenant-a");
+        var user = DiscoveryTestBuilder.User("S-USER");
 
         var rest = await discovery.GetAsync(table.Identifier, DiscoveryTestBuilder.Caller(user));
         rest.ShouldNotBeNull();
@@ -91,7 +91,7 @@ public sealed class DiscoveryValueStatisticsProtectionTests
     public async Task Unfiltered_caller_on_large_table_keeps_value_statistics_on_every_channel()
     {
         var (discovery, mcp, table) = CreateChannels(rowCount: 500, req => Allowed(req.Object.Identifier));
-        var user = DiscoveryTestBuilder.User("S-USER", "tenant-a");
+        var user = DiscoveryTestBuilder.User("S-USER");
 
         var rest = await discovery.GetAsync(table.Identifier, DiscoveryTestBuilder.Caller(user));
         rest!.RowScope.ShouldBe(DiscoveryRowScope.Full);
@@ -117,7 +117,7 @@ public sealed class DiscoveryValueStatisticsProtectionTests
     public async Task Small_table_withholds_value_statistics(long rowCount, bool released)
     {
         var (discovery, mcp, table) = CreateChannels(rowCount, req => Allowed(req.Object.Identifier));
-        var user = DiscoveryTestBuilder.User("S-USER", "tenant-a");
+        var user = DiscoveryTestBuilder.User("S-USER");
 
         var restStats = (await discovery.GetAsync(table.Identifier, DiscoveryTestBuilder.Caller(user)))!
             .Columns.Single(c => c.Name == "id").Statistics!;
@@ -220,11 +220,10 @@ public sealed class DiscoveryValueStatisticsProtectionTests
         DeniedReasons: []);
 
     private static TableMetadata MakeTable() =>
-        DiscoveryTestBuilder.MakeTable("sales", "orders", ownerTenantId: "tenant-a", columns: [("id", false, false), ("email", false, false)]);
+        DiscoveryTestBuilder.MakeTable("sales", "orders", columns: [("id", false, false), ("email", false, false)]);
 
     private static DiscoveryArtifacts Artifacts(TableMetadata table, long? rowCount, double nullRatio = 0.05) => new(
         table.Table.Id,
-        "tenant-a",
         SamplesJson: null,
         StatisticsJson: JsonSerializer.Serialize(new
         {

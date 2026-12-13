@@ -103,7 +103,6 @@ public static class SubtreeCompiler
         CrossSourceOptions options,
         ISqlEngine sqlEngine,
         ClaimsPrincipal user,
-        TenantId tenantId,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(subtree);

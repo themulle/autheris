@@ -91,7 +91,6 @@ public sealed class Issue1110DatabricksTreeCompilerTests
     private static Dictionary<TableIdentifier, TreeTableAccess> CreateAccess(
         IRowPolicy? authorsPolicy = null,
         IRowPolicy? articlesPolicy = null,
-        string? tenant = "acme",
         ColumnAccessLevel emailAccess = ColumnAccessLevel.Clear,
         ColumnAccessLevel secretNumAccess = ColumnAccessLevel.Clear)
     {
@@ -106,9 +105,9 @@ public sealed class Issue1110DatabricksTreeCompilerTests
 
         return new Dictionary<TableIdentifier, TreeTableAccess>
         {
-            [Authors] = new(AuthorsMeta(), AllowDecision(Authors, authorsAccess, authorsPolicy), tenant == null ? null : "tenant_id", tenant),
-            [Articles] = new(ArticlesMeta(), AllowDecision(Articles, articlesAccess, articlesPolicy), tenant == null ? null : "tenant_id", tenant),
-            [Tags] = new(TagsMeta(), AllowDecision(Tags, tagsAccess, null), tenant == null ? null : "tenant_id", tenant)
+            [Authors] = new(AuthorsMeta(), AllowDecision(Authors, authorsAccess, authorsPolicy), tenant == null ? null : "tenant_id"),
+            [Articles] = new(ArticlesMeta(), AllowDecision(Articles, articlesAccess, articlesPolicy), tenant == null ? null : "tenant_id"),
+            [Tags] = new(TagsMeta(), AllowDecision(Tags, tagsAccess, null), tenant == null ? null : "tenant_id")
         };
     }
 
@@ -238,7 +237,7 @@ public sealed class Issue1110DatabricksTreeCompilerTests
     [Trait("Category", "Security")]
     public void BC_1110_01_Databricks_TenantFilter_UsesBinaryCast()
     {
-        var compiled = TreeSqlCompiler.Compile(new TreeQueryNode(Authors, ["id"]) { Limit = 5 }, CreateAccess(tenant: "AcMe"), DatabaseDialect.Databricks);
+        var compiled = TreeSqlCompiler.Compile(new TreeQueryNode(Authors, ["id"]) { Limit = 5 }, CreateAccess(), DatabaseDialect.Databricks);
 
         compiled.Sql.ShouldContain("CAST(`autheris_target`.`tenant_id` AS BINARY) = CAST(:gq0 AS BINARY)");
         compiled.Parameters[":gq0"].ShouldBe("AcMe");
@@ -293,8 +292,8 @@ public sealed class Issue1110DatabricksTreeCompilerTests
         };
         var access = new Dictionary<TableIdentifier, TreeTableAccess>
         {
-            [Articles] = new(meta, AllowDecision(Articles, new Dictionary<string, ColumnAccessLevel>(), p1), "tenant_id", "acme"),
-            [arts2] = new(meta2, AllowDecision(arts2, new Dictionary<string, ColumnAccessLevel>(), p2), "tenant_id", "acme")
+            [Articles] = new(meta, AllowDecision(Articles, new Dictionary<string, ColumnAccessLevel>(), p1), "tenant_id"),
+            [arts2] = new(meta2, AllowDecision(arts2, new Dictionary<string, ColumnAccessLevel>(), p2), "tenant_id")
         };
         var twoTableTree = new TreeQueryNode(Articles, ["id"])
         {
@@ -346,7 +345,7 @@ public sealed class Issue1110DatabricksTreeCompilerTests
                 existsWhere, null, null), null, null)), existsNamer.Values),
             TargetSqlDialect.Databricks,
             Renderer);
-        var resolved = new ResolvedTableAccess(ordersMeta, AllowDecision(ordersId, new Dictionary<string, ColumnAccessLevel>(), existsPolicy), new TenantId("acme"), new Sid("S-1-5-21-1"), DefaultTenantCaller.Principal());
+        var resolved = new ResolvedTableAccess(ordersMeta, AllowDecision(ordersId, new Dictionary<string, ColumnAccessLevel>(), existsPolicy), new Sid("S-1-5-21-1"), DefaultTenantCaller.Principal());
 
         var secured = await builder.BuildAsync(resolved, "shop", DatabaseDialect.Databricks, CancellationToken.None);
         secured.Dialect.ShouldBe(TargetSqlDialect.Databricks);
@@ -390,7 +389,7 @@ public sealed class Issue1110DatabricksTreeCompilerTests
         };
         var resolver = Substitute.For<ITableAccessResolver>();
         resolver.ResolveTableAccessAsync(Arg.Any<ClaimsPrincipal?>(), tableId, Arg.Any<IReadOnlyList<string>?>(), Arg.Any<IReadOnlyDictionary<string, string[]>?>(), Arg.Any<CancellationToken>())
-            .Returns(new ResolvedTableAccess(meta, TableAccessDecision.Allowed(tableId, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true), new TenantId("t1"), new Sid("S-1-5-21-1"), DefaultTenantCaller.Principal()));
+            .Returns(new ResolvedTableAccess(meta, TableAccessDecision.Allowed(tableId, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true), new Sid("S-1-5-21-1"), DefaultTenantCaller.Principal()));
 
         var connection = new DatabricksDbConnection(DatabricksTestSupport.Client(handler, dbxOptions), connOpts.Databricks!, "dbx");
         await connection.OpenAsync();

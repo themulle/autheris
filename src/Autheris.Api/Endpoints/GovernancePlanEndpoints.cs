@@ -39,7 +39,7 @@ public static class GovernancePlanEndpoints
                 return ApiProblems.BadRequest(ApiErrorCodes.GovernancePlanInvalid, "DatasetId and Grants are required.", context);
             }
 
-            var result = await planningService.PlanAccessAsync(request, adminSid, EndpointSecurity.GetRequestTenant(context).Value, context.User, ct).ConfigureAwait(false);
+            var result = await planningService.PlanAccessAsync(request, adminSid, context.User, ct).ConfigureAwait(false);
             return Results.Ok(result);
         }).RequireAuthorization(GatewayPolicies.GovernanceAdmin).WithAudit(AuditLevel.Full, AuditEventTypes.ConsentRequested).WithIdempotencyKey();
 
@@ -70,7 +70,6 @@ public static class GovernancePlanEndpoints
         var isClusterAdmin = EndpointSecurity.IsCanonicalClusterAdmin(context.User);
         if (!isClusterAdmin)
         {
-            var callerTenant = EndpointSecurity.GetRequestTenant(context).Value;
             var adminSid = ResolveAdminSid(context);
             if (!string.Equals(plan.TenantId, callerTenant, StringComparison.OrdinalIgnoreCase) ||
                 !string.Equals(plan.AdminSid, adminSid, StringComparison.OrdinalIgnoreCase))
@@ -152,9 +151,7 @@ public static class GovernancePlanEndpoints
             var effectiveRequest = string.Equals(request.PlanId, planId, StringComparison.OrdinalIgnoreCase)
                 ? request
                 : request with { PlanId = planId };
-
-            var callerTenant = EndpointSecurity.GetRequestTenant(context);
-            var result = await planningService.ApplyAccessAsync(effectiveRequest, adminSid, callerTenant, ct: ct, caller: context.User).ConfigureAwait(false);
+            var result = await planningService.ApplyAccessAsync(effectiveRequest, adminSid, ct: ct, caller: context.User).ConfigureAwait(false);
             return Results.Ok(result);
         }
         catch (SecurityException sex)

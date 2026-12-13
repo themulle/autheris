@@ -23,7 +23,7 @@ public sealed partial class McpQuerySqlProcedureCallTests
     public async Task QuerySql_CallWithInlineLiteralOrInvalidSyntax_FailsClosedWithSyntaxError(string badSql)
     {
         var registry = ActiveRegistry(MakeRegionProcedure());
-        var proc = new StubProcedureExecutionService((_, _, _, _) =>
+        var proc = new StubProcedureExecutionService((_, _, _) =>
             throw new InvalidOperationException("Procedure service must never be called."));
 
         var (guardrail, _, audit, sqlService, _) = CreatePipeline(registry, proc);
@@ -46,7 +46,7 @@ public sealed partial class McpQuerySqlProcedureCallTests
     {
         var registry = ActiveRegistry(MakeRegionProcedure());
         var restrictedMeta = ActiveTable(OrdersTable, classification: "RESTRICTED");
-        var proc = new StubProcedureExecutionService((_, _, _, _) =>
+        var proc = new StubProcedureExecutionService((_, _, _) =>
             Task.FromResult(new GovernedProcedureResult(["auftrag_id"], [new Dictionary<string, object?> { ["auftrag_id"] = 99 }], 1, false, 1)));
 
         var (guardrail, _, _, _, hitl) = CreatePipeline(
@@ -72,7 +72,7 @@ public sealed partial class McpQuerySqlProcedureCallTests
         var ticketId = McpErrorEnvelopeAssert.Error(blocked.ContentJson).GetProperty("ticketId").GetString()!;
         var approved = await hitl.ApproveStepUpRequestAsync(
             ticketId,
-            new HitLApproverContext("S-1-5-APPROVER", ["S-1-5-APPROVER"], TestTenant.Value!));
+            new HitLApproverContext("S-1-5-APPROVER", ["S-1-5-APPROVER"]));
         approved.IsApproved.ShouldBeTrue();
 
         var allowed = await guardrail.ExecuteToolWithGuardrailAsync(
@@ -94,7 +94,7 @@ public sealed partial class McpQuerySqlProcedureCallTests
 
         var inactiveMeta = ActiveTable(InactiveTable, isActive: false);
 
-        var proc = new StubProcedureExecutionService((_, _, _, _) =>
+        var proc = new StubProcedureExecutionService((_, _, _) =>
             throw new KeyNotFoundException("Not visible."));
 
         var (guardrail, _, _, _, _) = CreatePipeline(
@@ -135,7 +135,7 @@ public sealed partial class McpQuerySqlProcedureCallTests
     public async Task QuerySql_CallWhenProceduresDisabledOrServiceMissing_FailsClosedWithPolicyDenied()
     {
         var registry = ActiveRegistry(MakeRegionProcedure());
-        var proc = new StubProcedureExecutionService((_, _, _, _) =>
+        var proc = new StubProcedureExecutionService((_, _, _) =>
             throw new InvalidOperationException("Must not execute when disabled."));
         var args = JsonSerializer.Serialize(new
         {
@@ -178,7 +178,7 @@ public sealed partial class McpQuerySqlProcedureCallTests
         var secret = MakeRegionProcedure("secret_missing", SecretTable);
         var write = MakeRegionProcedure("write_orders", OrdersTable, ProcedureMode.Write);
         var registry = ActiveRegistry(MakeRegionProcedure(), write, secret);
-        var proc = new StubProcedureExecutionService((_, _, _, _) =>
+        var proc = new StubProcedureExecutionService((_, _, _) =>
             throw new InvalidOperationException("Must never execute."));
 
         var (guardrail, _, _, _, _) = CreatePipeline(registry, proc);
@@ -241,7 +241,7 @@ public sealed partial class McpQuerySqlProcedureCallTests
     public async Task QuerySql_CallWriteProcedure_WhenDmlDisallowed_FailsClosedLikeUnknown()
     {
         var registry = ActiveRegistry(MakeRegionProcedure("write_orders", OrdersTable, ProcedureMode.Write));
-        var proc = new StubProcedureExecutionService((name, _, _, _) =>
+        var proc = new StubProcedureExecutionService((name, _, _) =>
             name == "no_such_proc"
                 ? throw new KeyNotFoundException("Not visible.")
                 : throw new InvalidOperationException("Must never execute."));
@@ -265,7 +265,7 @@ public sealed partial class McpQuerySqlProcedureCallTests
     public async Task QuerySql_CallWriteProcedure_WhenDmlAllowed_Executes()
     {
         var registry = ActiveRegistry(MakeRegionProcedure("write_orders", OrdersTable, ProcedureMode.Write));
-        var proc = new StubProcedureExecutionService((_, _, _, _) => Task.FromResult(OneRowResult()));
+        var proc = new StubProcedureExecutionService((_, _, _) => Task.FromResult(OneRowResult()));
         var (guardrail, _, _, _, _) = CreatePipeline(registry, proc, options: EnabledOptions(allowDml: true));
 
         var res = await guardrail.ExecuteToolWithGuardrailAsync(
@@ -283,7 +283,7 @@ public sealed partial class McpQuerySqlProcedureCallTests
         McpToolAnnotations.For(McpDatasetTools.QuerySql, readOnlySession: false, sqlDmlAllowed: false).ReadOnly.ShouldBeTrue();
 
         var registry = ActiveRegistry(MakeRegionProcedure("write_orders", OrdersTable, ProcedureMode.Write));
-        var proc = new StubProcedureExecutionService((_, _, _, _) =>
+        var proc = new StubProcedureExecutionService((_, _, _) =>
             throw new InvalidOperationException("Must never execute."));
         var (guardrail, _, _, _, _) = CreatePipeline(registry, proc, options: EnabledOptions(allowDml: false));
 
@@ -306,7 +306,7 @@ public sealed partial class McpQuerySqlProcedureCallTests
             rows.Add(new Dictionary<string, object?> { ["auftrag_id"] = i });
         }
 
-        var proc = new StubProcedureExecutionService((_, _, _, _) =>
+        var proc = new StubProcedureExecutionService((_, _, _) =>
             Task.FromResult(new GovernedProcedureResult(["auftrag_id"], rows, 500, false, 1)));
         var (guardrail, _, _, _, _) = CreatePipeline(registry, proc, options: EnabledOptions(maxResultRows: 100));
         var args = JsonSerializer.Serialize(new
@@ -331,7 +331,7 @@ public sealed partial class McpQuerySqlProcedureCallTests
     public async Task QuerySql_CallMaskedProcedureResult_ReportsMaskedColumns()
     {
         var registry = ActiveRegistry(MakeRegionProcedure());
-        var proc = new StubProcedureExecutionService((_, _, _, _) => Task.FromResult(new GovernedProcedureResult(
+        var proc = new StubProcedureExecutionService((_, _, _) => Task.FromResult(new GovernedProcedureResult(
             ["auftrag_id", "kunde_email"],
             [new Dictionary<string, object?> { ["auftrag_id"] = 42, ["kunde_email"] = "***" }],
             1,
@@ -365,7 +365,7 @@ public sealed partial class McpQuerySqlProcedureCallTests
     }
 
     private static StubProcedureExecutionService StepUpRaisingProcedure() =>
-        new((_, _, _, _) => throw new Autheris.Domain.Exceptions.HitLStepUpRequiredException(
+        new((_, _, _) => throw new Autheris.Domain.Exceptions.HitLStepUpRequiredException(
             "tkt-0003abcd", new Autheris.Domain.Common.TableIdentifier("salesdb", "sales", "auftraege")));
 
     private static void ShouldBeStepUpWithTicketAndNoRows(McpToolCallResult result)

@@ -52,11 +52,9 @@ using RequestContext = Autheris.Domain.Model.RequestContext;
 /// </summary>
 public sealed class Issue1335RestrictedScopeQueryCheckTests
 {
-    private const string Tenant = "tenant-a";
     private const string DataSource = "demo";
     private const string RestrictedScope = "Agent.Read";
     private const string TargetReadScope = "User.Read";
-    private static readonly TenantId TenantA = new(Tenant);
     private static readonly TableIdentifier DemoTableId = new(DataSource, "main", "t");
 
     private static ClaimsPrincipal Caller(
@@ -104,7 +102,6 @@ public sealed class Issue1335RestrictedScopeQueryCheckTests
 
     private static Consent AllowConsent(string sid = "S-1-USER", params ConsentColumnRule[] rules) => new()
     {
-        TenantId = TenantA,
         TableIdentifier = DemoTableId,
         Effect = ConsentEffect.Allow,
         GranteeType = GranteeType.User,
@@ -493,7 +490,6 @@ public sealed class Issue1335RestrictedScopeQueryCheckTests
         var session = new McpSessionContext(
             "sess-1335",
             "agent-client",
-            Tenant,
             DateTimeOffset.UtcNow,
             DateTimeOffset.UtcNow,
             UserSid: "S-1-USER",

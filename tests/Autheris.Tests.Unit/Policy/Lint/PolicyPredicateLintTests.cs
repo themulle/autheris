@@ -33,7 +33,6 @@ public sealed class PolicyPredicateLintTests
 
     private static VirtualFilter Filter(string name, string sql, string source = "erp") => new()
     {
-        TenantId = Autheris.Tests.Common.TestTenants.Default,
         Name = name,
         Source = source,
         Sql = sql

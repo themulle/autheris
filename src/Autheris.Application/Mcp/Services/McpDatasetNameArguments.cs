@@ -18,7 +18,7 @@ internal static class McpDatasetNameArguments
     private const string ListArgument = "datasets";
 
     /// <summary>The arguments with expanded dataset names; the input itself when nothing changes or it is no JSON object.</summary>
-    public static string? Expand(string? argumentsJson, string? sessionTenant)
+    public static string? Expand(string? argumentsJson)
     {
         if (string.IsNullOrWhiteSpace(argumentsJson) || !TenantId.TryParse(sessionTenant, out var tenant) || !MayNameDataset(argumentsJson))
         {
@@ -43,7 +43,7 @@ internal static class McpDatasetNameArguments
         var changed = false;
         foreach (var name in SingleNameArguments)
         {
-            if (root[name] is JsonValue value && TryExpand(value, tenant, allowBareModelName: name != "table", out var expanded))
+            if (root[name] is JsonValue value && TryExpand(value, allowBareModelName: name != "table", out var expanded))
             {
                 root[name] = expanded;
                 changed = true;
@@ -54,7 +54,7 @@ internal static class McpDatasetNameArguments
         {
             for (var i = 0; i < list.Count; i++)
             {
-                if (list[i] is JsonValue item && TryExpand(item, tenant, allowBareModelName: false, out var expanded))
+                if (list[i] is JsonValue item && TryExpand(item, allowBareModelName: false, out var expanded))
                 {
                     list[i] = expanded;
                     changed = true;
@@ -70,11 +70,11 @@ internal static class McpDatasetNameArguments
         argumentsJson.Contains("\"table\"", StringComparison.Ordinal) ||
         argumentsJson.Contains("\"sqlName\"", StringComparison.Ordinal);
 
-    private static bool TryExpand(JsonValue value, TenantId tenant, bool allowBareModelName, out string expanded)
+    private static bool TryExpand(JsonValue value, bool allowBareModelName, out string expanded)
     {
         expanded = string.Empty;
         if (!value.TryGetValue<string>(out var text) ||
-            !CatalogObjectNames.TryParseStrict(text, tenant, allowBareModelName, out var id))
+            !CatalogObjectNames.TryParseStrict(text, allowBareModelName, out var id))
         {
             return false;
         }

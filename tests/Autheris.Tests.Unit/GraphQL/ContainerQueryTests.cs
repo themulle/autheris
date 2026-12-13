@@ -19,7 +19,6 @@ using Xunit;
 public sealed class ContainerQueryTests : IDisposable
 {
     private const string UserSid = "S-1-5-21-1001";
-    private static readonly TenantId Tenant = Wp0.TenantA;
 
     private readonly FakeContainerDomainRepository _domains = new();
     private readonly GovernanceEpochProvider _epochs;
@@ -40,15 +39,15 @@ public sealed class ContainerQueryTests : IDisposable
         _epochs.Dispose();
     }
 
-    private static IHttpContextAccessor Accessor(string? tenant = null) =>
-        new HttpContextAccessor { HttpContext = new DefaultHttpContext { User = Wp0.User(UserSid, tenant ?? Tenant.Value) } };
+    private static IHttpContextAccessor Accessor() =>
+        new HttpContextAccessor { HttpContext = new DefaultHttpContext { User = Wp0.User(UserSid) } };
 
     [Fact]
     public async Task Containers_lists_tiles_capped_by_the_service_page_size()
     {
         for (var i = 0; i < 4; i++)
         {
-            _domains.Add(Tenant, $"d{i}", CatalogVisibilityMode.Open);
+            _domains.Add($"d{i}", CatalogVisibilityMode.Open);
         }
 
         var tiles = await new Query().GetContainersAsync(limit: 100, containerCatalog: _service, httpContextAccessor: Accessor());
@@ -60,7 +59,7 @@ public sealed class ContainerQueryTests : IDisposable
     [Fact]
     public async Task Containers_of_another_tenant_are_not_listed()
     {
-        _domains.Add(Wp0.TenantB, "foreign", CatalogVisibilityMode.Open);
+        _domains.Add("foreign", CatalogVisibilityMode.Open);
 
         var tiles = await new Query().GetContainersAsync(containerCatalog: _service, httpContextAccessor: Accessor());
 
@@ -70,7 +69,7 @@ public sealed class ContainerQueryTests : IDisposable
     [Fact]
     public async Task Invisible_container_equals_missing_container()
     {
-        var foreign = _domains.Add(Wp0.TenantB, "foreign", CatalogVisibilityMode.Open);
+        var foreign = _domains.Add("foreign", CatalogVisibilityMode.Open);
 
         var hidden = await new Query().GetContainerAsync("domain", foreign.Id, _service, Accessor());
         var missing = await new Query().GetContainerAsync("domain", Guid.NewGuid(), _service, Accessor());

@@ -7,7 +7,7 @@ using Autheris.Domain.Model;
 using Autheris.Domain.Security;
 
 /// <summary>A column as the in-memory column classification service resolves it.</summary>
-internal sealed record ColumnTarget(TenantId Tenant, Guid TableId, string Dataset, string Column);
+internal sealed record ColumnTarget(Guid TableId, string Dataset, string Column);
 
 /// <summary>
 /// In-memory <see cref="IColumnClassificationService"/> that applies the same precedence the SQL store applies (a write of lower rank is
@@ -43,8 +43,7 @@ internal sealed class InMemoryColumnClassificationService : IColumnClassificatio
             var column = table.Columns.FirstOrDefault(c => c.Id.ToString() == columnId);
             if (column is not null)
             {
-                var tenant = TenantId.TryParse(table.OwnerTenantId, out var owner) ? owner : new TenantId("tenant-a");
-                return new ColumnTarget(tenant, table.Table.Id, table.Identifier.ToString(), column.ColumnName);
+                return new ColumnTarget(table.Table.Id, table.Identifier.ToString(), column.ColumnName);
             }
         }
 

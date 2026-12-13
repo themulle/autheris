@@ -69,9 +69,9 @@ public sealed class UsageReportAuthorizationTests
         var harness = new ReportHarness();
         harness.Repo.Rows.Add(MakeRow(Today, "pg-main", userKey: AliceSid.Value, allowCount: 3, queries: 3));
         harness.Repo.Rows.Add(MakeRow(Today, "pg-main", userKey: BobSid.Value, allowCount: 9, queries: 9));
-        harness.Repo.Tariffs.Add(MakeTariff("tenant-a", "pg-main"));
+        harness.Repo.Tariffs.Add(MakeTariff("pg-main"));
 
-        var ctx = harness.CreateHttpContext("Consumer", "tenant-a", AliceSid.Value);
+        var ctx = harness.CreateHttpContext("Consumer", AliceSid.Value);
         var res = await UsageEndpoints.HandleMeReportAsync(ctx, harness.Service, null, null, null, null, null, null, CancellationToken.None);
         var (status, body) = await ExecuteAsync(res, ctx);
 
@@ -92,7 +92,7 @@ public sealed class UsageReportAuthorizationTests
         harness.Repo.NextCursorToReturn = "store-position-1";
 
         // Page 1 as Alice on /usage/users hands out a signed cursor that is not the store position.
-        var first = harness.CreateHttpContext("TenantAdmin", "tenant-a", AliceSid.Value, query: [("limit", "1")]);
+        var first = harness.CreateHttpContext("TenantAdmin", AliceSid.Value, query: [("limit", "1")]);
         var (firstStatus, firstBody) = await ExecuteAsync(await UsageEndpoints.HandleSimpleAdminReportAsync(
             first, harness.Service, "users", UsageGroupBy.User, false, null, null, null, null, null, CancellationToken.None), first);
         firstStatus.ShouldBe(StatusCodes.Status200OK);
@@ -103,11 +103,11 @@ public sealed class UsageReportAuthorizationTests
         cursor.ShouldNotContain("store-position-1");
         firstDoc.RootElement.TryGetProperty("truncated", out _).ShouldBeFalse();
 
-        async Task<(int Status, string Body)> ReplayAsync(string role, string tenant, string sid, string route, params (string, string)[] extra)
+        async Task<(int Status, string Body)> ReplayAsync(string role, string sid, string route, params (string, string)[] extra)
         {
             var query = new List<(string, string)> { ("cursor", cursor) };
             query.AddRange(extra);
-            var ctx = harness.CreateHttpContext(role, tenant, sid, query: [.. query]);
+            var ctx = harness.CreateHttpContext(role, sid, query: [.. query]);
             var result = route == "users"
                 ? await UsageEndpoints.HandleSimpleAdminReportAsync(ctx, harness.Service, "users", UsageGroupBy.User, false, null, null, null, null, null, CancellationToken.None)
                 : await UsageEndpoints.HandleSimpleAdminReportAsync(ctx, harness.Service, "sources", UsageGroupBy.DataSource, false, null, null, null, null, null, CancellationToken.None);
@@ -116,16 +116,16 @@ public sealed class UsageReportAuthorizationTests
 
         // The same caller, route and filters resume at the store position.
         harness.Repo.NextCursorToReturn = null;
-        (await ReplayAsync("TenantAdmin", "tenant-a", AliceSid.Value, "users")).Status.ShouldBe(StatusCodes.Status200OK);
+        (await ReplayAsync("TenantAdmin", AliceSid.Value, "users")).Status.ShouldBe(StatusCodes.Status200OK);
         harness.Repo.LastCursorSeen.ShouldBe("store-position-1");
 
         // Other caller, other route, other filter and other tenant are all one uniform 400.
         var replays = new[]
         {
-            await ReplayAsync("TenantAdmin", "tenant-a", BobSid.Value, "users"),
-            await ReplayAsync("TenantAdmin", "tenant-a", AliceSid.Value, "sources"),
-            await ReplayAsync("TenantAdmin", "tenant-a", AliceSid.Value, "users", ("dataSource", "pg-other")),
-            await ReplayAsync("TenantAdmin", "tenant-b", AliceSid.Value, "users"),
+            await ReplayAsync("TenantAdmin", BobSid.Value, "users"),
+            await ReplayAsync("TenantAdmin", AliceSid.Value, "sources"),
+            await ReplayAsync("TenantAdmin", AliceSid.Value, "users", ("dataSource", "pg-other")),
+            await ReplayAsync("TenantAdmin", AliceSid.Value, "users"),
         };
         foreach (var (status, body) in replays)
         {
@@ -147,14 +147,14 @@ public sealed class UsageReportAuthorizationTests
             [("limit", "0")], [("limit", "201")], [("limit", "abc")], [("pageSize", "5")], [("offset", "5")],
         })
         {
-            var ctx = harness.CreateHttpContext("TenantAdmin", "tenant-a", AliceSid.Value, query: query);
+            var ctx = harness.CreateHttpContext("TenantAdmin", AliceSid.Value, query: query);
             var (status, body) = await ExecuteAsync(await UsageEndpoints.HandleSimpleAdminReportAsync(
                 ctx, harness.Service, "users", UsageGroupBy.User, false, null, null, null, null, null, CancellationToken.None), ctx);
             status.ShouldBe(StatusCodes.Status400BadRequest);
             body.ShouldContain("INVALID_QUERY");
         }
 
-        var okCtx = harness.CreateHttpContext("TenantAdmin", "tenant-a", AliceSid.Value, query: [("limit", "200")]);
+        var okCtx = harness.CreateHttpContext("TenantAdmin", AliceSid.Value, query: [("limit", "200")]);
         (await ExecuteAsync(await UsageEndpoints.HandleSimpleAdminReportAsync(
             okCtx, harness.Service, "users", UsageGroupBy.User, false, null, null, null, null, null, CancellationToken.None), okCtx)).Status.ShouldBe(StatusCodes.Status200OK);
         harness.Repo.LastLimitSeen.ShouldBe(200);
@@ -163,10 +163,10 @@ public sealed class UsageReportAuthorizationTests
     [Fact]
     public void Usage_admin_policy_forbids_consumer_and_governance_admin()
     {
-        var consumer = BuildPrincipal("Consumer", "tenant-a", AliceSid.Value);
-        var govAdmin = BuildPrincipal("GovernanceAdmin", "tenant-a", AliceSid.Value);
-        var tenantAdmin = BuildPrincipal("TenantAdmin", "tenant-a", AliceSid.Value);
-        var clusterAdmin = BuildPrincipal("ClusterAdmin", "platform", AliceSid.Value);
+        var consumer = BuildPrincipal("Consumer", AliceSid.Value);
+        var govAdmin = BuildPrincipal("GovernanceAdmin", AliceSid.Value);
+        var tenantAdmin = BuildPrincipal("TenantAdmin", AliceSid.Value);
+        var clusterAdmin = BuildPrincipal("ClusterAdmin", AliceSid.Value);
 
         GatewayPolicies.HasAnyRole(consumer, GatewayPolicies.UsageAdminRoles).ShouldBeFalse();
         GatewayPolicies.HasAnyRole(govAdmin, GatewayPolicies.UsageAdminRoles).ShouldBeFalse();
@@ -179,7 +179,7 @@ public sealed class UsageReportAuthorizationTests
     public void Cross_tenant_query_forbidden_for_non_cluster_admin()
     {
         var harness = new ReportHarness();
-        var ctx = harness.CreateHttpContext("TenantAdmin", "tenant-a", AliceSid.Value);
+        var ctx = harness.CreateHttpContext("TenantAdmin", AliceSid.Value);
         ctx.Request.Headers["X-Tenant-ID"] = "tenant-b";
 
         Should.Throw<CrossTenantHeaderException>(() => SecurityContextFactory.CreateFromHttpContext(ctx));
@@ -189,7 +189,7 @@ public sealed class UsageReportAuthorizationTests
     public async Task ClusterAdmin_WithoutHeader_AdminReport_Is400()
     {
         var harness = new ReportHarness();
-        var ctx = harness.CreateHttpContext("ClusterAdmin", "platform", AliceSid.Value);
+        var ctx = harness.CreateHttpContext("ClusterAdmin", AliceSid.Value);
 
         var res = await UsageEndpoints.HandleSimpleAdminReportAsync(ctx, harness.Service, "users", UsageGroupBy.User, false, null, null, null, null, null, CancellationToken.None);
 
@@ -207,7 +207,7 @@ public sealed class UsageReportAuthorizationTests
         // SEC-1625-23
         var harness = new ReportHarness();
         harness.Repo.Rows.Add(MakeRow(Today, "pg-main", tableId: "default.sales.orders", allowCount: 5, queries: 5));
-        var ctx = WithTenantHeader(harness.CreateHttpContext("ClusterAdmin", "platform", AliceSid.Value), "tenant-a");
+        var ctx = WithTenantHeader(harness.CreateHttpContext("ClusterAdmin", AliceSid.Value));
 
         var res = await UsageEndpoints.HandleTableReportAsync(datasetId, ctx, harness.Service, harness.Options, null, null, null, null, null, null, CancellationToken.None);
 
@@ -216,7 +216,7 @@ public sealed class UsageReportAuthorizationTests
         body.ShouldNotContain("sales");
     }
 
-    private static DefaultHttpContext WithTenantHeader(DefaultHttpContext ctx, string tenant)
+    private static DefaultHttpContext WithTenantHeader(DefaultHttpContext ctx)
     {
         ctx.Request.Headers["X-Tenant-ID"] = tenant;
         ctx.Items[SecurityPrincipalContext.ItemKey] = SecurityContextFactory.CreateFromHttpContext(ctx);
@@ -227,17 +227,17 @@ public sealed class UsageReportAuthorizationTests
     public async Task Cluster_admin_requires_explicit_tenant_and_can_read_any_tenant()
     {
         var harness = new ReportHarness();
-        harness.Repo.Rows.Add(MakeRow(Today, "pg-main", tenant: "tenant-b", userKey: BobSid.Value, allowCount: 4, queries: 4));
+        harness.Repo.Rows.Add(MakeRow(Today, "pg-main", userKey: BobSid.Value, allowCount: 4, queries: 4));
 
-        var missingUsersCtx = harness.CreateHttpContext("ClusterAdmin", "platform", AliceSid.Value);
+        var missingUsersCtx = harness.CreateHttpContext("ClusterAdmin", AliceSid.Value);
         (await ExecuteAsync(await UsageEndpoints.HandleSimpleAdminReportAsync(missingUsersCtx, harness.Service, "users", UsageGroupBy.User, false, null, null, null, null, null, CancellationToken.None), missingUsersCtx))
             .Status.ShouldBe(StatusCodes.Status400BadRequest);
 
-        var missingEraseCtx = harness.CreateHttpContext("ClusterAdmin", "platform", AliceSid.Value);
+        var missingEraseCtx = harness.CreateHttpContext("ClusterAdmin", AliceSid.Value);
         (await ExecuteAsync(await UsageEndpoints.HandleEraseUserAsync(BobSid.Value, missingEraseCtx, harness.Service, CancellationToken.None), missingEraseCtx))
             .Status.ShouldBe(StatusCodes.Status400BadRequest);
 
-        var okCtx = WithTenantHeader(harness.CreateHttpContext("ClusterAdmin", "platform", AliceSid.Value), "tenant-b");
+        var okCtx = WithTenantHeader(harness.CreateHttpContext("ClusterAdmin", AliceSid.Value));
         var (status, body) = await ExecuteAsync(await UsageEndpoints.HandleSimpleAdminReportAsync(okCtx, harness.Service, "users", UsageGroupBy.User, false, null, null, null, null, null, CancellationToken.None), okCtx);
         status.ShouldBe(StatusCodes.Status200OK);
         using var doc = JsonDocument.Parse(body);
@@ -252,11 +252,11 @@ public sealed class UsageReportAuthorizationTests
         harness.Ownership.Owned[(ownedTable, OwnerSid)] = true;
         harness.Repo.Rows.Add(MakeRow(Today, "pg-main", tableId: "default.sales.orders", allowCount: 5, queries: 5));
 
-        var okCtx = harness.CreateHttpContext("Consumer", "tenant-a", OwnerSid.Value);
+        var okCtx = harness.CreateHttpContext("Consumer", OwnerSid.Value);
         (await ExecuteAsync(await UsageEndpoints.HandleTableReportAsync("default.sales.orders", okCtx, harness.Service, harness.Options, null, null, null, null, null, null, CancellationToken.None), okCtx))
             .Status.ShouldBe(StatusCodes.Status200OK);
 
-        var deniedCtx = harness.CreateHttpContext("Consumer", "tenant-a", OwnerSid.Value);
+        var deniedCtx = harness.CreateHttpContext("Consumer", OwnerSid.Value);
         (await ExecuteAsync(await UsageEndpoints.HandleTableReportAsync("default.hr.salaries", deniedCtx, harness.Service, harness.Options, null, null, null, null, null, null, CancellationToken.None), deniedCtx))
             .Status.ShouldBe(StatusCodes.Status403Forbidden);
     }
@@ -267,13 +267,13 @@ public sealed class UsageReportAuthorizationTests
         var ownedTable = TableIdentifier.Parse("default.sales.orders");
         var harnessDenied = new ReportHarness(dataOwnersSeeUsers: false);
         harnessDenied.Ownership.Owned[(ownedTable, OwnerSid)] = true;
-        var deniedCtx = harnessDenied.CreateHttpContext("Consumer", "tenant-a", OwnerSid.Value);
+        var deniedCtx = harnessDenied.CreateHttpContext("Consumer", OwnerSid.Value);
         (await ExecuteAsync(await UsageEndpoints.HandleTableReportAsync("default.sales.orders", deniedCtx, harnessDenied.Service, harnessDenied.Options, null, null, "user", null, null, null, CancellationToken.None), deniedCtx))
             .Status.ShouldBe(StatusCodes.Status403Forbidden);
 
         var harnessAllowed = new ReportHarness(dataOwnersSeeUsers: true);
         harnessAllowed.Ownership.Owned[(ownedTable, OwnerSid)] = true;
-        var okCtx = harnessAllowed.CreateHttpContext("Consumer", "tenant-a", OwnerSid.Value);
+        var okCtx = harnessAllowed.CreateHttpContext("Consumer", OwnerSid.Value);
         (await ExecuteAsync(await UsageEndpoints.HandleTableReportAsync("default.sales.orders", okCtx, harnessAllowed.Service, harnessAllowed.Options, null, null, "user", null, null, null, CancellationToken.None), okCtx))
             .Status.ShouldBe(StatusCodes.Status200OK);
     }
@@ -286,26 +286,26 @@ public sealed class UsageReportAuthorizationTests
         var otherGrantId = Guid.NewGuid();
 
         var harness = new ReportHarness();
-        harness.Consents.Items[userGrantId] = MakeConsent(userGrantId, "tenant-a", "default.sales.orders", GranteeType.User, AliceSid);
-        harness.Consents.Items[groupGrantId] = MakeConsent(groupGrantId, "tenant-a", "default.sales.orders", GranteeType.Group, GroupSid);
-        harness.Consents.Items[otherGrantId] = MakeConsent(otherGrantId, "tenant-a", "default.sales.orders", GranteeType.User, BobSid);
+        harness.Consents.Items[userGrantId] = MakeConsent(userGrantId, "default.sales.orders", GranteeType.User, AliceSid);
+        harness.Consents.Items[groupGrantId] = MakeConsent(groupGrantId, "default.sales.orders", GranteeType.Group, GroupSid);
+        harness.Consents.Items[otherGrantId] = MakeConsent(otherGrantId, "default.sales.orders", GranteeType.User, BobSid);
 
         harness.Repo.GrantRows.Add(MakeGrantRow(Today, "pg-main", userGrantId.ToString(), queries: 2));
         harness.Repo.GrantRows.Add(MakeGrantRow(Today, "pg-main", groupGrantId.ToString(), queries: 4));
 
-        var userCtx = harness.CreateHttpContext("Consumer", "tenant-a", AliceSid.Value, [GroupSid.Value]);
+        var userCtx = harness.CreateHttpContext("Consumer", AliceSid.Value, [GroupSid.Value]);
         (await ExecuteAsync(await UsageEndpoints.HandleGrantReportAsync(userGrantId.ToString(), userCtx, harness.Service, null, null, null, null, null, CancellationToken.None), userCtx))
             .Status.ShouldBe(StatusCodes.Status200OK);
 
-        var grpCtx = harness.CreateHttpContext("Consumer", "tenant-a", AliceSid.Value, [GroupSid.Value]);
+        var grpCtx = harness.CreateHttpContext("Consumer", AliceSid.Value, [GroupSid.Value]);
         (await ExecuteAsync(await UsageEndpoints.HandleGrantReportAsync(groupGrantId.ToString(), grpCtx, harness.Service, null, null, null, null, null, CancellationToken.None), grpCtx))
             .Status.ShouldBe(StatusCodes.Status200OK);
 
-        var otherCtx = harness.CreateHttpContext("Consumer", "tenant-a", AliceSid.Value, [GroupSid.Value]);
+        var otherCtx = harness.CreateHttpContext("Consumer", AliceSid.Value, [GroupSid.Value]);
         (await ExecuteAsync(await UsageEndpoints.HandleGrantReportAsync(otherGrantId.ToString(), otherCtx, harness.Service, null, null, null, null, null, CancellationToken.None), otherCtx))
             .Status.ShouldBe(StatusCodes.Status403Forbidden);
 
-        var missingCtx = harness.CreateHttpContext("Consumer", "tenant-a", AliceSid.Value, [GroupSid.Value]);
+        var missingCtx = harness.CreateHttpContext("Consumer", AliceSid.Value, [GroupSid.Value]);
         (await ExecuteAsync(await UsageEndpoints.HandleGrantReportAsync(Guid.NewGuid().ToString(), missingCtx, harness.Service, null, null, null, null, null, CancellationToken.None), missingCtx))
             .Status.ShouldBe(StatusCodes.Status403Forbidden);
     }
@@ -319,14 +319,14 @@ public sealed class UsageReportAuthorizationTests
 
         var harness = new ReportHarness();
         harness.Ownership.Owned[(ownedTable, OwnerSid)] = true;
-        harness.Consents.Items[ownedGrantId] = MakeConsent(ownedGrantId, "tenant-a", "default.sales.orders", GranteeType.User, BobSid);
-        harness.Consents.Items[foreignTableGrantId] = MakeConsent(foreignTableGrantId, "tenant-a", "default.hr.salaries", GranteeType.User, BobSid);
+        harness.Consents.Items[ownedGrantId] = MakeConsent(ownedGrantId, "default.sales.orders", GranteeType.User, BobSid);
+        harness.Consents.Items[foreignTableGrantId] = MakeConsent(foreignTableGrantId, "default.hr.salaries", GranteeType.User, BobSid);
 
-        var ownedCtx = harness.CreateHttpContext("Consumer", "tenant-a", OwnerSid.Value);
+        var ownedCtx = harness.CreateHttpContext("Consumer", OwnerSid.Value);
         (await ExecuteAsync(await UsageEndpoints.HandleGrantReportAsync(ownedGrantId.ToString(), ownedCtx, harness.Service, null, null, null, null, null, CancellationToken.None), ownedCtx))
             .Status.ShouldBe(StatusCodes.Status200OK);
 
-        var foreignCtx = harness.CreateHttpContext("Consumer", "tenant-a", OwnerSid.Value);
+        var foreignCtx = harness.CreateHttpContext("Consumer", OwnerSid.Value);
         (await ExecuteAsync(await UsageEndpoints.HandleGrantReportAsync(foreignTableGrantId.ToString(), foreignCtx, harness.Service, null, null, null, null, null, CancellationToken.None), foreignCtx))
             .Status.ShouldBe(StatusCodes.Status403Forbidden);
     }
@@ -349,7 +349,7 @@ public sealed class UsageReportAuthorizationTests
         return (ctx.Response.StatusCode, await reader.ReadToEndAsync());
     }
 
-    private static ClaimsPrincipal BuildPrincipal(string role, string tenantId, string sid, IReadOnlyList<string>? groupSids = null)
+    private static ClaimsPrincipal BuildPrincipal(string role, string sid, IReadOnlyList<string>? groupSids = null)
     {
         var claims = new List<Claim>
         {
@@ -372,10 +372,9 @@ public sealed class UsageReportAuthorizationTests
         return new ClaimsPrincipal(new ClaimsIdentity(claims, "Test"));
     }
 
-    private static Consent MakeConsent(Guid id, string tenant, string table, GranteeType granteeType, Sid granteeSid) => new()
+    private static Consent MakeConsent(Guid id, string table, GranteeType granteeType, Sid granteeSid) => new()
     {
         Id = id,
-        TenantId = new TenantId(tenant),
         TableIdentifier = TableIdentifier.Parse(table),
         GranteeType = granteeType,
         GranteeSid = granteeSid,
@@ -384,7 +383,7 @@ public sealed class UsageReportAuthorizationTests
     };
 
     private static UsageReportRow MakeRow(
-        DateOnly day, string dataSource, string tenant = "tenant-a", string? userKey = null,
+        DateOnly day, string dataSource, string? userKey = null,
         string? tableId = null, long allowCount = 1, long queries = 1) =>
         new(day, userKey, null, null, dataSource, tableId, null, null, null, null,
             allowCount, queries, 10, 1, 1024, 50, 0, 20, 1, 0, 0, allowCount, 0, 0, 0, 0, 0, 0);
@@ -393,8 +392,8 @@ public sealed class UsageReportAuthorizationTests
         new(day, null, null, null, dataSource, null, null, null, null, grantId,
             queries, queries, 10, 0, 1024, 0, 0, 20, 0, 0, 0, queries, 0, 0, 0, 0, 0, 0);
 
-    private static UsageTariffVersion MakeTariff(string tenant, string ds) =>
-        new(tenant, ds, 1, Today.AddDays(-30), null, 1m, 0m, 0m, 0m, 0m, 0m, null, "credits", 0, "seed", Now, "seed");
+    private static UsageTariffVersion MakeTariff(string ds) =>
+        new(ds, 1, Today.AddDays(-30), null, 1m, 0m, 0m, 0m, 0m, 0m, null, "credits", 0, "seed", Now, "seed");
 
     private sealed class ReportHarness
     {
@@ -424,11 +423,11 @@ public sealed class UsageReportAuthorizationTests
                 .BuildServiceProvider();
         }
 
-        public DefaultHttpContext CreateHttpContext(string role, string tenantId, string sid, IReadOnlyList<string>? groupSids = null, params (string Name, string Value)[] query)
+        public DefaultHttpContext CreateHttpContext(string role, string sid, IReadOnlyList<string>? groupSids = null, params (string Name, string Value)[] query)
         {
             var ctx = new DefaultHttpContext
             {
-                User = BuildPrincipal(role, tenantId, sid, groupSids),
+                User = BuildPrincipal(role, sid, groupSids),
                 RequestServices = _sp
             };
             if (query.Length > 0)
@@ -467,19 +466,17 @@ public sealed class UsageReportAuthorizationTests
 
         public Task AccumulateAsync(UsageGenerationSnapshot snapshot, CancellationToken ct = default) => Task.CompletedTask;
         public Task<int> PurgeAsync(DateOnly cutoffExclusive, int batchSize = 10_000, CancellationToken ct = default) => Task.FromResult(0);
-        public Task<int> EraseUserAsync(TenantId tenant, string userKey, CancellationToken ct = default) => Task.FromResult(0);
+        public Task<int> EraseUserAsync(string userKey, CancellationToken ct = default) => Task.FromResult(0);
         public Task<UsageTariffVersion> AddTariffVersionAsync(UsageTariffVersion tariff, int? expectedLatestVersion, CancellationToken ct = default) => Task.FromResult(tariff);
-        public Task<UsageGrantRefRecord?> GetGrantRefAsync(TenantId tenant, string grantId, CancellationToken ct = default) => Task.FromResult<UsageGrantRefRecord?>(null);
-        public Task<IReadOnlyList<ConsumerAppDailySummary>> QueryConsumerAppDailyAsync(TableIdentifier t, TenantId tid, DateTimeOffset f, DateTimeOffset to, CancellationToken ct = default) =>
+        public Task<UsageGrantRefRecord?> GetGrantRefAsync(string grantId, CancellationToken ct = default) => Task.FromResult<UsageGrantRefRecord?>(null);
+        public Task<IReadOnlyList<ConsumerAppDailySummary>> QueryConsumerAppDailyAsync(TableIdentifier t, DateTimeOffset f, DateTimeOffset to, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<ConsumerAppDailySummary>>([]);
-        public Task<IReadOnlyDictionary<string, int>> QueryDistinctActorCountsAsync(TableIdentifier t, TenantId tid, DateTimeOffset f, DateTimeOffset to, CancellationToken ct = default) =>
+        public Task<IReadOnlyDictionary<string, int>> QueryDistinctActorCountsAsync(TableIdentifier t, DateTimeOffset f, DateTimeOffset to, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyDictionary<string, int>>(new Dictionary<string, int>());
-        public Task<IReadOnlyList<UsageTariffVersion>> GetTariffsAsync(TenantId tenant, DateOnly fromUtc, DateOnly toUtc, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<UsageTariffVersion>> GetTariffsAsync(DateOnly fromUtc, DateOnly toUtc, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<UsageTariffVersion>>(Tariffs);
-        public Task<UsageQuotaTenantSnapshot> GetQuotaSnapshotAsync(TenantId tenant, DateOnly fromUtc, DateOnly toUtc, CancellationToken ct = default) =>
+        public Task<UsageQuotaTenantSnapshot> GetQuotaSnapshotAsync(DateOnly fromUtc, DateOnly toUtc, CancellationToken ct = default) =>
             Task.FromResult(UsageQuotaTenantSnapshot.Empty);
-        public Task<IReadOnlyList<TenantId>> GetActiveUsageTenantsAsync(DateOnly fromUtc, DateOnly toUtc, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<TenantId>>([]);
 
         public Task<UsageReportPage> QueryAsync(UsageReportQuery query, CancellationToken ct = default)
         {
@@ -518,8 +515,8 @@ public sealed class UsageReportAuthorizationTests
         public Dictionary<Guid, Consent> Items { get; } = new();
         public Task<Consent?> GetConsentByIdAsync(Guid consentId, CancellationToken ct = default) =>
             Task.FromResult(Items.TryGetValue(consentId, out var c) ? c : null);
-        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier t, DateTimeOffset at, TenantId? tid, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Consent>>([]);
-        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? r, DateTimeOffset? at, TenantId? tid, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Consent>>([]);
+        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier t, DateTimeOffset at, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Consent>>([]);
+        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? r, DateTimeOffset? at, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Consent>>([]);
         public Task<Consent> CreateConsentAsync(Consent c, CancellationToken ct = default) => Task.FromResult(c);
         public Task RevokeConsentAsync(Guid id, Sid by, string reason, ConsentRevocationAuthority auth, CancellationToken ct = default) => Task.CompletedTask;
         public Task<IReadOnlyList<Consent>> GetExpiringConsentsAsync(DateTimeOffset threshold, int maxResults = 1000, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Consent>>([]);

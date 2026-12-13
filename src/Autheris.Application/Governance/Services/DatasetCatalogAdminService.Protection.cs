@@ -24,10 +24,9 @@ public sealed partial class DatasetCatalogAdminService
             return (null, new DatasetCatalogResult(DatasetCatalogOutcome.Unavailable));
         }
 
-        var context = edit.CallerContext ?? SecurityPrincipalContext.FromPrincipal(caller!, actor.Tenant);
+        var context = edit.CallerContext ?? SecurityPrincipalContext.FromPrincipal(caller!);
         var planned = await _protection.PlanTableProtectionAsync(
             ColumnClassificationCaller.Manual(context, ClassificationAdminScope.Tenant),
-            actor.Tenant,
             DatasetId.Format(table),
             edit.Protection!.Class,
             edit.Protection.MaskCategory,

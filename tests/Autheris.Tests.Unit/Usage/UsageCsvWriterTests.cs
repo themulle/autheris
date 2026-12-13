@@ -13,7 +13,6 @@ public sealed class UsageCsvWriterTests
     {
         var report = new UsageReportResponse(
             ReportType: "users",
-            TenantId: "tenant-a",
             From: new DateOnly(2026, 11, 1),
             To: new DateOnly(2026, 11, 15),
             GroupBy: UsageGroupBy.User,
@@ -77,7 +76,6 @@ public sealed class UsageCsvWriterTests
     {
         var report = new UsageReportResponse(
             ReportType: "sources",
-            TenantId: "tenant-a",
             From: new DateOnly(2026, 11, 1),
             To: new DateOnly(2026, 11, 1),
             GroupBy: UsageGroupBy.DataSource,
@@ -134,7 +132,6 @@ public sealed class UsageCsvWriterTests
     {
         var report = new UsageReportResponse(
             ReportType: "groups",
-            TenantId: "tenant-a",
             From: new DateOnly(2026, 11, 1),
             To: new DateOnly(2026, 11, 10),
             GroupBy: UsageGroupBy.Group,

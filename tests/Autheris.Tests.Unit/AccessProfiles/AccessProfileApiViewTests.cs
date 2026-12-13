@@ -20,7 +20,6 @@ public sealed class AccessProfileApiViewTests
         {
             ProfileId = "prof-clamped",
             Name = "Clamped",
-            TenantId = new TenantId("liebherr"),
             MaskingMode = MaskingPolicyMode.Unmasked,
             TargetTables = ["tem.*"],
             CreatedAt = DateTimeOffset.UtcNow.AddDays(-1),

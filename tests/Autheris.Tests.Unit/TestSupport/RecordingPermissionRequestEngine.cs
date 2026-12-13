@@ -27,7 +27,6 @@ internal sealed class RecordingPermissionRequestEngine(int maxBundleItems = 50) 
 
     public Task<PermissionSubmitResult> SubmitBundleAsync(
         ClaimsPrincipal caller,
-        TenantId tenantId,
         IReadOnlyList<PermissionRequestSubmission> items,
         SecurityPrincipalContext? callerContext = null,
         CancellationToken ct = default)
@@ -52,7 +51,6 @@ internal sealed class RecordingPermissionRequestEngine(int maxBundleItems = 50) 
     private static ConsentRequest ToRequest(PermissionRequestSubmission s, Guid? bundleId) => new()
     {
         Id = Guid.NewGuid(),
-        TenantId = s.TenantId,
         TableIdentifier = s.Target.Table ?? default,
         TargetColumns = s.Target.Columns,
         RequesterSid = new Sid(s.GranteeRef),

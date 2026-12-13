@@ -41,7 +41,6 @@ public sealed class ResponseEnumWireSpellingTests
     {
         var profile = new VirtualFilterAccessProfile
         {
-            TenantId = new TenantId("acme"),
             Name = "p",
             GranteeType = type,
             GranteeSid = new Sid("S-1-5-21-WIRE"),
@@ -70,7 +69,7 @@ public sealed class ResponseEnumWireSpellingTests
     [InlineData(DatabaseDialect.Oracle, "ORACLE")]
     public void WritePrivilegesReport_Dialect_IsUpperSnake(DatabaseDialect dialect, string expected)
     {
-        var report = AdminWritePrivilegesEndpoints.BuildPrivilegesReport("sales", dialect, new TenantId("acme"), [], new Dictionary<TableIdentifier, TableMetadata>());
+        var report = AdminWritePrivilegesEndpoints.BuildPrivilegesReport("sales", dialect, [], new Dictionary<TableIdentifier, TableMetadata>());
 
         Json(report).GetProperty("dialect").GetString().ShouldBe(expected);
     }
@@ -92,7 +91,7 @@ public sealed class ResponseEnumWireSpellingTests
         };
         context.Response.Body = new MemoryStream();
         context.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId("acme");
-        context.Items[SecurityPrincipalContext.ItemKey] = SecurityPrincipalContext.FromPrincipal(principal, overrideTenant: new TenantId("acme"));
+        context.Items[SecurityPrincipalContext.ItemKey] = SecurityPrincipalContext.FromPrincipal(principal);
 
         var result = await GovernanceEndpoints.EvaluateSunsettingAsync(
             new EvaluateFieldSunsettingRequest("Users", "legacy_phone", start.AddDays(20)), service, context);

@@ -29,7 +29,7 @@ public sealed class AttributeTableProviderTests
     private readonly List<(string Table, string Oid, object? Value, string? Tenant, string? Issuer)> _rows = [];
     private readonly List<string> _logs = [];
 
-    private void Row(string oid, object value, string tenant = "tenant_a") =>
+    private void Row(string oid, object value) =>
         _rows.Add(("person_attributes", oid, value, tenant, "iss"));
 
     private void GlobalRow(string oid, object value, string issuer) =>
@@ -94,7 +94,7 @@ public sealed class AttributeTableProviderTests
         return new AttributeTableProvider(new CallbackFactory(ExecuteInMemoryQuery), options, env, logger, session);
     }
 
-    private static CallerAttributeDefinition Definition(string table = "person_attributes", string? tenant = "tenant_id", string? issuer = null, int max = 5, string schema = "", CallerAttributeCardinality cardinality = CallerAttributeCardinality.List)
+    private static CallerAttributeDefinition Definition(string table = "person_attributes", string? issuer = null, int max = 5, string schema = "", CallerAttributeCardinality cardinality = CallerAttributeCardinality.List)
     {
         var config = new List<(string, string)>
         {
@@ -124,8 +124,8 @@ public sealed class AttributeTableProviderTests
     [Fact]
     public async Task ST_129_12_TwoTenants_WithTheSameSubjectKey_NeverMix()
     {
-        Row(UserOid, "100", "tenant_a");
-        Row(UserOid, "777", "tenant_b");
+        Row(UserOid, "100");
+        Row(UserOid, "777");
 
         var result = await Provider().ResolveAsync(UserSubject(), Definition(), default);
 
@@ -135,7 +135,7 @@ public sealed class AttributeTableProviderTests
     [Fact]
     public async Task ST_129_12_TenantIdsDifferingOnlyByCase_ProduceNoMatch_WhateverTheCollation()
     {
-        Row(UserOid, "100", "TENANT_A");   // SQLite = is case sensitive, SQL Server default collation is not: the provider compares ordinally too
+        Row(UserOid, "100");   // SQLite = is case sensitive, SQL Server default collation is not: the provider compares ordinally too
 
         var result = await Provider().ResolveAsync(UserSubject(), Definition(), default);
 
@@ -177,9 +177,9 @@ public sealed class AttributeTableProviderTests
     public async Task ApplicationSubject_AndSubjectsWithoutTheKey_AreMissing()
     {
         Row(UserOid, "100");
-        var app = CallerSubjectFactory.Create(Principal(Bearer, [("idtyp", "app"), ("appid", "aaaaaaaa-0000-0000-0000-000000000001")]), Tenant, Options());
+        var app = CallerSubjectFactory.Create(Principal(Bearer, [("idtyp", "app"), ("appid", "aaaaaaaa-0000-0000-0000-000000000001")]), Options());
         (await Provider().ResolveAsync(app, Definition(), default)).Outcome.ShouldBe(CallerAttributeOutcome.Missing);
-        (await Provider().ResolveAsync(CallerSubject.NoSubject(Tenant), Definition(), default)).Outcome.ShouldBe(CallerAttributeOutcome.Missing);
+        (await Provider().ResolveAsync(CallerSubject.NoSubject(), Definition(), default)).Outcome.ShouldBe(CallerAttributeOutcome.Missing);
     }
 
     [Fact]
@@ -228,7 +228,7 @@ public sealed class AttributeTableProviderTests
     public async Task ST_129_12_TenantExemptTable_WithoutIssuerColumn_IsRefused()
     {
         GlobalRow(UserOid, "100", TrustedIssuer);
-        var withoutIssuer = await Provider(exempt: ["global_attributes"]).ResolveAsync(UserSubject(), Definition("global_attributes", tenant: null), default);
+        var withoutIssuer = await Provider(exempt: ["global_attributes"]).ResolveAsync(UserSubject(), Definition("global_attributes"), default);
         withoutIssuer.Outcome.ShouldBe(CallerAttributeOutcome.Failed);
         withoutIssuer.ReasonCode.ShouldBe("TenantColumnRequired");
     }
@@ -238,7 +238,7 @@ public sealed class AttributeTableProviderTests
     {
         GlobalRow(UserOid, "100", TrustedIssuer);
         GlobalRow(UserOid, "555", "https://other.example/");
-        var result = await Provider(exempt: ["global_attributes"]).ResolveAsync(UserSubject(), Definition("global_attributes", tenant: null, issuer: "issuer"), default);
+        var result = await Provider(exempt: ["global_attributes"]).ResolveAsync(UserSubject(), Definition("global_attributes", issuer: "issuer"), default);
         Values(result).ShouldBe(["100"]);
     }
 
@@ -246,7 +246,7 @@ public sealed class AttributeTableProviderTests
     public async Task TableWithoutTenantColumn_ThatIsNotExempt_IsRefused()
     {
         GlobalRow(UserOid, "100", TrustedIssuer);
-        var result = await Provider().ResolveAsync(UserSubject(), Definition("global_attributes", tenant: null, issuer: "issuer"), default);
+        var result = await Provider().ResolveAsync(UserSubject(), Definition("global_attributes", issuer: "issuer"), default);
         result.ReasonCode.ShouldBe("TenantColumnRequired");
     }
 
@@ -268,7 +268,7 @@ public sealed class AttributeTableProviderTests
         var session = Substitute.For<IDbSessionContextInitializer>();
         await Provider(session: session).ResolveAsync(UserSubject(), Definition(), default);
         await session.Received(1).InitializeSessionAsync(
-            Arg.Any<DbConnection>(), Arg.Any<DbTransaction?>(), DatabaseDialect.PostgreSql, Tenant, null, null, Arg.Any<CancellationToken>());
+            Arg.Any<DbConnection>(), Arg.Any<DbTransaction?>(), DatabaseDialect.PostgreSql, null, null, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -283,7 +283,7 @@ public sealed class AttributeTableProviderTests
     public async Task KeyValue_WithQuotes_IsBound_NotInterpolated()
     {
         Row("x' OR '1'='1", "leak");
-        var subject = new CallerSubject(Tenant, CallerSubjectKind.User, null, [], TrustedIssuer, Bearer,
+        var subject = new CallerSubject(CallerSubjectKind.User, null, [], TrustedIssuer, Bearer,
             System.Collections.Frozen.FrozenDictionary.ToFrozenDictionary(new Dictionary<SubjectKeyKind, string> { [SubjectKeyKind.EntraObjectId] = "x' OR '1'='1" }));
         var result = await Provider().ResolveAsync(subject, Definition(), default);
         Values(result).ShouldBe(["leak"]);   // matches the literal key only

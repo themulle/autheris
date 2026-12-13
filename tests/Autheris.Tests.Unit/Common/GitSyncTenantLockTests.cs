@@ -14,8 +14,8 @@ public sealed class GitSyncTenantLockTests
     public async Task SEC_SecondAcquireForSameTenant_WaitsUntilFirstReleased_AndRegistryIsReleased()
     {
         var locks = new GitSyncTenantLock();
-        var first = await locks.AcquireAsync("acme", CancellationToken.None);
-        var secondTask = InFreshFlow(locks, "ACME", CancellationToken.None);
+        var first = await locks.AcquireAsync(CancellationToken.None);
+        var secondTask = InFreshFlow(locks, CancellationToken.None);
 
         await Task.Yield();
         secondTask.IsCompleted.ShouldBeFalse();
@@ -32,14 +32,14 @@ public sealed class GitSyncTenantLockTests
     public async Task SEC_AcquireIsReentrantAlongOneFlow_AndDifferentTenantsDoNotBlock()
     {
         var locks = new GitSyncTenantLock();
-        await using (await locks.AcquireAsync("acme", CancellationToken.None))
+        await using (await locks.AcquireAsync(CancellationToken.None))
         {
-            await using (await locks.AcquireAsync("acme", CancellationToken.None))
+            await using (await locks.AcquireAsync(CancellationToken.None))
             {
                 locks.TrackedTenantCount.ShouldBe(1);
             }
 
-            await using (await locks.AcquireAsync("other", CancellationToken.None))
+            await using (await locks.AcquireAsync(CancellationToken.None))
             {
                 locks.TrackedTenantCount.ShouldBe(2);
             }
@@ -53,9 +53,9 @@ public sealed class GitSyncTenantLockTests
     public async Task SEC_CancelledWaiter_ThrowsAndLeavesNoRegistryEntryBehind()
     {
         var locks = new GitSyncTenantLock();
-        var holder = await locks.AcquireAsync("acme", CancellationToken.None);
+        var holder = await locks.AcquireAsync(CancellationToken.None);
         using var cts = new CancellationTokenSource();
-        var waiter = InFreshFlow(locks, "acme", cts.Token);
+        var waiter = InFreshFlow(locks, cts.Token);
 
         await Task.Yield();
         await cts.CancelAsync();
@@ -66,9 +66,9 @@ public sealed class GitSyncTenantLockTests
     }
 
     // Task.Run would flow the caller's AsyncLocal lease and make the acquisition re-entrant; model an unrelated request instead.
-    private static Task<IAsyncDisposable> InFreshFlow(GitSyncTenantLock locks, string tenant, CancellationToken ct)
+    private static Task<IAsyncDisposable> InFreshFlow(GitSyncTenantLock locks, CancellationToken ct)
     {
         using var _ = ExecutionContext.SuppressFlow();
-        return Task.Run(async () => await locks.AcquireAsync(tenant, ct));
+        return Task.Run(async () => await locks.AcquireAsync(ct));
     }
 }

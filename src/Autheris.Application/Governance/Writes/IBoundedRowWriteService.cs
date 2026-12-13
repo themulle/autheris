@@ -46,7 +46,6 @@ public interface IBoundedRowWriteService
 {
     Task<BoundedRowWriteResult> InsertRowAsync(
         ClaimsPrincipal principal,
-        TenantId tenantId,
         TableIdentifier table,
         IReadOnlyDictionary<string, object?> row,
         string idempotencyKey,
@@ -55,7 +54,6 @@ public interface IBoundedRowWriteService
 
     Task<BoundedRowWriteResult> UpsertRowAsync(
         ClaimsPrincipal principal,
-        TenantId tenantId,
         TableIdentifier table,
         IReadOnlyDictionary<string, object?> row,
         string idempotencyKey,
@@ -64,7 +62,6 @@ public interface IBoundedRowWriteService
 
     Task<BoundedRowWriteResult> UpdateRowByPkAsync(
         ClaimsPrincipal principal,
-        TenantId tenantId,
         TableIdentifier table,
         IReadOnlyDictionary<string, object?> key,
         IReadOnlyDictionary<string, object?> patch,
@@ -74,7 +71,6 @@ public interface IBoundedRowWriteService
 
     Task<BoundedRowWriteResult> DeleteRowByPkAsync(
         ClaimsPrincipal principal,
-        TenantId tenantId,
         TableIdentifier table,
         IReadOnlyDictionary<string, object?> key,
         string idempotencyKey,

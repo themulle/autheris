@@ -48,7 +48,6 @@ public sealed class SqlFilterDefinitionTests
 
     private static VirtualFilter SqlFilter(string sql, string name = "nicht_ausgelieferte_krane_letzter_tag") => new()
     {
-        TenantId = new TenantId("tenant_lwe"),
         Name = name,
         Source = "lwetem_prod",
         Sql = sql

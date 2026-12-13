@@ -26,7 +26,7 @@ using static Autheris.Tests.Unit.Identity.Attributes.CallerAttributeTestSupport;
 [Trait("Category", "Security")]
 public sealed class AttributeTableProviderIntegrationTests
 {
-    private static CallerAttributeDefinition Definition(string table = "person_attributes", string? tenant = "tenant_id", string? issuer = null, int max = 5)
+    private static CallerAttributeDefinition Definition(string table = "person_attributes", string? issuer = null, int max = 5)
     {
         var config = new List<(string, string)>
         {
@@ -186,7 +186,6 @@ public sealed class AttributeTableProviderIntegrationTests
         }
 
         var subject = new CallerSubject(
-            Tenant,
             CallerSubjectKind.User,
             null,
             [],

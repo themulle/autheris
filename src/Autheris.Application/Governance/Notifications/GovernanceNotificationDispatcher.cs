@@ -202,9 +202,7 @@ public sealed class GovernanceNotificationDispatcher : IGovernanceNotificationDi
             TargetTable = "governance_notifications",
             Decision = stateLabel,
             TraceId = Activity.Current?.TraceId.ToString() ?? Guid.NewGuid().ToString("N"),
-            DetailsJson = detailsJson,
-            TenantId = TenantId.Platform
-        }, ct).ConfigureAwait(false);
+            DetailsJson = detailsJson        }, ct).ConfigureAwait(false);
     }
 
     private async Task<string?> ResolveTargetUrlAsync(string tenantIdRaw, CancellationToken ct)
@@ -213,7 +211,7 @@ public sealed class GovernanceNotificationDispatcher : IGovernanceNotificationDi
         {
             try
             {
-                var policy = await _policyProvider.GetEffectiveAsync(tenantId, ct).ConfigureAwait(false);
+                var policy = await _policyProvider.GetEffectiveAsync(ct).ConfigureAwait(false);
                 if (policy.NotificationWebhookConfigured && !string.IsNullOrWhiteSpace(policy.NotificationWebhookUrlProtected))
                 {
                     return _urlProtector.Unprotect(policy.NotificationWebhookUrlProtected);
@@ -244,8 +242,6 @@ public sealed class GovernanceNotificationDispatcher : IGovernanceNotificationDi
         {
             return;
         }
-
-        var tenant = TenantId.TryParse(message.TenantId, out var validTenant) ? validTenant : TenantId.Platform;
         var detailsJson = JsonSerializer.Serialize(new
         {
             channel = "governance_notifications",
@@ -265,8 +261,6 @@ public sealed class GovernanceNotificationDispatcher : IGovernanceNotificationDi
             TargetTable = "governance_notifications",
             Decision = "FAILED",
             TraceId = Activity.Current?.TraceId.ToString() ?? Guid.NewGuid().ToString("N"),
-            DetailsJson = detailsJson,
-            TenantId = tenant
-        }, ct).ConfigureAwait(false);
+            DetailsJson = detailsJson        }, ct).ConfigureAwait(false);
     }
 }

@@ -47,9 +47,7 @@ public sealed partial class AdvisoryRegressionTests
 {
     private const string Spec = """{"openapi":"3.0.0","info":{"title":"T","version":"1"},"paths":{"/a":{"get":{"summary":"x"}}},"components":{"schemas":{"A":{"type":"object","properties":{"id":{"type":"string"}}}}}}""";
 
-    private static readonly TenantId TenantA = new("tenant-a");
-
-    private static HttpContext Http(string tenant, params string[] roles)
+    private static HttpContext Http(params string[] roles)
     {
         var claims = new List<Claim> { new(ClaimTypes.NameIdentifier, "admin"), new("tenant_id", tenant) };
         claims.AddRange(roles.Select(r => new Claim(ClaimTypes.Role, r)));
@@ -64,13 +62,12 @@ public sealed partial class AdvisoryRegressionTests
             Options.Create(new GatewayOptions()), null,
             provider, ingestion, UnusedSearch, NullLogger<CatalogDiscoveryService>.Instance);
 
-    private static RequestContext Ctx() => new(TenantA, new Sid("admin"), Roles: ["GovernanceAdmin"]);
+    private static RequestContext Ctx() => new(new Sid("admin"), Roles: ["GovernanceAdmin"]);
 
     private static TableMetadata Table(string owner, string name = "orders", string source = "src_b") => new()
     {
         Identifier = new TableIdentifier(source, "dbo", name),
         Table = new Table { SourceName = source, SchemaName = "dbo", TableName = name, DataSourceType = DataSourceType.Sql, IsActive = true },
-        OwnerTenantId = owner,
         Columns = [],
         PrimaryKeyColumns = []
     };
@@ -100,13 +97,13 @@ public sealed partial class AdvisoryRegressionTests
         {
             case "foreign_domain_is_forbidden":
                 var denied = new StubCatalogDiscoveryService();
-                var result = await CatalogApiEndpoints.RegisterDatasourceHandler(request, denied, Http("tenant-a", "GovernanceAdmin"), CancellationToken.None);
+                var result = await CatalogApiEndpoints.RegisterDatasourceHandler(request, denied, Http("GovernanceAdmin"), CancellationToken.None);
                 result.ShouldBeAssignableTo<IStatusCodeHttpResult>().StatusCode.ShouldBe(403);
                 denied.RegisterCalls.ShouldBeEmpty();
                 break;
             case "cluster_admin_may_register_any_domain":
                 var allowed = new StubCatalogDiscoveryService();
-                await CatalogApiEndpoints.RegisterDatasourceHandler(request, allowed, Http("tenant-a", "ClusterAdmin"), CancellationToken.None);
+                await CatalogApiEndpoints.RegisterDatasourceHandler(request, allowed, Http("ClusterAdmin"), CancellationToken.None);
                 allowed.RegisterCalls.Count.ShouldBe(1);
                 break;
             case "secret_namespace_is_bound_to_the_tenant":
@@ -131,8 +128,8 @@ public sealed partial class AdvisoryRegressionTests
                 var planning = new AccessPlanningService(AuditWriterTestServices.Over(new InMemoryAuditLogRepository()), new InMemoryTableMetadataRepository(),
                     new InMemoryConsentRepository(), new TotpVerificationService(), new InMemoryTotpSecretStore(), secretProvider: secrets);
                 var mcp = new AdminRegisterDatasourceRequest("crane", "telemetry", Auth: new DatasourceAuthDto("apiKey", Secret: "s"));
-                await Should.ThrowAsync<UnauthorizedAccessException>(() => planning.RegisterDatasourceAsync(mcp, "admin", "tenant-a"));
-                var registered = await planning.RegisterDatasourceAsync(mcp, "admin", "tenant-a", isClusterAdmin: true);
+                await Should.ThrowAsync<UnauthorizedAccessException>(() => planning.RegisterDatasourceAsync(mcp, "admin"));
+                var registered = await planning.RegisterDatasourceAsync(mcp, "admin", isClusterAdmin: true);
                 registered.SecretRef.ShouldBe("datasource:telemetry:tenant-a:crane:auth_secret");
                 break;
             case "mcp_registration_refuses_existing_secret":
@@ -140,7 +137,7 @@ public sealed partial class AdvisoryRegressionTests
                 var existing = new AccessPlanningService(AuditWriterTestServices.Over(new InMemoryAuditLogRepository()), new InMemoryTableMetadataRepository(),
                     new InMemoryConsentRepository(), new TotpVerificationService(), new InMemoryTotpSecretStore(), secretProvider: secrets);
                 await Should.ThrowAsync<ArgumentException>(() => existing.RegisterDatasourceAsync(
-                    new AdminRegisterDatasourceRequest("crane", "telemetry", Auth: new DatasourceAuthDto("apiKey", Secret: "s")), "admin", "tenant-a", isClusterAdmin: true));
+                    new AdminRegisterDatasourceRequest("crane", "telemetry", Auth: new DatasourceAuthDto("apiKey", Secret: "s")), "admin", isClusterAdmin: true));
                 secrets.WrittenRefs.ShouldBeEmpty();
                 break;
             case "ingestion_refuses_existing_secret":
@@ -181,7 +178,7 @@ public sealed partial class AdvisoryRegressionTests
                 factory, Options.Create(gateway), new SqlSourceDescriber());
 
             await Should.ThrowAsync<KeyNotFoundException>(() =>
-                testing.TestDatasourceAsync("src_b", new DatasourceTestRequest(), Http("tenant-a").User, TenantA, CancellationToken.None));
+                testing.TestDatasourceAsync("src_b", new DatasourceTestRequest(), Http().User, CancellationToken.None));
             factory.CreateCalls.ShouldBeEmpty();
             return;
         }
@@ -210,10 +207,10 @@ public sealed partial class AdvisoryRegressionTests
         if (bullet.StartsWith("rule_change", StringComparison.Ordinal))
         {
             Returns(WithRule("tenant-a", "t1", "MASK_EMAIL"));
-            (await catalog.GetClassificationsAsync(TenantA))["pin"].RuleType.ShouldBe("MASK_EMAIL");
+            (await catalog.GetClassificationsAsync())["pin"].RuleType.ShouldBe("MASK_EMAIL");
             Returns(WithRule("tenant-a", "t1", "NULLIFY"));
-            catalog.Invalidate(TenantA);
-            (await catalog.GetClassificationsAsync(TenantA))["pin"].RuleType.ShouldBe("NULLIFY");
+            catalog.Invalidate();
+            (await catalog.GetClassificationsAsync())["pin"].RuleType.ShouldBe("NULLIFY");
             return;
         }
 
@@ -224,7 +221,7 @@ public sealed partial class AdvisoryRegressionTests
         {
             Returns(order);
             catalog.Invalidate();
-            (await catalog.GetClassificationsAsync(TenantA))["pin"].RuleType.ShouldBe(other == "tenant-b" ? "REDACT" : "NULLIFY");
+            (await catalog.GetClassificationsAsync())["pin"].RuleType.ShouldBe(other == "tenant-b" ? "REDACT" : "NULLIFY");
         }
     }
 
@@ -266,7 +263,7 @@ public sealed partial class AdvisoryRegressionTests
             t => TableAccessDecision.Allowed(t.Metadata.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true));
         var user = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-REG"), new Claim("tenant_id", "tenant-a")], "TestAuth"));
         var plan = new CrossSourcePlanner(engine).Plan(sql, metadata, tables, decisions, new CrossSourceOptions { Enabled = true },
-            Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.Tenant);
+            Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User);
 
         var connector = new StubAutherisConnector(
             "pg",
@@ -278,8 +275,7 @@ public sealed partial class AdvisoryRegressionTests
 
         var staging = new FederatedStagingService(registry, StubColumnMaskingProvider.Null, audit,
             Options.Create(new GatewayOptions { DataSources = new SqlDataSourceOptions { Allowlist = ["pg", "ms", "sales", "hr"] } }), NullLogger<FederatedStagingService>.Instance);
-        await staging.StageAsync([plan.StagingRequests.Single(r => r.Subtree != null)], user, TenantA,
-            new FederationBudget(5, 1000, 5000, 32 * 1024 * 1024, 128 * 1024 * 1024, 30, 4));
+        await staging.StageAsync([plan.StagingRequests.Single(r => r.Subtree != null)], user,             new FederationBudget(5, 1000, 5000, 32 * 1024 * 1024, 128 * 1024 * 1024, 30, 4));
 
         var members = audit.Entries.Where(e => e.EventType == AuditEventTypes.WebSqlCrossSourceSourceRead).ToList();
         members.ShouldNotBeEmpty();
@@ -364,8 +360,8 @@ public sealed partial class AdvisoryRegressionTests
 
         var consents = Substitute.For<IConsentRepository>();
         consents.GetAllActiveConsentsForSubjectsAsync(
-                Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<Consent>>([new Consent { TableIdentifier = ordersId, Effect = ConsentEffect.Allow, TenantId = TenantA }]));
+                Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<Consent>>([new Consent { TableIdentifier = ordersId, Effect = ConsentEffect.Allow}]));
 
         var golden = new Autheris.Application.Mcp.Services.GoldenQueryService(
             Options.Create(new GatewayOptions()),
@@ -413,14 +409,12 @@ public sealed partial class AdvisoryRegressionTests
         var orders = Autheris.Tests.Unit.Catalog.Discovery.DiscoveryTestBuilder.MakeTable(
             "sales",
             "orders",
-            ownerTenantId: "tenant-a",
             columns: [("id", false, false), ("ssn", true, false)]);
         tables.Tables.Add(orders);
 
         var store = new Autheris.Tests.Unit.Catalog.Discovery.FakeDiscoveryArtifactStore();
         store.Artifacts[orders.Table.Id] = new DiscoveryArtifacts(
             orders.Table.Id,
-            "tenant-a",
             SamplesJson: """[{"id":1,"ssn":"CANARY-PII-999"}]""",
             StatisticsJson: null,
             ContentSha256: "sha",
@@ -436,7 +430,7 @@ public sealed partial class AdvisoryRegressionTests
                 ["ssn"] = ColumnAccessLevel.Mask
             }));
 
-        var normalUser = Autheris.Tests.Unit.Catalog.Discovery.DiscoveryTestBuilder.User("S-1-5-21-NORMAL", "tenant-a");
+        var normalUser = Autheris.Tests.Unit.Catalog.Discovery.DiscoveryTestBuilder.User("S-1-5-21-NORMAL");
 
         var withPdp = new Autheris.Application.Catalog.Discovery.DiscoveryArtifactService(
             tables,
@@ -473,7 +467,7 @@ public sealed partial class AdvisoryRegressionTests
         var realm = new Autheris.Domain.Identity.IdentityRealm(
             "forward-realm",
             Autheris.Domain.Identity.IdentityRealmKind.ForwardAuth,
-            new Autheris.Domain.Identity.TenantBindingSpecification(Autheris.Domain.Identity.TenantBindingKind.Fixed, FixedTenantId: TenantA),
+            new Autheris.Domain.Identity.TenantBindingSpecification(Autheris.Domain.Identity.TenantBindingKind.Fixed),
             groupSource: Autheris.Domain.Identity.RealmGroupSource.Resolver,
             allowedGatewayRoles: new HashSet<Autheris.Domain.Security.GatewayRole>
             {

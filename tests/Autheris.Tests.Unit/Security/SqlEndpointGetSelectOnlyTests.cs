@@ -59,7 +59,7 @@ public sealed class SqlEndpointGetSelectOnlyTests
         var (status, exec) = await GetAsync(sql);
 
         status.ShouldBe(StatusCodes.Status405MethodNotAllowed);
-        await exec.DidNotReceiveWithAnyArgs().ExecuteEndpointAsync(default!, default, default!, default, default);
+        await exec.DidNotReceiveWithAnyArgs().ExecuteEndpointAsync(default!, default, default!, default);
     }
 
     [Fact]
@@ -68,7 +68,7 @@ public sealed class SqlEndpointGetSelectOnlyTests
         var (status, exec) = await GetAsync("SELECT 1", "POST");
 
         status.ShouldBe(StatusCodes.Status405MethodNotAllowed);
-        await exec.DidNotReceiveWithAnyArgs().ExecuteEndpointAsync(default!, default, default!, default, default);
+        await exec.DidNotReceiveWithAnyArgs().ExecuteEndpointAsync(default!, default, default!, default);
     }
 
     [Theory]
@@ -79,7 +79,7 @@ public sealed class SqlEndpointGetSelectOnlyTests
         var (status, exec) = await GetAsync(sql);
 
         status.ShouldNotBe(StatusCodes.Status405MethodNotAllowed);
-        await exec.ReceivedWithAnyArgs(1).ExecuteEndpointAsync(default!, default, default!, default, default);
+        await exec.ReceivedWithAnyArgs(1).ExecuteEndpointAsync(default!, default, default!, default);
     }
 
     [Theory]

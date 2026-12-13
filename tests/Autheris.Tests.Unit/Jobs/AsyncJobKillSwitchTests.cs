@@ -41,15 +41,14 @@ public sealed class AsyncJobKillSwitchTests
 
     private sealed class NoopJobManager : IAsyncQueryJobManager
     {
-        public Task<AsyncJobDescriptor> SubmitJobAsync(AsyncQueryJobRequest request, ClaimsPrincipal caller, TenantId tenantId, DataSourceTransportFlags ingress = DataSourceTransportFlags.None, CancellationToken ct = default) =>
+        public Task<AsyncJobDescriptor> SubmitJobAsync(AsyncQueryJobRequest request, ClaimsPrincipal caller, DataSourceTransportFlags ingress = DataSourceTransportFlags.None, CancellationToken ct = default) =>
             throw new InvalidOperationException("Submit should not be invoked when disabled.");
 
-        public Task<AsyncJobDescriptor?> GetJobAsync(string jobId, TenantId tenantId, string callerUserSid, CancellationToken ct = default) =>
+        public Task<AsyncJobDescriptor?> GetJobAsync(string jobId, string callerUserSid, CancellationToken ct = default) =>
             throw new InvalidOperationException("GetJob should not be invoked when disabled.");
 
         public Task<Stream?> GetJobResultStreamAsync(
             string jobId,
-            TenantId tenantId,
             ClaimsPrincipal user,
             Autheris.Application.Policy.Pdp.IAccessDecisionPoint decisionPoint,
             Autheris.Application.Common.Interfaces.ITableMetadataRepository metadataRepository,
@@ -57,12 +56,12 @@ public sealed class AsyncJobKillSwitchTests
             CancellationToken ct = default) =>
             throw new InvalidOperationException("GetResult should not be invoked when disabled.");
 
-        public Task<System.Collections.Generic.IReadOnlyList<AsyncJobDescriptor>> ListOwnJobsAsync(TenantId tenantId, string userSid, CancellationToken ct = default) =>
+        public Task<System.Collections.Generic.IReadOnlyList<AsyncJobDescriptor>> ListOwnJobsAsync(string userSid, CancellationToken ct = default) =>
 
             throw new InvalidOperationException("List should not be invoked when disabled.");
 
 
-        public Task<bool> CancelJobAsync(string jobId, TenantId tenantId, string callerUserSid, CancellationToken ct = default) =>
+        public Task<bool> CancelJobAsync(string jobId, string callerUserSid, CancellationToken ct = default) =>
             throw new InvalidOperationException("Cancel should not be invoked when disabled.");
 
         public Task PurgeExpiredJobsAsync(TimeSpan retention, CancellationToken ct = default) => Task.CompletedTask;
@@ -101,16 +100,16 @@ public sealed class AsyncJobKillSwitchTests
     private sealed class TrackingSqlExecutionService : IGovernedSqlExecutionService
     {
         public int CallCount { get; private set; }
-        public Task ExecuteGovernedQueryAsync(GovernedSqlQueryRequest request, ClaimsPrincipal caller, TenantId tenantId, Func<DbDataReader, CancellationToken, Task> onResultAsync, CancellationToken ct = default)
+        public Task ExecuteGovernedQueryAsync(GovernedSqlQueryRequest request, ClaimsPrincipal caller, Func<DbDataReader, CancellationToken, Task> onResultAsync, CancellationToken ct = default)
         {
             CallCount++;
             return Task.CompletedTask;
         }
 
-        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal caller, TenantId tenantId, CancellationToken ct = default) =>
+        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal caller, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
-        public Task ValidateAsync(string sql, ClaimsPrincipal caller, TenantId tenantId, CancellationToken ct = default) =>
+        public Task ValidateAsync(string sql, ClaimsPrincipal caller, CancellationToken ct = default) =>
             Task.CompletedTask;
     }
 
@@ -198,7 +197,7 @@ public sealed class AsyncJobKillSwitchTests
 
             var queue = new RecordingQueue(scratchDir);
             var preQueuedDescriptor = new AsyncJobDescriptor(
-                "prequeued-1", "default", "S-1-u1", "SELECT 1", "json", AsyncJobState.Queued, DateTimeOffset.UtcNow);
+                "prequeued-1", "S-1-u1", "SELECT 1", "json", AsyncJobState.Queued, DateTimeOffset.UtcNow);
             var itemCts = new CancellationTokenSource();
             var queuedItem = new AsyncJobExecutionItem(
                 preQueuedDescriptor,

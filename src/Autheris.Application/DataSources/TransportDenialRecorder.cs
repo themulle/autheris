@@ -59,8 +59,6 @@ public sealed class TransportDenialRecorder : ITransportDenialRecorder
             var logical = TransportNotAllowedException.SanitizeName(denial.LogicalName);
             var entry = new AuditLogEntry
             {
-                // DT-A-6: a scope without a resolved tenant (a background scope that did not copy one) is audited in the platform bucket.
-                TenantId = _auditContext.TenantId.Value is null ? TenantId.Platform : _auditContext.TenantId,
                 EventType = AuditEventTypes.TransportNotAllowed,
                 ActorSid = _auditContext.ActorSid,
                 TargetTable = logical,

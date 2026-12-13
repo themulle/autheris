@@ -46,7 +46,7 @@ public sealed class McpQueryJobStepUpTests : IDisposable
 
     /// <summary>An agent session: its token scope <c>Agent.Read</c> is restricted, so the job worker enforces step-up for it too.</summary>
     private static McpSessionContext AgentSession(string user = "agent-alice") =>
-        new("sess-" + user, user, "default", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: user, Roles: ["reader"],
+        new("sess-" + user, user, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: user, Roles: ["reader"],
             AdditionalClaims: new Dictionary<string, string> { ["scp"] = "Agent.Read" });
 
     private static McpToolDefinition Tool(string name) => McpDatasetTools.Definitions().Single(t => t.Name == name);
@@ -55,7 +55,7 @@ public sealed class McpQueryJobStepUpTests : IDisposable
         ticket is null ? JsonSerializer.Serialize(new { sql }) : JsonSerializer.Serialize(new { sql, approvalTicketId = ticket });
 
     private static RecordingAsyncQueryJobManager RecordingJobs() =>
-        new(request => new AsyncJobDescriptor(Guid.NewGuid().ToString("D"), "default", "agent-alice", request.Query, "json", AsyncJobState.Queued, DateTimeOffset.UtcNow));
+        new(request => new AsyncJobDescriptor(Guid.NewGuid().ToString("D"), "agent-alice", request.Query, "json", AsyncJobState.Queued, DateTimeOffset.UtcNow));
 
     /// <summary>The MCP pipeline of one tool call: guardrail, then the tool handler, sharing the request's ticket context.</summary>
     private static AiDataGuardrailService Pipeline(
@@ -371,7 +371,7 @@ public sealed class McpQueryJobStepUpTests : IDisposable
         AsyncJobDescriptor? terminal = null;
         await WaitHelper.WaitUntil(async () =>
         {
-            var job = await manager.GetJobAsync(jobId, new TenantId("default"), owner);
+            var job = await manager.GetJobAsync(jobId, owner);
             terminal = job?.State is AsyncJobState.Failed or AsyncJobState.Completed ? job : null;
             return terminal is not null;
         }, TimeSpan.FromSeconds(10), pollInterval: TimeSpan.FromMilliseconds(50));
@@ -383,7 +383,7 @@ public sealed class McpQueryJobStepUpTests : IDisposable
     {
         public List<HitLStepUpRequest> Requests { get; } = [];
 
-        public ValueTask<bool> IsTableStepUpRestrictedAsync(TableIdentifier table, TableAccessDecision? decision, TableMetadata? metadata, string? tenantId, CancellationToken ct = default) =>
+        public ValueTask<bool> IsTableStepUpRestrictedAsync(TableIdentifier table, TableAccessDecision? decision, TableMetadata? metadata, CancellationToken ct = default) =>
             ValueTask.FromResult(true);
 
         public ValueTask<HitLStepUpOutcome> EnforceAsync(HitLStepUpRequest request, CancellationToken ct = default)

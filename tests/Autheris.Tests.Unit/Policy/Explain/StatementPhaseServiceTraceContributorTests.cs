@@ -141,7 +141,7 @@ public sealed class StatementPhaseServiceTraceContributorTests
     internal sealed class OpaqueEnforcer : IHitLStepUpEnforcer
     {
         public ValueTask<bool> IsTableStepUpRestrictedAsync(
-            TableIdentifier table, TableAccessDecision? decision, TableMetadata? metadata, string? tenantId, CancellationToken ct = default) =>
+            TableIdentifier table, TableAccessDecision? decision, TableMetadata? metadata, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
         public ValueTask<HitLStepUpOutcome> EnforceAsync(HitLStepUpRequest request, CancellationToken ct = default) => throw new NotSupportedException();
@@ -151,13 +151,13 @@ public sealed class StatementPhaseServiceTraceContributorTests
     {
         public int Acquisitions { get; private set; }
 
-        public Task<WriteBudgetAcquisition> TryAcquireStatementAsync(TenantId tenantId, string subjectSid, WriteBudgetLimit limit, CancellationToken ct = default)
+        public Task<WriteBudgetAcquisition> TryAcquireStatementAsync(string subjectSid, WriteBudgetLimit limit, CancellationToken ct = default)
         {
             Acquisitions++;
             return Task.FromResult(new WriteBudgetAcquisition(true, 1, 1, 0));
         }
 
-        public Task<bool> TryRecordAffectedRowsAsync(TenantId tenantId, string subjectSid, long affectedRows, long rowsPerHourLimit, CancellationToken ct = default)
+        public Task<bool> TryRecordAffectedRowsAsync(string subjectSid, long affectedRows, long rowsPerHourLimit, CancellationToken ct = default)
         {
             Acquisitions++;
             return Task.FromResult(true);

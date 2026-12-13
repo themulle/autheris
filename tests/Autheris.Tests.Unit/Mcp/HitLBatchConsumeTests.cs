@@ -24,7 +24,6 @@ using Xunit;
 public sealed class HitLBatchConsumeTests
 {
     private const string Tool = "query_sql";
-    private const string Tenant = "tenant-a";
     private const string Requester = "S-1-5-21-REQ";
     private const string MarkerPrefix = "hitl:consumed:";
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
@@ -372,7 +371,7 @@ public sealed class HitLBatchConsumeTests
         var fake = new MinimalService(failOnCall: 2);
         IHitLStepUpApprovalService svc = fake;
         var requests = Enumerable.Range(0, 3)
-            .Select(i => new HitLTicketConsumeRequest($"id-{i}", Tool, Tenant, Requester, Table1, null))
+            .Select(i => new HitLTicketConsumeRequest($"id-{i}", Tool, Requester, Table1, null))
             .ToArray();
 
         (await svc.TryConsumeApprovedTicketsAsync(requests)).ShouldBeFalse();
@@ -382,7 +381,7 @@ public sealed class HitLBatchConsumeTests
     }
 
     private static Task<bool> Single(HitLStepUpApprovalService svc, HitLTicketConsumeRequest r) =>
-        svc.TryConsumeApprovedTicketAsync(r.ApprovalId, r.ToolName, r.TenantId, r.RequesterSid, r.TargetTable, r.Justification);
+        svc.TryConsumeApprovedTicketAsync(r.ApprovalId, r.ToolName, r.RequesterSid, r.TargetTable, r.Justification);
 
     private sealed class Harness
     {
@@ -455,12 +454,12 @@ public sealed class HitLBatchConsumeTests
         public async Task<HitLTicketConsumeRequest> IssueAsync(HitLStepUpApprovalService svc, TableIdentifier table)
         {
             var justification = $"stepup:v1:{table}";
-            var challenge = await svc.CreateChallengeAsync(Tool, Tenant, Requester, table, justification);
+            var challenge = await svc.CreateChallengeAsync(Tool, Requester, table, justification);
             var approval = await svc.ApproveStepUpRequestAsync(
                 challenge.ApprovalId,
-                new HitLApproverContext("S-1-5-21-APP", ["S-1-5-21-APP"], Tenant));
+                new HitLApproverContext("S-1-5-21-APP", ["S-1-5-21-APP"]));
             approval.IsApproved.ShouldBeTrue();
-            return new HitLTicketConsumeRequest(challenge.ApprovalId, Tool, Tenant, Requester, table, justification);
+            return new HitLTicketConsumeRequest(challenge.ApprovalId, Tool, Requester, table, justification);
         }
 
         // Returns the two requests ordered the way the service claims them (case-insensitive id order).
@@ -478,7 +477,7 @@ public sealed class HitLBatchConsumeTests
     {
         public List<string> Calls { get; } = [];
 
-        public Task<HitLApprovalResult> RequestStepUpApprovalAsync(string toolName, string tenantId, string requesterSid, TableIdentifier targetTable, string? justification = null, CancellationToken ct = default)
+        public Task<HitLApprovalResult> RequestStepUpApprovalAsync(string toolName, string requesterSid, TableIdentifier targetTable, string? justification = null, CancellationToken ct = default)
             => throw new NotSupportedException();
 
         public Task<HitLApprovalResult> ApproveStepUpRequestAsync(string approvalId, HitLApproverContext approver, CancellationToken ct = default)
@@ -493,10 +492,10 @@ public sealed class HitLBatchConsumeTests
         public Task<HitLApprovalTicket?> GetTicketAsync(string approvalId, CancellationToken ct = default)
             => throw new NotSupportedException();
 
-        public IReadOnlyList<HitLApprovalTicket> GetPendingTickets(string? tenantId = null)
+        public IReadOnlyList<HitLApprovalTicket> GetPendingTickets()
             => throw new NotSupportedException();
 
-        public Task<bool> TryConsumeApprovedTicketAsync(string approvalId, string toolName, string tenantId, string requesterSid, TableIdentifier targetTable, string? justification = null, CancellationToken ct = default)
+        public Task<bool> TryConsumeApprovedTicketAsync(string approvalId, string toolName, string requesterSid, TableIdentifier targetTable, string? justification = null, CancellationToken ct = default)
         {
             Calls.Add(approvalId);
             return Task.FromResult(Calls.Count != failOnCall);

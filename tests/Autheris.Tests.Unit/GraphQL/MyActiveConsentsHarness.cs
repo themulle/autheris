@@ -35,8 +35,6 @@ internal sealed class MyActiveConsentsHarness
     public const string RouteId = "graphql.myActiveConsents";
     private const string Key = "my-active-consents-cursor-key-0123456789abcdef";
 
-    public static readonly TenantId TenantA = GrantListHarness.TenantA;
-
     public MyActiveConsentsHarness(IEnumerable<Consent>? stored = null)
     {
         Stored.AddRange(stored ?? []);
@@ -69,7 +67,6 @@ internal sealed class MyActiveConsentsHarness
     {
         Id = Guid.NewGuid(),
         TableIdentifier = GrantListHarness.Orders,
-        TenantId = TenantA,
         GranteeType = GranteeType.User,
         GranteeSid = new Sid(sid),
         ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
@@ -80,7 +77,6 @@ internal sealed class MyActiveConsentsHarness
 
     public static ClaimsPrincipal Principal(
         string sid = UserSid,
-        string tenant = "tenant-a",
         IEnumerable<string>? groups = null,
         IEnumerable<string>? roles = null,
         IEnumerable<Claim>? extra = null) =>
@@ -98,8 +94,8 @@ internal sealed class MyActiveConsentsHarness
             .Concat(extra ?? []),
             "TestAuth"));
 
-    public static ListCursorBinding Binding(string tenant, string caller, string route = RouteId, TableIdentifier? table = null) =>
-        new(tenant, caller, route, ListCursorBinding.ComputeFilterHash(table is null ? [] : [new KeyValuePair<string, string?>("table", table.ToString())]));
+    public static ListCursorBinding Binding(string caller, string route = RouteId, TableIdentifier? table = null) =>
+        new(caller, route, ListCursorBinding.ComputeFilterHash(table is null ? [] : [new KeyValuePair<string, string?>("table", table.ToString())]));
 
     public static IHttpContextAccessor Accessor(ClaimsPrincipal user, SecurityPrincipalContext? requestContext = null)
     {

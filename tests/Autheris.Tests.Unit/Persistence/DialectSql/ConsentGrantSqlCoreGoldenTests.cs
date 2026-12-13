@@ -15,7 +15,6 @@ public sealed class ConsentGrantSqlCoreGoldenTests
     private static readonly DateTimeOffset Now = new(2026, 10, 26, 8, 30, 0, TimeSpan.Zero);
     private static readonly TableIdentifier Table = new("Sales", "Crm", "Orders");
     private static readonly Sid Actor = new("S-1-5-21-ADMIN");
-    private static readonly TenantId Tenant = new("tenant-a");
 
     public static TheoryData<string> Dialects() => DialectKit.Names();
 
@@ -41,7 +40,7 @@ public sealed class ConsentGrantSqlCoreGoldenTests
         await ConsentGrantSqlCore.ReadRevokeTargetAsync(conn, tx, RevokeTargetSql(dialect), consentId, Actor, CancellationToken.None);
         await ConsentGrantSqlCore.MarkRevokedAsync(conn, tx, consentId, Actor, "because", clock, CancellationToken.None);
         conn.ScalarResult = Now.AddDays(1).ToUniversalTime();
-        var updated = await ConsentGrantSqlCore.UpdateDescriptionAsync(conn, tx, new ConsentDescriptionUpdate(consentId, Tenant, "desc"), clock, CancellationToken.None);
+        var updated = await ConsentGrantSqlCore.UpdateDescriptionAsync(conn, tx, new ConsentDescriptionUpdate(consentId, "desc"), clock, CancellationToken.None);
 
         updated.ShouldBeTrue();
         conn.Commands.Count.ShouldBe(4);
@@ -118,7 +117,7 @@ public sealed class ConsentGrantSqlCoreGoldenTests
         await using var tx = await conn.BeginTransactionAsync();
         conn.ScalarResult = Now.AddSeconds(-1).ToUniversalTime();
 
-        var updated = await ConsentGrantSqlCore.UpdateDescriptionAsync(conn, tx, new ConsentDescriptionUpdate(Guid.NewGuid(), Tenant, "x"), new FakeTimeProvider(Now), CancellationToken.None);
+        var updated = await ConsentGrantSqlCore.UpdateDescriptionAsync(conn, tx, new ConsentDescriptionUpdate(Guid.NewGuid(), "x"), new FakeTimeProvider(Now), CancellationToken.None);
 
         updated.ShouldBeFalse();
         conn.Commands.Count.ShouldBe(1); // only the tenant-scoped select ran; no update was issued
@@ -132,7 +131,7 @@ public sealed class ConsentGrantSqlCoreGoldenTests
         await using var tx = await conn.BeginTransactionAsync();
         conn.ScalarResult = null; // the select carries tenant_id = @t AND is_revoked = 0, so a foreign or revoked row yields no valid_to
 
-        var updated = await ConsentGrantSqlCore.UpdateDescriptionAsync(conn, tx, new ConsentDescriptionUpdate(Guid.NewGuid(), Tenant, "x"), new FakeTimeProvider(Now), CancellationToken.None);
+        var updated = await ConsentGrantSqlCore.UpdateDescriptionAsync(conn, tx, new ConsentDescriptionUpdate(Guid.NewGuid(), "x"), new FakeTimeProvider(Now), CancellationToken.None);
 
         updated.ShouldBeFalse();
         conn.Commands.Single().CommandText.ShouldContain("tenant_id = @t AND is_revoked = 0");

@@ -41,8 +41,6 @@ public sealed class SubjectKeyResolutionSecurityTests
     private const string ObjectId = "6f1c2a4e-8b3d-4c5e-9f70-1a2b3c4d5e6f";
     private const string AdfsSubject = "adfs-subject-4711";
     private const string WindowsSid = "S-1-5-21-1004336348-1177238915-682003330-512";
-    private static readonly TenantId TenantA = new("tenant-a");
-    private static readonly TenantId TenantB = new("tenant-b");
     private static readonly SymmetricSecurityKey SigningKey = new(Encoding.UTF8.GetBytes("subject-key-resolution-test-signing-key-0123456789"));
 
     // ---- Lock lookup: HTTP ----
@@ -50,7 +48,7 @@ public sealed class SubjectKeyResolutionSecurityTests
     [Fact]
     public async Task Lockout_denies_entra_bearer_principal_with_mapped_object_identifier()
     {
-        var principal = await EntraBearerPrincipalAsync(TenantA, issuedAt: DateTimeOffset.UtcNow);
+        var principal = await EntraBearerPrincipalAsync(issuedAt: DateTimeOffset.UtcNow);
         principal.FindFirst("oid").ShouldBeNull("the JwtBearer handler maps oid to the object identifier claim type");
         principal.FindFirst("sub").ShouldBeNull("the JwtBearer handler maps sub to the name identifier claim type");
         var store = new LockStore((TenantA, EntraRealm, ObjectId));
@@ -64,7 +62,7 @@ public sealed class SubjectKeyResolutionSecurityTests
     [Fact]
     public async Task Lockout_denies_adfs_bearer_principal_with_windows_sid_and_mapped_subject()
     {
-        var principal = await AdfsBearerPrincipalAsync(TenantA);
+        var principal = await AdfsBearerPrincipalAsync();
         principal.FindFirst("sub").ShouldBeNull("the JwtBearer handler maps sub to the name identifier claim type");
         var store = new LockStore((TenantA, AdfsRealm, AdfsSubject));
 
@@ -77,7 +75,7 @@ public sealed class SubjectKeyResolutionSecurityTests
     [Fact]
     public async Task Lockout_denies_principal_locked_by_its_windows_sid()
     {
-        var principal = await AdfsBearerPrincipalAsync(TenantA);
+        var principal = await AdfsBearerPrincipalAsync();
         var store = new LockStore((TenantA, AdfsRealm, WindowsSid));
 
         var (context, nextCalled) = await InvokeMiddlewareAsync(principal, store.Repository, Realms());
@@ -89,7 +87,7 @@ public sealed class SubjectKeyResolutionSecurityTests
     [Fact]
     public async Task Lockout_admits_unlocked_entra_bearer_principal_and_queries_the_canonical_key()
     {
-        var principal = await EntraBearerPrincipalAsync(TenantA, issuedAt: DateTimeOffset.UtcNow);
+        var principal = await EntraBearerPrincipalAsync(issuedAt: DateTimeOffset.UtcNow);
         var store = new LockStore((TenantB, EntraRealm, ObjectId), (TenantA, "other-realm", ObjectId));
 
         var (context, nextCalled) = await InvokeMiddlewareAsync(principal, store.Repository, Realms());
@@ -102,7 +100,7 @@ public sealed class SubjectKeyResolutionSecurityTests
     [Fact]
     public async Task Lockout_fails_closed_for_mapped_principal_when_the_store_fails()
     {
-        var principal = await EntraBearerPrincipalAsync(TenantA, issuedAt: DateTimeOffset.UtcNow);
+        var principal = await EntraBearerPrincipalAsync(issuedAt: DateTimeOffset.UtcNow);
         var store = new LockStore { Fail = true };
 
         var (context, nextCalled) = await InvokeMiddlewareAsync(principal, store.Repository, Realms());
@@ -114,7 +112,7 @@ public sealed class SubjectKeyResolutionSecurityTests
     [Fact]
     public async Task Lock_lookup_derives_the_same_key_for_mapped_and_literal_claims()
     {
-        var mapped = await EntraBearerPrincipalAsync(TenantA, issuedAt: DateTimeOffset.UtcNow);
+        var mapped = await EntraBearerPrincipalAsync(issuedAt: DateTimeOffset.UtcNow);
         var literal = new ClaimsPrincipal(new ClaimsIdentity(
             [new Claim("oid", ObjectId), new Claim("sub", "pairwise-sub"), new Claim("autheris:realm", EntraRealm)], "Bearer"));
         var realm = Realms().GetRealm(EntraRealm);
@@ -130,7 +128,7 @@ public sealed class SubjectKeyResolutionSecurityTests
     [Fact]
     public async Task WebSocket_connection_init_rejects_locked_subject_after_anonymous_upgrade()
     {
-        var principal = SocketPrincipal(TenantA);
+        var principal = SocketPrincipal();
         var store = new LockStore((TenantA, EntraRealm, ObjectId));
 
         var result = await ConnectAsync(principal, store.Repository);
@@ -142,7 +140,7 @@ public sealed class SubjectKeyResolutionSecurityTests
     [Fact]
     public async Task WebSocket_connection_init_fails_closed_when_the_lock_store_fails()
     {
-        var principal = SocketPrincipal(TenantA);
+        var principal = SocketPrincipal();
         var store = new LockStore { Fail = true };
 
         var result = await ConnectAsync(principal, store.Repository);
@@ -154,7 +152,7 @@ public sealed class SubjectKeyResolutionSecurityTests
     [Fact]
     public async Task WebSocket_connection_init_admits_unlocked_subject()
     {
-        var principal = SocketPrincipal(TenantA);
+        var principal = SocketPrincipal();
         var store = new LockStore((TenantB, EntraRealm, ObjectId));
 
         var result = await ConnectAsync(principal, store.Repository);
@@ -169,12 +167,12 @@ public sealed class SubjectKeyResolutionSecurityTests
     {
         var revocation = new InMemoryTokenRevocationService();
         var issuedBefore = DateTimeOffset.UtcNow.AddMinutes(-5);
-        var tenantAUser = await EntraBearerPrincipalAsync(TenantA, issuedBefore);
-        var tenantBUser = await EntraBearerPrincipalAsync(TenantB, issuedBefore);
-        var tenantBUserWithoutIssueTime = BasicPrincipal(TenantB, ObjectId);
+        var tenantAUser = await EntraBearerPrincipalAsync(issuedBefore);
+        var tenantBUser = await EntraBearerPrincipalAsync(issuedBefore);
+        var tenantBUserWithoutIssueTime = BasicPrincipal(ObjectId);
         var clusterAdmin = ClusterAdminPrincipal(ObjectId);
 
-        await Service(revocation).DeprovisionAndLockSubjectAsync(TenantA, EntraRealm, ObjectId, "left", "scim-client");
+        await Service(revocation).DeprovisionAndLockSubjectAsync(EntraRealm, ObjectId, "left", "scim-client");
 
         (await revocation.IsRevokedAsync(tenantAUser)).ShouldBeTrue();
         (await revocation.IsRevokedAsync(tenantBUser)).ShouldBeFalse();
@@ -187,24 +185,24 @@ public sealed class SubjectKeyResolutionSecurityTests
     {
         var revocation = new InMemoryTokenRevocationService();
         var clusterAdmin = ClusterAdminPrincipal(WindowsSid);
-        var tenantBUser = BasicPrincipal(TenantB, WindowsSid);
+        var tenantBUser = BasicPrincipal(WindowsSid);
         IIdentityDeprovisioningService service = Service(revocation);
 
-        await service.DeprovisionAsync(TenantA, "any-realm", WindowsSid, "admin", new Sid("S-1-5-21-ADMIN"), initiatorIsClusterAdmin: false);
+        await service.DeprovisionAsync("any-realm", WindowsSid, "admin", new Sid("S-1-5-21-ADMIN"), initiatorIsClusterAdmin: false);
 
         (await revocation.IsRevokedAsync(clusterAdmin)).ShouldBeFalse();
         (await revocation.IsRevokedAsync(tenantBUser)).ShouldBeFalse();
-        (await revocation.IsRevokedAsync(BasicPrincipal(TenantA, WindowsSid))).ShouldBeTrue();
+        (await revocation.IsRevokedAsync(BasicPrincipal(WindowsSid))).ShouldBeTrue();
     }
 
     [Fact]
     public async Task Cluster_admin_deprovisioning_revokes_the_subject_in_every_tenant()
     {
         var revocation = new InMemoryTokenRevocationService();
-        var tenantBUser = await EntraBearerPrincipalAsync(TenantB, DateTimeOffset.UtcNow.AddMinutes(-5));
+        var tenantBUser = await EntraBearerPrincipalAsync(DateTimeOffset.UtcNow.AddMinutes(-5));
         IIdentityDeprovisioningService service = Service(revocation);
 
-        await service.DeprovisionAsync(TenantA, EntraRealm, ObjectId, "admin", new Sid("S-1-5-21-ROOT"), initiatorIsClusterAdmin: true);
+        await service.DeprovisionAsync(EntraRealm, ObjectId, "admin", new Sid("S-1-5-21-ROOT"), initiatorIsClusterAdmin: true);
 
         (await revocation.IsRevokedAsync(tenantBUser)).ShouldBeTrue();
     }
@@ -217,7 +215,7 @@ public sealed class SubjectKeyResolutionSecurityTests
         var sidOnly = new ClaimsPrincipal(new ClaimsIdentity(
             [IdentityClaimIssuers.CreatePrimarySidClaim($"{EntraRealm}|{ObjectId}"), new Claim("tenant_id", TenantA.Value)], "Bearer"));
 
-        await Service(revocation).DeprovisionAndLockSubjectAsync(TenantA, EntraRealm, ObjectId, "left", "scim-client");
+        await Service(revocation).DeprovisionAndLockSubjectAsync(EntraRealm, ObjectId, "left", "scim-client");
 
         (await revocation.IsRevokedAsync(sidOnly)).ShouldBeTrue();
     }
@@ -228,8 +226,8 @@ public sealed class SubjectKeyResolutionSecurityTests
         var revocation = new InMemoryTokenRevocationService();
         var store = new LockStore();
         await new IdentityDeprovisioningService(store.Repository, NoOpGrantRevocation.Instance, revocation)
-            .DeprovisionAndLockSubjectAsync(TenantA, EntraRealm, ObjectId, "left", "admin");
-        var reissued = await EntraBearerPrincipalAsync(TenantA, DateTimeOffset.UtcNow.AddMinutes(1));
+            .DeprovisionAndLockSubjectAsync(EntraRealm, ObjectId, "left", "admin");
+        var reissued = await EntraBearerPrincipalAsync(DateTimeOffset.UtcNow.AddMinutes(1));
 
         (await revocation.IsRevokedAsync(reissued)).ShouldBeFalse("a token issued after the revocation passes the revocation check");
         var (context, nextCalled) = await InvokeMiddlewareAsync(reissued, store.Repository, Realms());
@@ -245,8 +243,8 @@ public sealed class SubjectKeyResolutionSecurityTests
 
     private static FakeIdentityRealmRegistry Realms() => new(
         [
-            new IdentityRealm(EntraRealm, IdentityRealmKind.EntraWorkforce, TenantBindingSpecification.Fixed(TenantA)),
-            new IdentityRealm(AdfsRealm, IdentityRealmKind.Adfs, TenantBindingSpecification.Fixed(TenantA), userKeyClaim: "sub")
+            new IdentityRealm(EntraRealm, IdentityRealmKind.EntraWorkforce, TenantBindingSpecification.Fixed()),
+            new IdentityRealm(AdfsRealm, IdentityRealmKind.Adfs, TenantBindingSpecification.Fixed(), userKeyClaim: "sub")
         ]);
 
     /// <summary>Validates a signed token with the JwtBearer default token handler (default inbound claim mapping), then adds the claims the identity pipeline stamps.</summary>
@@ -277,7 +275,7 @@ public sealed class SubjectKeyResolutionSecurityTests
         return new ClaimsPrincipal(identity);
     }
 
-    private static Task<ClaimsPrincipal> EntraBearerPrincipalAsync(TenantId tenant, DateTimeOffset issuedAt) =>
+    private static Task<ClaimsPrincipal> EntraBearerPrincipalAsync(DateTimeOffset issuedAt) =>
         ValidateWithJwtBearerAsync(
             new Dictionary<string, object> { ["oid"] = ObjectId, ["sub"] = "pairwise-sub-value" },
             issuedAt,
@@ -288,7 +286,7 @@ public sealed class SubjectKeyResolutionSecurityTests
                 identity.AddClaim(new Claim("tenant_id", tenant.Value));
             });
 
-    private static Task<ClaimsPrincipal> AdfsBearerPrincipalAsync(TenantId tenant) =>
+    private static Task<ClaimsPrincipal> AdfsBearerPrincipalAsync() =>
         ValidateWithJwtBearerAsync(
             new Dictionary<string, object> { ["sub"] = AdfsSubject, ["upn"] = "alice@corp.test" },
             DateTimeOffset.UtcNow,
@@ -299,14 +297,14 @@ public sealed class SubjectKeyResolutionSecurityTests
                 identity.AddClaim(new Claim("tenant_id", tenant.Value));
             });
 
-    private static ClaimsPrincipal BasicPrincipal(TenantId tenant, string sid) => new(new ClaimsIdentity(
+    private static ClaimsPrincipal BasicPrincipal(string sid) => new(new ClaimsIdentity(
         [IdentityClaimIssuers.CreatePrimarySidClaim(sid), new Claim("tenant_id", tenant.Value)], "Basic"));
 
     private static ClaimsPrincipal ClusterAdminPrincipal(string sid) => new(new ClaimsIdentity(
         [IdentityClaimIssuers.CreatePrimarySidClaim(sid), new Claim("oid", sid), new Claim(ClaimTypes.Role, "ClusterAdmin")], "Negotiate"));
 
     /// <summary>The socket validator does not map inbound claims; the pipeline stamps the realm-qualified SID.</summary>
-    private static ClaimsPrincipal SocketPrincipal(TenantId tenant) => new(new ClaimsIdentity(
+    private static ClaimsPrincipal SocketPrincipal() => new(new ClaimsIdentity(
         [
             new Claim("oid", ObjectId),
             new Claim("autheris:realm", EntraRealm),
@@ -372,7 +370,7 @@ public sealed class SubjectKeyResolutionSecurityTests
             _locks = [.. locks];
             Repository = NullFake.Create<IIdentityStoreRepository>((method, args) => method.Name switch
             {
-                nameof(IIdentityStoreRepository.IsSubjectLockedAsync) => IsLocked((TenantId)args![0]!, (string)args[1]!, (string)args[2]!),
+                nameof(IIdentityStoreRepository.IsSubjectLockedAsync) => IsLocked((string)args[1]!, (string)args[2]!),
                 nameof(IIdentityStoreRepository.AddLockAsync) => AddLock((ScimLock)args![0]!),
                 _ => NullFake.UseDefault
             });
@@ -384,7 +382,7 @@ public sealed class SubjectKeyResolutionSecurityTests
 
         public List<(TenantId, string, string)> QueriedKeys { get; } = [];
 
-        private Task<bool> IsLocked(TenantId tenantId, string realmId, string userKey)
+        private Task<bool> IsLocked(string realmId, string userKey)
         {
             if (Fail)
             {

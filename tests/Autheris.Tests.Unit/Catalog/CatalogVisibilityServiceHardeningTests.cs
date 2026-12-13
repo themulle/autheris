@@ -32,7 +32,7 @@ public sealed class CatalogVisibilityServiceHardeningTests
         Enumerable.Range(0, count).Select(i => Wp0.Table("sales", $"tab{i:D5}", "t", ["id"])).ToArray();
 
     private static IConsentRepository ConsentsFor(IEnumerable<TableMetadata> rows) =>
-        Wp0.Consents(rows.Select(t => Wp0.Allow(t.Identifier, "S-USER", Wp0.TenantA, "id")).ToArray());
+        Wp0.Consents(rows.Select(t => Wp0.Allow(t.Identifier, "S-USER", "id")).ToArray());
 
     private static CatalogCaller Caller(ClaimsPrincipal p) => CatalogVisibilityTestFactory.Caller(p);
 
@@ -48,7 +48,7 @@ public sealed class CatalogVisibilityServiceHardeningTests
         var service = CatalogVisibilityTestFactory.Create(tables, ConsentsFor(rows), Opts());
         var wanted = new[] { rows[3].Identifier, rows[4100].Identifier, new TableIdentifier("sales", "dbo", "unknown") };
 
-        var visible = await service.FilterVisibleAsync(Caller(Wp0.User("S-USER", "tenant-a")), wanted);
+        var visible = await service.FilterVisibleAsync(Caller(Wp0.User("S-USER")), wanted);
 
         visible.OrderBy(t => t.TableName).ShouldBe([rows[3].Identifier, rows[4100].Identifier]);
         await tables.DidNotReceiveWithAnyArgs().GetAllTablesAsync(default);
@@ -61,7 +61,7 @@ public sealed class CatalogVisibilityServiceHardeningTests
         var rows = Rows(20);
         var tables = Wp0.Tables(rows);
         var service = CatalogVisibilityTestFactory.Create(tables, ConsentsFor(rows), Opts());
-        var caller = Caller(Wp0.User("S-USER", "tenant-a"));
+        var caller = Caller(Wp0.User("S-USER"));
         await service.GetVisibleAsync(caller);
         tables.ClearReceivedCalls();
 
@@ -83,7 +83,7 @@ public sealed class CatalogVisibilityServiceHardeningTests
             .Returns<Task<TableMetadata?>>(_ => throw new InvalidOperationException("db"));
         var service = CatalogVisibilityTestFactory.Create(tables, ConsentsFor([ok, inactive, boom]), Opts());
 
-        var visible = await service.FilterVisibleAsync(Caller(Wp0.User("S-USER", "tenant-a")), [ok.Identifier, inactive.Identifier, boom.Identifier]);
+        var visible = await service.FilterVisibleAsync(Caller(Wp0.User("S-USER")), [ok.Identifier, inactive.Identifier, boom.Identifier]);
 
         visible.ShouldBe([ok.Identifier]);
     }
@@ -97,8 +97,8 @@ public sealed class CatalogVisibilityServiceHardeningTests
     {
         var rows = Rows(2);
         var service = CatalogVisibilityTestFactory.Create(Wp0.Tables(rows), ConsentsFor(rows), Opts());
-        var admin = Wp0.User("S-ADMIN", "bad tenant!!", ["ClusterAdmin"]);
-        var caller = new CatalogCaller(admin, Wp0.TenantA, CatalogChannel.Mcp);
+        var admin = Wp0.User("S-ADMIN", ["ClusterAdmin"]);
+        var caller = new CatalogCaller(admin, CatalogChannel.Mcp);
 
         (await service.GetVisibleAsync(caller)).Tables.ShouldBeEmpty();
         (await service.FindVisibleAsync(caller, rows[0].Identifier)).ShouldBeNull();
@@ -115,11 +115,11 @@ public sealed class CatalogVisibilityServiceHardeningTests
         var rows = Rows(2);
         var consents = Substitute.For<IConsentRepository>();
         consents.GetAllActiveConsentsForSubjectsAsync(
-                Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+                Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
             .Returns<Task<IReadOnlyList<Consent>>>(_ => throw new TaskCanceledException("db timeout"));
         var service = CatalogVisibilityTestFactory.Create(Wp0.Tables(rows), consents, Opts());
 
-        (await service.GetVisibleAsync(Caller(Wp0.User("S-USER", "tenant-a")))).Tables.ShouldBeEmpty();
+        (await service.GetVisibleAsync(Caller(Wp0.User("S-USER")))).Tables.ShouldBeEmpty();
     }
 
     // ------------------------------------------------------------------------------------------------------------------------------

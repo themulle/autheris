@@ -37,10 +37,8 @@ public sealed class OlapScopeAndCostTests : IDisposable
     private static SecurityPrincipalContext Caller() => new()
     {
         UserSid = new Sid("S-1-5-21-USER"),
-        TenantId = new TenantId("tenant-1"),
         GroupSids = new HashSet<Sid>(),
         TenantRoles = new HashSet<string>(),
-        ClusterRoles = new HashSet<string>(),
         AuthenticationScheme = "Bearer"
     };
 

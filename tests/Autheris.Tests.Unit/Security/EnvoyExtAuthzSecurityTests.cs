@@ -562,7 +562,7 @@ public sealed class EnvoyExtAuthzSecurityTests
     {
         AccessRequest? captured = null;
         _policyService.DecideAsync(Arg.Do<AccessRequest>(r => captured = r), Arg.Any<CancellationToken>()).Returns(Allowed());
-        var subject = CompleteSubject() with { TenantRoles = new HashSet<string> { "Analyst" }, ClusterRoles = new HashSet<string> { "ClusterAdmin" } };
+        var subject = CompleteSubject() with { TenantRoles = new HashSet<string> { "Analyst" }};
 
         await CheckAsync(_service, subject);
 
@@ -586,7 +586,7 @@ public sealed class EnvoyExtAuthzSecurityTests
     [Fact]
     public async Task Header_selected_tenant_is_denied()
     {
-        var response = await CheckAsync(_service, CompleteSubject() with { TenantSelectedByHeader = true });
+        var response = await CheckAsync(_service, CompleteSubject() with { });
 
         Assert.Equal(403, response.HttpResponse.DeniedResponse!.Status.Code);
         await _policyService.DidNotReceive().DecideAsync(Arg.Any<AccessRequest>(), Arg.Any<CancellationToken>());
@@ -598,7 +598,7 @@ public sealed class EnvoyExtAuthzSecurityTests
     [InlineData(true)]
     public async Task Unresolved_tenant_is_denied(bool claimInvalid)
     {
-        var response = await CheckAsync(_service, CompleteSubject() with { ResolvedTenant = null, TenantClaimInvalid = claimInvalid });
+        var response = await CheckAsync(_service, CompleteSubject() with { });
 
         Assert.Equal(403, response.HttpResponse.DeniedResponse!.Status.Code);
         await _policyService.DidNotReceive().DecideAsync(Arg.Any<AccessRequest>(), Arg.Any<CancellationToken>());
@@ -655,9 +655,7 @@ public sealed class EnvoyExtAuthzSecurityTests
         {
             GranteeType = (GranteeType)3,
             GranteeSid = null,
-            Scope = "default.*.*",
-            TenantId = new TenantId("corp")
-        };
+            Scope = "default.*.*"        };
         var snapshot = new Autheris.Tests.Unit.VirtualFilters.MandatoryRowFilterResolverTests.FixedSnapshot(
             new Autheris.Application.VirtualFilters.VirtualFilterSnapshot(1, [], [profile]));
         var service = new EnvoyExtAuthzService(policy, Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AnyTable(), NullLogger<EnvoyExtAuthzService>.Instance, snapshot);

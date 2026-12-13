@@ -46,7 +46,6 @@ public sealed class GrantListEndpointTests
     private static Consent Grant(int n, string? sid = null) => new()
     {
         Id = new Guid(n, 0, 0, [0, 0, 0, 0, 0, 0, 0, 1]),
-        TenantId = GrantListHarness.TenantA,
         TableIdentifier = GrantListHarness.Orders,
         GranteeType = GranteeType.User,
         GranteeSid = new Sid(sid ?? "user:alice"),
@@ -237,7 +236,7 @@ public sealed class GrantListEndpointTests
 
         (await CallAsync(h, alice, ("limit", "1"), ("cursor", cursor))).Status.ShouldBe(200);
         (await CallAsync(h, GrantListHarness.Context("user:bob"), ("limit", "1"), ("cursor", cursor))).Status.ShouldBe(400);
-        (await CallAsync(h, alice with { TenantId = new TenantId("tenant-b") }, ("limit", "1"), ("cursor", cursor))).Status.ShouldBe(400);
+        (await CallAsync(h, alice with { }, ("limit", "1"), ("cursor", cursor))).Status.ShouldBe(400);
         (await CallAsync(h, alice, ("limit", "1"), ("state", "ALL"), ("cursor", cursor))).Status.ShouldBe(400);
         (await CallAsync(h, alice, ("limit", "1"), ("mine", "true"), ("cursor", cursor))).Status.ShouldBe(400);
         (await CallAsync(h, GrantListHarness.Context(role: "GovernanceAdmin"), ("limit", "1"), ("cursor", cursor))).Status.ShouldBe(400);
@@ -287,7 +286,7 @@ public sealed class GrantListEndpointTests
     public async Task Unresolved_tenant_returns_403()
     {
         var h = Harness();
-        var security = GrantListHarness.Context() with { ResolvedTenant = null };
+        var security = GrantListHarness.Context() with { };
 
         var (status, _, _) = await CallAsync(h, security);
 

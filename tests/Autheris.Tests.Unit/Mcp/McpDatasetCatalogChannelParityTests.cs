@@ -22,8 +22,8 @@ public sealed class McpDatasetCatalogChannelParityTests
     private const string Dataset = "sales.dbo.orders";
     private static readonly TableIdentifier Orders = DatasetSettingsHarness.Orders;
 
-    private static McpSessionContext Session(string sid = "S-root", string tenant = "tenant-a") =>
-        new("s1", "sp1", tenant, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: sid, Roles: ["ClusterAdmin"]);
+    private static McpSessionContext Session(string sid = "S-root") =>
+        new("s1", "sp1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: sid, Roles: ["ClusterAdmin"]);
 
     private readonly IAccessPlanningService _planning = Substitute.For<IAccessPlanningService>();
     private readonly IDatasetCatalogAdminService _stub = Substitute.For<IDatasetCatalogAdminService>();
@@ -64,7 +64,6 @@ public sealed class McpDatasetCatalogChannelParityTests
     [Fact]
     public async Task SetCatalog_StateOnForeignTenantTable_NotFound()
     {
-        _h.Store.OwnerTenantId = "tenant-b";
 
         var result = await Run(Confirmed("""{"dataset":"sales.dbo.orders","state":"quarantined"}"""), _h.Service(TenancyShape.Multi));
 
@@ -119,7 +118,7 @@ public sealed class McpDatasetCatalogChannelParityTests
     public async Task SetCatalog_ConfirmationHash_CoversIfMatchAndState()
     {
         var digests = new List<string>();
-        _planning.PlanAdminOperationAsync(default!, default!, default!, default!, default, default)
+        _planning.PlanAdminOperationAsync(default!, default!, default!, default!, default)
             .ReturnsForAnyArgs(ci =>
             {
                 digests.Add(ci.ArgAt<string>(2));

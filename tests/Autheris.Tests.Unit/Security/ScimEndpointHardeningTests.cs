@@ -38,7 +38,6 @@ public sealed class ScimEndpointHardeningTests
     private const string RealmASecret = "RealmASuperSecretScimKey1234567890ABCDEF";
     private const string RealmBSecret = "RealmBSuperSecretScimKey1234567890ABCDEF";
     private const string GroupSid = "S-1-5-21-100-200-300-5101";
-    private static readonly TenantId Tenant = new("tenant-scim");
     private static readonly DateTimeOffset FixedNow = new(2026, 11, 14, 12, 0, 0, TimeSpan.Zero);
 
     [Fact]
@@ -106,7 +105,6 @@ public sealed class ScimEndpointHardeningTests
         var svc = CreateScimService(store, audit);
 
         var created = await svc.CreateGroupAsync(
-            Tenant,
             "realm-a",
             new ScimGroup(
                 Id: null,
@@ -133,7 +131,7 @@ public sealed class ScimEndpointHardeningTests
                 new ScimPatchOperation("remove", "members", new[] { new ScimGroupMember("u-1", Type: ScimMemberTypes.User) })
             ]);
 
-        await svc.PatchGroupAsync(Tenant, "realm-a", created.GroupId, patch);
+        await svc.PatchGroupAsync("realm-a", created.GroupId, patch);
 
         var membershipEvents = audit.RequiredEntries
             .Where(e => e.EventType == AuditEventTypes.ScimGroupMembershipChanged)
@@ -152,7 +150,6 @@ public sealed class ScimEndpointHardeningTests
 
         await Should.ThrowAsync<AuditUnavailableException>(() =>
             svc.CreateUserAsync(
-                Tenant,
                 "realm-a",
                 new ScimUser(
                     Id: null,
@@ -169,7 +166,6 @@ public sealed class ScimEndpointHardeningTests
         store.SeedGroup("g-1", GroupSid);
         await Should.ThrowAsync<AuditUnavailableException>(() =>
             svc.PatchGroupAsync(
-                Tenant,
                 "realm-a",
                 "g-1",
                 new ScimPatchRequest(
@@ -177,7 +173,7 @@ public sealed class ScimEndpointHardeningTests
                     [new ScimPatchOperation("add", "members", new[] { new ScimGroupMember("u-1", Type: ScimMemberTypes.User) })])));
         store.Memberships.ShouldBeEmpty();
 
-        await Should.ThrowAsync<AuditUnavailableException>(() => svc.DeleteGroupAsync(Tenant, "realm-a", "g-1"));
+        await Should.ThrowAsync<AuditUnavailableException>(() => svc.DeleteGroupAsync("realm-a", "g-1"));
         store.Groups.ContainsKey("g-1").ShouldBeTrue();
     }
 
@@ -394,13 +390,13 @@ public sealed class ScimEndpointHardeningTests
     {
         public int Calls { get; private set; }
 
-        public Task RecordAuthenticatedContactAsync(TenantId tenantId, string realmId, bool isWrite, CancellationToken ct = default)
+        public Task RecordAuthenticatedContactAsync(string realmId, bool isWrite, CancellationToken ct = default)
         {
             Calls++;
             return Task.CompletedTask;
         }
 
-        public ValueTask<bool> IsSyncStaleAsync(TenantId tenantId, IdentityRealm realm, ScimRealmSyncState? state, CancellationToken ct = default) =>
+        public ValueTask<bool> IsSyncStaleAsync(IdentityRealm realm, ScimRealmSyncState? state, CancellationToken ct = default) =>
             ValueTask.FromResult(false);
     }
 

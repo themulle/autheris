@@ -32,15 +32,15 @@ public sealed partial class TableAccessPolicy
 
         // Issue #1043: from the batch prefetch when it covers this decision, otherwise from the repository.
         IReadOnlyList<Consent> loaded = query.ConsentPrefetch is { } consentPrefetch &&
-            consentPrefetch.TryGetActiveConsents(subjects, query.Metadata.Identifier, now, query.Tenant, out var prefetchedLoaded)
+            consentPrefetch.TryGetActiveConsents(subjects, query.Metadata.Identifier, now, out var prefetchedLoaded)
                 ? prefetchedLoaded
                 : await _consentRepository.GetActiveConsentsForSubjectsAsync(
-                    subjects, query.Metadata.Identifier, now, query.Tenant, ct).ConfigureAwait(false);
+                    subjects, query.Metadata.Identifier, now, ct).ConfigureAwait(false);
         IReadOnlyList<Consent> patternConsents = query.ConsentPrefetch is { } patternPrefetch &&
-            patternPrefetch.TryGetActivePatternConsents(subjects, query.Tenant, now, out var prefetchedPatterns)
+            patternPrefetch.TryGetActivePatternConsents(subjects, now, out var prefetchedPatterns)
                 ? prefetchedPatterns
                 : await _consentRepository.GetActivePatternConsentsForSubjectsAsync(
-                    subjects, query.Tenant, now, ct).ConfigureAwait(false);
+                    subjects, now, ct).ConfigureAwait(false);
 
         var combinedConsents = new List<Consent>(loaded.Count + patternConsents.Count + (query.SupplementalConsents?.Count ?? 0));
         var seenIds = new HashSet<Guid>();
@@ -90,7 +90,6 @@ public sealed partial class TableAccessPolicy
                 new Consent
                 {
                     Id = Guid.NewGuid(),
-                    TenantId = query.Tenant,
                     TableIdentifier = query.Metadata.Identifier,
                     Effect = ConsentEffect.Allow,
                     GranteeType = GranteeType.User,
@@ -110,7 +109,7 @@ public sealed partial class TableAccessPolicy
 
         var callerScopes = Autheris.Domain.Security.TokenAccessScope.GetScopeSet(query.Claims ?? query.Principal?.Claims);
         var (perGrant, combinedWinners) = await _classificationResolver!.ResolveForTableAsync(
-            query.Metadata, allowGrants, query.Tenant, callerScopes, columnRowPrefetch: query.ColumnRowPrefetch, unmask: query.Unmask, ct: ct).ConfigureAwait(false);
+            query.Metadata, allowGrants, callerScopes, columnRowPrefetch: query.ColumnRowPrefetch, unmask: query.Unmask, ct: ct).ConfigureAwait(false);
 
         if (perGrant.Values.All(m => m.Count == 0))
         {
@@ -198,7 +197,6 @@ public sealed partial class TableAccessPolicy
                 new Consent
                 {
                     Id = Guid.NewGuid(),
-                    TenantId = query.Tenant,
                     TableIdentifier = query.Metadata.Identifier,
                     Effect = ConsentEffect.Allow,
                     GranteeType = GranteeType.User,
@@ -210,7 +208,7 @@ public sealed partial class TableAccessPolicy
 
         var callerScopes = Autheris.Domain.Security.TokenAccessScope.GetScopeSet(query.Claims ?? query.Principal?.Claims);
         var (perGrant, combinedWinners) = await classificationResolver!.ResolveForTableAsync(
-            query.Metadata, allowGrants, query.Tenant, callerScopes, columnRowPrefetch: query.ColumnRowPrefetch, unmask: query.Unmask, ct: ct).ConfigureAwait(false);
+            query.Metadata, allowGrants, callerScopes, columnRowPrefetch: query.ColumnRowPrefetch, unmask: query.Unmask, ct: ct).ConfigureAwait(false);
 
         if (perGrant.Values.All(m => m.Count == 0))
         {

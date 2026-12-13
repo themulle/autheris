@@ -48,7 +48,7 @@ public sealed partial class ProcedureProductCatalogTests
         var hiddenBase = DiscoveryTestBuilder.MakeTable("secret_fin", "entries", schema: "ledger", hidden: true);
         tables.Tables.Add(hiddenBase);
         var (_, view) = await OriginVisibilityTestSupport.AddViewProductAsync(
-            products, tables, TenantA, "reports", "ledger_view", hiddenBase.Identifier);
+            products, tables, "reports", "ledger_view", hiddenBase.Identifier);
         var discovery = OriginVisibilityTestSupport.CreateService(tables, products);
 
         var discovered = await discovery.GetAsync(view.Identifier, DiscoveryTestBuilder.Caller(MakeUser(RegularUserSid)));
@@ -99,7 +99,7 @@ public sealed partial class ProcedureProductCatalogTests
     [Trait("Category", "Security")]
     public async Task FilterDiscoverableAsync_ScopeLoadFails_ReturnsEmptySet()
     {
-        var tables = MakeTables(DiscoveryTestBuilder.MakeTable("erp", "orders", ownerTenantId: TenantA.Value));
+        var tables = MakeTables(DiscoveryTestBuilder.MakeTable("erp", "orders"));
         var discovery = OriginVisibilityTestSupport.CreateService(tables, new InMemoryDataProductRepository());
         var caller = DiscoveryTestBuilder.Caller(MakeUser(RegularUserSid));
         var candidate = new TableIdentifier("erp", "dbo", "orders");

@@ -29,7 +29,6 @@ using Xunit;
 /// </summary>
 public sealed class DbtProposalsPagingTests
 {
-    private const string Tenant = "tenant-a";
     private const string CallerSid = "S-1-5-21-700-1001";
 
     private static readonly ListCursorCodec Codec = new(
@@ -53,7 +52,7 @@ public sealed class DbtProposalsPagingTests
         var claims = new List<Claim> { new(ClaimTypes.PrimarySid, CallerSid), new("tenant_id", Tenant), new(ClaimTypes.Role, role) };
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"));
         var context = new DefaultHttpContext { User = principal, RequestServices = services };
-        context.Items[SecurityPrincipalContext.ItemKey] = SecurityPrincipalContext.FromPrincipal(principal, overrideTenant: new TenantId(Tenant)) with
+        context.Items[SecurityPrincipalContext.ItemKey] = SecurityPrincipalContext.FromPrincipal(principal) with
         {
             GroupSids = new HashSet<Sid>(),
             GroupResolutionStatus = GroupResolutionStatus.Complete,

@@ -425,7 +425,7 @@ public sealed class CatalogDatasetDefinitionEndpointTests
         repo.Stored.ColumnMaskingRules.ShouldContainKey("date_key");
     }
 
-    private static Dictionary<string, List<string>> Allowlist(string tenant, string source) =>
+    private static Dictionary<string, List<string>> Allowlist(string source) =>
         new(StringComparer.OrdinalIgnoreCase) { [tenant] = [source] };
 
     private static CatalogDatasetDefinitionRequest SalesRequest() =>
@@ -440,7 +440,7 @@ public sealed class CatalogDatasetDefinitionEndpointTests
 
         var result = await CatalogApiEndpoints.PutDatasetDefinitionHandler(
             "sales.public.orders", SalesRequest(), repo, audit,
-            CreateOptions(tenantAllowlist: Allowlist("tenant-b", "sales")), CreateContext(), CancellationToken.None);
+            CreateOptions(tenantAllowlist: Allowlist("sales")), CreateContext(), CancellationToken.None);
 
         var problem = result.ShouldBeOfType<ProblemHttpResult>();
         problem.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
@@ -454,7 +454,7 @@ public sealed class CatalogDatasetDefinitionEndpointTests
     {
         var notAllowed = await CatalogApiEndpoints.PutDatasetDefinitionHandler(
             "sales.public.orders", SalesRequest(), new FakeTableMetadataRepository(), new NullAuditWriter(),
-            CreateOptions(tenantAllowlist: Allowlist("tenant-b", "sales")), CreateContext(), CancellationToken.None);
+            CreateOptions(tenantAllowlist: Allowlist("sales")), CreateContext(), CancellationToken.None);
         var notConfigured = await CatalogApiEndpoints.PutDatasetDefinitionHandler(
             "ghost.public.orders",
             new CatalogDatasetDefinitionRequest(1, "ghost", "table", [new CatalogDatasetDefinitionColumn("id", "int")]),
@@ -476,7 +476,7 @@ public sealed class CatalogDatasetDefinitionEndpointTests
 
         var result = await CatalogApiEndpoints.PutDatasetDefinitionHandler(
             "sales.public.orders", SalesRequest(), repo, new NullAuditWriter(),
-            CreateOptions(tenantAllowlist: Allowlist("tenant-a", "sales")), CreateContext(), CancellationToken.None);
+            CreateOptions(tenantAllowlist: Allowlist("sales")), CreateContext(), CancellationToken.None);
 
         ((IStatusCodeHttpResult)result).StatusCode.ShouldBe(StatusCodes.Status200OK);
         repo.UpsertCalls.ShouldBe(1);

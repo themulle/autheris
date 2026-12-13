@@ -352,12 +352,6 @@ public sealed class BypassSemanticsAndDmlGuardrailTests
         };
         HealthEndpoints.GetSecurityMode(both).ShouldBe("INSECURE_DEV_MODE");
     }
-
-    // =========================================================================
-    // DML guardrails (GovernedSqlExecutionService against SQLite in-memory)
-    // =========================================================================
-
-    internal const string Tenant = "tenant_a";
     internal const string WriterRole = "WebSqlWriter";
 
     internal sealed class DmlFixture : IAsyncDisposable
@@ -474,7 +468,6 @@ public sealed class BypassSemanticsAndDmlGuardrailTests
             writeConsents.Add(new Consent
             {
                 TableIdentifier = orders.Identifier,
-                TenantId = new TenantId(Tenant),
                 GranteeType = GranteeType.User,
                 GranteeSid = new Sid("S-1-5-21-DML-WRITER"),
                 Effect = ConsentEffect.Allow,
@@ -490,7 +483,6 @@ public sealed class BypassSemanticsAndDmlGuardrailTests
             writeConsents.Add(new Consent
             {
                 TableIdentifier = plain.Identifier,
-                TenantId = new TenantId(Tenant),
                 GranteeType = GranteeType.User,
                 GranteeSid = new Sid("S-1-5-21-DML-WRITER"),
                 Effect = ConsentEffect.Allow,
@@ -511,7 +503,6 @@ public sealed class BypassSemanticsAndDmlGuardrailTests
             writeConsents.Add(new Consent
             {
                 TableIdentifier = readable.Identifier,
-                TenantId = new TenantId(Tenant),
                 GranteeType = GranteeType.User,
                 GranteeSid = new Sid("S-1-5-21-DML-WRITER"),
                 Effect = ConsentEffect.Allow,
@@ -525,7 +516,6 @@ public sealed class BypassSemanticsAndDmlGuardrailTests
                 Arg.Any<IEnumerable<Sid>>(),
                 Arg.Any<TableIdentifier>(),
                 Arg.Any<DateTimeOffset>(),
-                Arg.Any<TenantId?>(),
                 Arg.Any<CancellationToken>())
             .Returns(ci => Task.FromResult<IReadOnlyList<Consent>>(writeConsents.Where(c => c.TableIdentifier.Equals(ci.ArgAt<TableIdentifier>(1))).ToList()));
 
@@ -593,7 +583,6 @@ public sealed class BypassSemanticsAndDmlGuardrailTests
         service.ExecuteGovernedQueryAsync(
             new GovernedSqlQueryRequest(sql, Transport: SqlTransports.WebSql),
             CreateWriter(),
-            new TenantId(Tenant),
             (_, _) => Task.CompletedTask);
 
     [Theory]
@@ -634,7 +623,6 @@ public sealed class BypassSemanticsAndDmlGuardrailTests
         var ex = await Should.ThrowAsync<WebSqlPolicyException>(() => service.ExecuteGovernedQueryAsync(
             new GovernedSqlQueryRequest("DELETE FROM orders WHERE amount = 10", Transport: SqlTransports.WebSql),
             writer,
-            new TenantId(Tenant),
             (_, _) => Task.CompletedTask));
 
         ex.Message.ShouldContain("read access");

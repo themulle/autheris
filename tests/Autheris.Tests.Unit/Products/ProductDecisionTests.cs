@@ -17,7 +17,7 @@ namespace Autheris.Tests.Unit.Products;
 public sealed class ProductDecisionTests
 {
     private static readonly DateTimeOffset Now = DateTimeOffset.UtcNow;
-    private static readonly TableIdentifier ProductObject = ProductSource.ObjectOf(ProductHarness.Tenant, "sales", "orders_view");
+    private static readonly TableIdentifier ProductObject = ProductSource.ObjectOf("sales", "orders_view");
 
     private readonly ProductHarness _h = new();
 
@@ -25,18 +25,15 @@ public sealed class ProductDecisionTests
     {
         IsAuthenticated = true,
         UserSid = sid,
-        ResolvedTenant = ProductHarness.Tenant,
         GroupSids = new HashSet<Sid>(),
         GroupResolutionStatus = GroupResolutionStatus.Complete,
         TenantRoles = new HashSet<string>(),
-        ClusterRoles = new HashSet<string>(),
         AuthenticationScheme = "Bearer"
     };
 
     private static Consent Grant(TableIdentifier table, ConsentEffect effect, params ConsentColumnRule[] rules) => new()
     {
         Id = Guid.NewGuid(),
-        TenantId = ProductHarness.Tenant,
         TableIdentifier = table,
         GranteeType = GranteeType.User,
         GranteeSid = ProductHarness.Carol,
@@ -131,7 +128,7 @@ public sealed class ProductDecisionTests
         var admin = _h.Caller(ProductHarness.Admin, admin: true);
         var created = await _h.Service.PutAsync(_h.Put(admin, "SELECT id, email FROM crm.public.customers", ProductHarness.Bob));
         await _h.Service.ClassifyColumnAsync(_h.Caller(ProductHarness.Admin, admin: true), "sales", "orders_view", "email", ProductColumnClass.PiiClearEligible, "pseudonymised upstream");
-        var product = ProductCatalogProjector.Project((await _h.Store.GetProductAsync(created.Tenant, "sales", "orders_view"))!, Now, Now);
+        var product = ProductCatalogProjector.Project((await _h.Store.GetProductAsync("sales", "orders_view"))!, Now, Now);
 
         var withClear = await Decide(Pdp(Grant(ProductObject, ConsentEffect.Allow, Rule("id", ColumnAccessLevel.Clear), Rule("email", ColumnAccessLevel.Clear))), product);
         var withMask = await Decide(Pdp(Grant(ProductObject, ConsentEffect.Allow, Rule("id", ColumnAccessLevel.Clear), Rule("email", ColumnAccessLevel.Mask))), product);
@@ -152,7 +149,7 @@ public sealed class ProductDecisionTests
         (await Decide(pdp, product, AccessOperation.Insert)).IsAllowed.ShouldBeFalse();
         (await Decide(pdp, product with { Table = product.Table with { IsActive = false } })).IsAllowed.ShouldBeFalse();
 
-        var other = ProductSource.ObjectOf(ProductHarness.Tenant, "sales", "missing");
+        var other = ProductSource.ObjectOf("sales", "missing");
         var unknown = product with { Identifier = other, Table = product.Table with { TableName = other.TableName } };
         (await Decide(Pdp(Grant(other, ConsentEffect.Allow, Rule("id", ColumnAccessLevel.Clear))), unknown)).IsAllowed.ShouldBeFalse();
     }
@@ -176,20 +173,20 @@ public sealed class ProductDecisionTests
     public async Task Product_catalog_object_uses_tenant_scoped_identity()
     {
         var product = await CreateProductAsync();
-        var schema = Autheris.Application.Catalog.Semantic.SemanticVirtualTables.TenantSchema(ProductHarness.Tenant);
+        var schema = Autheris.Application.Catalog.Semantic.SemanticVirtualTables.TenantSchema();
 
         product.Identifier.ShouldBe(new TableIdentifier("products", schema, "sales__orders_view"));
-        ProductSource.CacheKey(ProductHarness.Tenant, "sales", "orders_view").ShouldBe(product.Identifier);
-        ProductSource.TryParse(product.Identifier, ProductHarness.Tenant, out var parsedSchema, out var parsedName).ShouldBeTrue();
+        ProductSource.CacheKey("sales", "orders_view").ShouldBe(product.Identifier);
+        ProductSource.TryParse(product.Identifier, out var parsedSchema, out var parsedName).ShouldBeTrue();
         (parsedSchema, parsedName).ShouldBe(("sales", "orders_view"));
 
         // another tenant, the bare legacy form and a wrong domain name no product
-        ProductSource.TryParse(product.Identifier, new TenantId("tenant-b"), out _, out _).ShouldBeFalse();
-        ProductSource.TryParse(new TableIdentifier("products", "sales", "orders_view"), ProductHarness.Tenant, out _, out _).ShouldBeFalse();
-        ProductSource.TryParse(product.Identifier with { Domain = "erp" }, ProductHarness.Tenant, out _, out _).ShouldBeFalse();
+        ProductSource.TryParse(product.Identifier, out _, out _).ShouldBeFalse();
+        ProductSource.TryParse(new TableIdentifier("products", "sales", "orders_view"), out _, out _).ShouldBeFalse();
+        ProductSource.TryParse(product.Identifier with { Domain = "erp" }, out _, out _).ShouldBeFalse();
 
         // a grant addressed at another tenant's product identity never opens this product
-        var foreign = ProductSource.ObjectOf(new TenantId("tenant-b"), "sales", "orders_view");
+        var foreign = ProductSource.ObjectOf("sales", "orders_view");
         var pdp = Pdp(Grant(foreign, ConsentEffect.Allow, Rule("id", ColumnAccessLevel.Clear)));
         (await Decide(pdp, product with { Identifier = foreign })).IsAllowed.ShouldBeFalse();
     }

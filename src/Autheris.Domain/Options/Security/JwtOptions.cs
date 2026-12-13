@@ -266,7 +266,6 @@ public sealed class BasicAuthUserConfig
     public string Username { get; init; } = string.Empty;
     public string Password { get; init; } = string.Empty;
     public string? Sid { get; init; }
-    public string? TenantId { get; init; }
     public List<string> Roles { get; init; } = [];
     public List<string> GroupSids { get; init; } = [];
 }

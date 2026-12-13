@@ -30,8 +30,6 @@ public sealed class ManifestProposal
 {
     public Guid Id { get; init; }
 
-    public TenantId TenantId { get; init; }
-
     /// <summary>The manifest scope (manifest name) within the tenant.</summary>
     public string ScopeName { get; init; } = string.Empty;
 

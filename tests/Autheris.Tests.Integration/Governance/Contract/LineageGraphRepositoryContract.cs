@@ -24,8 +24,8 @@ public abstract class LineageGraphRepositoryContract : GovernanceContractBase
 
     private static ILineageGraphRepository RepositoryOf(GovernanceTestStore store) => store.Services.GetRequiredService<ILineageGraphRepository>();
 
-    private static LineageNode Node(string id, string? tenant, LineageNodeType type = LineageNodeType.Table, params string[] downstream) =>
-        new(id, id.ToUpperInvariant(), type, downstream, OwnerTeam: "team-" + id, OwnerEmail: id + "@example.org", TenantId: tenant);
+    private static LineageNode Node(string id, LineageNodeType type = LineageNodeType.Table, params string[] downstream) =>
+        new(id, id.ToUpperInvariant(), type, downstream, OwnerTeam: "team-" + id, OwnerEmail: id + "@example.org");
 
     [RequiresContainerRuntimeFact]
     public async Task Graph_survives_a_restart_with_nodes_and_upstream_links()
@@ -36,10 +36,10 @@ public abstract class LineageGraphRepositoryContract : GovernanceContractBase
         var writer = new LineageGraphStore(Repo);
         await writer.UpdateGraphAsync(
         [
-            Node("dwh.sales.orders", "Tenant-A", LineageNodeType.Table, "dwh.sales.orders_daily", "bi.dashboard.revenue"),
-            Node("dwh.sales.orders_daily", "Tenant-A", LineageNodeType.Table),
-            Node("bi.dashboard.revenue", "Tenant-A", LineageNodeType.Dashboard),
-            Node("ingest.pipeline", null, LineageNodeType.ExternalService, "dwh.sales.orders")
+            Node("dwh.sales.orders", LineageNodeType.Table, "dwh.sales.orders_daily", "bi.dashboard.revenue"),
+            Node("dwh.sales.orders_daily", LineageNodeType.Table),
+            Node("bi.dashboard.revenue", LineageNodeType.Dashboard),
+            Node("ingest.pipeline", LineageNodeType.ExternalService, "dwh.sales.orders")
         ]);
 
         await using var restarted = await Store.CreateAdditionalStoreAsync();
@@ -71,7 +71,7 @@ public abstract class LineageGraphRepositoryContract : GovernanceContractBase
         (await replicaB.RestoreAsync()).ShouldBeTrue();
         (await Repo.GetGraphVersionAsync()).ShouldBe(0L);
 
-        await replicaA.UpdateGraphAsync([Node("dwh.a", "Tenant-A", LineageNodeType.Table, "dwh.b"), Node("dwh.b", "Tenant-A")]);
+        await replicaA.UpdateGraphAsync([Node("dwh.a", LineageNodeType.Table, "dwh.b"), Node("dwh.b")]);
         var afterFirst = await Repo.GetGraphVersionAsync();
         afterFirst.ShouldBeGreaterThan(0);
 
@@ -80,7 +80,7 @@ public abstract class LineageGraphRepositoryContract : GovernanceContractBase
         (await replicaB.ReloadIfChangedAsync()).ShouldBeFalse("the version did not move");
 
         // A replace of another group moves the version as well; replica A converges on replica B's write.
-        await replicaB.UpdateGraphAsync([Node("u1", null)]);
+        await replicaB.UpdateGraphAsync([Node("u1")]);
         (await Repo.GetGraphVersionAsync()).ShouldBeGreaterThan(afterFirst);
         (await replicaA.ReloadIfChangedAsync()).ShouldBeTrue();
         replicaA.GetAllNodes().Select(n => n.Id).Order(StringComparer.Ordinal).ShouldBe(["dwh.a", "dwh.b", "u1"]);
@@ -92,12 +92,12 @@ public abstract class LineageGraphRepositoryContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
 
-        await Repo.ReplaceTenantGraphAsync("tenant-a", [Node("a1", "tenant-a"), Node("a2", "tenant-a")]);
-        await Repo.ReplaceTenantGraphAsync("tenant-b", [Node("b1", "tenant-b")]);
-        await Repo.ReplaceTenantGraphAsync(null, [Node("u1", null)]);
+        await Repo.ReplaceTenantGraphAsync([Node("a1"), Node("a2")]);
+        await Repo.ReplaceTenantGraphAsync([Node("b1")]);
+        await Repo.ReplaceTenantGraphAsync([Node("u1")]);
 
         // A replace of the group "TENANT-A" (same lower-cased key) replaces tenant-a only.
-        await Repo.ReplaceTenantGraphAsync("TENANT-A", [Node("a3", "Tenant-A")]);
+        await Repo.ReplaceTenantGraphAsync([Node("a3")]);
 
         var all = await Repo.LoadAllAsync();
         all.Select(n => n.Id).Order(StringComparer.Ordinal).ShouldBe(["a3", "b1", "u1"]);
@@ -110,16 +110,16 @@ public abstract class LineageGraphRepositoryContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
 
-        await Repo.ReplaceTenantGraphAsync("tenant-a", [Node("kept", "tenant-a")]);
+        await Repo.ReplaceTenantGraphAsync([Node("kept")]);
 
         await Should.ThrowAsync<ArgumentException>(() => Repo.ReplaceTenantGraphAsync(
-            "tenant-a", [Node("new", "tenant-a"), Node(new string('x', LineageGraphRepository.MaxNodeIdLength + 1), "tenant-a")]));
+[Node("new"), Node(new string('x', LineageGraphRepository.MaxNodeIdLength + 1))]));
 
         (await Repo.LoadAllAsync()).ShouldHaveSingleItem().Id.ShouldBe("kept");
 
         var store = new LineageGraphStore(Repo);
         (await store.RestoreAsync()).ShouldBeTrue();
-        await Should.ThrowAsync<ArgumentException>(() => store.UpdateGraphAsync([Node(new string('y', LineageGraphRepository.MaxNodeIdLength + 1), "tenant-a")]));
+        await Should.ThrowAsync<ArgumentException>(() => store.UpdateGraphAsync([Node(new string('y', LineageGraphRepository.MaxNodeIdLength + 1))]));
         store.GetNode("kept").ShouldNotBeNull("the in-memory graph changes only after the write succeeded");
     }
 
@@ -130,8 +130,8 @@ public abstract class LineageGraphRepositoryContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
 
         // A node of tenant A that lists a node id of tenant B as downstream never becomes B's upstream after a restore.
-        await Repo.ReplaceTenantGraphAsync(Store.TenantA.Value, [Node("a.src", Store.TenantA.Value, LineageNodeType.Table, "b.dst")]);
-        await Repo.ReplaceTenantGraphAsync(Store.TenantB.Value, [Node("b.dst", Store.TenantB.Value)]);
+        await Repo.ReplaceTenantGraphAsync([Node("a.src", LineageNodeType.Table, "b.dst")]);
+        await Repo.ReplaceTenantGraphAsync([Node("b.dst")]);
 
         var store = new LineageGraphStore(Repo);
         (await store.RestoreAsync()).ShouldBeTrue();
@@ -147,12 +147,12 @@ public abstract class LineageGraphRepositoryContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
 
-        await Repo.ReplaceTenantGraphAsync(Store.TenantB.Value, [Node("b1", Store.TenantB.Value)]);
+        await Repo.ReplaceTenantGraphAsync([Node("b1")]);
 
         // A replace of tenant A that smuggles a node of tenant B is rejected before any write; tenant B's group is untouched.
         await Should.ThrowAsync<ArgumentException>(() => Repo.ReplaceTenantGraphAsync(
-            Store.TenantA.Value, [Node("a1", Store.TenantA.Value), Node("b1", Store.TenantB.Value)]));
-        await Repo.ReplaceTenantGraphAsync(Store.TenantA.Value, [Node("a1", Store.TenantA.Value)]);
+[Node("a1"), Node("b1")]));
+        await Repo.ReplaceTenantGraphAsync([Node("a1")]);
 
         var all = await Repo.LoadAllAsync();
         all.Single(n => n.Id == "b1").TenantId.ShouldBe(Store.TenantB.Value);
@@ -166,9 +166,9 @@ public abstract class LineageGraphRepositoryContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
 
         // A tenanted group never accepts an untenanted node, and a tenant id beyond the column bound is rejected.
-        await Should.ThrowAsync<ArgumentException>(() => Repo.ReplaceTenantGraphAsync(Store.TenantA.Value, [Node("x", null)]));
+        await Should.ThrowAsync<ArgumentException>(() => Repo.ReplaceTenantGraphAsync([Node("x")]));
         var oversized = new string('t', LineageGraphRepository.MaxTenantLength + 1);
-        await Should.ThrowAsync<ArgumentException>(() => Repo.ReplaceTenantGraphAsync(oversized, [Node("x", oversized)]));
+        await Should.ThrowAsync<ArgumentException>(() => Repo.ReplaceTenantGraphAsync([Node("x")]));
 
         (await Repo.LoadAllAsync()).ShouldBeEmpty();
     }
@@ -178,9 +178,9 @@ public abstract class LineageGraphRepositoryContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
 
-        LineageNode[] graph = [Node("n1", Store.TenantA.Value, LineageNodeType.Pipeline, "n2"), Node("n2", Store.TenantA.Value, LineageNodeType.Column)];
-        await Repo.ReplaceTenantGraphAsync(Store.TenantA.Value, graph);
-        await Repo.ReplaceTenantGraphAsync(Store.TenantA.Value, graph);
+        LineageNode[] graph = [Node("n1", LineageNodeType.Pipeline, "n2"), Node("n2", LineageNodeType.Column)];
+        await Repo.ReplaceTenantGraphAsync(graph);
+        await Repo.ReplaceTenantGraphAsync(graph);
 
         var all = await Repo.LoadAllAsync();
         all.Select(n => (n.Id, n.Type)).ShouldBe([("n1", LineageNodeType.Pipeline), ("n2", LineageNodeType.Column)]);
@@ -194,7 +194,7 @@ public abstract class LineageGraphRepositoryContract : GovernanceContractBase
 
         // A node id twice in one group is refused before the database could raise a key violation; nothing is written.
         await Should.ThrowAsync<ArgumentException>(() => Repo.ReplaceTenantGraphAsync(
-            Store.TenantA.Value, [Node("dup", Store.TenantA.Value), Node("dup", Store.TenantA.Value)]));
+[Node("dup"), Node("dup")]));
 
         (await Repo.LoadAllAsync()).ShouldBeEmpty();
     }
@@ -205,8 +205,8 @@ public abstract class LineageGraphRepositoryContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
 
         // No paging: a load returns every node ordered by tenant group and node id.
-        await Repo.ReplaceTenantGraphAsync(Store.TenantB.Value, [Node("z", Store.TenantB.Value), Node("a", Store.TenantB.Value)]);
-        await Repo.ReplaceTenantGraphAsync(Store.TenantA.Value, [Node("m", Store.TenantA.Value), Node("b", Store.TenantA.Value)]);
+        await Repo.ReplaceTenantGraphAsync([Node("z"), Node("a")]);
+        await Repo.ReplaceTenantGraphAsync([Node("m"), Node("b")]);
 
         var first = (await Repo.LoadAllAsync()).Select(n => n.Id).ToArray();
         first.ShouldBe(["b", "m", "a", "z"]);
@@ -219,8 +219,8 @@ public abstract class LineageGraphRepositoryContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
 
         // No page size: a group larger than one insert chunk (100 rows) is written and loaded completely.
-        var graph = Enumerable.Range(0, 250).Select(i => Node("node." + (1000 + i), Store.TenantA.Value)).ToArray();
-        await Repo.ReplaceTenantGraphAsync(Store.TenantA.Value, graph);
+        var graph = Enumerable.Range(0, 250).Select(i => Node("node." + (1000 + i))).ToArray();
+        await Repo.ReplaceTenantGraphAsync(graph);
 
         (await Repo.LoadAllAsync()).Count.ShouldBe(250);
     }
@@ -231,8 +231,8 @@ public abstract class LineageGraphRepositoryContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
 
         // No soft delete: a node a replace no longer lists is gone, also after a restart.
-        await Repo.ReplaceTenantGraphAsync(Store.TenantA.Value, [Node("old", Store.TenantA.Value), Node("stays", Store.TenantA.Value)]);
-        await Repo.ReplaceTenantGraphAsync(Store.TenantA.Value, [Node("stays", Store.TenantA.Value)]);
+        await Repo.ReplaceTenantGraphAsync([Node("old"), Node("stays")]);
+        await Repo.ReplaceTenantGraphAsync([Node("stays")]);
 
         await using var restarted = await Store.CreateAdditionalStoreAsync();
         (await RepositoryOf(restarted).LoadAllAsync()).ShouldHaveSingleItem().Id.ShouldBe("stays");

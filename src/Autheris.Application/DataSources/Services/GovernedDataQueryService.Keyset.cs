@@ -57,7 +57,6 @@ public sealed partial class GovernedDataQueryService
         }
 
         var cursorContext = KeysetCursorContextFactory.ForDataApi(
-            context.TenantId.Value,
             metadata,
             key.Columns,
             context.User.GetUserSid()?.Value,
@@ -242,7 +241,6 @@ public sealed partial class GovernedDataQueryService
             result = await _sqlExecutionService.ExecuteQueryBufferedAsync(
                 new GovernedSqlQueryRequest(planned.Sql, planned.Parameters.Count > 0 ? planned.Parameters : null, Transport: request.Transport, PlannedTableRead: true),
                 context.User,
-                context.TenantId,
                 ct).ConfigureAwait(false);
         }
         catch (CrossSourceRoutingException)

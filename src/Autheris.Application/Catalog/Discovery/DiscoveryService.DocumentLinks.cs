@@ -12,7 +12,7 @@ public sealed partial class DiscoveryService
 {
     /// <summary>Linked documents are optional enrichment: a failure leaves the objects without documents (fail closed).</summary>
     private async Task<IReadOnlyDictionary<TableIdentifier, Autheris.Application.Docs.Services.DocLinkView>> LoadDocumentLinksAsync(
-        string tenantId, IReadOnlyList<TableMetadata> tables, CancellationToken ct)
+IReadOnlyList<TableMetadata> tables, CancellationToken ct)
     {
         if (_docLinks is null)
         {
@@ -21,7 +21,7 @@ public sealed partial class DiscoveryService
 
         try
         {
-            return await _docLinks.ForTablesAsync(tenantId, tables, ct).ConfigureAwait(false);
+            return await _docLinks.ForTablesAsync(tables, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

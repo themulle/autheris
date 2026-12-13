@@ -53,7 +53,7 @@ public sealed partial class UcProvisioningReconciler
     /// removal (or after Unity Catalog reports the securable itself gone). Failures keep the row as revoke-pending with backoff.
     /// </summary>
     private async Task<long> RevokeAsync(
-        string dataSource, TenantId tenant, UcDesiredState desired, IReadOnlyList<UcLedgerEntry> ledger, DateTimeOffset now, CancellationToken ct)
+        string dataSource, UcDesiredState desired, IReadOnlyList<UcLedgerEntry> ledger, DateTimeOffset now, CancellationToken ct)
     {
         long overdue = 0;
         var names = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -86,7 +86,7 @@ public sealed partial class UcProvisioningReconciler
                 if (gone || (error is null && after is not null && !Holds(after, current[row], row.Privilege)))
                 {
                     removed.Add(row);
-                    audit.Add(Audit(tenant, AuditEventTypes.GrantDeprovisioned, gone ? "SECURABLE_GONE" : "REVOKED", dataSource, row.Key, []));
+                    audit.Add(Audit(AuditEventTypes.GrantDeprovisioned, gone ? "SECURABLE_GONE" : "REVOKED", dataSource, row.Key, []));
                     continue;
                 }
 
@@ -101,7 +101,7 @@ public sealed partial class UcProvisioningReconciler
                 });
                 if (attempts == OverdueRevokeAttempts)
                 {
-                    audit.Add(Audit(tenant, AuditEventTypes.GrantProvisioningFailed, "REVOKE_OVERDUE", dataSource, row.Key, [], error ?? UcErrorCodes.Rejected, attempts));
+                    audit.Add(Audit(AuditEventTypes.GrantProvisioningFailed, "REVOKE_OVERDUE", dataSource, row.Key, [], error ?? UcErrorCodes.Rejected, attempts));
                 }
 
                 if (attempts >= OverdueRevokeAttempts)
@@ -210,7 +210,7 @@ public sealed partial class UcProvisioningReconciler
     // ---- grants ----
 
     private async Task<Dictionary<UcPrivilegeKey, (UcKeyStatus Status, string? ErrorCode)>> GrantAsync(
-        string dataSource, TenantId tenant, UcDesiredState desired, IReadOnlyDictionary<UcPrivilegeKey, UcLedgerEntry> ledger, DateTimeOffset now, CancellationToken ct)
+        string dataSource, UcDesiredState desired, IReadOnlyDictionary<UcPrivilegeKey, UcLedgerEntry> ledger, DateTimeOffset now, CancellationToken ct)
     {
         var result = new Dictionary<UcPrivilegeKey, (UcKeyStatus, string?)>();
         var renamed = new List<(UcDesiredPrivilege Wanted, UcLedgerEntry Row)>();
@@ -241,12 +241,12 @@ public sealed partial class UcProvisioningReconciler
             todo.Add(wanted);
         }
 
-        await ConfirmRenamesAsync(dataSource, tenant, renamed, result, now, ct).ConfigureAwait(false);
+        await ConfirmRenamesAsync(dataSource, renamed, result, now, ct).ConfigureAwait(false);
 
         // Schemas first: USE_SCHEMA before SELECT on the tables below.
         foreach (var securable in todo.GroupBy(w => (w.Key.SecurableType, w.Key.FullName)).OrderBy(g => g.Key.SecurableType == UcSecurableType.Table ? 1 : 0))
         {
-            await GrantSecurableAsync(dataSource, tenant, securable.Key.SecurableType, securable.Key.FullName, securable.ToList(), ledger, result, now, ct).ConfigureAwait(false);
+            await GrantSecurableAsync(dataSource, securable.Key.SecurableType, securable.Key.FullName, securable.ToList(), ledger, result, now, ct).ConfigureAwait(false);
         }
 
         return result;
@@ -258,7 +258,6 @@ public sealed partial class UcProvisioningReconciler
     /// </summary>
     private async Task ConfirmRenamesAsync(
         string dataSource,
-        TenantId tenant,
         IReadOnlyList<(UcDesiredPrivilege Wanted, UcLedgerEntry Row)> renamed,
         Dictionary<UcPrivilegeKey, (UcKeyStatus, string?)> result,
         DateTimeOffset now,
@@ -289,7 +288,7 @@ public sealed partial class UcProvisioningReconciler
                 if (Holds(actual, wanted.Principal, wanted.Key.Privilege))
                 {
                     rows.Add(row with { Principal = wanted.Principal, VerifiedAt = now, UpdatedAt = now });
-                    audit.Add(Audit(tenant, AuditEventTypes.GrantProvisioningDrift, "PRINCIPAL_RENAMED", dataSource, wanted.Key, wanted.ConsentIds));
+                    audit.Add(Audit(AuditEventTypes.GrantProvisioningDrift, "PRINCIPAL_RENAMED", dataSource, wanted.Key, wanted.ConsentIds));
                     result[wanted.Key] = (UcKeyStatus.Satisfied, null);
                 }
                 else
@@ -304,7 +303,6 @@ public sealed partial class UcProvisioningReconciler
 
     private async Task GrantSecurableAsync(
         string dataSource,
-        TenantId tenant,
         UcSecurableType type,
         string fullName,
         IReadOnlyList<UcDesiredPrivilege> wanted,
@@ -320,7 +318,7 @@ public sealed partial class UcProvisioningReconciler
         }
         catch (UcProvisioningException ex)
         {
-            await RecordGrantFailuresAsync(dataSource, tenant, wanted, ledger, result, ex.Code, now, ct).ConfigureAwait(false);
+            await RecordGrantFailuresAsync(dataSource, wanted, ledger, result, ex.Code, now, ct).ConfigureAwait(false);
             return;
         }
 
@@ -362,7 +360,7 @@ public sealed partial class UcProvisioningReconciler
         }
         catch (UcProvisioningException ex)
         {
-            await RecordGrantFailuresAsync(dataSource, tenant, needed, tracked, result, ex.Code, now, ct).ConfigureAwait(false);
+            await RecordGrantFailuresAsync(dataSource, needed, tracked, result, ex.Code, now, ct).ConfigureAwait(false);
             return;
         }
 
@@ -381,7 +379,7 @@ public sealed partial class UcProvisioningReconciler
             {
                 State = UcLedgerState.Applied, Attempts = 0, NextAttemptAt = null, LastErrorCode = null, AppliedAt = now, VerifiedAt = now
             });
-            audit.Add(Audit(tenant, AuditEventTypes.GrantProvisioned, "APPLIED", dataSource, w.Key, w.ConsentIds));
+            audit.Add(Audit(AuditEventTypes.GrantProvisioned, "APPLIED", dataSource, w.Key, w.ConsentIds));
             result[w.Key] = (UcKeyStatus.Satisfied, null);
         }
 
@@ -389,13 +387,12 @@ public sealed partial class UcProvisioningReconciler
         await store.SaveLedgerAsync(dataSource, _fencingToken, applied, audit, ct).ConfigureAwait(false);
         if (missing.Count > 0)
         {
-            await RecordGrantFailuresAsync(dataSource, tenant, missing, tracked, result, UcErrorCodes.Rejected, now, ct).ConfigureAwait(false);
+            await RecordGrantFailuresAsync(dataSource, missing, tracked, result, UcErrorCodes.Rejected, now, ct).ConfigureAwait(false);
         }
     }
 
     private async Task RecordGrantFailuresAsync(
         string dataSource,
-        TenantId tenant,
         IReadOnlyList<UcDesiredPrivilege> wanted,
         IReadOnlyDictionary<UcPrivilegeKey, UcLedgerEntry> ledger,
         Dictionary<UcPrivilegeKey, (UcKeyStatus, string?)> result,
@@ -427,7 +424,7 @@ public sealed partial class UcProvisioningReconciler
             });
             if (failed && existing.State != UcLedgerState.Failed)
             {
-                audit.Add(Audit(tenant, AuditEventTypes.GrantProvisioningFailed, "FAILED", dataSource, w.Key, w.ConsentIds, code, attempts));
+                audit.Add(Audit(AuditEventTypes.GrantProvisioningFailed, "FAILED", dataSource, w.Key, w.ConsentIds, code, attempts));
             }
 
             result[w.Key] = (failed ? UcKeyStatus.Failed : UcKeyStatus.Pending, code);

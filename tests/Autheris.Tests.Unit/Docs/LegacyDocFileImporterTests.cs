@@ -54,24 +54,24 @@ public sealed class LegacyDocFileImporterTests : IDisposable
         return path;
     }
 
-    private static string TenantFile(string tenant, string body) => $"---\nautheris-tenant: {tenant}\nautheris-author: S-1-5-21-1\n---\n{body}";
+    private static string TenantFile(string body) => $"---\nautheris-tenant: {tenant}\nautheris-author: S-1-5-21-1\n---\n{body}";
 
     [Fact]
     public async Task Imports_official_and_tenant_files_by_provenance()
     {
         Write("autheris/guide/official-guide.md", "# Official\n\nUse the console.");
-        Write("payments/runbook/reset.md", TenantFile("tenant-a", "# Reset\n\nRestart the gateway."));
+        Write("payments/runbook/reset.md", TenantFile("# Reset\n\nRestart the gateway."));
 
         var result = await CreateImporter(_source).RunAsync(CancellationToken.None);
 
         result.ShouldBe(new LegacyDocImportResult(2, 0, 0, 0));
-        var official = await _repo.GetAsync(new DocKey(null, "autheris", DocCategory.Guide, "official-guide"));
+        var official = await _repo.GetAsync(new DocKey("autheris", DocCategory.Guide, "official-guide"));
         official.ShouldNotBeNull();
-        var tenant = await _repo.GetAsync(new DocKey("tenant-a", "payments", DocCategory.Runbook, "reset"));
+        var tenant = await _repo.GetAsync(new DocKey("payments", DocCategory.Runbook, "reset"));
         tenant.ShouldNotBeNull();
         tenant.AuthorSid.ShouldBe("S-1-5-21-1");
         tenant.Content.ShouldNotContain("autheris-tenant");
-        (await _repo.GetAsync(new DocKey(null, "payments", DocCategory.Runbook, "reset"))).ShouldBeNull();
+        (await _repo.GetAsync(new DocKey("payments", DocCategory.Runbook, "reset"))).ShouldBeNull();
     }
 
     [Fact]
@@ -80,7 +80,7 @@ public sealed class LegacyDocFileImporterTests : IDisposable
     {
         Write("app/guide/blank.md", "---\nautheris-tenant:  \n---\nbody");
         Write("app/guide/unterminated.md", "---\nautheris-tenant: tenant-a\nno closing fence");
-        Write("app/guide/invalid.md", TenantFile("bad tenant/../x", "body"));
+        Write("app/guide/invalid.md", TenantFile("body"));
 
         var result = await CreateImporter(_source).RunAsync(CancellationToken.None);
 
@@ -100,7 +100,7 @@ public sealed class LegacyDocFileImporterTests : IDisposable
         var second = await importer.RunAsync(CancellationToken.None);
 
         second.ShouldBe(new LegacyDocImportResult(0, 0, 1, 1));
-        var stored = await _repo.GetAsync(new DocKey(null, "app", DocCategory.Guide, "changed"));
+        var stored = await _repo.GetAsync(new DocKey("app", DocCategory.Guide, "changed"));
         stored!.Content.ShouldContain("first");
         stored.Version.ShouldBe(1);
     }
@@ -109,8 +109,8 @@ public sealed class LegacyDocFileImporterTests : IDisposable
     [Trait("Category", "Security")]
     public async Task Import_respects_quota_and_sanitiser()
     {
-        Write("app/guide/a.md", TenantFile("tenant-a", "# A\n\nvisible<!-- hidden note -->text‮end"));
-        Write("app/guide/b.md", TenantFile("tenant-a", "# B"));
+        Write("app/guide/a.md", TenantFile("# A\n\nvisible<!-- hidden note -->text‮end"));
+        Write("app/guide/b.md", TenantFile("# B"));
         Write("app/guide/huge.md", "x" + new string('y', 3000));
         var options = new DocsOptions { MaxDocumentBytes = 1000, Quota = { MaxDocumentsPerTenant = 1 } };
 
@@ -191,17 +191,17 @@ public sealed class LegacyDocFileImporterTests : IDisposable
     public async Task Deleted_document_is_not_revived_on_second_run()
     {
         Write("app/guide/gone.md", "# Gone\n\nbody");
-        Write("app/guide/tenantgone.md", TenantFile("tenant-a", "# Gone"));
+        Write("app/guide/tenantgone.md", TenantFile("# Gone"));
         var importer = CreateImporter(_source);
         (await importer.RunAsync(CancellationToken.None))!.Imported.ShouldBe(2);
-        await _repo.DeleteAsync(new DocKey(null, "app", DocCategory.Guide, "gone"), null, DateTimeOffset.UtcNow);
-        await _repo.DeleteAsync(new DocKey("tenant-a", "app", DocCategory.Guide, "tenantgone"), null, DateTimeOffset.UtcNow);
+        await _repo.DeleteAsync(new DocKey("app", DocCategory.Guide, "gone"), null, DateTimeOffset.UtcNow);
+        await _repo.DeleteAsync(new DocKey("app", DocCategory.Guide, "tenantgone"), null, DateTimeOffset.UtcNow);
 
         var second = await importer.RunAsync(CancellationToken.None);
 
         second.ShouldBe(new LegacyDocImportResult(0, 0, 0, 2));
-        (await _repo.GetAsync(new DocKey(null, "app", DocCategory.Guide, "gone"))).ShouldBeNull();
-        (await _repo.GetAsync(new DocKey("tenant-a", "app", DocCategory.Guide, "tenantgone"))).ShouldBeNull();
+        (await _repo.GetAsync(new DocKey("app", DocCategory.Guide, "gone"))).ShouldBeNull();
+        (await _repo.GetAsync(new DocKey("app", DocCategory.Guide, "tenantgone"))).ShouldBeNull();
     }
 
     [Fact]
@@ -231,7 +231,7 @@ public sealed class LegacyDocFileImporterTests : IDisposable
 
         await CreateImporter(_source).RunAsync(CancellationToken.None);
 
-        var row = await _repo.GetAsync(new DocKey("tenant-a", "app", DocCategory.Guide, "t"));
+        var row = await _repo.GetAsync(new DocKey("app", DocCategory.Guide, "t"));
         row!.Title.ShouldBe("My Heading");
         row.AuthorSid.ShouldBeNull();
     }

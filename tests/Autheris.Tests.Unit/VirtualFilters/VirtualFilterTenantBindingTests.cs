@@ -15,7 +15,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class VirtualFilterTenantBindingTests
 {
-    private const string CallerTenant = "tenant_a";
 
     private static TableMetadata Table(string schema, string table, params string[] columns) => new()
     {
@@ -27,7 +26,7 @@ public sealed class VirtualFilterTenantBindingTests
     private static readonly TableMetadata Target = Table("fms", "air1", "id", "client_id");
 
     private static VirtualFilterTenantContext Context(bool clientTenanted = true, string column = "tenant_id") =>
-        new(CallerTenant, id => id.TableName == "client" && clientTenanted ? column : null);
+        new(id => id.TableName == "client" && clientTenanted ? column : null);
 
     private static VirtualFilter Structured() => VirtualFilterModelTests.DavidFilter();
 
@@ -35,7 +34,6 @@ public sealed class VirtualFilterTenantBindingTests
 
     private static VirtualFilter SqlFilter(string sql) => new()
     {
-        TenantId = new TenantId("tenant_lwe"),
         Name = "tenanted_sql",
         Source = "lwetem_prod",
         Sql = sql
@@ -78,7 +76,7 @@ public sealed class VirtualFilterTenantBindingTests
     [Fact]
     public void Build_TenantColumnLookupFails_Throws()
     {
-        var context = new VirtualFilterTenantContext(CallerTenant, _ => throw new InvalidOperationException("no tenant column"));
+        var context = new VirtualFilterTenantContext(_ => throw new InvalidOperationException("no tenant column"));
 
         Should.Throw<InvalidOperationException>(() => new StructuredFilterSqlBuilder().Build(Structured(), Binding, Target, DatabaseDialect.PostgreSql, context));
     }
@@ -86,7 +84,7 @@ public sealed class VirtualFilterTenantBindingTests
     [Fact]
     public void Build_TenantValueWithQuote_IsEscaped()
     {
-        var context = new VirtualFilterTenantContext("t'; DROP TABLE x; --", id => id.TableName == "client" ? "tenant_id" : null);
+        var context = new VirtualFilterTenantContext(id => id.TableName == "client" ? "tenant_id" : null);
 
         var sql = new StructuredFilterSqlBuilder().Build(Structured(), Binding, Target, DatabaseDialect.PostgreSql, context);
 

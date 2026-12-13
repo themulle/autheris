@@ -22,12 +22,11 @@ public partial class GovernanceRepository
     internal async Task WriteWithAuditAndConsentEventsAsync(
         Func<DbConnection, DbTransaction, Task> write,
         IReadOnlyList<AuditLogEntry> audit,
-        TenantId tenant,
         IReadOnlyList<UcProvisioningEventWrite> events,
         CancellationToken ct)
     {
-        TenantScope.RequireTenant(tenant, nameof(GovernanceTable.ConsentEvents));
-        StoredTenant.RequireWritable(tenant);
+        TenantScope.RequireTenant(nameof(GovernanceTable.ConsentEvents));
+        StoredTenant.RequireWritable();
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
         try
@@ -39,7 +38,7 @@ public partial class GovernanceRepository
             foreach (var e in events)
             {
                 writes.Add(await BuildGrantEventWriteAsync(
-                    conn, tx, e.EventType, e.Status, e.ConsentId, e.ConsentId, tenant, e.Table, e.OccurredAt, previousGrantId: null, requireRoutingRow: true, ct)
+                    conn, tx, e.EventType, e.Status, e.ConsentId, e.ConsentId, e.Table, e.OccurredAt, previousGrantId: null, requireRoutingRow: true, ct)
                     .ConfigureAwait(false));
             }
 
@@ -50,7 +49,7 @@ public partial class GovernanceRepository
 
             foreach (var w in writes)
             {
-                await AppendConsentEventInTransactionAsync(conn, tx, w, tenant, ct).ConfigureAwait(false);
+                await AppendConsentEventInTransactionAsync(conn, tx, w, ct).ConfigureAwait(false);
             }
 
             await CommitTransactionAsync(tx, ct).ConfigureAwait(false);

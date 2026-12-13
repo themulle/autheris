@@ -14,7 +14,6 @@ namespace Autheris.Tests.Governance;
 /// </summary>
 public abstract class ConsentDescriptionRepositoryContractBase : IAsyncLifetime
 {
-    private static readonly TenantId Tenant = new("tenant-desc");
     private static readonly Sid Alice = new("S-1-5-21-ALICE-DESC");
     private static readonly Sid Admin = new("S-1-5-21-ADMIN-DESC");
 
@@ -65,7 +64,7 @@ public abstract class ConsentDescriptionRepositoryContractBase : IAsyncLifetime
 
     private static Consent NewConsent(Guid tableId, TableIdentifier table, GranteeType type, string? description, DateTimeOffset? validTo = null) => new()
     {
-        TableId = tableId, TableIdentifier = table, TenantId = Tenant, GranteeType = type,
+        TableId = tableId, TableIdentifier = table, GranteeType = type,
         GranteeSid = Alice,
         ValidFrom = DateTimeOffset.UtcNow.AddDays(-1), ValidTo = validTo ?? DateTimeOffset.UtcNow.AddDays(30),
         CreatedBySid = Admin, Description = description,
@@ -94,20 +93,20 @@ public abstract class ConsentDescriptionRepositoryContractBase : IAsyncLifetime
         (await DescriptionOfAsync(none.Id)).ShouldBeNull();
 
         var now = DateTimeOffset.UtcNow;
-        var forSubjects = await Repo.GetActiveConsentsForSubjectsAsync([Alice], table, now, Tenant);
+        var forSubjects = await Repo.GetActiveConsentsForSubjectsAsync([Alice], table, now);
         forSubjects.ShouldAllBe(c => c.Description == null);
         await Desc.LoadDescriptionsAsync(forSubjects);
         forSubjects.Single(c => c.Id == user.Id).Description.ShouldBe("Sales analysts read orders");
         forSubjects.Single(c => c.Id == none.Id).Description.ShouldBeNull();
 
-        var all = await Repo.GetAllActiveConsentsForSubjectsAsync([Alice], ["Analyst"], now, Tenant);
+        var all = await Repo.GetAllActiveConsentsForSubjectsAsync([Alice], ["Analyst"], now);
         all.ShouldAllBe(c => c.Description == null);
         await Desc.LoadDescriptionsAsync(all);
         all.Single(c => c.Id == user.Id).Description.ShouldBe("Sales analysts read orders");
 
         all.Single(c => c.Id == role.Id).Description.ShouldBe("Group text");
 
-        var page = await Repo.GetConsentPageAsync(new ConsentPageQuery(Tenant, table));
+        var page = await Repo.GetConsentPageAsync(new ConsentPageQuery(table));
         page.Items.ShouldAllBe(c => c.Description == null);
         await Desc.LoadDescriptionsAsync(page.Items);
         page.Items.Single(c => c.Id == user.Id).Description.ShouldBe("Sales analysts read orders");
@@ -137,7 +136,7 @@ public abstract class ConsentDescriptionRepositoryContractBase : IAsyncLifetime
         await Should.ThrowAsync<DbException>(() => cmd.ExecuteNonQueryAsync());
     }
 
-    private static Autheris.Domain.Security.ConsentRevocationAuthority CallerAuthority(Sid actor, TenantId tenant) =>
+    private static Autheris.Domain.Security.ConsentRevocationAuthority CallerAuthority(Sid actor) =>
         Autheris.Domain.Security.ConsentRevocationAuthority.FromPrincipal(new System.Security.Claims.ClaimsPrincipal(
             new System.Security.Claims.ClaimsIdentity(
             [
@@ -152,7 +151,7 @@ public abstract class ConsentDescriptionRepositoryContractBase : IAsyncLifetime
         var (table, tableId) = await SeedTableAsync();
         var consent = await Repo.CreateConsentAsync(NewConsent(tableId, table, GranteeType.User, "before"));
 
-        await Desc.ReplaceConsentsAsync([], [], Admin, "desc", CallerAuthority(Admin, Tenant), null, [new ConsentDescriptionUpdate(consent.Id, Tenant, "after")], CancellationToken.None);
+        await Desc.ReplaceConsentsAsync([], [], Admin, "desc", CallerAuthority(Admin), null, [new ConsentDescriptionUpdate(consent.Id, "after")], CancellationToken.None);
 
         var loaded = (await Repo.GetConsentByIdAsync(consent.Id))!;
         (await DescriptionOfAsync(consent.Id)).ShouldBe("after");
@@ -160,7 +159,7 @@ public abstract class ConsentDescriptionRepositoryContractBase : IAsyncLifetime
         loaded.ValidTo.ShouldBe(consent.ValidTo, TimeSpan.FromTicks(10)); // PostgreSQL TIMESTAMPTZ keeps microseconds
         loaded.Effect.ShouldBe(consent.Effect);
 
-        await Desc.ReplaceConsentsAsync([], [], Admin, "desc", CallerAuthority(Admin, Tenant), null, [new ConsentDescriptionUpdate(consent.Id, Tenant, null)], CancellationToken.None);
+        await Desc.ReplaceConsentsAsync([], [], Admin, "desc", CallerAuthority(Admin), null, [new ConsentDescriptionUpdate(consent.Id, null)], CancellationToken.None);
         (await DescriptionOfAsync(consent.Id)).ShouldBeNull();
     }
 
@@ -172,9 +171,9 @@ public abstract class ConsentDescriptionRepositoryContractBase : IAsyncLifetime
         if (!Available) return;
         var (table, tableId) = await SeedTableAsync();
         var consent = await Repo.CreateConsentAsync(NewConsent(tableId, table, GranteeType.User, "before"));
-        await Repo.RevokeConsentAsync(consent.Id, Alice, "revoked in between", CallerAuthority(Alice, Tenant));
+        await Repo.RevokeConsentAsync(consent.Id, Alice, "revoked in between", CallerAuthority(Alice));
 
-        await Desc.ReplaceConsentsAsync([], [], Admin, "desc", CallerAuthority(Admin, Tenant), null, [new ConsentDescriptionUpdate(consent.Id, Tenant, "after")], CancellationToken.None);
+        await Desc.ReplaceConsentsAsync([], [], Admin, "desc", CallerAuthority(Admin), null, [new ConsentDescriptionUpdate(consent.Id, "after")], CancellationToken.None);
 
         var loaded = (await Repo.GetConsentByIdAsync(consent.Id))!;
         loaded.IsRevoked.ShouldBeTrue();
@@ -189,7 +188,7 @@ public abstract class ConsentDescriptionRepositoryContractBase : IAsyncLifetime
         var (table, tableId) = await SeedTableAsync();
         var consent = await Repo.CreateConsentAsync(NewConsent(tableId, table, GranteeType.User, "before"));
 
-        await Desc.ReplaceConsentsAsync([], [], Admin, "desc", CallerAuthority(Admin, Tenant), null, [new ConsentDescriptionUpdate(consent.Id, new TenantId("tenant-other"), "after")], CancellationToken.None);
+        await Desc.ReplaceConsentsAsync([], [], Admin, "desc", CallerAuthority(Admin), null, [new ConsentDescriptionUpdate(consent.Id, "after")], CancellationToken.None);
 
         (await DescriptionOfAsync(consent.Id)).ShouldBe("before");
     }

@@ -118,12 +118,12 @@ public sealed partial class McpQuerySqlPagingTests
     public async Task QuerySql_ResumeToken_OtherUserOrTenant_IsInvalidParams()
     {
         var (handler, _, _) = CreatePipeline(maxResultRows: 4);
-        var owner = CreateSession("S-1-5-21-1055-OWNER", "tenant-1");
+        var owner = CreateSession("S-1-5-21-1055-OWNER");
         var (resume, _) = await FirstPageAsync(handler, owner);
         var token = resume!(2)!;
 
-        AssertPagingTokenInvalid(await handler.ExecuteToolAsync(QuerySqlTool, JsonSerializer.Serialize(new { sql = OrderedSql, next = token }), CreateSession("S-1-5-21-1055-OTHER", "tenant-1")));
-        AssertPagingTokenInvalid(await handler.ExecuteToolAsync(QuerySqlTool, JsonSerializer.Serialize(new { sql = OrderedSql, next = token }), CreateSession("S-1-5-21-1055-OWNER", "tenant-2")));
+        AssertPagingTokenInvalid(await handler.ExecuteToolAsync(QuerySqlTool, JsonSerializer.Serialize(new { sql = OrderedSql, next = token }), CreateSession("S-1-5-21-1055-OTHER")));
+        AssertPagingTokenInvalid(await handler.ExecuteToolAsync(QuerySqlTool, JsonSerializer.Serialize(new { sql = OrderedSql, next = token }), CreateSession("S-1-5-21-1055-OWNER")));
     }
 
     /// <summary>Changes a character in the middle of the signature part, which always changes the decoded bytes.</summary>
@@ -143,11 +143,10 @@ public sealed partial class McpQuerySqlPagingTests
         var (resume, _) = await FirstPageAsync(handler, session);
         var token = resume!(2)!;
         var user = McpProtocolHandler.BuildPrincipalFromSession(session, TimeProvider.System)!;
-        var tenant = new TenantId("tenant-1");
 
         // The minted token decodes for the MCP transport it was issued for and for no other one.
-        codec!.DecodeToken(token, OrderedSql, null, user, tenant, "sales", SqlTransports.Mcp, 10_000).Offset.ShouldBe(2);
-        Should.Throw<SqlPagingTokenInvalidException>(() => codec.DecodeToken(token, OrderedSql, null, user, tenant, "sales", "WebSql", 10_000));
+        codec!.DecodeToken(token, OrderedSql, null, user, "sales", SqlTransports.Mcp, 10_000).Offset.ShouldBe(2);
+        Should.Throw<SqlPagingTokenInvalidException>(() => codec.DecodeToken(token, OrderedSql, null, user, "sales", "WebSql", 10_000));
     }
 
     [Fact]
@@ -231,8 +230,7 @@ public sealed partial class McpQuerySqlPagingTests
         {
             var result = await service!.ExecuteQueryBufferedAsync(
                 new GovernedSqlQueryRequest(OrderedSql, Transport: SqlTransports.Mcp, Page: new SqlPageWindow(0, 4, 1), OnPageOutcome: _ => { }),
-                user,
-                new TenantId("tenant-1"));
+                user);
             return result.ResumeAfter;
         }
 

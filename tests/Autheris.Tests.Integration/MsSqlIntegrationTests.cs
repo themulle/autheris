@@ -146,7 +146,7 @@ public class MsSqlIntegrationTests : IClassFixture<MsSqlContainerFixture>
         var compiled = SingleTableGovernedCompile.Compile(
             TargetSqlDialect.SqlServer, "dbo", "Orders",
             [("Id", "int"), ("TenantId", "nvarchar(50)"), ("CustomerName", "nvarchar(100)"), ("TotalAmount", "decimal(18,2)")],
-            "TenantId", "tenant-alpha", sourceSql);
+            "TenantId", sourceSql);
 
         // T-SQL specifics: bracket quoting, OFFSET/FETCH, and the tenant value as a bound parameter
         compiled.Sql.ShouldContain("[Orders]");

@@ -51,15 +51,8 @@ public sealed class SubgraphSecurityDelegatingHandler : DelegatingHandler
         var httpContext = _httpContextAccessor.HttpContext;
 
         var principal = httpContext?.User;
-        string? tenantId = null;
         if (httpContext?.Items.TryGetValue("TenantId", out var tObj) == true && tObj != null)
         {
-            tenantId = tObj switch
-            {
-                Autheris.Domain.Common.TenantId tid => tid.Value,
-                string tStr => tStr,
-                _ => tObj.ToString()
-            };
         }
 
         string? variantHeader = null;
@@ -75,7 +68,7 @@ public sealed class SubgraphSecurityDelegatingHandler : DelegatingHandler
         // F-OPS-03: Dynamic feature flagging and canary traffic splitting
         if (request.RequestUri != null && _canaryRouter != null)
         {
-            var decision = await _canaryRouter.ResolveTargetAsync(_subgraphName, request.RequestUri, principal, tenantId, variantHeader, cancellationToken).ConfigureAwait(false);
+            var decision = await _canaryRouter.ResolveTargetAsync(_subgraphName, request.RequestUri, principal, variantHeader, cancellationToken).ConfigureAwait(false);
             if (decision.IsCanary)
             {
                 request.RequestUri = decision.EffectiveUri;
@@ -91,7 +84,7 @@ public sealed class SubgraphSecurityDelegatingHandler : DelegatingHandler
         }
 
         // Apply Zero-Trust Security headers (Subject SID, Tenant, Roles) & SSRF check
-        await _propagationService.ApplySecurityHeadersAsync(request, _subgraphName, principal, tenantId, cancellationToken).ConfigureAwait(false);
+        await _propagationService.ApplySecurityHeadersAsync(request, _subgraphName, principal, cancellationToken).ConfigureAwait(false);
 
         // Forward Authorization Bearer token downstream ONLY if explicitly configured on the subgraph AND NOT an MCP request
         bool isMcp = httpContext?.Items.ContainsKey("IsMcpRequest") == true ||

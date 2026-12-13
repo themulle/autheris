@@ -19,6 +19,5 @@ public interface IVirtualFilterKeySetProvider
     ValueTask<VirtualFilterKeySet> GetAsync(
         VirtualFilter filter,
         IReadOnlyList<VirtualFilterKeyType> keyTypes,
-        TenantId tenant,
         CancellationToken ct = default);
 }

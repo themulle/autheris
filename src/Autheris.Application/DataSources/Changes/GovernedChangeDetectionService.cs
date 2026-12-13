@@ -75,7 +75,6 @@ public sealed partial class GovernedChangeDetectionService : IGovernedChangeDete
     public async Task<ChangeCheckResult> CheckTableModifiedAsync(
         TableIdentifier table,
         ClaimsPrincipal user,
-        TenantId tenantId,
         string? ifNoneMatchToken = null,
         string? clientIp = null,
         CancellationToken ct = default)
@@ -88,7 +87,6 @@ public sealed partial class GovernedChangeDetectionService : IGovernedChangeDete
             table,
             metadata,
             user,
-            tenantId,
             clientIp,
             requestedColumns: null,
             ct,
@@ -105,7 +103,6 @@ public sealed partial class GovernedChangeDetectionService : IGovernedChangeDete
                 new Autheris.Application.Security.HitLStepUpRequest(
                     Surface: "http:changes",
                     Principal: user,
-                    TenantId: tenantId.Value,
                     RequesterSid: user.GetUserSid()?.Value,
                     Tables: [new Autheris.Application.Security.HitLStepUpTableTarget(table, decision, metadata)],
                     CanonicalPayload: $"check:{table}"),
@@ -127,7 +124,7 @@ public sealed partial class GovernedChangeDetectionService : IGovernedChangeDete
                 QueryCost: 0.0);
         }
 
-        var currentToken = ComputeChangeToken(tenantId, table, currentVersion.Value);
+        var currentToken = ComputeChangeToken(table, currentVersion.Value);
         bool notModified = !string.IsNullOrWhiteSpace(ifNoneMatchToken) &&
                            TokensEqualConstantTime(NormalizeETag(ifNoneMatchToken), NormalizeETag(currentToken));
 
@@ -162,7 +159,6 @@ public sealed partial class GovernedChangeDetectionService : IGovernedChangeDete
             request.Table,
             metadata,
             request.User,
-            request.TenantId,
             request.ClientIp,
             request.SelectColumns,
             ct,
@@ -180,7 +176,6 @@ public sealed partial class GovernedChangeDetectionService : IGovernedChangeDete
                 new Autheris.Application.Security.HitLStepUpRequest(
                     Surface: "http:changes",
                     Principal: request.User,
-                    TenantId: request.TenantId.Value,
                     RequesterSid: request.User.GetUserSid()?.Value,
                     Tables: [new Autheris.Application.Security.HitLStepUpTableTarget(request.Table, decision, metadata)],
                     CanonicalPayload: $"since:{request.Table}|{cols}|{request.Cursor}"),
@@ -212,7 +207,7 @@ public sealed partial class GovernedChangeDetectionService : IGovernedChangeDete
         // Initial sync: when no cursor is supplied, issue a baseline cursor at currentVersion without scanning changes.
         if (string.IsNullOrWhiteSpace(request.Cursor))
         {
-            var initialCursor = IssueCursor(request.Table, request.User, request.TenantId, currentVersion);
+            var initialCursor = IssueCursor(request.Table, request.User, currentVersion);
             return new ChangesSinceResponse(
                 Dataset: request.Table.ToString(),
                 NextCursor: initialCursor,
@@ -226,7 +221,6 @@ public sealed partial class GovernedChangeDetectionService : IGovernedChangeDete
             request.Cursor,
             request.Table,
             request.User,
-            request.TenantId,
             minValidVersion);
 
         // VF-13: at most MaxChangesPerCall changes are materialized. The provider is asked for the cap plus one; on an overflow the call is cut at the
@@ -312,14 +306,14 @@ public sealed partial class GovernedChangeDetectionService : IGovernedChangeDete
 
             if (!isPhysicalDelete && currentRowsByKey.TryGetValue(pk, out var activeRow))
             {
-                if (PassesCallerGovernance(activeRow, metadata, decision, request.TenantId))
+                if (PassesCallerGovernance(activeRow, metadata, decision))
                 {
-                    upserted.Add(ProjectAndMaskRow(activeRow, columnsToProject, metadata, decision, request.TenantId));
+                    upserted.Add(ProjectAndMaskRow(activeRow, columnsToProject, metadata, decision));
                     continue;
                 }
 
                 // RLS-exit transition: the row still exists in the table, but an update moved it out of the caller's RLS scope!
-                if (ShouldDiscloseRemovedKey(pk, earliestPreImage, knownKeySet, metadata, decision, request.TenantId))
+                if (ShouldDiscloseRemovedKey(pk, earliestPreImage, knownKeySet, metadata, decision))
                 {
                     removed.Add(BuildPrimaryKeyDictionary(pk, pkColumns));
                 }
@@ -328,18 +322,17 @@ public sealed partial class GovernedChangeDetectionService : IGovernedChangeDete
             }
 
             // Physical delete in the underlying data source
-            if (ShouldDiscloseRemovedKey(pk, earliestPreImage, knownKeySet, metadata, decision, request.TenantId))
+            if (ShouldDiscloseRemovedKey(pk, earliestPreImage, knownKeySet, metadata, decision))
             {
                 removed.Add(BuildPrimaryKeyDictionary(pk, pkColumns));
             }
         }
 
-        var nextCursor = IssueCursor(request.Table, request.User, request.TenantId, effectiveVersion);
+        var nextCursor = IssueCursor(request.Table, request.User, effectiveVersion);
 
         var actorSid = request.User.GetUserSid() ?? new Sid(request.User.Identity?.Name ?? "anonymous");
         await GovernedQueryStages.RecordTableReadAsync(
             _auditLogRepository,
-            request.TenantId,
             actorSid,
             request.Table,
             allowed: true,

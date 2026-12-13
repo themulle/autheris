@@ -135,12 +135,9 @@ public static class McpSemanticTools
             {
             }
         }
-
-        // A1-3 / A1-6: the caller's own tenant partition (no SID or no tenant standing = nothing); descriptive fields unless administrator.
-        var tenant = tenancy.ResolveCallerTenant(principal);
         IReadOnlyList<DbtMetric> metrics = tenant is { } t
             ? await SemanticMetricDiscoverability.FilterAsync(
-                await catalog.ListMetricsAsync(datasetFilter, t, ct).ConfigureAwait(false), catalog, t, principal, discoverable, ct).ConfigureAwait(false)
+                await catalog.ListMetricsAsync(datasetFilter, ct).ConfigureAwait(false), catalog, principal, discoverable, ct).ConfigureAwait(false)
             : [];
         return JsonSerializer.Serialize(new
         {
@@ -183,13 +180,11 @@ public static class McpSemanticTools
         {
             return McpToolError.Serialize("INVALID_PARAMS", "Argument 'metric' is required.");
         }
-
-        var tenant = tenancy.ResolveCallerTenant(principal);
         var metric = tenant is { } t
-            ? await catalog.GetMetricAsync(metricName, t, ct).ConfigureAwait(false)
+            ? await catalog.GetMetricAsync(metricName, ct).ConfigureAwait(false)
             : null;
         if (metric != null &&
-            (await SemanticMetricDiscoverability.FilterAsync([metric], catalog, tenant!.Value, principal, discoverable, ct).ConfigureAwait(false)).Count == 0)
+            (await SemanticMetricDiscoverability.FilterAsync([metric], catalog, principal, discoverable, ct).ConfigureAwait(false)).Count == 0)
         {
             metric = null;
         }

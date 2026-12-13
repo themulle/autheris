@@ -255,11 +255,10 @@ public static class ClassificationHierarchyValidator
     public static IReadOnlyDictionary<string, DataClassification> ResolveEffective(
         IEnumerable<DataClassification> rows,
         string tenantScope) =>
-        ResolveEffective(rows, new TenantId(tenantScope));
+        ResolveEffective(rows);
 
     public static IReadOnlyDictionary<string, DataClassification> ResolveEffective(
-        IEnumerable<DataClassification> rows,
-        TenantId tenantId)
+        IEnumerable<DataClassification> rows)
     {
         ArgumentNullException.ThrowIfNull(rows);
 
@@ -392,7 +391,7 @@ public static class ClassificationMetadata
     {
         var name = column?.ColumnName ?? columnName;
         if (metadata is not null && !string.IsNullOrWhiteSpace(name) &&
-            TryGetEffectiveColumnClassifications(metadata, name, null, out var classifications))
+            TryGetEffectiveColumnClassifications(metadata, name, out var classifications))
             return classifications.Any(static cc => !string.Equals(cc.Code, ClassificationScopes.PublicCode, StringComparison.OrdinalIgnoreCase));
         return metadata is not null && !string.IsNullOrWhiteSpace(name) &&
                (metadata.ColumnMaskingRules.ContainsKey(name) || (column is not null && metadata.ColumnMaskingRules.ContainsKey(column.ColumnName)));
@@ -457,13 +456,13 @@ public static class ClassificationMetadata
             metadata.ColumnClassifications.Values.SelectMany(static x => x).Any(static cc => !string.Equals(cc.Code, ClassificationScopes.PublicCode, StringComparison.OrdinalIgnoreCase)) ||
             metadata.ColumnMaskingRules.Count > 0);
 
-    public static bool TryGetEffectiveColumnClassifications(TableMetadata metadata, string columnName, string? tenantId, out IReadOnlyList<ColumnClassification> effective)
+    public static bool TryGetEffectiveColumnClassifications(TableMetadata metadata, string columnName, out IReadOnlyList<ColumnClassification> effective)
     {
-        effective = metadata.ColumnClassifications.TryGetValue(columnName, out var list) && list.Count > 0 ? DeduplicateScoped(list, tenantId) : [];
+        effective = metadata.ColumnClassifications.TryGetValue(columnName, out var list) && list.Count > 0 ? DeduplicateScoped(list) : [];
         return effective.Count > 0;
     }
 
-    public static IReadOnlyList<ColumnClassification> DeduplicateScoped(IReadOnlyList<ColumnClassification> list, string? tenantId)
+    public static IReadOnlyList<ColumnClassification> DeduplicateScoped(IReadOnlyList<ColumnClassification> list)
     {
         if (list.Count == 0) return [];
         var seen = new Dictionary<string, ColumnClassification>(StringComparer.Ordinal);

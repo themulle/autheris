@@ -56,10 +56,10 @@ public sealed class McpOpenFindingsSecurityTests
     }
 
     private static McpSessionContext UserSession(IReadOnlyList<string>? groups = null, IReadOnlyList<string>? roles = null) =>
-        new("s1", "agent", "tenant-a", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER", Roles: roles, GroupSids: groups);
+        new("s1", "agent", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER", Roles: roles, GroupSids: groups);
 
     private static McpSessionContext AppOnlySession(IReadOnlyList<string>? groups = null) =>
-        new("s1", "app-client", "tenant-a", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: null, GroupSids: groups);
+        new("s1", "app-client", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: null, GroupSids: groups);
 
     private static Autheris.Application.Policy.Pdp.IAccessDecisionPoint PolicyDenying(params TableIdentifier[] denied) =>
         Autheris.Tests.Unit.TestSupport.PdpTestDoubles.From(r =>
@@ -486,7 +486,7 @@ public sealed class McpOpenFindingsSecurityTests
     // ---- 4. Mutating admin tools: two-phase confirmation, audit row, fixed errors ----------------------------------------------
 
     private static McpSessionContext AdminSession => new(
-        "s1", "sp1", "tenant-a", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: AdminSid, Roles: ["ClusterAdmin"]);
+        "s1", "sp1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: AdminSid, Roles: ["ClusterAdmin"]);
 
     [Theory]
     [InlineData(McpAdminTools.SetDatasetCatalog, """{"dataset":"sales.public.orders","state":"quarantined"}""")]
@@ -494,7 +494,7 @@ public sealed class McpOpenFindingsSecurityTests
     public async Task MutatingAdminTool_WithoutConfirmation_OnlyPlans(string tool, string args)
     {
         var planning = Substitute.For<IAccessPlanningService>();
-        planning.PlanAdminOperationAsync(default!, default!, default!, default!, default, default)
+        planning.PlanAdminOperationAsync(default!, default!, default!, default!, default)
             .ReturnsForAnyArgs(new AdminPlanAccessResult("plan_1", "t", [], [], DateTimeOffset.UtcNow.AddMinutes(10)));
 
         var catalog = NewCatalogService();
@@ -504,8 +504,8 @@ public sealed class McpOpenFindingsSecurityTests
         result.IsSuccess.ShouldBeTrue();
         result.ContentJson.ShouldContain("CONFIRMATION_REQUIRED");
         catalog.ReceivedCalls().ShouldBeEmpty();
-        await planning.DidNotReceiveWithAnyArgs().RegisterDatasourceAsync(default!, default!, default, default);
-        await planning.Received(1).PlanAdminOperationAsync(tool, Arg.Any<string>(), Arg.Any<string>(), AdminSid, "tenant-a", Arg.Any<CancellationToken>());
+        await planning.DidNotReceiveWithAnyArgs().RegisterDatasourceAsync(default!, default!, default);
+        await planning.Received(1).PlanAdminOperationAsync(tool, Arg.Any<string>(), Arg.Any<string>(), AdminSid, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -520,7 +520,7 @@ public sealed class McpOpenFindingsSecurityTests
 
         result.IsSuccess.ShouldBeFalse();
         catalog.ReceivedCalls().ShouldBeEmpty();
-        await planning.DidNotReceiveWithAnyArgs().PlanAdminOperationAsync(default!, default!, default!, default!, default, default);
+        await planning.DidNotReceiveWithAnyArgs().PlanAdminOperationAsync(default!, default!, default!, default!, default);
     }
 
     [Fact]
@@ -586,7 +586,7 @@ public sealed class McpOpenFindingsSecurityTests
         applyCount.ShouldBe(0);
 
         // Nor another operation.
-        await Should.ThrowAsync<SecurityException>(() => service.ApplyAccessAsync(new AdminApplyAccessRequest(planId, token), AdminSid, "tenant-a"));
+        await Should.ThrowAsync<SecurityException>(() => service.ApplyAccessAsync(new AdminApplyAccessRequest(planId, token), AdminSid));
 
         // Phase 2: the same arguments with the confirmed token run once.
         var confirmed = JsonSerializer.Serialize(new { dataset = "sales.public.orders", state = "quarantined", stateReason = "drift", planId, confirmationToken = token });
@@ -604,7 +604,7 @@ public sealed class McpOpenFindingsSecurityTests
     {
         var audit = new InMemoryAuditLogRepository();
         var planning = Substitute.For<IAccessPlanningService>();
-        planning.PlanAdminOperationAsync(default!, default!, default!, default!, default, default)
+        planning.PlanAdminOperationAsync(default!, default!, default!, default!, default)
             .ReturnsForAnyArgs(new AdminPlanAccessResult("plan_1", "t", [], [], DateTimeOffset.UtcNow.AddMinutes(10)));
 
         var result = await Guardrail(audit: audit, planning: planning, catalog: NewCatalogService()).ExecuteToolWithGuardrailAsync(

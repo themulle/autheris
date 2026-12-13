@@ -49,10 +49,8 @@ public sealed class AccessProfileDeleteCollisionTests
         ctx.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext
         {
             UserSid = new Sid("S-1-5-21-CALLER"),
-            TenantId = new TenantId("tenant-1"),
             GroupSids = new HashSet<Sid>(),
             TenantRoles = new HashSet<string> { "GovernanceAdmin" },
-            ClusterRoles = new HashSet<string>(),
             AuthenticationScheme = "Bearer",
         };
         ctx.Response.Body = new MemoryStream();
@@ -63,11 +61,10 @@ public sealed class AccessProfileDeleteCollisionTests
     [Trait("Category", "Security")]
     public async Task Delete_WithFormerVirtualFilterProfileName_Returns404_AndMutatesNothing()
     {
-        var tenant = new TenantId("tenant-1");
         var repo = new InMemoryAccessProfileRepository();
         await repo.UpsertProfileAsync(new AccessProfile
         {
-            ProfileId = "p1", Name = "finance-readers", TenantId = tenant, TargetTables = ["a.b"], Assignments = TestAssign.Users(),
+            ProfileId = "p1", Name = "finance-readers", TargetTables = ["a.b"], Assignments = TestAssign.Users(),
         });
         var ctx = Context(new StubAccessProfileCache());
 
@@ -76,7 +73,7 @@ public sealed class AccessProfileDeleteCollisionTests
         await result.ExecuteAsync(ctx);
 
         ctx.Response.StatusCode.ShouldBe(StatusCodes.Status404NotFound);
-        (await repo.GetProfileAsync(tenant, "p1", CancellationToken.None)).ShouldNotBeNull();
-        (await repo.GetAllProfilesAsync(tenant, CancellationToken.None)).Count.ShouldBe(1);
+        (await repo.GetProfileAsync("p1", CancellationToken.None)).ShouldNotBeNull();
+        (await repo.GetAllProfilesAsync(CancellationToken.None)).Count.ShouldBe(1);
     }
 }

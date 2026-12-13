@@ -43,7 +43,7 @@ public sealed class WebSqlFunctionReferenceSourceUsableTests
         ITimeZoneConversionState? timeZones = null)
     {
         TableMetadata[] all = [Erp, Crm, Lake];
-        var consents = Wp0.Consents([.. all.Select(t => Wp0.Allow(t.Identifier, "S-1-5-21-USER", Tenant, [.. t.Columns.Select(c => c.ColumnName)]))]);
+        var consents = Wp0.Consents([.. all.Select(t => Wp0.Allow(t.Identifier, "S-1-5-21-USER", [.. t.Columns.Select(c => c.ColumnName)]))]);
         var visibility = TrinoMetadataVisibilityFakes.AllowAll(all);
         return new WebSqlFunctionReferenceService(
             Wp0.Tables(all), visibility.Discovery, visibility.DecisionPoint, new MutableMonitor(options), consents,
@@ -52,7 +52,7 @@ public sealed class WebSqlFunctionReferenceSourceUsableTests
 
     private static async Task<string> DenialAsync(WebSqlFunctionReferenceService service, string sql)
     {
-        var ex = await Should.ThrowAsync<WebSqlTableDeniedException>(() => service.ShowAsync(sql, User(), Tenant, null, default));
+        var ex = await Should.ThrowAsync<WebSqlTableDeniedException>(() => service.ShowAsync(sql, User(), null, default));
         return McpToolError.FailSql(ex).ContentJson;
     }
 
@@ -78,7 +78,7 @@ public sealed class WebSqlFunctionReferenceSourceUsableTests
         unknown.ShouldNotContain("lake");
         unknown.ShouldNotContain("erp");
         McpErrorEnvelopeAssert.Code(unknown).ShouldBe(TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.PolicyDenied);
-        (await service.ShowAsync("SHOW FUNCTIONS FROM crm", User(), Tenant, null, default)).Rows.ShouldNotBeEmpty();
+        (await service.ShowAsync("SHOW FUNCTIONS FROM crm", User(), null, default)).Rows.ShouldNotBeEmpty();
     }
 
     [Fact]
@@ -87,8 +87,8 @@ public sealed class WebSqlFunctionReferenceSourceUsableTests
     {
         var service = Service(OptionsWith(new(StringComparer.OrdinalIgnoreCase) { [Tenant.Value] = ["crm"] }));
 
-        await Should.ThrowAsync<WebSqlTableDeniedException>(() => service.ResolveAsync(["erp"], User(), Tenant, default));
-        (await service.ResolveAsync(["crm"], User(), Tenant, default)).Functions.ShouldNotBeEmpty();
+        await Should.ThrowAsync<WebSqlTableDeniedException>(() => service.ResolveAsync(["erp"], User(), default));
+        (await service.ResolveAsync(["crm"], User(), default)).Functions.ShouldNotBeEmpty();
     }
 
     [Fact]
@@ -96,9 +96,9 @@ public sealed class WebSqlFunctionReferenceSourceUsableTests
     {
         var service = Service(OptionsWith());
 
-        var sqlServer = await service.ResolveAsync(["erp"], User(), Tenant, default);
-        var databricks = await service.ResolveAsync(["lake"], User(), Tenant, default);
-        var rows = (await service.ShowAsync("SHOW FUNCTIONS FROM erp LIKE 'convert%'", User(), Tenant, null, default)).Rows;
+        var sqlServer = await service.ResolveAsync(["erp"], User(), default);
+        var databricks = await service.ResolveAsync(["lake"], User(), default);
+        var rows = (await service.ShowAsync("SHOW FUNCTIONS FROM erp LIKE 'convert%'", User(), null, default)).Rows;
 
         sqlServer.Functions.ShouldContain(f => f.Name == "convert_timezone");
         databricks.Functions.ShouldNotContain(f => f.Name == "convert_timezone");
@@ -111,10 +111,10 @@ public sealed class WebSqlFunctionReferenceSourceUsableTests
         var onlySqlServer = new OnlyDialect(TargetSqlDialect.SqlServer);
         var service = Service(OptionsWith(), timeZones: onlySqlServer);
 
-        (await service.ResolveAsync(["erp"], User(), Tenant, default)).Functions.ShouldContain(f => f.Name == "convert_timezone");
+        (await service.ResolveAsync(["erp"], User(), default)).Functions.ShouldContain(f => f.Name == "convert_timezone");
         // The combination runs on the federated engine (DuckDB), which is not available here.
-        (await service.ResolveAsync(["erp", "crm"], User(), Tenant, default)).Functions.ShouldNotContain(f => f.Name == "convert_timezone");
-        (await service.ResolveAsync(["crm"], User(), Tenant, default)).Functions.ShouldNotContain(f => f.Name == "convert_timezone");
+        (await service.ResolveAsync(["erp", "crm"], User(), default)).Functions.ShouldNotContain(f => f.Name == "convert_timezone");
+        (await service.ResolveAsync(["crm"], User(), default)).Functions.ShouldNotContain(f => f.Name == "convert_timezone");
 
         WebSqlFunctionReferenceService.IsTimeZoneConversionAvailable(
             new SqlFunctionContext.Combination([TargetSqlDialect.SqlServer, TargetSqlDialect.PostgreSql]), [], new OnlyDialect(TargetSqlDialect.DuckDb))
@@ -128,8 +128,8 @@ public sealed class WebSqlFunctionReferenceSourceUsableTests
     {
         var service = Service(OptionsWith());
 
-        var sqlServer = (await service.ShowAsync("SHOW FUNCTIONS FROM erp LIKE 'datediff'", User(), Tenant, null, default)).Rows.Single();
-        var databricks = (await service.ShowAsync("SHOW FUNCTIONS FROM lake LIKE 'datediff'", User(), Tenant, null, default)).Rows.Single();
+        var sqlServer = (await service.ShowAsync("SHOW FUNCTIONS FROM erp LIKE 'datediff'", User(), null, default)).Rows.Single();
+        var databricks = (await service.ShowAsync("SHOW FUNCTIONS FROM lake LIKE 'datediff'", User(), null, default)).Rows.Single();
 
         sqlServer["Argument Types"].ShouldBe("unit, timestamp, timestamp");
         sqlServer["Example"].ShouldBe("datediff(day, created_at, current_timestamp)");

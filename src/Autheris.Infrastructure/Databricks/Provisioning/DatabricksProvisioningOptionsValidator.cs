@@ -73,7 +73,7 @@ public static class DatabricksProvisioningOptionsValidator
             throw Fail(name, $"Provisioning.ReconcileIntervalSeconds must be between {MinReconcileIntervalSeconds} and {MaxReconcileIntervalSeconds}.");
         }
 
-        if (string.IsNullOrWhiteSpace(provisioning.Tenant) || !IsValidTenant(provisioning.Tenant.Trim()))
+        if (string.IsNullOrWhiteSpace(provisioning.Tenant) || !IsValidTenant())
         {
             throw Fail(name, "Provisioning.Tenant must name exactly one valid tenant.");
         }
@@ -170,7 +170,7 @@ public static class DatabricksProvisioningOptionsValidator
                (global.AllowedAccountTokenHosts ?? []).Any(h => string.Equals(h, uri.Host, StringComparison.OrdinalIgnoreCase));
     }
 
-    private static bool IsValidTenant(string tenant)
+    private static bool IsValidTenant()
     {
         try
         {

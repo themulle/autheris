@@ -14,7 +14,7 @@ using Microsoft.Extensions.Logging;
 
 public interface IGroupDenyInspector
 {
-    ValueTask<bool> AnyGroupCarriesDenyAsync(TenantId tenantId, IReadOnlySet<Sid> groupSids, CancellationToken ct = default);
+    ValueTask<bool> AnyGroupCarriesDenyAsync(IReadOnlySet<Sid> groupSids, CancellationToken ct = default);
 }
 
 public sealed class GovernanceGroupDenyInspector(
@@ -29,7 +29,6 @@ public sealed class GovernanceGroupDenyInspector(
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
 
     public async ValueTask<bool> AnyGroupCarriesDenyAsync(
-        TenantId tenantId,
         IReadOnlySet<Sid> groupSids,
         CancellationToken ct = default)
     {
@@ -54,7 +53,7 @@ public sealed class GovernanceGroupDenyInspector(
             while (true)
             {
                 var page = await consentRepository.GetConsentPageAsync(
-                    new ConsentPageQuery(tenantId, GranteeType: GranteeType.Group, IncludeInactive: false, AfterId: afterId, PageSize: 200),
+                    new ConsentPageQuery(GranteeType: GranteeType.Group, IncludeInactive: false, AfterId: afterId, PageSize: 200),
                     ct).ConfigureAwait(false);
 
                 foreach (var consent in page.Items)

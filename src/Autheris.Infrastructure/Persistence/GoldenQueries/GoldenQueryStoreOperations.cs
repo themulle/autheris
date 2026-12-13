@@ -29,13 +29,11 @@ internal static class GoldenQueryStoreOperations
 
     public static async Task ReplaceForTableAsync(
         GovernanceRepository repo,
-        TenantId tenant,
         string tableId,
         GoldenQuerySource source,
         IReadOnlyList<GoldenQueryStoreEntry> entries,
         CancellationToken ct)
     {
-        var validTenant = TenantScope.RequireTenantString(tenant.Value, GovernanceTable.GoldenQueries.ToSqlName());
         ArgumentException.ThrowIfNullOrWhiteSpace(tableId);
         ArgumentNullException.ThrowIfNull(entries);
 
@@ -95,9 +93,8 @@ internal static class GoldenQueryStoreOperations
         await repo.FlushGoldenScopeAsync(ct).ConfigureAwait(false);
     }
 
-    public static async Task<IReadOnlyList<GoldenQueryStoreRecord>> GetForTenantAsync(GovernanceRepository repo, TenantId tenant, CancellationToken ct)
+    public static async Task<IReadOnlyList<GoldenQueryStoreRecord>> GetForTenantAsync(GovernanceRepository repo, CancellationToken ct)
     {
-        var validTenant = TenantScope.RequireTenantString(tenant.Value, GovernanceTable.GoldenQueries.ToSqlName());
         await using var conn = await repo.OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var cmd = CreateCommand(conn, null, GoldenSelectSql);
         cmd.AddBound("@tenant_id", validTenant);

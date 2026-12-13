@@ -57,8 +57,7 @@ public sealed class EventsModuleParityTests
             new Consent
             {
                 TableIdentifier = Orders, Effect = ConsentEffect.Allow, GranteeType = GranteeType.User,
-                GranteeSid = new Sid("S-1-5-21-CREATOR"), TenantId = new TenantId("tenant-a"),
-                ValidFrom = DateTimeOffset.UtcNow.AddDays(-1), ValidTo = DateTimeOffset.UtcNow.AddDays(30),
+                GranteeSid = new Sid("S-1-5-21-CREATOR"),                 ValidFrom = DateTimeOffset.UtcNow.AddDays(-1), ValidTo = DateTimeOffset.UtcNow.AddDays(30),
                 ColumnRules =
                 [
                     new ConsentColumnRule { ColumnName = "id", AccessLevel = ColumnAccessLevel.Clear },
@@ -68,7 +67,7 @@ public sealed class EventsModuleParityTests
             }
         ];
         consentRepo.GetActiveConsentsForSubjectsAsync(
-                Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+                Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(consents));
         var pdp = Substitute.For<IAccessDecisionPoint>();
         pdp.DecideAsync(Arg.Any<AccessRequest>(), Arg.Any<CancellationToken>())
@@ -96,7 +95,7 @@ public sealed class EventsModuleParityTests
     }
 
     private static CdcEvent Event() =>
-        new("pg_orders_1", Orders, CdcOperation.Insert, "tenant-a", null,
+        new("pg_orders_1", Orders, CdcOperation.Insert, null,
             new Dictionary<string, object?> { ["id"] = 7, ["name"] = "visible", ["ssn"] = "123-45-6789" }, Now);
 
     [Fact]
@@ -128,7 +127,7 @@ public sealed class EventsModuleParityTests
         Autheris.Api.Extensions.DependencyInjection.GatewaySecurityServiceExtensions.TryAddHitLStepUpServices(services);
         services.AddEventsModule(new ConfigurationBuilder().Build());
         var subscription = new CloudEventWebhookSubscription(
-            "sub-1", "tenant-a", "https://example.test/h", "*", [], "enc:v1:x",
+            "sub-1", "https://example.test/h", "*", [], "enc:v1:x",
             CreatedBySid: "S-1-5-21-CREATOR", CreatedByGroupSids: ["G-1"], CreatedByRoles: ["Analyst"], CreatedAt: Now);
         await store.RegisterSubscriptionAsync(subscription);
         using var provider = services.BuildServiceProvider();

@@ -25,7 +25,6 @@ using Xunit;
 /// </summary>
 public sealed class Issue1420StoresAndGrantsTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly Sid ActorSid = new("S-1-5-21-1001-2002-3003-20");
     private static readonly DateTimeOffset T0 = new(2026, 12, 3, 2, 0, 0, TimeSpan.Zero);
 
@@ -47,9 +46,7 @@ public sealed class Issue1420StoresAndGrantsTests
             GranteeType = GranteeType.Group,
             GranteeSid = new Sid("S-1-5-21-9000-0001"),
             ValidFrom = ConsentApiTestHarness.FixedNow.AddDays(-1),
-            ValidTo = ConsentApiTestHarness.FixedNow.AddDays(30),
-            TenantId = TenantA
-        };
+            ValidTo = ConsentApiTestHarness.FixedNow.AddDays(30)        };
         // Grant on S-1-5-21-9000-0300 (beyond first 255 sorted groups + userSid).
         var truncatedGroupGrant = new Consent
         {
@@ -59,15 +56,12 @@ public sealed class Issue1420StoresAndGrantsTests
             GranteeType = GranteeType.Group,
             GranteeSid = new Sid("S-1-5-21-9000-0300"),
             ValidFrom = ConsentApiTestHarness.FixedNow.AddDays(-1),
-            ValidTo = ConsentApiTestHarness.FixedNow.AddDays(30),
-            TenantId = TenantA
-        };
+            ValidTo = ConsentApiTestHarness.FixedNow.AddDays(30)        };
         harness.Store.Consents.Add(keptGroupGrant);
         harness.Store.Consents.Add(truncatedGroupGrant);
 
         var caller = ConsentApiTestHarness.BuildPrincipal(
             mode: "user",
-            tenantId: "tenant-a",
             subjectOrClient: "S-1-USER-MAIN",
             roles: ["reader"],
             groupSids: sids);
@@ -91,7 +85,6 @@ public sealed class Issue1420StoresAndGrantsTests
         var procStore = new ProcedureDefinitionStore(procRepo, sqlServerDialect);
 
         await procStore.UpsertAsync(new SyncedProcedureDefinition(
-            TenantId: TenantA,
             Name: "orders_proc",
             YamlContent: "name: orders_proc",
             YamlHash: "hash1",
@@ -119,7 +112,6 @@ public sealed class Issue1420StoresAndGrantsTests
         var rel = new DeputyRelation
         {
             Id = Guid.NewGuid(),
-            TenantId = TenantA,
             Source = "workday",
             ExternalId = "ext-1",
             PrincipalRef = "alice@corp",
@@ -131,7 +123,7 @@ public sealed class Issue1420StoresAndGrantsTests
             CreatedBy = ActorSid,
             CreatedAt = T0
         };
-        await depStore.ApplyAsync(TenantA, new DeputyRelationChanges([rel], [], []), []);
+        await depStore.ApplyAsync(new DeputyRelationChanges([rel], [], []), []);
         depConn.RecordedSql
             .Any(t => t.Contains("WITH (UPDLOCK, HOLDLOCK)", StringComparison.Ordinal))
             .ShouldBeTrue();
@@ -140,7 +132,7 @@ public sealed class Issue1420StoresAndGrantsTests
         var conflictDialect = new UniqueConflictDialect(conflictConn);
         await using var conflictRepo = new GovernanceRepository(conflictDialect);
         var conflictStore = new DeputyRelationStore(conflictRepo, conflictDialect);
-        var applied = await conflictStore.ApplyAsync(TenantA, new DeputyRelationChanges([rel], [], []), []);
+        var applied = await conflictStore.ApplyAsync(new DeputyRelationChanges([rel], [], []), []);
         applied.ShouldBeFalse();
     }
 

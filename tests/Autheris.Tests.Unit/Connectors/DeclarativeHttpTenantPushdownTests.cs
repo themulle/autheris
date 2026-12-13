@@ -34,7 +34,7 @@ public sealed class DeclarativeHttpTenantPushdownTests
         return (new DeclarativeHttpDataSourceExecutor(factory, logger), handler, logger);
     }
 
-    private static DataSourceExecutionContext Context(HttpEndpointDescriptor descriptor, ClaimsPrincipal principal, TenantId? tenant)
+    private static DataSourceExecutionContext Context(HttpEndpointDescriptor descriptor, ClaimsPrincipal principal)
     {
         var id = new TableIdentifier("crm", "public", "customers");
         var metadata = new TableMetadata
@@ -49,8 +49,7 @@ public sealed class DeclarativeHttpTenantPushdownTests
             principal,
             TableAccessDecision.Allowed(id, new Dictionary<string, ColumnAccessLevel>(), null, hasUnconstrainedColumnAllow: true),
             new Dictionary<string, object?>(),
-            ["id"],
-            Tenant: tenant);
+            ["id"]);
     }
 
     private static ClaimsPrincipal Token(string rawTenantClaim, params string[] roles) =>
@@ -67,8 +66,8 @@ public sealed class DeclarativeHttpTenantPushdownTests
         var query = new HttpEndpointDescriptor { BaseUrl = "https://93.184.216.34", PathTemplate = "/v1/c", TenantIdQueryParam = "tenant" };
         var header = new HttpEndpointDescriptor { BaseUrl = "https://93.184.216.34", PathTemplate = "/v1/c", TenantIdHeaderName = "X-Tenant" };
 
-        await executor.ExecuteAsync(Context(query, Token("partner-b"), new TenantId("partner-a")));
-        await executor.ExecuteAsync(Context(header, Token("partner-b"), new TenantId("partner-a")));
+        await executor.ExecuteAsync(Context(query, Token("partner-b")));
+        await executor.ExecuteAsync(Context(header, Token("partner-b")));
 
         handler.Requests[0].RequestUri!.Query.ShouldContain("tenant=partner-a");
         handler.Requests[0].RequestUri!.Query.ShouldNotContain("partner-b");
@@ -82,7 +81,7 @@ public sealed class DeclarativeHttpTenantPushdownTests
         var (executor, handler, logger) = Create();
         var descriptor = new HttpEndpointDescriptor { BaseUrl = "https://93.184.216.34", PathTemplate = "/v1/c", TenantIdHeaderName = "X-Tenant" };
 
-        await executor.ExecuteAsync(Context(descriptor, Token("home-tenant", "ClusterAdmin"), new TenantId("selected-tenant")));
+        await executor.ExecuteAsync(Context(descriptor, Token("home-tenant", "ClusterAdmin")));
 
         handler.Requests.Single().Headers.GetValues("X-Tenant").Single().ShouldBe("selected-tenant");
         logger.Warnings.ShouldBeEmpty();
@@ -95,7 +94,7 @@ public sealed class DeclarativeHttpTenantPushdownTests
         var (executor, handler, _) = Create();
         var descriptor = new HttpEndpointDescriptor { BaseUrl = "https://93.184.216.34", PathTemplate = "/v1/c", TenantIdHeaderName = "X-Tenant" };
 
-        await Should.ThrowAsync<SecurityException>(() => executor.ExecuteAsync(Context(descriptor, Token("partner-b"), tenant: null)));
+        await Should.ThrowAsync<SecurityException>(() => executor.ExecuteAsync(Context(descriptor, Token("partner-b"))));
 
         handler.Requests.ShouldBeEmpty();
     }
@@ -107,7 +106,7 @@ public sealed class DeclarativeHttpTenantPushdownTests
         var (executor, _, logger) = Create();
         var descriptor = new HttpEndpointDescriptor { BaseUrl = "https://93.184.216.34", PathTemplate = "/v1/c", TenantIdQueryParam = "tenant" };
 
-        await executor.ExecuteAsync(Context(descriptor, Token("partner-b"), new TenantId("partner-a")));
+        await executor.ExecuteAsync(Context(descriptor, Token("partner-b")));
 
         logger.Warnings.ShouldContain(w => w.Contains("MISC-13", StringComparison.Ordinal));
     }

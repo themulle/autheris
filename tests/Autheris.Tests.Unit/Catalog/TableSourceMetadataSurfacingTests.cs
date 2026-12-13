@@ -162,8 +162,8 @@ public sealed class TableSourceMetadataSurfacingTests
                 ["owner_email"] = "secret@example.com"
             });
 
-        var principal = DiscoveryTestBuilder.User("S-USER", "tenant-a");
-        var ctx = new RequestContext(principal, new TenantId("tenant-a"));
+        var principal = DiscoveryTestBuilder.User("S-USER");
+        var ctx = new RequestContext(principal);
         var repo = new FakeDiscoveryTableRepository();
         repo.Tables.Add(table);
         var consents = new FakeDiscoveryConsentRepository();
@@ -171,7 +171,6 @@ public sealed class TableSourceMetadataSurfacingTests
         {
             Id = Guid.NewGuid(),
             GranteeSid = new Sid("S-USER"),
-            TenantId = new TenantId("tenant-a"),
             TableIdentifier = table.Identifier,
             Effect = ConsentEffect.Allow,
             ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
@@ -231,7 +230,7 @@ public sealed class TableSourceMetadataSurfacingTests
         repo.Tables.Add(visible);
         repo.Tables.Add(hidden);
         var discovery = DiscoveryTestBuilder.CreateService(tables: repo);
-        var callerPrincipal = DiscoveryTestBuilder.User("S-USER", "tenant-a");
+        var callerPrincipal = DiscoveryTestBuilder.User("S-USER");
         var caller = DiscoveryTestBuilder.Caller(callerPrincipal);
 
         var byDesc = await discovery.SearchAsync("LedgerSettlement", new DiscoverySearchOptions(Surface: DiscoverySurface.Search), caller);
@@ -255,7 +254,6 @@ public sealed class TableSourceMetadataSurfacingTests
         {
             Id = Guid.NewGuid(),
             GranteeSid = new Sid("S-USER"),
-            TenantId = new TenantId("tenant-a"),
             TableIdentifier = visible.Identifier,
             Effect = ConsentEffect.Allow,
             ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
@@ -270,7 +268,7 @@ public sealed class TableSourceMetadataSurfacingTests
             visibilityService: CatalogVisibilityTestFactory.Create(repo, consents, gwOpts.Value));
         var fallbackHits = await catalogService.SearchCatalogDetailedAsync(
             new CatalogSearchQuery("BillingReconciliationCluster"),
-            new RequestContext(callerPrincipal, new TenantId("tenant-a")));
+            new RequestContext(callerPrincipal));
         fallbackHits.ShouldHaveSingleItem().TableIdentifier.ShouldBe(visible.Identifier);
     }
 
@@ -279,7 +277,6 @@ public sealed class TableSourceMetadataSurfacingTests
         IReadOnlyDictionary<string, string>? sourceMeta) => new()
     {
         Identifier = CrmId,
-        OwnerTenantId = "tenant-a",
         Table = new Table
         {
             Id = Guid.NewGuid(),

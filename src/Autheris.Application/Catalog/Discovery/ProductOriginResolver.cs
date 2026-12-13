@@ -29,7 +29,6 @@ internal static class ProductOriginResolver
 
     public static async ValueTask<IReadOnlyDictionary<TableIdentifier, ResolvedProductOrigin>> ResolveBatchAsync(
         IReadOnlyList<TableMetadata> tables,
-        TenantId tenant,
         IProcedureRegistry? registry,
         IDataProductRepository? productRepository,
         OriginVisibility originVisibility,
@@ -60,7 +59,7 @@ internal static class ProductOriginResolver
         {
             if (table.Table.ObjectKind == DiscoveryObjectKind.Procedure)
             {
-                var def = ProcedureProductMetadataResolver.TryResolve(registry, table, tenant);
+                var def = ProcedureProductMetadataResolver.TryResolve(registry, table);
                 defsByTable[table.Identifier] = def;
                 if (productRepository is not null && (def is null || string.IsNullOrWhiteSpace(def.DataSource)))
                 {
@@ -73,7 +72,7 @@ internal static class ProductOriginResolver
             }
         }
 
-        var productsByTable = await LoadProductsAsync(tablesNeedingProducts, tenant, productRepository, ct).ConfigureAwait(false);
+        var productsByTable = await LoadProductsAsync(tablesNeedingProducts, productRepository, ct).ConfigureAwait(false);
 
         var resolved = new Dictionary<TableIdentifier, ResolvedProductOrigin>(productTables.Count);
         foreach (var table in productTables)
@@ -83,7 +82,7 @@ internal static class ProductOriginResolver
             {
                 defsByTable.TryGetValue(table.Identifier, out var def);
                 if (def is null && registry is not null && product is { Kind: DataProductKind.Procedure } &&
-                    registry.TryGet(tenant, product.Name, out var registered) && registered is not null &&
+                    registry.TryGet(product.Name, out var registered) && registered is not null &&
                     string.Equals(registered.Definition.ProductSchema, product.Schema, StringComparison.OrdinalIgnoreCase))
                 {
                     def = registered.Definition;
@@ -131,7 +130,6 @@ internal static class ProductOriginResolver
 
     public static async ValueTask<ResolvedProductOrigin?> ResolveSingleAsync(
         TableMetadata table,
-        TenantId tenant,
         IProcedureRegistry? registry,
         IDataProductRepository? productRepository,
         OriginVisibility originVisibility,
@@ -142,7 +140,7 @@ internal static class ProductOriginResolver
             return null;
         }
 
-        var map = await ResolveBatchAsync([table], tenant, registry, productRepository, originVisibility, ct).ConfigureAwait(false);
+        var map = await ResolveBatchAsync([table], registry, productRepository, originVisibility, ct).ConfigureAwait(false);
         return map.GetValueOrDefault(table.Identifier);
     }
 
@@ -210,7 +208,6 @@ internal static class ProductOriginResolver
 
     private static async Task<Dictionary<TableIdentifier, DataProduct>> LoadProductsAsync(
         List<TableMetadata>? tables,
-        TenantId tenant,
         IDataProductRepository? productRepository,
         CancellationToken ct)
     {
@@ -222,7 +219,7 @@ internal static class ProductOriginResolver
 
         if (tables.Count == 1)
         {
-            var single = await LoadSingleProductAsync(productRepository, tenant, tables[0], ct).ConfigureAwait(false);
+            var single = await LoadSingleProductAsync(productRepository, tables[0], ct).ConfigureAwait(false);
             if (single is not null && single.Status != DataProductStatus.Retired)
             {
                 result[tables[0].Identifier] = single;
@@ -240,7 +237,7 @@ internal static class ProductOriginResolver
                 wantedById[t.Table.Id] = t.Identifier;
             }
 
-            if (ProductSource.TryParse(t.Identifier, tenant, out var schema, out var name))
+            if (ProductSource.TryParse(t.Identifier, out var schema, out var name))
             {
                 wantedByKey[(schema, name)] = t.Identifier;
             }
@@ -252,7 +249,7 @@ internal static class ProductOriginResolver
         const int maxPages = 50;
         for (var pageIndex = 0; pageIndex < maxPages && result.Count < tables.Count; pageIndex++)
         {
-            var page = await productRepository.ListProductsAsync(tenant, afterKey, pageSize, ct).ConfigureAwait(false);
+            var page = await productRepository.ListProductsAsync(afterKey, pageSize, ct).ConfigureAwait(false);
             if (page.Count == 0)
             {
                 break;
@@ -294,7 +291,7 @@ internal static class ProductOriginResolver
                     continue;
                 }
 
-                var single = await LoadSingleProductAsync(productRepository, tenant, t, ct).ConfigureAwait(false);
+                var single = await LoadSingleProductAsync(productRepository, t, ct).ConfigureAwait(false);
                 if (single is not null && single.Status != DataProductStatus.Retired)
                 {
                     result[t.Identifier] = single;
@@ -307,22 +304,21 @@ internal static class ProductOriginResolver
 
     private static async Task<DataProduct?> LoadSingleProductAsync(
         IDataProductRepository productRepository,
-        TenantId tenant,
         TableMetadata table,
         CancellationToken ct)
     {
         if (table.Table.Id != Guid.Empty)
         {
-            var byId = await productRepository.GetProductByIdAsync(tenant, table.Table.Id, ct).ConfigureAwait(false);
+            var byId = await productRepository.GetProductByIdAsync(table.Table.Id, ct).ConfigureAwait(false);
             if (byId is not null)
             {
                 return byId;
             }
         }
 
-        if (ProductSource.TryParse(table.Identifier, tenant, out var schema, out var name))
+        if (ProductSource.TryParse(table.Identifier, out var schema, out var name))
         {
-            return await productRepository.GetProductAsync(tenant, schema, name, ct).ConfigureAwait(false);
+            return await productRepository.GetProductAsync(schema, name, ct).ConfigureAwait(false);
         }
 
         return null;

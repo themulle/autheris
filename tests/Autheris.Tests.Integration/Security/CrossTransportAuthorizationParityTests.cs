@@ -186,11 +186,9 @@ public sealed class CrossTransportAuthorizationParityTests
         var degradedSubject = new SecurityPrincipalContext
         {
             UserSid = CrossTransportParityHarness.BobSid,
-            TenantId = CrossTransportParityHarness.TenantA,
             GroupSids = new HashSet<Sid>(),
             GroupResolutionStatus = GroupResolutionStatus.Degraded,
             TenantRoles = new HashSet<string>(),
-            ClusterRoles = new HashSet<string>(),
             AuthenticationScheme = "Bearer",
             IsAuthenticated = true,
             Principal = null
@@ -208,7 +206,7 @@ public sealed class CrossTransportAuthorizationParityTests
 
         var emptyPrincipal = new ClaimsPrincipal(new ClaimsIdentity());
         await Should.ThrowAsync<GatewayUnauthorizedException>(() =>
-            olap.ResolveAccessAsync(emptyPrincipal, table.Identifier, table, CrossTransportParityHarness.TenantA, CancellationToken.None));
+            olap.ResolveAccessAsync(emptyPrincipal, table.Identifier, table, CancellationToken.None));
     }
 
     /// <summary>
@@ -224,7 +222,7 @@ public sealed class CrossTransportAuthorizationParityTests
         async Task<bool> AllowedFrom(IPAddress? ip)
         {
             var subject = ip is null
-                ? Autheris.Domain.Security.SecurityPrincipalContext.FromPrincipal(scenario.Principal, scenario.EffectiveTenant)
+                ? Autheris.Domain.Security.SecurityPrincipalContext.FromPrincipal(scenario.Principal)
                 : CrossTransportParityHarness.SubjectWithClientIp(scenario, ip);
             var decision = await pdp.DecideAsync(new AccessRequest(subject, scenario.Table, AccessOperation.Read, AccessTransport.GraphQl), CancellationToken.None);
             return decision.IsAllowed;
@@ -280,9 +278,9 @@ public sealed class CrossTransportAuthorizationParityTests
 
     private sealed class DegradedConsentRepo(IReadOnlyList<Consent> consents) : Autheris.Application.Common.Interfaces.IConsentRepository
     {
-        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, TenantId? tenantId, CancellationToken ct = default)
+        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<Consent>>(consents.Where(c => c.TenantId == tenantId && c.TableIdentifier.Equals(table)).ToList());
-        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, TenantId? tenantId, CancellationToken ct = default)
+        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<Consent>>(consents.Where(c => c.TenantId == tenantId).ToList());
         public Task<Consent> CreateConsentAsync(Consent consent, CancellationToken ct = default) => Task.FromResult(consent);
         public Task<Consent?> GetConsentByIdAsync(Guid consentId, CancellationToken ct = default) => Task.FromResult<Consent?>(null);

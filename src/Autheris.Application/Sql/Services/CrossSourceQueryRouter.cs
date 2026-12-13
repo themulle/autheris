@@ -35,18 +35,16 @@ public interface ICrossSourceQueryRouter
     Task<QueryRoutingDecision> RouteAsync(
         SqlQueryMetadata metadata,
         string? requestedDataSource,
-        TenantId tenantId,
         bool isDml,
         CancellationToken ct = default);
 
     Task<QueryRoutingDecision> RouteAsync(
         SqlQueryMetadata metadata,
         string? requestedDataSource,
-        TenantId tenantId,
         bool isDml,
         bool deferUnsupportedSourceTypes,
         CancellationToken ct = default) =>
-        RouteAsync(metadata, requestedDataSource, tenantId, isDml, ct);
+        RouteAsync(metadata, requestedDataSource, isDml, ct);
 }
 
 public sealed class CrossSourceQueryRouter : ICrossSourceQueryRouter
@@ -80,15 +78,13 @@ public sealed class CrossSourceQueryRouter : ICrossSourceQueryRouter
     public Task<QueryRoutingDecision> RouteAsync(
         SqlQueryMetadata metadata,
         string? requestedDataSource,
-        TenantId tenantId,
         bool isDml,
         CancellationToken ct = default) =>
-        RouteAsync(metadata, requestedDataSource, tenantId, isDml, deferUnsupportedSourceTypes: false, ct);
+        RouteAsync(metadata, requestedDataSource, isDml, deferUnsupportedSourceTypes: false, ct);
 
     public async Task<QueryRoutingDecision> RouteAsync(
         SqlQueryMetadata metadata,
         string? requestedDataSource,
-        TenantId tenantId,
         bool isDml,
         bool deferUnsupportedSourceTypes,
         CancellationToken ct = default)
@@ -125,12 +121,12 @@ public sealed class CrossSourceQueryRouter : ICrossSourceQueryRouter
                 : (requestedDataSource ?? _webSqlOptions.DefaultDataSourceName);
             var schema = !string.IsNullOrWhiteSpace(target.Schema) ? target.Schema : "public";
             // A short product name (products.<schema>.<name>) names the product object of the request tenant.
-            var tableId = Autheris.Application.Catalog.CatalogObjectNames.Expand(new TableIdentifier(domain, schema, target.TableName), tenantId);
+            var tableId = Autheris.Application.Catalog.CatalogObjectNames.Expand(new TableIdentifier(domain, schema, target.TableName));
 
             // SR-H-06: same data-source allowlists as the single-catalog path, for every referenced catalog,
             // before any metadata lookup or data read.
             // a denied source answers exactly like an unknown table (no existence oracle between unknown source and unknown table).
-            if (!DataSourceAllowlistGuard.IsAllowed(_gatewayOptions, tenantId, domain))
+            if (!DataSourceAllowlistGuard.IsAllowed(_gatewayOptions, domain))
             {
                 throw new WebSqlTableDeniedException($"WebSQL access denied to table '{target.FullName}'.");
             }
@@ -155,7 +151,7 @@ public sealed class CrossSourceQueryRouter : ICrossSourceQueryRouter
             {
                 if (!Autheris.Application.Products.ProductSource.IsProductSource(tableId.Domain) ||
                     !Autheris.Application.Products.ProductSource.IsProductSource(meta.Table.SourceName) ||
-                    !Autheris.Application.Products.ProductSource.TryParse(tableId, tenantId, out _, out _))
+                    !Autheris.Application.Products.ProductSource.TryParse(tableId, out _, out _))
                 {
                     throw new WebSqlTableDeniedException($"WebSQL access denied to table '{target.FullName}'.");
                 }
@@ -178,7 +174,7 @@ public sealed class CrossSourceQueryRouter : ICrossSourceQueryRouter
                 throw new WebSqlTableDeniedException($"WebSQL access denied to table '{target.FullName}'.");
             }
 
-            if (!DataSourceAllowlistGuard.IsAllowed(_gatewayOptions, tenantId, DataSourceAllowlistGuard.LogicalDataSource(meta)))
+            if (!DataSourceAllowlistGuard.IsAllowed(_gatewayOptions, DataSourceAllowlistGuard.LogicalDataSource(meta)))
             {
                 throw new WebSqlTableDeniedException($"WebSQL access denied to table '{target.FullName}'.");
             }

@@ -78,7 +78,6 @@ public static class GraphQlCallerPrincipal
 
     public static CallerSecurityContext ResolveCallerSecurityContext(
         ClaimsPrincipal principal,
-        TenantId fallbackTenant = default,
         Sid? fallbackUserSid = null,
         bool allowGroups = true)
     {
@@ -104,31 +103,25 @@ public static class GraphQlCallerPrincipal
         {
             throw new TenantClaimInvalidException();
         }
-
-        TenantId tenantId;
         if (fallbackTenant != default)
         {
-            tenantId = fallbackTenant;
         }
         else if (claimTenant.Kind == ClaimTenantKind.Valid)
         {
-            tenantId = claimTenant.Tenant;
         }
         else
         {
             throw new TenantUnresolvedException();
         }
 
-        var isGovernanceAdmin = HasGatewayRole(principal, GatewayRole.GovernanceAdmin, tenantId.Value);
+        var isGovernanceAdmin = HasGatewayRole(principal, GatewayRole.GovernanceAdmin);
         var isClusterAdmin = ClusterAdminPolicy.IsCanonicalClusterAdmin(principal);
 
         return new CallerSecurityContext(
             userSid,
             groupSids,
             roles,
-            tenantId,
-            isGovernanceAdmin,
-            isClusterAdmin);
+            isGovernanceAdmin);
     }
 
     public static void SetMcpSessionState(
@@ -154,8 +147,6 @@ public static class GraphQlCallerPrincipal
         {
             throw new InvalidOperationException("GraphQL global state 'CallerSecurityContext' was already configured.");
         }
-
-        var sessionTenant = new TenantId(sessionContext.TenantId);
         var claimTenant = TenantClaimReader.Read(principal);
         if (claimTenant.Kind == ClaimTenantKind.Invalid)
         {
@@ -173,7 +164,6 @@ public static class GraphQlCallerPrincipal
 
         var callerSecurityContext = ResolveCallerSecurityContext(
             principal,
-            fallbackTenant: sessionTenant,
             fallbackUserSid: fallbackUserSid,
             allowGroups: !string.IsNullOrWhiteSpace(sessionContext.UserSid));
 
@@ -236,29 +226,7 @@ public static class GraphQlCallerPrincipal
     public static IServiceProvider? ResolveServices(IResolverContext? resolverContext, IHttpContextAccessor? httpContextAccessor = null) =>
         resolverContext?.Services ?? httpContextAccessor?.HttpContext?.RequestServices;
 
-    public static TenantId ResolveContextTenantId(IResolverContext? resolverContext, IHttpContextAccessor? httpContextAccessor = null)
-    {
-        // Never inherit HTTP transport tenant overrides when an in-process session principal override is active.
-        if (HasSessionPrincipalOverride(resolverContext))
-        {
-            return default;
-        }
-
-        TenantId contextTenant = default;
-        var items = httpContextAccessor?.HttpContext?.Items;
-        if (items?.TryGetValue(SecurityPrincipalContext.ItemKey, out var secObj) == true && secObj is SecurityPrincipalContext secCtx)
-        {
-            contextTenant = secCtx.ResolvedTenant ?? default;
-        }
-        else if (items?.TryGetValue("TenantId", out var tidObj) == true && tidObj is TenantId tid)
-        {
-            contextTenant = tid;
-        }
-
-        return contextTenant;
-    }
-
-    public static bool HasGatewayRole(ClaimsPrincipal? principal, GatewayRole role, string? tenantId = null)
+    public static bool HasGatewayRole(ClaimsPrincipal? principal, GatewayRole role)
     {
         if (principal?.Identity?.IsAuthenticated != true)
         {
@@ -285,19 +253,17 @@ public static class GraphQlCallerPrincipal
         {
             return false;
         }
-
-        var effectiveTenant = trimmedTenant ?? (claim.Kind == ClaimTenantKind.Valid ? claim.Tenant.Value : null);
         var effectivePrincipal = isCanonicalClusterAdmin
             ? principal
             : StripClusterAdminRoleClaims(principal);
 
         if (GatewayRole.GovernanceAdmin.Implies(role) &&
-            GatewayRoleEvaluator.HasTenantBoundRole(effectivePrincipal, nameof(GatewayRole.GovernanceAdmin), effectiveTenant))
+            GatewayRoleEvaluator.HasTenantBoundRole(effectivePrincipal, nameof(GatewayRole.GovernanceAdmin)))
         {
             return true;
         }
 
-        return RoleEvaluator.HasRole(effectivePrincipal, role, effectiveTenant);
+        return RoleEvaluator.HasRole(effectivePrincipal, role);
     }
 
     private static ClaimsPrincipal StripClusterAdminRoleClaims(ClaimsPrincipal principal)

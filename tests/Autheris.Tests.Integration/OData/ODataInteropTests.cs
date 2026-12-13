@@ -24,7 +24,6 @@ public sealed class ODataInteropTests : IClassFixture<ODataInteropTests.Fixture>
 {
     private static readonly TableIdentifier OrdersTable = new("erp", "main", "orders");
     private static readonly Sid AnalystSid = new("S-1-5-21-ODATA-INTEROP");
-    private const string Tenant = "erp";
 
     private readonly Fixture _fixture;
     private WebApplicationFactory<Program> _factory => _fixture.Factory;
@@ -122,7 +121,6 @@ public sealed class ODataInteropTests : IClassFixture<ODataInteropTests.Fixture>
         var meta = (await repo.GetTableMetadataAsync(OrdersTable))!;
         await repo.CreateConsentAsync(new Consent
         {
-            TenantId = new TenantId(Tenant),
             TableId = meta.Table.Id,
             TableIdentifier = OrdersTable,
             Effect = ConsentEffect.Allow,

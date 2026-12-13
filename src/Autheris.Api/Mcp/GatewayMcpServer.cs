@@ -698,7 +698,6 @@ public static partial class GatewayMcpServer
         return new McpSessionContext(
             "http-" + httpContext.TraceIdentifier,
             caller.PrincipalId,
-            caller.TenantId,
             now,
             now,
             caller.UserSid,

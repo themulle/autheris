@@ -41,17 +41,17 @@ public sealed partial class ODataHandler : IODataMetricEntitySetHandler
 
         try
         {
-            var manifestVersion = await SemanticCatalog!.GetManifestVersionAsync(tenant, ct).ConfigureAwait(false);
+            var manifestVersion = await SemanticCatalog!.GetManifestVersionAsync(ct).ConfigureAwait(false);
             if (tables.MetricSets is { } cached && string.Equals(cached.ManifestVersion, manifestVersion, StringComparison.Ordinal))
             {
                 return cached.Sets;
             }
 
-            var metrics = await SemanticCatalog.ListMetricsAsync(null, tenant, ct).ConfigureAwait(false);
+            var metrics = await SemanticCatalog.ListMetricsAsync(null, ct).ConfigureAwait(false);
             IReadOnlyList<ODataMetricEntitySet> sets = [];
             if (metrics.Count > 0)
             {
-                var models = await SemanticCatalog.ListSemanticModelsAsync(tenant, ct).ConfigureAwait(false);
+                var models = await SemanticCatalog.ListSemanticModelsAsync(ct).ConfigureAwait(false);
                 var catalogMetrics = new Dictionary<string, DbtMetric>(StringComparer.OrdinalIgnoreCase);
                 foreach (var metric in metrics)
                 {

@@ -81,7 +81,6 @@ public sealed class ManifestProposalStore(IGovernanceSqlDialect dialect) : IMani
     public async Task<IReadOnlyList<Guid>> CreateAsync(ManifestProposal proposal, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(proposal);
-        var tenant = RequireTenant(proposal.TenantId);
         ArgumentException.ThrowIfNullOrWhiteSpace(proposal.ScopeName);
         ArgumentException.ThrowIfNullOrWhiteSpace(proposal.ManifestJson);
         ArgumentException.ThrowIfNullOrWhiteSpace(proposal.StateHash);
@@ -145,9 +144,8 @@ public sealed class ManifestProposalStore(IGovernanceSqlDialect dialect) : IMani
         }
     }
 
-    public async Task<ManifestProposal?> GetAsync(TenantId tenantId, Guid id, CancellationToken ct = default)
+    public async Task<ManifestProposal?> GetAsync(Guid id, CancellationToken ct = default)
     {
-        var tenant = RequireTenant(tenantId);
         await using var conn = await OpenAsync(ct).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = IsSqlServer ? GetSsSql : GetPgSql;
@@ -158,7 +156,6 @@ public sealed class ManifestProposalStore(IGovernanceSqlDialect dialect) : IMani
     }
 
     public async Task<bool> TryTransitionAsync(
-        TenantId tenantId,
         Guid id,
         ManifestProposalStatus from,
         ManifestProposalStatus to,
@@ -167,7 +164,6 @@ public sealed class ManifestProposalStore(IGovernanceSqlDialect dialect) : IMani
         string? rejectReason,
         CancellationToken ct = default)
     {
-        var tenant = RequireTenant(tenantId);
         await using var conn = await OpenAsync(ct).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = IsSqlServer ? TransitionSsSql : TransitionPgSql;
@@ -181,9 +177,8 @@ public sealed class ManifestProposalStore(IGovernanceSqlDialect dialect) : IMani
         return await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false) == 1;
     }
 
-    public async Task<bool> UpdateDiffAsync(TenantId tenantId, Guid id, string diffJson, string stateHash, CancellationToken ct = default)
+    public async Task<bool> UpdateDiffAsync(Guid id, string diffJson, string stateHash, CancellationToken ct = default)
     {
-        var tenant = RequireTenant(tenantId);
         ArgumentNullException.ThrowIfNull(diffJson);
         ArgumentException.ThrowIfNullOrWhiteSpace(stateHash);
         await using var conn = await OpenAsync(ct).ConfigureAwait(false);
@@ -217,9 +212,8 @@ public sealed class ManifestProposalStore(IGovernanceSqlDialect dialect) : IMani
     }
 
     public async Task<IReadOnlyList<ManifestProposalSummary>> ListPendingAsync(
-        TenantId tenantId, DateTimeOffset now, int max, (DateTimeOffset SubmittedAt, Guid Id)? after = null, CancellationToken ct = default)
+DateTimeOffset now, int max, (DateTimeOffset SubmittedAt, Guid Id)? after = null, CancellationToken ct = default)
     {
-        var tenant = RequireTenant(tenantId);
         var result = new List<ManifestProposalSummary>();
         await using var conn = await OpenAsync(ct).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
@@ -253,7 +247,6 @@ public sealed class ManifestProposalStore(IGovernanceSqlDialect dialect) : IMani
     private static ManifestProposal ReadRow(DbDataReader reader) => new()
     {
         Id = Guid.Parse(reader.GetString(0)),
-        TenantId = StoredTenant.Parse(reader.GetString(1)),
         ScopeName = reader.GetString(2),
         SubmittedBy = new Sid(reader.GetString(3)),
         SubmittedAt = ConsentWorkflowSql.ReadOptionalTimestamp(reader, 4) ?? DateTimeOffset.UnixEpoch,
@@ -286,8 +279,8 @@ public sealed class ManifestProposalStore(IGovernanceSqlDialect dialect) : IMani
         }
     }
 
-    private static string RequireTenant(TenantId tenant) =>
-        TenantId.TryParse(TenantScope.RequireTenant(tenant, GovernanceTable.GovernanceManifestProposals.ToSqlName()).Value, out var valid)
+    private static string RequireTenant() =>
+        TenantId.TryParse(TenantScope.RequireTenant(GovernanceTable.GovernanceManifestProposals.ToSqlName()).Value, out var valid)
             ? valid.Value
             : throw new ArgumentException("A valid non-reserved TenantId is required.", nameof(tenant));
 }

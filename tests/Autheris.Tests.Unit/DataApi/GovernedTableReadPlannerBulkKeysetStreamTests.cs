@@ -39,8 +39,6 @@ public sealed class GovernedTableReadPlannerBulkKeysetStreamTests
             ]
         };
     }
-
-    private const string Tenant = "tenant-1";
     private const string Caller = "S-1-5-21-caller";
 
     private static string IssueCursor(
@@ -48,11 +46,10 @@ public sealed class GovernedTableReadPlannerBulkKeysetStreamTests
         TableMetadata metadata,
         BulkTableStreamRequest request,
         IKeysetCursorEncoder? encoder = null,
-        string tenant = Tenant,
         string caller = Caller)
     {
         // Exactly what TableStreamEndpoints does when it issues nextCursor.
-        var context = KeysetCursorContextFactory.ForBulkStream(tenant, metadata, metadata.PrimaryKeyColumns, caller, request);
+        var context = KeysetCursorContextFactory.ForBulkStream(metadata, metadata.PrimaryKeyColumns, caller, request);
         return (encoder ?? new KeysetCursorEncoder("bulk-stream-signing-key-for-tests-0123456789")).EncodeCursor(pkValues, context);
     }
 
@@ -66,7 +63,7 @@ public sealed class GovernedTableReadPlannerBulkKeysetStreamTests
         var request = new BulkTableStreamRequest(Select: ["id", "status"], Limit: 10);
         var cursor = IssueCursor(new Dictionary<string, object?> { ["id"] = 7 }, metadata, request, encoder);
 
-        var planned = planner.PlanKeysetStream(request with { Cursor = cursor, Limit = 20 }, metadata, decision, Tenant, Caller);
+        var planned = planner.PlanKeysetStream(request with { Cursor = cursor, Limit = 20 }, metadata, decision, Caller);
 
         planned.Parameters["@cursor_0"].ShouldBe(7);
     }
@@ -88,38 +85,38 @@ public sealed class GovernedTableReadPlannerBulkKeysetStreamTests
         var continuation = request with { Cursor = cursor };
 
         // Other tenant
-        Should.Throw<InvalidCursorException>(() => planner.PlanKeysetStream(continuation, metadata, decision, "tenant-2", Caller));
+        Should.Throw<InvalidCursorException>(() => planner.PlanKeysetStream(continuation, metadata, decision, Caller));
 
         // Other caller
-        Should.Throw<InvalidCursorException>(() => planner.PlanKeysetStream(continuation, metadata, decision, Tenant, "S-1-5-21-other"));
+        Should.Throw<InvalidCursorException>(() => planner.PlanKeysetStream(continuation, metadata, decision, "S-1-5-21-other"));
 
         // Missing tenant / caller binding
         Should.Throw<InvalidCursorException>(() => planner.PlanKeysetStream(continuation, metadata, decision));
 
         // Other table with the same key shape
         var otherTable = CreateTableMetadata(primaryKeys: ["id"]) with { Identifier = new TableIdentifier("sales", "dbo", "invoices") };
-        Should.Throw<InvalidCursorException>(() => planner.PlanKeysetStream(continuation, otherTable, CreateAllowedDecision(otherTable.Identifier), Tenant, Caller));
+        Should.Throw<InvalidCursorException>(() => planner.PlanKeysetStream(continuation, otherTable, CreateAllowedDecision(otherTable.Identifier), Caller));
 
         // Other schema
         var otherSchema = CreateTableMetadata(primaryKeys: ["id"]) with { Identifier = new TableIdentifier("sales", "archive", "orders") };
-        Should.Throw<InvalidCursorException>(() => planner.PlanKeysetStream(continuation, otherSchema, CreateAllowedDecision(otherSchema.Identifier), Tenant, Caller));
+        Should.Throw<InvalidCursorException>(() => planner.PlanKeysetStream(continuation, otherSchema, CreateAllowedDecision(otherSchema.Identifier), Caller));
 
         // Other filter
         var otherFilter = continuation with { Filter = new TypedFilterNode(Field: "status", Op: "eq", Value: otherStatusJson.RootElement) };
-        Should.Throw<InvalidCursorException>(() => planner.PlanKeysetStream(otherFilter, metadata, decision, Tenant, Caller));
+        Should.Throw<InvalidCursorException>(() => planner.PlanKeysetStream(otherFilter, metadata, decision, Caller));
 
         // Dropped filter
-        Should.Throw<InvalidCursorException>(() => planner.PlanKeysetStream(continuation with { Filter = null }, metadata, decision, Tenant, Caller));
+        Should.Throw<InvalidCursorException>(() => planner.PlanKeysetStream(continuation with { Filter = null }, metadata, decision, Caller));
 
         // Other projection
-        Should.Throw<InvalidCursorException>(() => planner.PlanKeysetStream(continuation with { Select = ["id", "amount"] }, metadata, decision, Tenant, Caller));
+        Should.Throw<InvalidCursorException>(() => planner.PlanKeysetStream(continuation with { Select = ["id", "amount"] }, metadata, decision, Caller));
 
         // Other signing key
         var otherKeyPlanner = new GovernedTableReadPlanner(new KeysetCursorEncoder("a-different-bulk-stream-signing-key-987654321"));
-        Should.Throw<InvalidCursorException>(() => otherKeyPlanner.PlanKeysetStream(continuation, metadata, decision, Tenant, Caller));
+        Should.Throw<InvalidCursorException>(() => otherKeyPlanner.PlanKeysetStream(continuation, metadata, decision, Caller));
 
         // Identical context still decodes
-        planner.PlanKeysetStream(continuation, metadata, decision, Tenant, Caller).Parameters["@cursor_0"].ShouldBe(7);
+        planner.PlanKeysetStream(continuation, metadata, decision, Caller).Parameters["@cursor_0"].ShouldBe(7);
     }
 
     private static TableAccessDecision CreateAllowedDecision(TableIdentifier table, Dictionary<string, ColumnAccessLevel>? columnAccess = null, string? rowFilterSql = null)
@@ -143,7 +140,7 @@ public sealed class GovernedTableReadPlannerBulkKeysetStreamTests
             Limit: 50);
         var cursor = IssueCursor(new Dictionary<string, object?> { ["id"] = 100 }, metadata, request, encoder);
 
-        var planned = planner.PlanKeysetStream(request with { Cursor = cursor }, metadata, decision, Tenant, Caller);
+        var planned = planner.PlanKeysetStream(request with { Cursor = cursor }, metadata, decision, Caller);
 
         planned.Sql.ShouldContain("SELECT \"id\", \"status\"");
         planned.Sql.ShouldContain("FROM sales.dbo.orders");
@@ -167,7 +164,7 @@ public sealed class GovernedTableReadPlannerBulkKeysetStreamTests
             ["id"] = 500
         }, metadata, request, encoder);
 
-        var planned = planner.PlanKeysetStream(request with { Cursor = cursor }, metadata, decision, Tenant, Caller);
+        var planned = planner.PlanKeysetStream(request with { Cursor = cursor }, metadata, decision, Caller);
 
         planned.Sql.ShouldContain("WHERE ((\"tenant_id\" > @cursor_0) OR (\"tenant_id\" = @cursor_0 AND \"id\" > @cursor_1))");
         planned.Sql.ShouldContain("ORDER BY \"tenant_id\" ASC, \"id\" ASC");
@@ -198,7 +195,7 @@ public sealed class GovernedTableReadPlannerBulkKeysetStreamTests
             Limit: 100);
         var cursor = IssueCursor(new Dictionary<string, object?> { ["id"] = 200 }, metadata, request, encoder);
 
-        var planned = planner.PlanKeysetStream(request with { Cursor = cursor }, metadata, decision, Tenant, Caller);
+        var planned = planner.PlanKeysetStream(request with { Cursor = cursor }, metadata, decision, Caller);
 
         planned.Sql.ShouldContain("WHERE (\"status\" = @p0 AND \"amount\" > @p1) AND (\"id\" > @cursor_0)");
         planned.Parameters["@p0"].ShouldBe("completed");

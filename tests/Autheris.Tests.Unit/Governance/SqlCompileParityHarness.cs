@@ -27,7 +27,6 @@ internal sealed class SqlCompileParityHarness
 {
     public const string DataSource = "demo";
     public const string Table = "demo.main.t";
-    public static readonly TenantId TenantA = new("tenant-a");
 
     public InMemoryAuditLogRepository Audit { get; } = new();
     public SpySqlConnectionFactory Connections { get; } = new();
@@ -79,7 +78,7 @@ internal sealed class SqlCompileParityHarness
             realmRegistry: realmRegistry);
     }
 
-    public static ClaimsPrincipal Caller(string sid = "S-1-USER", string tenant = "tenant-a", params string[] roles)
+    public static ClaimsPrincipal Caller(string sid = "S-1-USER", params string[] roles)
     {
         var claims = new List<Claim>
         {
@@ -93,12 +92,11 @@ internal sealed class SqlCompileParityHarness
 
     /// <summary>A simulated target exactly as the analyze endpoint builds it: unmarked (no pipeline resolution marker).</summary>
     public static ClaimsPrincipal Target(string sid, IEnumerable<string>? roles = null) =>
-        QueryAnalysisService.CreateSimulatedTargetPrincipal(sid, roles, "tenant-a");
+        QueryAnalysisService.CreateSimulatedTargetPrincipal(sid, roles);
 
     /// <summary>Allow consent: id, region and amount clear, masked_col masked, secret_col denied.</summary>
     public static Consent AllowConsent(string sid = "S-1-USER", GranteeType granteeType = GranteeType.User) => new()
     {
-        TenantId = TenantA,
         TableIdentifier = new TableIdentifier("demo", "main", "t"),
         Effect = ConsentEffect.Allow,
         GranteeType = granteeType,
@@ -149,7 +147,7 @@ internal sealed class SqlCompileParityHarness
     {
         try
         {
-            await Governed.ValidateAsync(sql, principal, principal.GetTenantId(), DataSource, CancellationToken.None);
+            await Governed.ValidateAsync(sql, principal, DataSource, CancellationToken.None);
             return null;
         }
         catch (Exception ex) when (SqlCompilerErrorMapper.TryMap(ex, out _))
@@ -177,7 +175,6 @@ internal sealed class StubGroupSidResolver(Autheris.Application.Identity.GroupRe
     public ValueTask<Autheris.Application.Identity.GroupResolution> ResolveAsync(
         ClaimsPrincipal normalized,
         Autheris.Domain.Identity.IdentityRealm realm,
-        TenantId tenant,
         string scheme,
         CancellationToken ct) => ValueTask.FromResult(resolution);
 }

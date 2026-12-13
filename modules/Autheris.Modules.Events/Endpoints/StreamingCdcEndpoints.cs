@@ -63,9 +63,6 @@ public static class StreamingCdcEndpoints
                 return requestContext.BadRequest(ModuleErrorCodes.BadRequest, "Empty CDC payload.", request.HttpContext);
             }
 
-            // A-1: caller tenant comes from the resolved request context (same source as the rest of the pipeline).
-            var callerTenant = requestContext.GetRequestTenant(request.HttpContext).Value;
-
             try
             {
                 // SR-L-20: the row tenant is read from the registered tenant column of the target table.
@@ -78,11 +75,11 @@ public static class StreamingCdcEndpoints
                 var tenantColumn = metadata?.TenantColumnName;
                 if (tenantColumn != null)
                 {
-                    cdcEvent = DebeziumCdcParser.Parse(body, null, tenantColumn);
+                    cdcEvent = DebeziumCdcParser.Parse(body, tenantColumn);
                 }
 
                 var requireTenantColumn = services.GetService<IOptions<GatewayOptions>>()?.Value.DataSources.RequireTenantColumn == true;
-                var rejection = ApplyIngestTenantPolicy(requestContext, request.HttpContext, cdcEvent, isClusterAdmin, callerTenant, tenantColumn != null, requireTenantColumn, out cdcEvent);
+                var rejection = ApplyIngestTenantPolicy(requestContext, request.HttpContext, cdcEvent, isClusterAdmin, tenantColumn != null, requireTenantColumn, out cdcEvent);
                 if (rejection != null)
                 {
                     return rejection;
@@ -127,7 +124,6 @@ public static class StreamingCdcEndpoints
         HttpContext context,
         CdcEvent cdcEvent,
         bool isClusterAdmin,
-        string? callerTenant,
         bool tableHasTenantColumn,
         bool requireTenantColumn,
         out CdcEvent resolved)
@@ -169,7 +165,7 @@ public static class StreamingCdcEndpoints
             return requestContext.BadRequest(ModuleErrorCodes.BadRequest, "CDC target table has no tenant column.", context);
         }
 
-        resolved = cdcEvent with { TenantId = callerTenant };
+        resolved = cdcEvent with { };
         return null;
     }
 
@@ -210,7 +206,7 @@ public static class StreamingCdcEndpoints
         }
 
         var store = context.RequestServices.GetRequiredService<ICloudEventSubscriptionStore>();
-        var subs = await store.ListSubscriptionsAsync(ResolveTenant(context), context.RequestAborted);
+        var subs = await store.ListSubscriptionsAsync(context.RequestAborted);
         // SEC M-5: never return HMAC secrets or the creator's group list in GET responses.
         return Results.Ok(subs.Select(CdcSubscriptionView.From));
     }
@@ -234,7 +230,6 @@ public static class StreamingCdcEndpoints
         var services = context.RequestServices;
         var store = services.GetRequiredService<ICloudEventSubscriptionStore>();
         var options = services.GetRequiredService<IOptions<CdcWebhooksOptions>>().Value;
-        var tenantId = ResolveTenant(context);
         // Fail closed: without a host environment the deployment is treated as production.
         var isDev = services.GetService<IHostEnvironment>()?.IsDevelopment() == true;
 
@@ -272,7 +267,7 @@ public static class StreamingCdcEndpoints
             return EventsProblems.BadRequest("CDC_CUSTOM_HEADER_NOT_ALLOWED", "A custom header is not allowed.", context);
         }
 
-        if (await BindsSingleStepUpTableAsync(services, subscription.FilterTable, tenantId, context.RequestAborted))
+        if (await BindsSingleStepUpTableAsync(services, subscription.FilterTable, context.RequestAborted))
         {
             return EventsProblems.Problem(
                 StatusCodes.Status403Forbidden, Autheris.Domain.Exceptions.HitLStepUpRequiredException.Code,
@@ -311,14 +306,14 @@ public static class StreamingCdcEndpoints
             {
                 if (secret.Length > 0)
                 {
-                    protectedSecret = protector.Protect(tenantId, serverId, secret);
+                    protectedSecret = protector.Protect(serverId, secret);
                 }
 
                 if (hasHeaders)
                 {
                     protectedHeaders = new Dictionary<string, string>
                     {
-                        [CdcCustomHeaders.ProtectedKey] = protector.Protect(tenantId, serverId, System.Text.Json.JsonSerializer.Serialize(subscription.CustomHeaders))
+                        [CdcCustomHeaders.ProtectedKey] = protector.Protect(serverId, System.Text.Json.JsonSerializer.Serialize(subscription.CustomHeaders))
                     };
                 }
             }
@@ -361,7 +356,6 @@ public static class StreamingCdcEndpoints
         var securedSub = subscription with
         {
             Id = serverId,
-            TenantId = tenantId,
             IsEnabled = true,
             HmacSecret = protectedSecret,
             CustomHeaders = protectedHeaders,
@@ -395,7 +389,7 @@ public static class StreamingCdcEndpoints
     /// step-up tables per event. Without a registered enforcer the check is skipped (delivery fails closed); a failing
     /// classification refuses (fail closed).
     /// </summary>
-    private static async Task<bool> BindsSingleStepUpTableAsync(IServiceProvider services, string filterTable, string tenantId, System.Threading.CancellationToken ct)
+    private static async Task<bool> BindsSingleStepUpTableAsync(IServiceProvider services, string filterTable, System.Threading.CancellationToken ct)
     {
         if (!HitLStepUpStreamFilter.IsEnabled(services.GetService<IOptions<GatewayOptions>>()?.Value)
             || !TableIdentifier.TryParse(filterTable, out var table)
@@ -405,7 +399,7 @@ public static class StreamingCdcEndpoints
         }
 
         var logger = services.GetService<ILoggerFactory>()?.CreateLogger("Autheris.Modules.Events");
-        return await HitLStepUpStreamFilter.IsBlockedAsync(enforcer, table, tenantId, logger, ct);
+        return await HitLStepUpStreamFilter.IsBlockedAsync(enforcer, table, logger, ct);
     }
 
     internal static async Task<IResult> DeleteSubscriptionAsync(string id, HttpContext context)
@@ -423,7 +417,7 @@ public static class StreamingCdcEndpoints
 
         var store = context.RequestServices.GetRequiredService<ICloudEventSubscriptionStore>();
         // A whitespace-only id names no subscription: it answers like an unknown one instead of reaching the store's guard.
-        var removed = !string.IsNullOrWhiteSpace(id) && await store.RemoveSubscriptionAsync(ResolveTenant(context), id, context.RequestAborted);
+        var removed = !string.IsNullOrWhiteSpace(id) && await store.RemoveSubscriptionAsync(id, context.RequestAborted);
         return removed ? Results.NoContent() : Results.NotFound();
     }
 
@@ -449,7 +443,6 @@ public static class StreamingCdcEndpoints
 /// <summary>Redacted subscription representation: no secret (not even the ciphertext) and no creator group list.</summary>
 internal sealed record CdcSubscriptionView(
     string Id,
-    string TenantId,
     string TargetUrl,
     string FilterTable,
     IReadOnlyList<CdcOperation> FilterOperations,
@@ -461,7 +454,7 @@ internal sealed record CdcSubscriptionView(
     DateTimeOffset? CreatedAt)
 {
     public static CdcSubscriptionView From(CloudEventWebhookSubscription s) => new(
-        s.Id, s.TenantId, s.TargetUrl, s.FilterTable, s.FilterOperations,
+        s.Id, s.TargetUrl, s.FilterTable, s.FilterOperations,
         string.IsNullOrEmpty(s.HmacSecret) ? string.Empty : "[REDACTED]",
         s.IsEnabled, s.CustomHeaders is { Count: > 0 }, s.CreatedBySid, s.CreatedByRoles?.Count ?? 0, s.CreatedAt);
 }

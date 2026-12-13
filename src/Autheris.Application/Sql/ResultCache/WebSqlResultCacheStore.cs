@@ -35,11 +35,10 @@ public sealed record ResultCacheLimits(long MaxTotalBytes, long MaxEntryBytes, l
 internal sealed class ResultCacheEntry
 {
     public ResultCacheEntry(
-        string hash, TenantId tenant, string userSid, IReadOnlyList<TableIdentifier> tables, CachedWebSqlResult result,
+        string hash, string userSid, IReadOnlyList<TableIdentifier> tables, CachedWebSqlResult result,
         ResultCacheEpochSnapshot snapshot, DateTimeOffset storedAt, DateTimeOffset expiresAt, string? traceId)
     {
         Hash = hash;
-        Tenant = tenant;
         UserSid = userSid;
         Tables = tables;
         Result = result;
@@ -50,8 +49,6 @@ internal sealed class ResultCacheEntry
     }
 
     public string Hash { get; }
-
-    public TenantId Tenant { get; }
 
     public string UserSid { get; }
 
@@ -151,7 +148,7 @@ internal sealed class WebSqlResultCacheStore : IDisposable
     }
 
     /// <summary>The entry for the hash, only when tenant and user match and it has not expired. A hit does not extend its lifetime.</summary>
-    public ResultCacheEntry? TryGet(string hash, TenantId tenant, string userSid, bool touchLru = true)
+    public ResultCacheEntry? TryGet(string hash, string userSid, bool touchLru = true)
     {
         lock (_gate)
         {
@@ -271,7 +268,7 @@ internal sealed class WebSqlResultCacheStore : IDisposable
     }
 
     /// <summary>Starts a reservation for a recording of the user. Null when the cache is off.</summary>
-    public IResultCacheReservation? BeginReservation(TenantId tenant, string userSid)
+    public IResultCacheReservation? BeginReservation(string userSid)
     {
         lock (_gate)
         {

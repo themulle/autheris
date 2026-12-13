@@ -29,32 +29,32 @@ public sealed class TreeVsCompileSubqueryPolicyParityTests
     }
 
     [RequiresContainerRuntimeTheory]
-    [InlineData("t1", new long[] { 1 })]
-    [InlineData("t2", new long[] { 4 })]
-    public async Task SubqueryPolicy_Exists_TreeAndCompileExposeTheSameRows(string tenant, long[] expected)
+    [InlineData(new long[] { 1 })]
+    [InlineData(new long[] { 4 })]
+    public async Task SubqueryPolicy_Exists_TreeAndCompileExposeTheSameRows(long[] expected)
     {
         await using var db = await PostgreSqlTestDatabase.CreateAsync();
         if (!db.IsAvailable) return;
         var h = await CreateHarnessAsync(db.ConnectionString);
 
-        var tree = await h.TreeOrderIdsAsync(PostgresTreeHarness.ExistsPolicy(), tenant);
-        var compiled = await h.CompileOrderIdsAsync(PostgresTreeHarness.ExistsPolicy(), tenant);
+        var tree = await h.TreeOrderIdsAsync(PostgresTreeHarness.ExistsPolicy());
+        var compiled = await h.CompileOrderIdsAsync(PostgresTreeHarness.ExistsPolicy());
 
         tree.ShouldBe(expected);
         tree.ShouldBe(compiled);
     }
 
     [RequiresContainerRuntimeTheory]
-    [InlineData("t1", new long[] { 1 })]
-    [InlineData("t2", new long[] { 4 })]
-    public async Task SubqueryPolicy_InSubquery_TreeAndCompileExposeTheSameRows(string tenant, long[] expected)
+    [InlineData(new long[] { 1 })]
+    [InlineData(new long[] { 4 })]
+    public async Task SubqueryPolicy_InSubquery_TreeAndCompileExposeTheSameRows(long[] expected)
     {
         await using var db = await PostgreSqlTestDatabase.CreateAsync();
         if (!db.IsAvailable) return;
         var h = await CreateHarnessAsync(db.ConnectionString);
 
-        var tree = await h.TreeOrderIdsAsync(PostgresTreeHarness.InPolicy(), tenant);
-        var compiled = await h.CompileOrderIdsAsync(PostgresTreeHarness.InPolicy(), tenant);
+        var tree = await h.TreeOrderIdsAsync(PostgresTreeHarness.InPolicy());
+        var compiled = await h.CompileOrderIdsAsync(PostgresTreeHarness.InPolicy());
 
         tree.ShouldBe(expected);
         tree.ShouldBe(compiled);
@@ -68,28 +68,28 @@ public sealed class TreeVsCompileSubqueryPolicyParityTests
         if (!db.IsAvailable) return;
         var h = await CreateHarnessAsync(db.ConnectionString);
 
-        var t1 = await h.TreeOrderIdsAsync(PostgresTreeHarness.ExistsPolicy(), "t1");
-        var t2 = await h.TreeOrderIdsAsync(PostgresTreeHarness.ExistsPolicy(), "t2");
+        var t1 = await h.TreeOrderIdsAsync(PostgresTreeHarness.ExistsPolicy());
+        var t2 = await h.TreeOrderIdsAsync(PostgresTreeHarness.ExistsPolicy());
 
         t1.ShouldNotContain(2L);
         t2.ShouldNotContain(2L);
         t1.ShouldBe([1L]);
         t2.ShouldBe([4L]);
 
-        (await h.TreeOrderIdsAsync(PostgresTreeHarness.InPolicy(), "t1")).ShouldNotContain(2L);
+        (await h.TreeOrderIdsAsync(PostgresTreeHarness.InPolicy())).ShouldNotContain(2L);
     }
 
     [Trait("Category", "Security")]
     [RequiresContainerRuntimeTheory]
-    [InlineData("t1", "1:[1];2:[3];3:[]")]
-    [InlineData("t2", "4:[4];5:[]")]
-    public async Task SQLA06F_ForeignTenantConsentRow_OnChildRelation_NeverAdmitsRow(string tenant, string expected)
+    [InlineData("1:[1];2:[3];3:[]")]
+    [InlineData("4:[4];5:[]")]
+    public async Task SQLA06F_ForeignTenantConsentRow_OnChildRelation_NeverAdmitsRow(string expected)
     {
         await using var db = await PostgreSqlTestDatabase.CreateAsync();
         if (!db.IsAvailable) return;
         var h = await CreateHarnessAsync(db.ConnectionString);
 
-        var json = await RunOrdersWithItemsAsync(h, tenant, rootPolicy: null);
+        var json = await RunOrdersWithItemsAsync(h, rootPolicy: null);
 
         json.ShouldBe(expected);
     }
@@ -102,12 +102,12 @@ public sealed class TreeVsCompileSubqueryPolicyParityTests
         if (!db.IsAvailable) return;
         var h = await CreateHarnessAsync(db.ConnectionString);
 
-        var json = await RunOrdersWithItemsAsync(h, "t1", rootPolicy: PostgresTreeHarness.ExistsPolicy());
+        var json = await RunOrdersWithItemsAsync(h, rootPolicy: PostgresTreeHarness.ExistsPolicy());
 
         json.ShouldBe("1:[1]");
     }
 
-    private static async Task<string> RunOrdersWithItemsAsync(PostgresTreeHarness h, string tenant, IRowPolicy? rootPolicy)
+    private static async Task<string> RunOrdersWithItemsAsync(PostgresTreeHarness h, IRowPolicy? rootPolicy)
     {
         var child = new TreeQueryNode(PostgresTreeHarness.ItemsId, ["id"]) { OrderBy = [new TreeOrder("id")], Limit = 10 };
         var root = new TreeQueryNode(PostgresTreeHarness.OrdersId, ["id"])
@@ -118,8 +118,8 @@ public sealed class TreeVsCompileSubqueryPolicyParityTests
         };
         var access = new Dictionary<TableIdentifier, TreeTableAccess>
         {
-            [PostgresTreeHarness.OrdersId] = await h.TreeAccessAsync(PostgresTreeHarness.OrdersId, rootPolicy, tenant),
-            [PostgresTreeHarness.ItemsId] = await h.TreeAccessAsync(PostgresTreeHarness.ItemsId, PostgresTreeHarness.ItemPolicy(), tenant)
+            [PostgresTreeHarness.OrdersId] = await h.TreeAccessAsync(PostgresTreeHarness.OrdersId, rootPolicy),
+            [PostgresTreeHarness.ItemsId] = await h.TreeAccessAsync(PostgresTreeHarness.ItemsId, PostgresTreeHarness.ItemPolicy())
         };
 
         using var doc = JsonDocument.Parse(await h.RunTreeAsync(root, access));
@@ -136,10 +136,10 @@ public sealed class TreeVsCompileSubqueryPolicyParityTests
         if (!db.IsAvailable) return;
         var h = await CreateHarnessAsync(db.ConnectionString);
 
-        var json = await RunOrdersWithItemsAsync(h, "t1", rootPolicy: null);
+        var json = await RunOrdersWithItemsAsync(h, rootPolicy: null);
         json.ShouldBe("1:[1];2:[3];3:[]");
 
-        var items = await h.CompileItemIdsAsync(PostgresTreeHarness.ItemPolicy(), "t1");
+        var items = await h.CompileItemIdsAsync(PostgresTreeHarness.ItemPolicy());
         items.ShouldBe([1L, 3L]);
     }
 
@@ -153,14 +153,14 @@ public sealed class TreeVsCompileSubqueryPolicyParityTests
 
         var access = new Dictionary<TableIdentifier, TreeTableAccess>
         {
-            [PostgresTreeHarness.OrdersId] = await h.TreeAccessAsync(PostgresTreeHarness.OrdersId, PostgresTreeHarness.ExistsPolicy(), "t1", maskEmail: true)
+            [PostgresTreeHarness.OrdersId] = await h.TreeAccessAsync(PostgresTreeHarness.OrdersId, PostgresTreeHarness.ExistsPolicy(), maskEmail: true)
         };
         var root = new TreeQueryNode(PostgresTreeHarness.OrdersId, ["id", "email"]) { OrderBy = [new TreeOrder("id")], Limit = 100 };
 
         using var doc = JsonDocument.Parse(await h.RunTreeAsync(root, access));
 
         var rows = doc.RootElement.EnumerateArray().ToList();
-        rows.Select(r => r.GetProperty("id").GetInt64()).ShouldBe(await h.CompileOrderIdsAsync(PostgresTreeHarness.ExistsPolicy(), "t1"));
+        rows.Select(r => r.GetProperty("id").GetInt64()).ShouldBe(await h.CompileOrderIdsAsync(PostgresTreeHarness.ExistsPolicy()));
         rows.ShouldAllBe(r => r.GetProperty("email").GetString() == "***");
         doc.RootElement.GetRawText().ShouldNotContain("x.example");
     }
@@ -173,7 +173,7 @@ public sealed class TreeVsCompileSubqueryPolicyParityTests
         if (!db.IsAvailable) return;
         var h = await CreateHarnessAsync(db.ConnectionString);
 
-        var access = await h.TreeAccessAsync(PostgresTreeHarness.OrdersId, PostgresTreeHarness.ExistsPolicy(), "t1", maskEmail: true);
+        var access = await h.TreeAccessAsync(PostgresTreeHarness.OrdersId, PostgresTreeHarness.ExistsPolicy(), maskEmail: true);
         var map = new Dictionary<TableIdentifier, TreeTableAccess> { [PostgresTreeHarness.OrdersId] = access };
         var root = new TreeQueryNode(PostgresTreeHarness.OrdersId, ["id", "email"]) { Limit = 100 };
 
@@ -199,7 +199,6 @@ public sealed class TreeVsCompileSubqueryPolicyParityTests
         var access = await h.TreeAccessAsync(
             PostgresTreeHarness.OrdersId,
             PostgresTreeHarness.ExistsPolicy(),
-            "t1",
             maskEmail: true,
             extraAccess: new Dictionary<string, ColumnAccessLevel> { ["amount"] = ColumnAccessLevel.Deny });
         var map = new Dictionary<TableIdentifier, TreeTableAccess> { [PostgresTreeHarness.OrdersId] = access };
@@ -208,7 +207,7 @@ public sealed class TreeVsCompileSubqueryPolicyParityTests
         using var doc = JsonDocument.Parse(await h.RunTreeAsync(root, map));
 
         doc.RootElement.EnumerateArray().Select(r => r.GetProperty("id").GetInt64())
-            .ShouldBe(await h.CompileOrderIdsAsync(PostgresTreeHarness.ExistsPolicy(), "t1"));
+            .ShouldBe(await h.CompileOrderIdsAsync(PostgresTreeHarness.ExistsPolicy()));
         doc.RootElement.GetRawText().ShouldNotContain("@x.example");
         Should.Throw<Exception>(() => TreeSqlCompiler.Compile(
             new TreeQueryNode(PostgresTreeHarness.OrdersId, ["id", "amount"]) { Limit = 10 }, map, DatabaseDialect.PostgreSql));
@@ -224,8 +223,8 @@ public sealed class TreeVsCompileSubqueryPolicyParityTests
 
         foreach (var tenant in new[] { "t1", "t2" })
         {
-            (await h.TreeOrderIdsAsync(PostgresTreeHarness.ExistsPolicy(), tenant))
-                .ShouldBe(await h.CompileOrderIdsAsync(PostgresTreeHarness.ExistsPolicy(), tenant));
+            (await h.TreeOrderIdsAsync(PostgresTreeHarness.ExistsPolicy()))
+                .ShouldBe(await h.CompileOrderIdsAsync(PostgresTreeHarness.ExistsPolicy()));
         }
     }
 
@@ -237,7 +236,7 @@ public sealed class TreeVsCompileSubqueryPolicyParityTests
         if (!db.IsAvailable) return;
         var h = await CreateHarnessAsync(db.ConnectionString, id => PostgresTreeHarness.DependentMetadata(id, active: false));
 
-        await Should.ThrowAsync<GatewaySecurityException>(() => h.TreeOrderIdsAsync(PostgresTreeHarness.ExistsPolicy(), "t1"));
-        await Should.ThrowAsync<Exception>(() => h.CompileOrderIdsAsync(PostgresTreeHarness.ExistsPolicy(), "t1"));
+        await Should.ThrowAsync<GatewaySecurityException>(() => h.TreeOrderIdsAsync(PostgresTreeHarness.ExistsPolicy()));
+        await Should.ThrowAsync<Exception>(() => h.CompileOrderIdsAsync(PostgresTreeHarness.ExistsPolicy()));
     }
 }

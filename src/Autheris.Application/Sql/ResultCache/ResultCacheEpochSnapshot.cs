@@ -47,7 +47,6 @@ public sealed class ResultCacheEpochSnapshot
     public static async ValueTask<ResultCacheEpochSnapshot?> TryCaptureAsync(
         GovernanceEpochProvider? governance,
         IEpochValidationService? epochs,
-        TenantId tenant,
         IReadOnlyList<TableIdentifier> tables,
         CancellationToken ct)
     {
@@ -63,7 +62,7 @@ public sealed class ResultCacheEpochSnapshot
                 return null;
             }
 
-            var governanceEpoch = await governance.GetEpochAsync(tenant, ct).ConfigureAwait(false);
+            var governanceEpoch = await governance.GetEpochAsync(ct).ConfigureAwait(false);
             var tableEpochs = await epochs.TryGetAuthoritativeEpochsAsync(tables, ct).ConfigureAwait(false);
             if (tableEpochs is null)
             {

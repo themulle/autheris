@@ -23,9 +23,6 @@ internal sealed class KeySourceStubFixture
 {
     internal const string Domain = "lwetem_prod";
 
-    internal static readonly TenantId TenantA = new("tenant_lwe");
-    internal static readonly TenantId TenantB = new("tenant_other");
-
     public bool Cleared { get; set; }
 
     public KeySourceStubFixture()
@@ -58,7 +55,6 @@ internal sealed class KeySourceStubFixture
 
     internal static VirtualFilter Filter(string name, string fromSchema, string fromTable, string alias, string key, params FilterCondition[] where) => new()
     {
-        TenantId = TenantA,
         Name = name,
         Source = Domain,
         KeyColumns = [$"{alias}.{key}"],
@@ -89,7 +85,7 @@ internal sealed class KeySourceStubFixture
     /// <summary>One stable instance: the key set cache is keyed by the filter id (a new id is a new filter).</summary>
     internal static VirtualFilter David() => DavidInstance;
 
-    private static readonly VirtualFilter DavidInstance = VirtualFilterModelTests.DavidFilter() with { TenantId = TenantA };
+    private static readonly VirtualFilter DavidInstance = VirtualFilterModelTests.DavidFilter() with { };
 
     internal GatewayOptions Options(int maxKeys = 50_000, bool requireTenantColumn = false, IEnumerable<string>? exempt = null, string? connectionString = null) => new()
     {

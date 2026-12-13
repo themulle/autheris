@@ -44,10 +44,10 @@ internal static class UsageStore
     public static async Task AccumulateAsync(GovernanceRepository repo, UsageGenerationSnapshot snapshot, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
-        foreach (var k in snapshot.Series.Keys) TenantScope.RequireTenant(k.Tenant, "USAGE_DAILY");
-        foreach (var k in snapshot.GrantSeries.Keys) TenantScope.RequireTenant(k.Tenant, "USAGE_GRANT_DAILY");
-        foreach (var k in snapshot.GroupSets.Keys) TenantScope.RequireTenant(k.Tenant, "USAGE_GROUP_SET");
-        foreach (var k in snapshot.GrantRefs.Keys) TenantScope.RequireTenant(k.Tenant, "USAGE_GRANT_REF");
+        foreach (var k in snapshot.Series.Keys) TenantScope.RequireTenant("USAGE_DAILY");
+        foreach (var k in snapshot.GrantSeries.Keys) TenantScope.RequireTenant("USAGE_GRANT_DAILY");
+        foreach (var k in snapshot.GroupSets.Keys) TenantScope.RequireTenant("USAGE_GROUP_SET");
+        foreach (var k in snapshot.GrantRefs.Keys) TenantScope.RequireTenant("USAGE_GRANT_REF");
 
         if (snapshot.Series.Count == 0 && snapshot.GrantSeries.Count == 0
             && snapshot.GroupSets.Count == 0 && snapshot.GrantRefs.Count == 0)
@@ -78,7 +78,7 @@ internal static class UsageStore
     public static async Task<UsageReportPage> QueryAsync(GovernanceRepository repo, UsageReportQuery query, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(query);
-        TenantScope.RequireTenant(query.Tenant, query.GroupBy == UsageGroupBy.Grant ? "USAGE_GRANT_DAILY" : "USAGE_DAILY");
+        TenantScope.RequireTenant(query.GroupBy == UsageGroupBy.Grant ? "USAGE_GRANT_DAILY" : "USAGE_DAILY");
         if (query.Limit <= 0) throw new ArgumentOutOfRangeException(nameof(query), "Limit must be positive.");
         int pageSize = Math.Min(query.Limit, MaxPageSize);
 
@@ -234,9 +234,9 @@ internal static class UsageStore
         }
     }
 
-    public static async Task<int> EraseUserAsync(GovernanceRepository repo, TenantId tenant, string userKey, CancellationToken ct)
+    public static async Task<int> EraseUserAsync(GovernanceRepository repo, string userKey, CancellationToken ct)
     {
-        TenantScope.RequireTenant(tenant, "USAGE_DAILY");
+        TenantScope.RequireTenant("USAGE_DAILY");
         ArgumentException.ThrowIfNullOrWhiteSpace(userKey);
         if (string.Equals(userKey, "erased", StringComparison.Ordinal)) return 0;
 
@@ -258,7 +258,7 @@ internal static class UsageStore
                 await using var r = await repo.ExecuteReaderAsync(sel, "Usage.EraseSelect", ct).ConfigureAwait(false);
                 while (await r.ReadAsync(ct).ConfigureAwait(false))
                 {
-                    var key = new UsageSeriesKey(tenant, ReadDate(r, 0), "erased", r.GetString(1), r.GetString(2),
+                    var key = new UsageSeriesKey(ReadDate(r, 0), "erased", r.GetString(1), r.GetString(2),
                         (DataSourceTransportFlags)r.GetInt16(3), r.GetString(4), r.GetString(5), r.GetString(6), r.GetString(7));
                     var cnt = UsageSeriesCounters.FromTotals(
                         r.GetInt64(8), r.GetInt64(9), r.GetInt64(10), r.GetInt64(11), r.GetInt64(12), r.GetInt64(13),
@@ -290,9 +290,9 @@ internal static class UsageStore
     }
 
     public static async Task<IReadOnlyList<UsageTariffVersion>> GetTariffsAsync(
-        GovernanceRepository repo, TenantId tenant, DateOnly fromUtc, DateOnly toUtc, CancellationToken ct)
+        GovernanceRepository repo, DateOnly fromUtc, DateOnly toUtc, CancellationToken ct)
     {
-        TenantScope.RequireTenant(tenant, "USAGE_TARIFF");
+        TenantScope.RequireTenant("USAGE_TARIFF");
         await using var conn = await repo.OpenConnectionAsync(ct).ConfigureAwait(false);
         using var cmd = conn.CreateCommand();
         cmd.CommandText = @"SELECT tenant_id, data_source, version, valid_from, valid_until, base_per_query, per_row, per_mib,
@@ -308,7 +308,7 @@ internal static class UsageStore
         while (await r.ReadAsync(ct).ConfigureAwait(false))
         {
             list.Add(new UsageTariffVersion(
-                r.GetString(0), r.GetString(1), r.GetInt32(2), ReadDate(r, 3), r.IsDBNull(4) ? null : ReadDate(r, 4),
+r.GetString(1), r.GetInt32(2), ReadDate(r, 3), r.IsDBNull(4) ? null : ReadDate(r, 4),
                 Convert.ToDecimal(r.GetValue(5), CultureInfo.InvariantCulture), Convert.ToDecimal(r.GetValue(6), CultureInfo.InvariantCulture),
                 Convert.ToDecimal(r.GetValue(7), CultureInfo.InvariantCulture), Convert.ToDecimal(r.GetValue(8), CultureInfo.InvariantCulture),
                 Convert.ToDecimal(r.GetValue(9), CultureInfo.InvariantCulture), Convert.ToDecimal(r.GetValue(10), CultureInfo.InvariantCulture),
@@ -322,7 +322,7 @@ internal static class UsageStore
     public static async Task<UsageTariffVersion> AddTariffVersionAsync(GovernanceRepository repo, UsageTariffVersion tariff, int? expectedLatestVersion, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(tariff);
-        TenantScope.RequireTenantString(tariff.TenantId, "USAGE_TARIFF");
+        TenantScope.RequireTenantString("USAGE_TARIFF");
         ArgumentException.ThrowIfNullOrWhiteSpace(tariff.DataSource);
         var createdAt = tariff.CreatedAt == default ? TimeProvider.System.GetUtcNow() : tariff.CreatedAt.ToUniversalTime();
 
@@ -408,9 +408,9 @@ internal static class UsageStore
         throw new InvalidOperationException("Failed to add tariff version due to repeated concurrent conflicts.");
     }
 
-    public static async Task<UsageGrantRefRecord?> GetGrantRefAsync(GovernanceRepository repo, TenantId tenant, string grantId, CancellationToken ct)
+    public static async Task<UsageGrantRefRecord?> GetGrantRefAsync(GovernanceRepository repo, string grantId, CancellationToken ct)
     {
-        TenantScope.RequireTenant(tenant, "USAGE_GRANT_REF");
+        TenantScope.RequireTenant("USAGE_GRANT_REF");
         ArgumentException.ThrowIfNullOrWhiteSpace(grantId);
         await using var conn = await repo.OpenConnectionAsync(ct).ConfigureAwait(false);
         using var cmd = conn.CreateCommand();
@@ -419,14 +419,14 @@ internal static class UsageStore
         cmd.AddBound("@grant_id", grantId);
         await using var r = await repo.ExecuteReaderAsync(cmd, "Usage.GetGrantRef", ct).ConfigureAwait(false);
         return await r.ReadAsync(ct).ConfigureAwait(false)
-            ? new UsageGrantRefRecord(tenant, grantId, ReadDto(r, 0), ReadDto(r, 1), ReadDate(r, 2), ReadDate(r, 3))
+            ? new UsageGrantRefRecord(grantId, ReadDto(r, 0), ReadDto(r, 1), ReadDate(r, 2), ReadDate(r, 3))
             : null;
     }
 
     public static async Task<IReadOnlyList<ConsumerAppDailySummary>> QueryConsumerAppDailyAsync(
-        GovernanceRepository repo, TableIdentifier tableId, TenantId tenantId, DateTimeOffset fromUtc, DateTimeOffset toUtc, CancellationToken ct)
+        GovernanceRepository repo, TableIdentifier tableId, DateTimeOffset fromUtc, DateTimeOffset toUtc, CancellationToken ct)
     {
-        TenantScope.RequireTenant(tenantId, "USAGE_DAILY");
+        TenantScope.RequireTenant("USAGE_DAILY");
         var fromDay = DateOnly.FromDateTime(fromUtc.UtcDateTime);
         var toDay = DateOnly.FromDateTime(toUtc.UtcDateTime);
         string tableKey = tableId.ToString();
@@ -477,9 +477,9 @@ internal static class UsageStore
     }
 
     public static async Task<IReadOnlyDictionary<string, int>> QueryDistinctActorCountsAsync(
-        GovernanceRepository repo, TableIdentifier tableId, TenantId tenantId, DateTimeOffset fromUtc, DateTimeOffset toUtc, CancellationToken ct)
+        GovernanceRepository repo, TableIdentifier tableId, DateTimeOffset fromUtc, DateTimeOffset toUtc, CancellationToken ct)
     {
-        TenantScope.RequireTenant(tenantId, "USAGE_DAILY");
+        TenantScope.RequireTenant("USAGE_DAILY");
         await using var conn = await repo.OpenConnectionAsync(ct).ConfigureAwait(false);
         using var cmd = conn.CreateCommand();
         cmd.CommandText = "SELECT application, COUNT(DISTINCT user_key) FROM USAGE_DAILY WHERE tenant_id = @tenant_id AND table_id = @table_id AND day >= @f AND day <= @t GROUP BY application";
@@ -783,9 +783,9 @@ internal static class UsageStore
     };
 
     public static async Task<UsageQuotaTenantSnapshot> GetQuotaSnapshotAsync(
-        GovernanceRepository repo, TenantId tenant, DateOnly fromUtc, DateOnly toUtc, CancellationToken ct)
+        GovernanceRepository repo, DateOnly fromUtc, DateOnly toUtc, CancellationToken ct)
     {
-        TenantScope.RequireTenant(tenant, "USAGE_DAILY");
+        TenantScope.RequireTenant("USAGE_DAILY");
 
         await using var conn = await repo.OpenConnectionAsync(ct).ConfigureAwait(false);
         var series = new List<UsageQuotaSeriesEntry>();
@@ -845,28 +845,7 @@ internal static class UsageStore
             }
         }
 
-        var tariffs = await GetTariffsAsync(repo, tenant, fromUtc, toUtc, ct).ConfigureAwait(false);
+        var tariffs = await GetTariffsAsync(repo, fromUtc, toUtc, ct).ConfigureAwait(false);
         return new UsageQuotaTenantSnapshot(series, groupSets, tariffs);
-    }
-
-    public static async Task<IReadOnlyList<TenantId>> GetActiveUsageTenantsAsync(
-        GovernanceRepository repo, DateOnly fromUtc, DateOnly toUtc, CancellationToken ct)
-    {
-        await using var conn = await repo.OpenConnectionAsync(ct).ConfigureAwait(false);
-        using var cmd = conn.CreateCommand();
-        cmd.CommandText = "SELECT DISTINCT tenant_id FROM USAGE_DAILY WHERE day >= @from_utc AND day <= @to_utc";
-        AddDate(cmd, "@from_utc", fromUtc);
-        AddDate(cmd, "@to_utc", toUtc);
-        var tenants = new List<TenantId>();
-        await using var r = await repo.ExecuteReaderAsync(cmd, "Usage.QuotaActiveTenants", ct).ConfigureAwait(false);
-        while (await r.ReadAsync(ct).ConfigureAwait(false))
-        {
-            if (TenantId.TryParse(r.GetString(0), out var parsed))
-            {
-                tenants.Add(parsed);
-            }
-        }
-
-        return tenants;
     }
 }

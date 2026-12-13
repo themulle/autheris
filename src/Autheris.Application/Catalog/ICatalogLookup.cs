@@ -11,11 +11,11 @@ using Autheris.Domain.Model;
 /// </summary>
 public interface ICatalogLookup
 {
-    Task<TableMetadata?> FindByIdentifierAsync(TenantId tenantId, TableIdentifier identifier, CancellationToken ct = default);
+    Task<TableMetadata?> FindByIdentifierAsync(TableIdentifier identifier, CancellationToken ct = default);
 
-    Task<TableMetadata?> FindByEntityNameAsync(TenantId tenantId, string entityName, CancellationToken ct = default);
+    Task<TableMetadata?> FindByEntityNameAsync(string entityName, CancellationToken ct = default);
 
-    Task<IReadOnlyList<TableMetadata>> GetTenantTablesAsync(TenantId tenantId, CancellationToken ct = default);
+    Task<IReadOnlyList<TableMetadata>> GetTenantTablesAsync(CancellationToken ct = default);
 
-    void Invalidate(TenantId? tenantId = null);
+    void Invalidate();
 }

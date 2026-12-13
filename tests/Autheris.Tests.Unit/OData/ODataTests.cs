@@ -950,7 +950,7 @@ public sealed class ODataTests
         result.ErrorMessage!.ShouldNotContain("location");
     }
 
-    private static ClaimsPrincipal CreateAuthenticatedUser(string tenant = "sales")
+    private static ClaimsPrincipal CreateAuthenticatedUser()
     {
         var claims = new List<Claim>
         {
@@ -965,7 +965,7 @@ public sealed class ODataTests
     {
         var sampleTable = CreateSampleTable();
         var metadataRepo = new InMemoryTableMetadataRepository(sampleTable);
-        var user = CreateAuthenticatedUser("sales");
+        var user = CreateAuthenticatedUser();
 
         // Decision: allow id, customer, amount; deny invoice_date, created_at
         var decision = TableAccessDecision.Allowed(
@@ -1004,7 +1004,7 @@ public sealed class ODataTests
             Columns = [new TableColumn { ColumnName = "id", DataType = "integer" }]
         };
         var metadataRepo = new InMemoryTableMetadataRepository(table1, table2);
-        var user = CreateAuthenticatedUser("sales");
+        var user = CreateAuthenticatedUser();
 
         // table1 allowed, table2 denied
         var execService = new StubGatewayExecutionService();
@@ -1034,7 +1034,7 @@ public sealed class ODataTests
         using var memoryCache = new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions { SizeLimit = 1024 * 1024 });
 
         var handler = ODataHandlerTestFactory.Create(metadataRepo, execService, NullLogger<ODataHandler>.Instance, memoryCache: memoryCache, policyEnforcer: policyEnforcer);
-        var user = CreateAuthenticatedUser("sales");
+        var user = CreateAuthenticatedUser();
 
         var xml = await handler.GetMetadataCsdlAsync(user);
         xml.ShouldNotContain("sales_dbo_invoices");
@@ -1053,7 +1053,7 @@ public sealed class ODataTests
         var execService = new StubGatewayExecutionService();
         var policyEnforcer = new DelegatingODataQueryPolicyEnforcer((_, _, _, _) => ValueTask.FromResult<TableAccessDecision>(null!));
         var handler = ODataHandlerTestFactory.Create(metadataRepo, execService, NullLogger<ODataHandler>.Instance, policyEnforcer: policyEnforcer);
-        var xml = await handler.GetMetadataCsdlAsync(CreateAuthenticatedUser("sales"));
+        var xml = await handler.GetMetadataCsdlAsync(CreateAuthenticatedUser());
         xml.ShouldNotContain("sales_dbo_invoices");
     }
 
@@ -1068,7 +1068,7 @@ public sealed class ODataTests
             : TableAccessDecision.Denied(m.Identifier, "Denied"));
         using var memoryCache = new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions { SizeLimit = 1024 * 1024 });
         var handler = ODataHandlerTestFactory.Create(metadataRepo, execService, NullLogger<ODataHandler>.Instance, memoryCache: memoryCache, policyEnforcer: policyEnforcer);
-        var user = CreateAuthenticatedUser("sales");
+        var user = CreateAuthenticatedUser();
 
         (await handler.GetMetadataCsdlAsync(user)).ShouldContain("sales_dbo_invoices");
         await handler.GetServiceDocumentAsync("https://gateway/odata/v4", user);

@@ -484,7 +484,6 @@ public sealed class McpSdkTransportTests : IClassFixture<McpSdkTransportTests.Fi
                 {
                     TableId = meta!.Table.Id,
                     TableIdentifier = table,
-                    TenantId = new Autheris.Domain.Common.TenantId("tenant_sdk"),
                     Effect = Autheris.Domain.Model.ConsentEffect.Allow,
                     GranteeType = Autheris.Domain.Model.GranteeType.User,
                     GranteeSid = new Autheris.Domain.Common.Sid("S-1-5-MCP-ALICE"),

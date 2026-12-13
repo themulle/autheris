@@ -21,7 +21,7 @@ public static class ProductCatalogProjector
     public static TableMetadata Project(DataProduct product, DateTimeOffset? loadedAt, DateTimeOffset now, ProcedureDefinition? procedure)
     {
         ArgumentNullException.ThrowIfNull(product);
-        var identifier = ProductSource.ObjectOf(product.Tenant, product.Schema, product.Name);
+        var identifier = ProductSource.ObjectOf(product.Schema, product.Name);
         var isProcedure = product.Kind == DataProductKind.Procedure;
         var isSemanticModel = product.Kind == DataProductKind.SemanticModel;
         var table = new Table
@@ -61,7 +61,6 @@ public static class ProductCatalogProjector
         {
             Table = table,
             Identifier = identifier,
-            OwnerTenantId = product.Tenant.Value,
             Columns = columns.Select(static x => x.Column).ToList(),
             ColumnClassifications = ClassificationMetadata.AssignPii(
                 columns.Where(static x => x.Class != ProductColumnClass.NonPii).Select(static x => x.Column), Autheris.Domain.Model.ClassificationSource.Product)

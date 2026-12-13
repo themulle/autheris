@@ -71,7 +71,6 @@ public sealed class TreeSecuredSourceBuilder(
 
         var input = new GovernedPolicyInput(
             dataSourceName,
-            access.Tenant,
             new Dictionary<TableIdentity, TableAccessDecision> { [identity] = decision },
             new HashSet<TableIdentity>(),
             GovernedSubqueryStrategy.Correlated)

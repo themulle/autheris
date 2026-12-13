@@ -24,7 +24,6 @@ internal static class VirtualFilterEnforcementFixture
     /// <summary>Structured filter on <c>erp.auth.client AS client</c> with the given key columns.</summary>
     internal static VirtualFilter KeyFilter(string name, params string[] keys) => new()
     {
-        TenantId = FederatedVfPipelineHarness.Tenant,
         Name = name,
         Source = "erp",
         KeyColumns = keys.Select(k => "client." + k).ToList(),

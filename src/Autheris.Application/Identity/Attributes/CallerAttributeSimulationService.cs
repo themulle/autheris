@@ -19,7 +19,6 @@ using Microsoft.Extensions.Options;
 
 /// <summary>What an administrator asks the simulation: a subject of the administrator's tenant and the attributes to resolve (BC-129-13).</summary>
 public sealed record CallerAttributeSimulationRequest(
-    TenantId Tenant,
     SubjectKeyKind? KeyKind,
     string? KeyValue,
     string? Issuer,
@@ -71,7 +70,7 @@ public sealed class CallerAttributeSimulationService
 
     /// <param name="adminTenant">The administrator's tenant; <paramref name="request"/>.Tenant must equal it unless <paramref name="crossTenantAllowed"/>.</param>
     public async Task<IReadOnlyList<CallerAttributeSimulationItem>> SimulateAsync(
-        CallerAttributeSimulationRequest request, string adminSubjectKey, TenantId adminTenant, bool holdsInspectorRole, bool crossTenantAllowed, CancellationToken ct = default)
+        CallerAttributeSimulationRequest request, string adminSubjectKey, bool holdsInspectorRole, bool crossTenantAllowed, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentException.ThrowIfNullOrWhiteSpace(adminSubjectKey);
@@ -120,13 +119,12 @@ public sealed class CallerAttributeSimulationService
             var values = Enumerable.Range(0, result.Value.Count).Select(i => Convert.ToString(result.Value[i], CultureInfo.InvariantCulture) ?? string.Empty).ToList();
             items.Add(new CallerAttributeSimulationItem(
                 name, result.Outcome, null, values.Count,
-                values.Select(v => Hash(request.Tenant, v)).ToList(),
+                values.Select(v => Hash(v)).ToList(),
                 request.Reveal ? values : null));
         }
 
         await _audit.RecordAuditEventAsync(new AuditLogEntry
         {
-            TenantId = adminTenant,
             EventType = AuditEventTypes.CallerAttributeSimulationRead,
             ActorSid = new Sid(adminSubjectKey),
             TargetTable = "caller_attribute_simulation",
@@ -147,7 +145,7 @@ public sealed class CallerAttributeSimulationService
     {
         if (!string.IsNullOrWhiteSpace(request.ApplicationId))
         {
-            return new CallerSubject(request.Tenant, CallerSubjectKind.Application, CallerAttributeNameRules.CanonicalApplicationId(request.ApplicationId), [], request.Issuer, null);
+            return new CallerSubject(CallerSubjectKind.Application, CallerAttributeNameRules.CanonicalApplicationId(request.ApplicationId), [], request.Issuer, null);
         }
 
         if (request.KeyKind is not { } kind || string.IsNullOrWhiteSpace(request.KeyValue))
@@ -156,11 +154,11 @@ public sealed class CallerAttributeSimulationService
         }
 
         return new CallerSubject(
-            request.Tenant, CallerSubjectKind.User, null, [], request.Issuer, null,
+CallerSubjectKind.User, null, [], request.Issuer, null,
             new Dictionary<SubjectKeyKind, string> { [kind] = request.KeyValue.Trim() }.ToFrozenDictionary());
     }
 
-    private string Hash(TenantId tenant, string value)
+    private string Hash(string value)
     {
         using var tenantKey = new HMACSHA256(_pepper);
         var perTenant = tenantKey.ComputeHash(Encoding.UTF8.GetBytes(tenant.Value));

@@ -17,7 +17,6 @@ using Xunit;
 public sealed class MandatoryRowFilterResolverAppliedBindingsTests
 {
     private const long Generation = 42;
-    private static readonly TenantId Tenant = MandatoryRowFilterResolverTests.Tenant;
     private static readonly Sid Alice = new("S-1-5-21-VF-ALICE");
     private static readonly Sid Bob = new("S-1-5-21-VF-BOB");
 
@@ -48,7 +47,6 @@ public sealed class MandatoryRowFilterResolverAppliedBindingsTests
 
     private static VirtualFilterAccessProfile Profile(string name, Sid grantee, params FilterBinding[] bindings) => new()
     {
-        TenantId = Tenant,
         Name = name,
         GranteeSid = grantee,
         Scope = "*.*.*",
@@ -62,7 +60,7 @@ public sealed class MandatoryRowFilterResolverAppliedBindingsTests
         var resolver = new MandatoryRowFilterResolver(
             new MandatoryRowFilterResolverTests.FixedSnapshot(new VirtualFilterSnapshot(Generation, filters, profiles)),
             predicates ?? new MandatoryRowFilterResolverTests.PlaceholderPredicates());
-        return resolver.ResolveAsync(new MandatoryFilterQuery(caller, new HashSet<Sid>(), new HashSet<string>(), Tenant, HttpCustomers));
+        return resolver.ResolveAsync(new MandatoryFilterQuery(caller, new HashSet<Sid>(), new HashSet<string>(), HttpCustomers));
     }
 
     [Fact]

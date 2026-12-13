@@ -16,7 +16,7 @@ using Xunit;
 public sealed class WebhookEventBridgeHostedServiceTests
 {
     private static AccessPlanCreatedEvent NewEvent(string id) =>
-        new(id, "plan", "sales.orders", "admin", 1, DateTimeOffset.UtcNow, "tenant-a");
+        new(id, "plan", "sales.orders", "admin", 1, DateTimeOffset.UtcNow);
 
     [Fact]
     public async Task SR_M_13_Publish_DoesNotWaitForSlowWebhookDelivery()

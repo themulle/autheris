@@ -203,7 +203,7 @@ public sealed class HttpEndpointOperationParametersIngestionTests
 
         var repo = new InMemoryTableMetadataRepository();
         var sync = new HttpApiSyncService(repo, new InMemoryAuditWriter());
-        var caller = new HttpApiSyncCaller("S-1-5-21-SYNC", new TenantId("acme"), IsClusterAdmin: false, ViaSyncPath: true);
+        var caller = new HttpApiSyncCaller("S-1-5-21-SYNC", ViaSyncPath: true);
 
         var create = await sync.ApplyAsync(new HttpApiSyncRequest(caller, CommitSha,
             [new HttpApiSyncFile("apis/jobs.api.yaml", yaml), new HttpApiSyncFile("apis/jobs.openapi.json", openApi)]));

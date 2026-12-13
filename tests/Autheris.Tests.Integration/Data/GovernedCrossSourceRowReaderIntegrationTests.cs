@@ -22,7 +22,6 @@ using Shouldly;
 [Trait("Category", "Security")]
 public sealed class GovernedCrossSourceRowReaderIntegrationTests
 {
-    private static readonly TenantId Tenant = new("tenant-a");
 
     private static TableMetadata Target() => new()
     {
@@ -32,7 +31,7 @@ public sealed class GovernedCrossSourceRowReaderIntegrationTests
     };
 
     private static CrossSourceKeyReadRequest Request(TableMetadata target) =>
-        new(target, ["customerid"], ["name"], [new CompositeKey([7])], Tenant, "S-1-5-1");
+        new(target, ["customerid"], ["name"], [new CompositeKey([7])], "S-1-5-1");
 
     [RequiresContainerRuntimeFact]
     public async Task ReadByKeys_InitializesSessionWithTenantAndUser_AndReturnsOnlyOwnTenantRows()
@@ -85,18 +84,15 @@ public sealed class GovernedCrossSourceRowReaderIntegrationTests
         public List<(DatabaseDialect Dialect, TenantId TenantId, string? UserSid, string? Purpose)> Calls { get; } = [];
 
         public Task<DbTransaction?> InitializeSessionAsync(
-            DbConnection connection, DatabaseDialect dialect, TenantId tenantId,
-            string? userSid = null, string? purpose = null, bool requireTransaction = true, CancellationToken ct = default) =>
+            DbConnection connection, DatabaseDialect dialect,             string? userSid = null, string? purpose = null, bool requireTransaction = true, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
         public Task<DbTransaction?> InitializeSessionAsync(
-            DbConnection connection, string? provider, TenantId tenantId,
-            string? userSid = null, string? purpose = null, bool requireTransaction = true, CancellationToken ct = default) =>
+            DbConnection connection, string? provider,             string? userSid = null, string? purpose = null, bool requireTransaction = true, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
         public Task InitializeSessionAsync(
-            DbConnection connection, DbTransaction? tx, DatabaseDialect dialect, TenantId tenantId,
-            string? userSid = null, string? purpose = null, CancellationToken ct = default)
+            DbConnection connection, DbTransaction? tx, DatabaseDialect dialect,             string? userSid = null, string? purpose = null, CancellationToken ct = default)
         {
             Calls.Add((dialect, tenantId, userSid, purpose));
             return Task.CompletedTask;

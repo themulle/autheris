@@ -18,7 +18,7 @@ using static TrinoSqlEngine.Tests.Compiler.PolicyFixtures;
 namespace TrinoSqlEngine.Tests.Properties;
 
 /// <summary>Request-level generator input: dialect, token guards and the three hostile values (tenant, policy) of one compile.</summary>
-internal sealed record CaseCtx(TargetSqlDialect Dialect, bool StrictGuards, string TenantValue, string PolicyValue)
+internal sealed record CaseCtx(TargetSqlDialect Dialect, bool StrictGuards, string PolicyValue)
 {
     public static readonly TargetSqlDialect[] Governed =
         [TargetSqlDialect.SqlServer, TargetSqlDialect.PostgreSql, TargetSqlDialect.DuckDb, TargetSqlDialect.Databricks, TargetSqlDialect.Oracle];
@@ -33,7 +33,7 @@ internal sealed record CaseCtx(TargetSqlDialect Dialect, bool StrictGuards, stri
         from pn in FsCheck.Fluent.Gen.Choose(0, 99999)
         from ph in FsCheck.Fluent.Gen.Choose(0, QueryGen.Hostile.Length - 1)
         // Oracle treats an empty tenant string as NULL, so the tenant value is never empty (a unique prefix guarantees it).
-        select new CaseCtx(dialect, strict, $"TNT{tn}_" + QueryGen.Hostile[th], $"POL{pn}_" + QueryGen.Hostile[ph]);
+        select new CaseCtx(dialect, strict, $"POL{pn}_" + QueryGen.Hostile[ph]);
 
     public CompileRequest Request(StatementPermissions statements = StatementPermissions.ReadOnly)
     {

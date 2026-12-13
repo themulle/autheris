@@ -23,19 +23,18 @@ public sealed class GroupCacheTests
     private const string RealmId = "workforce-entra";
     private const string SidGroupA = "S-1-5-21-100-200-300-4101";
     private const string SidGroupB = "S-1-5-21-100-200-300-4102";
-    private static readonly TenantId Tenant = new("tenant-cache");
 
     private static IdentityRealm WorkforceRealm() => new(
         RealmId,
         IdentityRealmKind.EntraWorkforce,
-        TenantBindingSpecification.Fixed(Tenant),
+        TenantBindingSpecification.Fixed(),
         RealmGroupSource.Resolver,
         RealmProvisioningMode.None,
         resolverChain: [CountingRoleProvider.Id],
         issuers: ["https://login.microsoftonline.com/11111111-1111-1111-1111-111111111111/v2.0"]);
 
     private static ResolvedIdentity IdentityOf(string userKey) =>
-        new(userKey, $"{userKey}@corp.example", "User", $"{userKey}@corp.example", Tenant, RealmId, []);
+        new(userKey, $"{userKey}@corp.example", "User", $"{userKey}@corp.example", RealmId, []);
 
     [Fact]
     public async Task Ttl_bound_not_exceeded()

@@ -21,7 +21,6 @@ public sealed partial class AsyncQueryJobManager
 {
     public async Task<Stream?> GetJobResultStreamAsync(
         string jobId,
-        TenantId tenantId,
         ClaimsPrincipal user,
         Autheris.Application.Policy.Pdp.IAccessDecisionPoint decisionPoint,
         ITableMetadataRepository metadataRepository,
@@ -33,23 +32,22 @@ public sealed partial class AsyncQueryJobManager
         ArgumentNullException.ThrowIfNull(metadataRepository);
 
         var userSid = AsyncJobOwner.Resolve(user) ?? string.Empty;
-        var resolved = await ResolveAsync(jobId, tenantId, userSid, ct).ConfigureAwait(false);
+        var resolved = await ResolveAsync(jobId, userSid, ct).ConfigureAwait(false);
         var job = resolved?.Descriptor;
         if (job == null || job.State != AsyncJobState.Completed)
         {
             return null;
         }
 
-        await ReauthorizeJobFetchAsync(job, user, tenantId, userSid, decisionPoint, metadataRepository, sqlEngine ?? TrinoSqlEngine.FastSqlEngine.Default, ct)
+        await ReauthorizeJobFetchAsync(job, user, userSid, decisionPoint, metadataRepository, sqlEngine ?? TrinoSqlEngine.FastSqlEngine.Default, ct)
             .ConfigureAwait(false);
 
-        return await GetJobResultStreamAsync(jobId, tenantId, userSid, ct).ConfigureAwait(false);
+        return await GetJobResultStreamAsync(jobId, userSid, ct).ConfigureAwait(false);
     }
 
     private async Task ReauthorizeJobFetchAsync(
         AsyncJobDescriptor job,
         ClaimsPrincipal user,
-        TenantId tenantId,
         string userSid,
         Autheris.Application.Policy.Pdp.IAccessDecisionPoint decisionPoint,
         ITableMetadataRepository metadataRepository,
@@ -58,53 +56,53 @@ public sealed partial class AsyncQueryJobManager
     {
         if (_epochProvider is not null)
         {
-            var currentEpoch = await _epochProvider.GetEpochAsync(tenantId, ct).ConfigureAwait(false);
+            var currentEpoch = await _epochProvider.GetEpochAsync(ct).ConfigureAwait(false);
             if (job.SubmittedGovernanceEpoch is null || currentEpoch != job.SubmittedGovernanceEpoch.Value)
-                await FailForbiddenAsync(job, tenantId, userSid, "Async job result download denied: governance policy epoch changed since submission.", "Access to async job result is denied because governance policy changed since submission.", ct).ConfigureAwait(false);
+                await FailForbiddenAsync(job, userSid, "Async job result download denied: governance policy epoch changed since submission.", "Access to async job result is denied because governance policy changed since submission.", ct).ConfigureAwait(false);
         }
 
         IReadOnlyList<TableIdentifier> tables;
         try { tables = ResolveTablesForReauthorization(job, sqlEngine); }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            await FailForbiddenAsync(job, tenantId, userSid, "Async job referenced tables could not be validated at fetch.", "Access to async job result is denied.", ct).ConfigureAwait(false);
+            await FailForbiddenAsync(job, userSid, "Async job referenced tables could not be validated at fetch.", "Access to async job result is denied.", ct).ConfigureAwait(false);
             return;
         }
 
         if (tables.Count == 0)
-            await FailForbiddenAsync(job, tenantId, userSid, "Async job has no governed target tables for fetch re-authorization.", "Access to async job result is denied.", ct).ConfigureAwait(false);
+            await FailForbiddenAsync(job, userSid, "Async job has no governed target tables for fetch re-authorization.", "Access to async job result is denied.", ct).ConfigureAwait(false);
 
-        var secCtx = SecurityPrincipalContext.FromPrincipal(user, tenantId);
+        var secCtx = SecurityPrincipalContext.FromPrincipal(user);
         var now = _time.GetUtcNow();
         if (GroupResolutionClaims.IsMarkedDegraded(user) ||
             GroupResolutionClaims.IsExpired(user, now) ||
             (job.SubmittedGroupResolutionComplete && (secCtx.GroupResolutionStatus != GroupResolutionStatus.Complete || (secCtx.GroupsExpireAt is { } exp && exp <= now))))
-            await FailForbiddenAsync(job, tenantId, userSid, "Async job result download denied: caller group resolution degraded or expired.", "Access to async job result is denied because group resolution is degraded or expired.", ct).ConfigureAwait(false);
+            await FailForbiddenAsync(job, userSid, "Async job result download denied: caller group resolution degraded or expired.", "Access to async job result is denied because group resolution is degraded or expired.", ct).ConfigureAwait(false);
 
         if (!AreSubmittedPrincipalAttributesCompatible(job, user, secCtx))
-            await FailForbiddenAsync(job, tenantId, userSid, "Async job result download denied: caller roles, groups, or scopes changed since submission.", "Access to async job result is denied because caller privileges changed since submission.", ct).ConfigureAwait(false);
+            await FailForbiddenAsync(job, userSid, "Async job result download denied: caller roles, groups, or scopes changed since submission.", "Access to async job result is denied because caller privileges changed since submission.", ct).ConfigureAwait(false);
 
         foreach (var tableId in tables)
         {
             var (meta, decision) = await TryDecideTableReadAsync(secCtx, tableId, decisionPoint, metadataRepository, ct).ConfigureAwait(false);
             if (meta is null || decision is null)
-                await FailForbiddenAsync(job, tenantId, userSid, $"Async job result download denied: referenced table '{tableId}' is unavailable.", "Access to async job result is denied.", ct).ConfigureAwait(false);
+                await FailForbiddenAsync(job, userSid, $"Async job result download denied: referenced table '{tableId}' is unavailable.", "Access to async job result is denied.", ct).ConfigureAwait(false);
 
             if (!decision!.IsAllowed)
             {
                 var denyReason = decision.Reasons.Count > 0 ? decision.Reasons[0].Code : decision.DeniedReasons.FirstOrDefault() ?? "POLICY_DENIED";
-                await FailForbiddenAsync(job, tenantId, userSid, $"Async job result download denied by governance policy ({denyReason}).", "Access to async job result is denied by governance policy.", ct).ConfigureAwait(false);
+                await FailForbiddenAsync(job, userSid, $"Async job result download denied by governance policy ({denyReason}).", "Access to async job result is denied by governance policy.", ct).ConfigureAwait(false);
             }
 
             if (job.SubmittedTableSnapshots is { Count: > 0 } snapshots &&
                 (!snapshots.TryGetValue(tableId.ToString(), out var snapshot) || !IsPolicySnapshotCompatible(snapshot, decision, meta!)))
-                await FailForbiddenAsync(job, tenantId, userSid, $"Async job result download denied: column masking or row-level policy changed for '{tableId}' since execution.", "Access to async job result is denied because column or row protections changed since execution.", ct).ConfigureAwait(false);
+                await FailForbiddenAsync(job, userSid, $"Async job result download denied: column masking or row-level policy changed for '{tableId}' since execution.", "Access to async job result is denied because column or row protections changed since execution.", ct).ConfigureAwait(false);
         }
     }
 
-    private async Task FailForbiddenAsync(AsyncJobDescriptor job, TenantId tenantId, string userSid, string auditMessage, string clientMessage, CancellationToken ct)
+    private async Task FailForbiddenAsync(AsyncJobDescriptor job, string userSid, string auditMessage, string clientMessage, CancellationToken ct)
     {
-        await DenyResultAsync(job, tenantId, userSid, auditMessage, ct).ConfigureAwait(false);
+        await DenyResultAsync(job, userSid, auditMessage, ct).ConfigureAwait(false);
         throw new GatewayForbiddenException(clientMessage, "JOB_RESULT_FORBIDDEN");
     }
 
@@ -125,14 +123,14 @@ public sealed partial class AsyncQueryJobManager
     }
 
     internal async Task<IReadOnlyDictionary<string, AsyncJobTablePolicySnapshot>?> CaptureExecutionSnapshotsAsync(
-        AsyncJobDescriptor job, ClaimsPrincipal user, TenantId tenantId, IAccessDecisionPoint decisionPoint, ITableMetadataRepository metadataRepository, TrinoSqlEngine.ISqlEngine? sqlEngine, CancellationToken ct)
+        AsyncJobDescriptor job, ClaimsPrincipal user, IAccessDecisionPoint decisionPoint, ITableMetadataRepository metadataRepository, TrinoSqlEngine.ISqlEngine? sqlEngine, CancellationToken ct)
     {
         IReadOnlyList<TableIdentifier> tables;
         try { tables = ResolveTablesForReauthorization(job, sqlEngine ?? TrinoSqlEngine.FastSqlEngine.Default); }
         catch (Exception ex) when (ex is not OperationCanceledException) { return null; }
         if (tables.Count == 0) return null;
 
-        var secCtx = SecurityPrincipalContext.FromPrincipal(user, tenantId);
+        var secCtx = SecurityPrincipalContext.FromPrincipal(user);
         var snapshots = new Dictionary<string, AsyncJobTablePolicySnapshot>(StringComparer.OrdinalIgnoreCase);
         foreach (var tableId in tables)
         {

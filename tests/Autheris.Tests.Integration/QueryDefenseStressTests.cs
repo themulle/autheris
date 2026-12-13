@@ -390,7 +390,6 @@ public class QueryDefenseStressTests : IClassFixture<QueryDefenseStressTests.Hos
                                         childColumns.ToDictionary(c => c, _ => ColumnAccessLevel.Clear, StringComparer.OrdinalIgnoreCase),
                                         null,
                                         hasUnconstrainedColumnAllow: false),
-                                    new TenantId("T1"),
                                     new Sid("S-1-5-21-test-analyst"),
                                     principal);
                             }
@@ -413,7 +412,6 @@ public class QueryDefenseStressTests : IClassFixture<QueryDefenseStressTests.Hos
                                         },
                                         null,
                                         hasUnconstrainedColumnAllow: false),
-                                    new TenantId("T1"),
                                     new Sid("S-1-5-21-test-analyst"),
                                     principal);
                             }
@@ -421,7 +419,6 @@ public class QueryDefenseStressTests : IClassFixture<QueryDefenseStressTests.Hos
                             return new ResolvedTableAccess(
                                 meta,
                                 TableAccessDecision.Denied(id, ["Access denied."]),
-                                new TenantId("T1"),
                                 new Sid("S-1-5-21-test-analyst"),
                                 principal);
                         });

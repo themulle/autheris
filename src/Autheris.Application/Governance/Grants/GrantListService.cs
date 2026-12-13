@@ -58,7 +58,7 @@ public sealed class GrantListService(
             }
 
             if (filter.ObjectId is { } objectId
-                && !(await VisibleObjectResolver.ResolveAsync(_tables, _visibility, context, caller.Tenant, objectId, ct).ConfigureAwait(false)).Found)
+                && !(await VisibleObjectResolver.ResolveAsync(_tables, _visibility, context, objectId, ct).ConfigureAwait(false)).Found)
             {
                 return GrantListScope.Denied(GrantListOutcome.NotFound);
             }
@@ -96,7 +96,6 @@ public sealed class GrantListService(
             }
 
             var query = new ConsentPageQuery(
-                caller.Tenant,
                 Table: filter.ObjectId,
                 GranteeType: filter.GranteeType,
                 Grantee: grantee,
@@ -167,13 +166,13 @@ public sealed class GrantListService(
         }
 
         if (filter.ObjectId is { } table && await SafeAsync(
-                () => _owners.IsAuthorizedApproverForTableInTenantAsync(table, context.UserSid, caller.Tenant, ct)).ConfigureAwait(false))
+                () => _owners.IsAuthorizedApproverForTableInTenantAsync(table, context.UserSid, ct)).ConfigureAwait(false))
         {
             return GrantListView.TableOwner;
         }
 
         if (filter.DomainId is { } domain && await SafeAsync(
-                () => _inbox.CanReadContainerGrantsAsync(context, caller.Tenant, new ContainerRef(ContainerKind.Domain, domain), ct)).ConfigureAwait(false))
+                () => _inbox.CanReadContainerGrantsAsync(context, new ContainerRef(ContainerKind.Domain, domain), ct)).ConfigureAwait(false))
         {
             return GrantListView.DomainOwner;
         }
@@ -187,7 +186,7 @@ public sealed class GrantListService(
         {
             GrantListView.DomainOwner => true,
             GrantListView.Admin or GrantListView.Auditor or GrantListView.ServicePrincipal or GrantListView.ConsentReviewer =>
-                await SafeAsync(() => _inbox.DomainExistsAsync(caller.Tenant, domainId, ct)).ConfigureAwait(false),
+                await SafeAsync(() => _inbox.DomainExistsAsync(domainId, ct)).ConfigureAwait(false),
             _ => false
         };
 

@@ -26,9 +26,6 @@ using Xunit;
 public sealed class SourceCostCollectorSecurityTests
 {
     private const string Host = "adb-123.azuredatabricks.net";
-    private static readonly TenantId TenantA = new("tenant-a");
-    private static readonly TenantId TenantB = new("tenant-b");
-    private static readonly TenantId TenantMissing = new("tenant-missing");
     private static readonly Sid UserSid = new("S-1-5-21-100-200-300");
     private static readonly TableIdentifier TableId = new("sales", "dbo", "orders");
 
@@ -49,7 +46,7 @@ public sealed class SourceCostCollectorSecurityTests
 
         // Batch mixes tenant-a and tenant-b: collector must split and acquire each tenant's own principal.
         await collector.CollectAsync(
-            [MakePending(TenantA, "stmt-a"), MakePending(TenantB, "stmt-b")],
+            [MakePending("stmt-a"), MakePending("stmt-b")],
             CancellationToken.None);
 
         seenAuthHeaders.Count.ShouldBe(2);
@@ -58,7 +55,7 @@ public sealed class SourceCostCollectorSecurityTests
 
         // Missing tenant must fail closed even when FallbackToGlobalPrincipal is true.
         await Should.ThrowAsync<DatabricksProviderException>(() =>
-            collector.CollectAsync([MakePending(TenantMissing, "stmt-missing")], CancellationToken.None));
+            collector.CollectAsync([MakePending("stmt-missing")], CancellationToken.None));
 
         // OAuthObo mode must also fail closed when no user caller token exists (no fallback to service principal).
         var oboCollector = new DatabricksSourceCostCollector(
@@ -66,7 +63,7 @@ public sealed class SourceCostCollectorSecurityTests
             CreateMultiTenantOptions(fallbackToGlobal: false, mode: DatabricksAuthMode.OAuthObo),
             new DatabricksOboTokenProvider(http));
         await Should.ThrowAsync<DatabricksProviderException>(() =>
-            oboCollector.CollectAsync([MakePending(TenantA, "stmt-obo")], CancellationToken.None));
+            oboCollector.CollectAsync([MakePending("stmt-obo")], CancellationToken.None));
     }
 
     [Fact]
@@ -105,11 +102,11 @@ public sealed class SourceCostCollectorSecurityTests
 
         var parsed = await dbxCollector.CollectAsync(
             [
-                MakePending(TenantA, "stmt-neg"),
-                MakePending(TenantA, "stmt-huge"),
-                MakePending(TenantA, "stmt-badcost"),
-                MakePending(TenantA, "stmt-nan"),
-                MakePending(TenantA, "stmt-ok")
+                MakePending("stmt-neg"),
+                MakePending("stmt-huge"),
+                MakePending("stmt-badcost"),
+                MakePending("stmt-nan"),
+                MakePending("stmt-ok")
             ],
             CancellationToken.None);
 
@@ -242,21 +239,20 @@ public sealed class SourceCostCollectorSecurityTests
         }
     }
 
-    private static PendingSourceQuery MakePending(TenantId tenant, string queryId) =>
+    private static PendingSourceQuery MakePending(string queryId) =>
         new(
-            tenant,
             "dbx-main",
             queryId,
             new DateOnly(2026, 11, 15),
             new byte[32],
-            new UsageSeriesKey(tenant, new DateOnly(2026, 11, 15), "u1", "gs1", "default", DataSourceTransportFlags.Rest, "app", "", "dbx-main", TableId.ToString()),
+            new UsageSeriesKey(new DateOnly(2026, 11, 15), "u1", "gs1", "default", DataSourceTransportFlags.Rest, "app", "", "dbx-main", TableId.ToString()),
             Array.Empty<string>(),
             new DateTimeOffset(2026, 11, 15, 10, 0, 0, TimeSpan.Zero));
 
     private static void RecordFact(UsageAggregator aggregator, string statementId)
     {
         aggregator.Record(
-            new UsageIdentity(TenantA, UserSid, new HashSet<Sid>()),
+            new UsageIdentity(UserSid, new HashSet<Sid>()),
             DataSourceTransportFlags.Rest,
             null,
             10,
@@ -328,7 +324,7 @@ public sealed class SourceCostCollectorSecurityTests
         {
         }
 
-        public void InvalidateSecret(DatabricksDataSourceOptions db, string? tenantId = null)
+        public void InvalidateSecret(DatabricksDataSourceOptions db)
         {
         }
     }

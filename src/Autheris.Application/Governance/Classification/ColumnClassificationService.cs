@@ -93,8 +93,6 @@ public sealed class ColumnClassificationService(
         }
 
         var (meta, tableColumn, columnId) = target.Value;
-        var callerTenant = principal?.ResolvedTenant ?? caller.Tenant;
-        TenantId objectTenant;
         if (!string.IsNullOrWhiteSpace(meta.OwnerTenantId) && !ClassificationScopes.IsGlobal(meta.OwnerTenantId))
         {
             if (!TenantId.TryParse(meta.OwnerTenantId, out objectTenant))
@@ -109,7 +107,6 @@ public sealed class ColumnClassificationService(
         }
         else if (callerTenant is { Value: not null } resolved)
         {
-            objectTenant = resolved;
         }
         else
         {
@@ -118,11 +115,11 @@ public sealed class ColumnClassificationService(
                 : Fail(DomainServiceStatus.Invalid, InvalidCode, "The tenant is not valid.");
         }
 
-        var container = await _domain.ResolveContainerForTableAsync(objectTenant, meta, ct).ConfigureAwait(false);
+        var container = await _domain.ResolveContainerForTableAsync(meta, ct).ConfigureAwait(false);
         if (caller.RequiresAuthorization)
         {
             var containerRef = container.IsValid ? container.Container : ContainerDefaults.Unassigned.Container;
-            if (!await _capabilities.CanClassifyAsync(principal!, containerRef, objectTenant, ct).ConfigureAwait(false))
+            if (!await _capabilities.CanClassifyAsync(principal!, containerRef, ct).ConfigureAwait(false))
             {
                 return callerTenant is { } own && own != objectTenant
                     ? ColumnNotFound()
@@ -143,7 +140,7 @@ public sealed class ColumnClassificationService(
         }
 
         var scopeValue = global ? ClassificationScopes.Global : objectTenant.Value!;
-        var codeError = await ValidateCodesAsync(objectTenant, edit, ct).ConfigureAwait(false);
+        var codeError = await ValidateCodesAsync(edit, ct).ConfigureAwait(false);
         if (codeError is not null)
         {
             return codeError;
@@ -155,7 +152,7 @@ public sealed class ColumnClassificationService(
         {
             var clear = requested.Class is null && requested.MaskCategory is null;
             var plan = await _domain.PlanColumnProtectionAsync(
-                objectTenant, meta, container, tableColumn.ColumnName, requested.Class, requested.MaskCategory, clear,
+meta, container, tableColumn.ColumnName, requested.Class, requested.MaskCategory, clear,
                 forbidSecretLowering: caller.Kind == ColumnWriterKind.Ingestion, ct).ConfigureAwait(false);
             if (plan.Value is not { } planned)
             {
@@ -169,7 +166,6 @@ public sealed class ColumnClassificationService(
         }
 
         var write = new ColumnClassificationWrite(
-            objectTenant,
             scopeValue,
             columnId,
             caller.Source,
@@ -196,7 +192,6 @@ public sealed class ColumnClassificationService(
                 if (result.Outcome == ColumnWriteOutcome.Applied)
                 {
                     await _domain.RecordAuditAsync(
-                        objectTenant,
                         caller.Actor,
                         AuditEventTypes.ColumnClassificationChanged,
                         dataset,
@@ -214,7 +209,7 @@ public sealed class ColumnClassificationService(
 
         if (result.Outcome == ColumnWriteOutcome.Applied && !dryRun)
         {
-            await _domain.InvalidateWideAsync(objectTenant, ct).ConfigureAwait(false);
+            await _domain.InvalidateWideAsync(ct).ConfigureAwait(false);
         }
 
         return new DomainServiceResult<ColumnClassificationOutcome>(
@@ -242,8 +237,6 @@ public sealed class ColumnClassificationService(
             var found = meta?.Columns.FirstOrDefault(c => c.Id == guid);
             return meta is null || found is null ? null : (meta, found, id);
         }
-
-        var tenant = caller.Principal?.ResolvedTenant ?? caller.Tenant;
         if (tenant is not { Value: not null } t ||
             string.IsNullOrWhiteSpace(column.DatasetId) ||
             string.IsNullOrWhiteSpace(column.Column) ||
@@ -253,7 +246,7 @@ public sealed class ColumnClassificationService(
             return null;
         }
 
-        var byName = await _domain.ResolveTenantTableAsync(t, column.DatasetId, ct).ConfigureAwait(false);
+        var byName = await _domain.ResolveTenantTableAsync(column.DatasetId, ct).ConfigureAwait(false);
         var name = column.Column.Trim();
         var named = byName?.Columns.FirstOrDefault(c => string.Equals(c.ColumnName, name, StringComparison.OrdinalIgnoreCase));
         return byName is null || named is null ? null : (byName, named, named.Id.ToString());
@@ -288,7 +281,7 @@ public sealed class ColumnClassificationService(
     }
 
     private async Task<DomainServiceResult<ColumnClassificationOutcome>?> ValidateCodesAsync(
-        TenantId tenant, ColumnClassificationEdit edit, CancellationToken ct)
+ColumnClassificationEdit edit, CancellationToken ct)
     {
         foreach (var code in edit.RemoveCodes ?? [])
         {
@@ -306,8 +299,8 @@ public sealed class ColumnClassificationService(
 
         var defs = await _classifications.GetClassificationsAsync(tenant.Value!, includeInactive: true, ct).ConfigureAwait(false);
         var catalog = defs.Count == 0
-            ? ClassificationAccessResolver.BuiltInCatalog(tenant.Value!)
-            : ClassificationAccessResolver.BuildCatalog(tenant.Value!, defs, []);
+            ? ClassificationAccessResolver.BuiltInCatalog()
+            : ClassificationAccessResolver.BuildCatalog(defs, []);
         foreach (var code in written)
         {
             if (!ClassificationHierarchyValidator.IsValidClassificationCode(code) ||

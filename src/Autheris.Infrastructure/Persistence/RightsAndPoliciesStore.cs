@@ -33,7 +33,7 @@ internal sealed class RightsAndPoliciesStore(
 
     // ---------------------------------------------------- FUNCTIONAL RIGHTS
 
-    public async Task<IReadOnlyList<FunctionalRightMapping>> GetMappingsAsync(TenantId tenantId, string realmId, CancellationToken ct = default)
+    public async Task<IReadOnlyList<FunctionalRightMapping>> GetMappingsAsync(string realmId, CancellationToken ct = default)
     {
         await using var scope = await open(false, ct).ConfigureAwait(false);
         await using var cmd = scope.Connection.CreateCommand();
@@ -50,7 +50,7 @@ internal sealed class RightsAndPoliciesStore(
         return list;
     }
 
-    public async Task<IReadOnlyList<FunctionalRightMapping>> GetApprovedMappingsForGroupsAndRolesAsync(TenantId tenantId, string realmId, IReadOnlyCollection<string> groupsAndRoles, CancellationToken ct = default)
+    public async Task<IReadOnlyList<FunctionalRightMapping>> GetApprovedMappingsForGroupsAndRolesAsync(string realmId, IReadOnlyCollection<string> groupsAndRoles, CancellationToken ct = default)
     {
         if (groupsAndRoles == null || groupsAndRoles.Count == 0)
         {
@@ -89,7 +89,7 @@ internal sealed class RightsAndPoliciesStore(
         return list;
     }
 
-    public async Task<FunctionalRightMapping?> GetMappingAsync(TenantId tenantId, string realmId, string groupOrRole, FunctionalRight functionalRight, CancellationToken ct = default)
+    public async Task<FunctionalRightMapping?> GetMappingAsync(string realmId, string groupOrRole, FunctionalRight functionalRight, CancellationToken ct = default)
     {
         await using var scope = await open(false, ct).ConfigureAwait(false);
         await using var cmd = scope.Connection.CreateCommand();
@@ -147,7 +147,7 @@ WHEN NOT MATCHED THEN INSERT (tenant_id, realm_id, group_or_role, functional_rig
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
-    public async Task DeleteMappingAsync(TenantId tenantId, string realmId, string groupOrRole, FunctionalRight functionalRight, CancellationToken ct = default)
+    public async Task DeleteMappingAsync(string realmId, string groupOrRole, FunctionalRight functionalRight, CancellationToken ct = default)
     {
         await using var scope = await open(true, ct).ConfigureAwait(false);
         await using var cmd = scope.Connection.CreateCommand();
@@ -162,7 +162,6 @@ WHEN NOT MATCHED THEN INSERT (tenant_id, realm_id, group_or_role, functional_rig
 
     private FunctionalRightMapping ReadMapping(DbDataReader reader)
     {
-        var tenantId = new TenantId(reader.GetString(0));
         var realmId = reader.GetString(1);
         var groupOrRole = reader.GetString(2);
         var right = new FunctionalRight(reader.GetString(3));
@@ -172,7 +171,7 @@ WHEN NOT MATCHED THEN INSERT (tenant_id, realm_id, group_or_role, functional_rig
         var createdBy = reader.GetString(7);
         var createdAt = DialectValueCodec.ReadRequiredTs(Sql, reader, 8);
 
-        return new FunctionalRightMapping(tenantId, realmId, groupOrRole, right, approvedBy, approvedAt, recertClass, createdBy, createdAt);
+        return new FunctionalRightMapping(realmId, groupOrRole, right, approvedBy, approvedAt, recertClass, createdBy, createdAt);
     }
 
     private static void AddParam(DbCommand cmd, string name, object? value)

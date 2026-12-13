@@ -24,7 +24,7 @@ public sealed class DefaultTenantIngressHttpTests : IClassFixture<DefaultTenantI
 
     public DefaultTenantIngressHttpTests(Fixture fixture) => _fixture = fixture;
 
-    private WebApplicationFactory<Program> Host(string? defaultTenantId) => _fixture.Host(defaultTenantId);
+    private WebApplicationFactory<Program> Host() => _fixture.Host();
 
     public static TheoryData<string, string, string?> ClaimlessEndpoints => new()
     {
@@ -63,7 +63,7 @@ public sealed class DefaultTenantIngressHttpTests : IClassFixture<DefaultTenantI
     [MemberData(nameof(ClaimlessEndpoints))]
     public async Task DT_SC_01_Claimless_Principal_Without_Default_Tenant_Is_Refused_With_TenantUnresolved(string method, string path, string? body)
     {
-        var host = Host(null);
+        var host = Host();
         using var client = host.CreateClient();
 
         var response = await client.SendAsync(Request(method, path, body, authenticated: true));
@@ -79,7 +79,7 @@ public sealed class DefaultTenantIngressHttpTests : IClassFixture<DefaultTenantI
     [MemberData(nameof(ClaimlessEndpoints))]
     public async Task DT_SC_01_Claimless_Principal_With_Default_Tenant_Is_Not_Refused_As_Unresolved(string method, string path, string? body)
     {
-        var host = Host(DefaultTenant);
+        var host = Host();
         using var client = host.CreateClient();
 
         var response = await client.SendAsync(Request(method, path, body, authenticated: true));
@@ -99,7 +99,7 @@ public sealed class DefaultTenantIngressHttpTests : IClassFixture<DefaultTenantI
     {
         foreach (var defaultTenant in new string?[] { null, DefaultTenant })
         {
-            var host = Host(defaultTenant);
+            var host = Host();
             using var client = host.CreateClient();
 
             var response = await client.SendAsync(Request("GET", path, null, authenticated: false));
@@ -115,7 +115,7 @@ public sealed class DefaultTenantIngressHttpTests : IClassFixture<DefaultTenantI
     [InlineData("/api/v1/sql", """{"sql":"SELECT 1"}""")]
     public async Task DT_SC_09_Anonymous_Post_Is_Unauthorized(string path, string body)
     {
-        var host = Host(DefaultTenant);
+        var host = Host();
         using var client = host.CreateClient();
 
         var response = await client.SendAsync(Request("POST", path, body, authenticated: false));
@@ -130,7 +130,7 @@ public sealed class DefaultTenantIngressHttpTests : IClassFixture<DefaultTenantI
     {
         foreach (var defaultTenant in new string?[] { null, DefaultTenant })
         {
-            var host = Host(defaultTenant);
+            var host = Host();
             using var client = host.CreateClient();
             var response = await client.GetAsync(path);
             response.StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -146,14 +146,14 @@ public sealed class DefaultTenantIngressHttpTests : IClassFixture<DefaultTenantI
 
         public Fixture()
         {
-            _withoutDefaultTenant = CreateHost(null);
-            _withDefaultTenant = CreateHost(DefaultTenant);
+            _withoutDefaultTenant = CreateHost();
+            _withDefaultTenant = CreateHost();
         }
 
-        public WebApplicationFactory<Program> Host(string? defaultTenantId) =>
+        public WebApplicationFactory<Program> Host() =>
             defaultTenantId is null ? _withoutDefaultTenant : _withDefaultTenant;
 
-        private static IntegrationHost CreateHost(string? defaultTenantId)
+        private static IntegrationHost CreateHost()
         {
             var settings = new Dictionary<string, string?>
             {

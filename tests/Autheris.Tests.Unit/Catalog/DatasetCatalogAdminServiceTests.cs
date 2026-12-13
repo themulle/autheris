@@ -63,9 +63,9 @@ public sealed class DatasetCatalogAdminServiceTests
             }),
             _time);
 
-    private static ClaimsPrincipal Admin() => Wp0.User("S-1-5-21-root", null, ["ClusterAdmin"]);
-    private static ClaimsPrincipal Owner() => Wp0.User("S-1-5-21-owner", "tenant-a");
-    private static ClaimsPrincipal Stranger(string sid = "S-1-5-21-stranger") => Wp0.User(sid, "tenant-a");
+    private static ClaimsPrincipal Admin() => Wp0.User("S-1-5-21-root", ["ClusterAdmin"]);
+    private static ClaimsPrincipal Owner() => Wp0.User("S-1-5-21-owner");
+    private static ClaimsPrincipal Stranger(string sid = "S-1-5-21-stranger") => Wp0.User(sid);
 
     private void OwnerIs(string sid) => _owners.IsAuthorizedApproverForTableAsync(Arg.Any<TableIdentifier>(), Arg.Any<Sid>(), Arg.Any<CancellationToken>())
         .Returns(ci => ci.Arg<Sid>().Value == sid && ci.Arg<TableIdentifier>().Equals(Orders));
@@ -78,7 +78,7 @@ public sealed class DatasetCatalogAdminServiceTests
     public async Task DT_SC_02_ClusterAdmin_With_Invalid_Tenant_Claim_Is_Denied()
     {
         // A malformed tenant claim denies every caller class, ClusterAdmin included; it is never mapped to the platform bucket.
-        var invalid = Wp0.User("S-1-5-21-root", "bad tenant!!", ["ClusterAdmin"]);
+        var invalid = Wp0.User("S-1-5-21-root", ["ClusterAdmin"]);
 
         var result = await Create().ApplyAsync(invalid, "sales.dbo.orders", Vis("Full"), "admin", default);
 
@@ -200,10 +200,10 @@ public sealed class DatasetCatalogAdminServiceTests
     [Fact]
     public async Task SEC_111_03_Multi_TenantGovernanceAdmin_IsNotAnAdminByRole_AndGetsNotFound()
     {
-        var tenantAdmin = Wp0.User("S-1-5-21-ta", "tenant-a", ["GovernanceAdmin"]);
+        var tenantAdmin = Wp0.User("S-1-5-21-ta", ["GovernanceAdmin"]);
 
         (await Create("Multi").ApplyAsync(tenantAdmin, "sales.dbo.orders", Vis("Summary"), "admin", default)).Outcome.ShouldBe(DatasetCatalogOutcome.NotFound);
-        (await Create().ApplyAsync(Wp0.User("S-1-5-21-ca", null, ["GovernanceAdmin"]), "sales.dbo.orders", Vis("Summary"), "admin", default))
+        (await Create().ApplyAsync(Wp0.User("S-1-5-21-ca", ["GovernanceAdmin"]), "sales.dbo.orders", Vis("Summary"), "admin", default))
             .Outcome.ShouldBe(DatasetCatalogOutcome.NotFound);
     }
 
@@ -211,7 +211,7 @@ public sealed class DatasetCatalogAdminServiceTests
     [Fact]
     public async Task SEC_111_03_Single_GovernanceAdminWithoutTenantClaim_IsUnrestricted_AndMayWriteFull()
     {
-        var governanceAdmin = Wp0.User("S-1-5-21-ga", null, ["GovernanceAdmin"]);
+        var governanceAdmin = Wp0.User("S-1-5-21-ga", ["GovernanceAdmin"]);
 
         (await Create("Single").ApplyAsync(governanceAdmin, "sales.dbo.orders", Vis("Full"), "admin", default)).Outcome.ShouldBe(DatasetCatalogOutcome.Applied);
     }
@@ -221,7 +221,7 @@ public sealed class DatasetCatalogAdminServiceTests
     public async Task SEC_111_03_NoPrincipal_UnauthenticatedOrForwardAuthAdmin_NeverWrites()
     {
         var svc = Create();
-        var forwardAuth = Wp0.User("S-1-5-21-fa", null, ["ClusterAdmin"], authType: "ForwardAuth");
+        var forwardAuth = Wp0.User("S-1-5-21-fa", ["ClusterAdmin"], authType: "ForwardAuth");
 
         (await svc.ApplyAsync(null, "sales.dbo.orders", Vis("Full"), "admin", default)).Outcome.ShouldBe(DatasetCatalogOutcome.NotFound);
         (await svc.ApplyAsync(new ClaimsPrincipal(new ClaimsIdentity()), "sales.dbo.orders", Vis("Full"), "admin", default)).Outcome.ShouldBe(DatasetCatalogOutcome.NotFound);

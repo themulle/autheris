@@ -49,7 +49,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class BypassSemanticsDmlExecutionIntegrationTests
 {
-    private const string Tenant = "tenant_a";
     private const string WriterRole = "WebSqlWriter";
 
     private sealed class DmlPgFixture(PostgreSqlTestDatabase db, GovernedSqlExecutionService service, List<AuditLogEntry> audit) : IAsyncDisposable
@@ -118,7 +117,6 @@ public sealed class BypassSemanticsDmlExecutionIntegrationTests
             var writeConsent = new Consent
             {
                 TableIdentifier = orders.Identifier,
-                TenantId = new TenantId(Tenant),
                 GranteeType = GranteeType.User,
                 GranteeSid = new Sid("S-1-5-21-DML-WRITER"),
                 Effect = ConsentEffect.Allow,
@@ -198,7 +196,6 @@ public sealed class BypassSemanticsDmlExecutionIntegrationTests
         service.ExecuteGovernedQueryAsync(
             new GovernedSqlQueryRequest(sql, Transport: SqlTransports.WebSql),
             CreateWriter(),
-            new TenantId(Tenant),
             (_, _) => Task.CompletedTask);
 
     [RequiresContainerRuntimeFact]
@@ -290,8 +287,8 @@ public sealed class BypassSemanticsDmlExecutionIntegrationTests
 
     private sealed class SingleConsentRepo(IReadOnlyList<Consent> consents) : IConsentRepository
     {
-        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> s, TableIdentifier t, DateTimeOffset at, TenantId? tid, CancellationToken ct = default) => Task.FromResult(consents);
-        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> s, IEnumerable<string>? r, DateTimeOffset? at, TenantId? tid, CancellationToken ct = default) => Task.FromResult(consents);
+        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> s, TableIdentifier t, DateTimeOffset at, CancellationToken ct = default) => Task.FromResult(consents);
+        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> s, IEnumerable<string>? r, DateTimeOffset? at, CancellationToken ct = default) => Task.FromResult(consents);
         public Task<Consent> CreateConsentAsync(Consent consent, CancellationToken ct = default) => Task.FromResult(consent);
         public Task<Consent?> GetConsentByIdAsync(Guid id, CancellationToken ct = default) => Task.FromResult<Consent?>(null);
         public Task RevokeConsentAsync(Guid id, Sid by, string reason, ConsentRevocationAuthority auth, CancellationToken ct = default) => Task.CompletedTask;
@@ -324,8 +321,8 @@ public sealed class BypassSemanticsDmlExecutionIntegrationTests
             return Task.CompletedTask;
         }
         public Task RecordAuditEventAsync(AuditLogEntry entry, DbTransaction tx, CancellationToken ct = default) => RecordAuditEventAsync(entry, ct);
-        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, TenantId? tid = null, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
-        public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(string? t = null, Sid? a = null, DateTimeOffset? s = null, int l = 1000, TenantId? tid = null, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
+        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
+        public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(string? t = null, Sid? a = null, DateTimeOffset? s = null, int l = 1000, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
         public Task<bool> VerifyAuditHashChainAsync(CancellationToken ct = default) => Task.FromResult(true);
     }
 

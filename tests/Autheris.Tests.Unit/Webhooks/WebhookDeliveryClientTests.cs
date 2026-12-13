@@ -44,11 +44,10 @@ public sealed class WebhookDeliveryClientTests
         }
     }
 
-    private static WebhookOutboxMessage Message(string eventId = "evt-1", string? tenant = "tenant-A") => new(
+    private static WebhookOutboxMessage Message(string eventId = "evt-1") => new(
         Id: "row-1",
         Source: WebhookSubscriptionSource.Configured,
         SubscriptionId: "sub-1",
-        OwnerTenantId: tenant,
         EventTenantId: tenant,
         EventId: eventId,
         EventType: "autheris.cdc.insert",

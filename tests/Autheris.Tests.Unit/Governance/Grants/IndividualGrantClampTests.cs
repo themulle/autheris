@@ -16,7 +16,6 @@ public sealed class IndividualGrantClampTests
 
     private static Consent C(GranteeType type, DateTimeOffset validTo) => new()
     {
-        TenantId = Autheris.Tests.Common.TestTenants.Default,
         GranteeType = type,
         GranteeSid = type is GranteeType.User or GranteeType.ServicePrincipal ? new Sid("S-1-5-21-X") : (Sid?)null,
         ValidFrom = From,
@@ -43,7 +42,6 @@ public sealed class IndividualGrantClampTests
     {
         var deny = new Consent
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             Effect = ConsentEffect.Deny, GranteeType = type, GranteeSid = new Sid("S-1-5-21-X"),
             ValidFrom = From, ValidTo = DateTimeOffset.MaxValue
         };
@@ -60,11 +58,10 @@ public sealed class IndividualGrantClampTests
         var now = DateTimeOffset.UtcNow;
         var deny = new Consent
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             TableIdentifier = table, Effect = ConsentEffect.Deny, GranteeType = GranteeType.User, GranteeSid = new Sid("S-1-5-21-X"),
             ValidFrom = now.AddDays(-400), ValidTo = now.AddYears(50)
         };
-        var roleAllow = new Consent { TenantId = Autheris.Tests.Common.TestTenants.Default, TableIdentifier = table, GranteeType = GranteeType.Group, GranteeSid = new Sid("analyst"), ValidFrom = now.AddDays(-400), ValidTo = now.AddYears(1) };
+        var roleAllow = new Consent { TableIdentifier = table, GranteeType = GranteeType.Group, GranteeSid = new Sid("analyst"), ValidFrom = now.AddDays(-400), ValidTo = now.AddYears(1) };
 
         var decision = new Autheris.Application.Services.ConsentResolutionService().ResolveAccess(
             new Sid("S-1-5-21-X"), new HashSet<Sid>(), new HashSet<string> { "analyst" }, table, [deny, roleAllow]);
@@ -93,7 +90,6 @@ public sealed class IndividualGrantClampTests
         var now = DateTimeOffset.UtcNow;
         var clamped = new Consent
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             GranteeType = GranteeType.User, GranteeSid = new Sid("S-1-5-21-X"), ValidFrom = now.AddDays(-180).AddMinutes(2), ValidTo = now.AddYears(5)
         };
 
@@ -164,7 +160,7 @@ public sealed class IndividualGrantClampTests
     public void SEC_SC_20_PermanentUnmaskedProfile_IsClampedToTheConfiguredLimitFromCreation()
     {
         var limits = IndividualGrantLimits.Create(null, TimeSpan.FromDays(30));
-        var p = new AccessProfile { ProfileId = "p", Name = "n", TenantId = Autheris.Tests.Common.TestTenants.Default, MaskingMode = MaskingPolicyMode.Unmasked, CreatedAt = From, ValidTo = null };
+        var p = new AccessProfile { ProfileId = "p", Name = "n", MaskingMode = MaskingPolicyMode.Unmasked, CreatedAt = From, ValidTo = null };
 
         p.EffectiveValidTo(limits).ShouldBe(From.AddDays(30));
         p.IsActive(From.AddDays(29), limits).ShouldBeTrue();
@@ -174,13 +170,13 @@ public sealed class IndividualGrantClampTests
     [Fact]
     public void SEC_SC_20_UnmaskedProfile_WithShorterExpiry_KeepsIt_AndRestrictiveProfilesAreUnaffected()
     {
-        var unmasked = new AccessProfile { ProfileId = "p", Name = "n", TenantId = Autheris.Tests.Common.TestTenants.Default, MaskingMode = MaskingPolicyMode.Unmasked, CreatedAt = From, ValidTo = From.AddDays(3) };
+        var unmasked = new AccessProfile { ProfileId = "p", Name = "n", MaskingMode = MaskingPolicyMode.Unmasked, CreatedAt = From, ValidTo = From.AddDays(3) };
         var limits = IndividualGrantLimits.Create(null, TimeSpan.FromDays(30));
         unmasked.EffectiveValidTo(limits).ShouldBe(From.AddDays(3));
 
         foreach (var mode in new[] { MaskingPolicyMode.Default, MaskingPolicyMode.Strict })
         {
-            var p = new AccessProfile { ProfileId = "p", Name = "n", TenantId = Autheris.Tests.Common.TestTenants.Default, MaskingMode = mode, CreatedAt = From, ValidTo = null };
+            var p = new AccessProfile { ProfileId = "p", Name = "n", MaskingMode = mode, CreatedAt = From, ValidTo = null };
             p.EffectiveValidTo(limits).ShouldBeNull();
             p.IsActive(From.AddDays(5000), limits).ShouldBeTrue();
         }

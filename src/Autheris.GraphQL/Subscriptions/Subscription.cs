@@ -30,7 +30,6 @@ public sealed class Subscription
 
     public async IAsyncEnumerable<StreamCdcEvent> SubscribeToTableEventsAsync(
         string table,
-        string? tenantId,
         [Service] ICdcEventChannel eventChannel,
         [Service] IStreamRlsPolicyEnforcer enforcer,
         [Service] IServiceProvider services,
@@ -45,8 +44,6 @@ public sealed class Subscription
                     .SetCode(GraphQlGateErrorCodes.NotAuthenticated)
                     .Build());
         }
-
-        var callerTenant = principal.GetTenantId();
         if (!string.IsNullOrWhiteSpace(tenantId) &&
             !string.Equals(callerTenant.Value, tenantId.Trim(), StringComparison.OrdinalIgnoreCase))
         {
@@ -136,9 +133,8 @@ public sealed class Subscription
         ILogger? watchLogger = services.GetService<ILogger<Subscription>>();
 
         var epochProvider = services.GetService<Autheris.Application.Governance.Caching.GovernanceEpochProvider>();
-        TenantId? subTenant = !string.IsNullOrWhiteSpace(callerTenant.Value) && !TenantId.IsReserved(callerTenant) ? (TenantId?)callerTenant : (TenantId?)null;
         long? observedEpoch = epochProvider != null && subTenant is { } validTenant
-            ? await epochProvider.GetEpochAsync(validTenant, ct).ConfigureAwait(false)
+            ? await epochProvider.GetEpochAsync(ct).ConfigureAwait(false)
             : (long?)null;
         var epochLock = new Lock();
 
@@ -146,14 +142,14 @@ public sealed class Subscription
         {
             if (string.IsNullOrEmpty(changedTenant) || subTenant is null || string.Equals(changedTenant, subTenant.Value.Value, StringComparison.OrdinalIgnoreCase))
             {
-                _ = RevalidateSubscriptionAccessAsync(guardCts, services, principal, subTenant, tableId, watchLogger);
+                _ = RevalidateSubscriptionAccessAsync(guardCts, services, principal, tableId, watchLogger);
             }
         });
 
         if (epochProvider != null && subTenant is { } checkTenant &&
-            await epochProvider.GetEpochAsync(checkTenant, ct).ConfigureAwait(false) != observedEpoch)
+            await epochProvider.GetEpochAsync(ct).ConfigureAwait(false) != observedEpoch)
         {
-            await RevalidateSubscriptionAccessAsync(guardCts, services, principal, subTenant, tableId, watchLogger).ConfigureAwait(false);
+            await RevalidateSubscriptionAccessAsync(guardCts, services, principal, tableId, watchLogger).ConfigureAwait(false);
         }
 
         var hasGroupExpiry = Autheris.Domain.Identity.GroupResolutionClaims.ReadExpiresAt(principal) is not null;
@@ -173,7 +169,7 @@ public sealed class Subscription
 
             if (epProvider != null && tenantOpt is { } t)
             {
-                _ = PollEpochChangeAsync(cts, epProvider, t, sProvider, p, tableOpt, lastEpochBox, syncLock, logger);
+                _ = PollEpochChangeAsync(cts, epProvider, sProvider, p, tableOpt, lastEpochBox, syncLock, logger);
             }
         }, (guardCts, revocation, epochProvider, subTenant, principal, tableId, failureCounter, watchLogger, new[] { observedEpoch ?? 0L }, epochLock, services, timeProvider), interval, interval);
 
@@ -263,7 +259,7 @@ public sealed class Subscription
             }
 
             if (allTablesStepUpFilter is not null &&
-                await allTablesStepUpFilter.IsBlockedAsync(cdcEvent, callerTenant.Value, ct).ConfigureAwait(false))
+                await allTablesStepUpFilter.IsBlockedAsync(cdcEvent, ct).ConfigureAwait(false))
             {
                 continue; // Step-up table on the all-tables stream: nothing of the event (row, table name, metadata) is delivered.
             }
@@ -288,7 +284,6 @@ public sealed class Subscription
                 EventId: cdcEvent.EventId,
                 Table: cdcEvent.Table.ToQualifiedName(),
                 Operation: cdcEvent.Operation.ToString(),
-                TenantId: cdcEvent.TenantId,
                 PayloadJson: JsonSerializer.Serialize(decision.MaskedPayload),
                 Timestamp: cdcEvent.Timestamp
             );
@@ -375,7 +370,6 @@ public sealed class Subscription
     internal static async Task PollEpochChangeAsync(
         CancellationTokenSource cts,
         Autheris.Application.Governance.Caching.GovernanceEpochProvider epochProvider,
-        TenantId tenant,
         IServiceProvider services,
         ClaimsPrincipal principal,
         TableIdentifier? tableId,
@@ -396,7 +390,7 @@ public sealed class Subscription
                 return;
             }
 
-            var current = await epochProvider.GetEpochAsync(tenant, CancellationToken.None).ConfigureAwait(false);
+            var current = await epochProvider.GetEpochAsync(CancellationToken.None).ConfigureAwait(false);
             bool changed;
             lock (syncLock)
             {
@@ -409,7 +403,7 @@ public sealed class Subscription
 
             if (changed)
             {
-                await RevalidateSubscriptionAccessAsync(cts, services, principal, tenant, tableId, logger).ConfigureAwait(false);
+                await RevalidateSubscriptionAccessAsync(cts, services, principal, tableId, logger).ConfigureAwait(false);
             }
         }
         catch (ObjectDisposedException)
@@ -426,7 +420,6 @@ public sealed class Subscription
         CancellationTokenSource cts,
         IServiceProvider services,
         ClaimsPrincipal principal,
-        TenantId? tenant,
         TableIdentifier? tableId,
         ILogger? logger)
     {
@@ -451,8 +444,8 @@ public sealed class Subscription
             }
 
             bool allowed = tableId is { } tid
-                ? await EvaluateSingleTableAccessAsync(services, principal, tenant, tid).ConfigureAwait(false)
-                : await EvaluateWildcardSubscriptionAccessAsync(services, principal, tenant).ConfigureAwait(false);
+                ? await EvaluateSingleTableAccessAsync(services, principal, tid).ConfigureAwait(false)
+                : await EvaluateWildcardSubscriptionAccessAsync(services, principal).ConfigureAwait(false);
 
             if (!allowed)
             {
@@ -472,7 +465,6 @@ public sealed class Subscription
     private static async Task<bool> EvaluateSingleTableAccessAsync(
         IServiceProvider services,
         ClaimsPrincipal principal,
-        TenantId? tenant,
         TableIdentifier tid)
     {
         var pdp = services.GetService<Autheris.Application.Policy.Pdp.IAccessDecisionPoint>();
@@ -482,7 +474,7 @@ public sealed class Subscription
             var meta = await metadataRepo.GetTableMetadataAsync(tid, CancellationToken.None).ConfigureAwait(false);
             if (meta is not null && meta.Table.IsActive)
             {
-                var ctx = Autheris.Domain.Security.SecurityPrincipalContext.FromPrincipal(principal, tenantId);
+                var ctx = Autheris.Domain.Security.SecurityPrincipalContext.FromPrincipal(principal);
                 var decision = await pdp.DecideAsync(
                     new Autheris.Application.Policy.Pdp.AccessRequest(
                         ctx, meta, Autheris.Application.Policy.Pdp.AccessOperation.Read, Autheris.Application.Policy.Pdp.AccessTransport.Streaming),
@@ -504,8 +496,7 @@ public sealed class Subscription
 
     private static async Task<bool> EvaluateWildcardSubscriptionAccessAsync(
         IServiceProvider services,
-        ClaimsPrincipal principal,
-        TenantId? tenant)
+        ClaimsPrincipal principal)
     {
         var roles = principal.GetUserRoles();
         bool isGovAdmin = roles.Contains("GovernanceAdmin", StringComparer.OrdinalIgnoreCase);
@@ -554,7 +545,7 @@ public sealed class Subscription
 
         foreach (var target in targets)
         {
-            if (!await EvaluateSingleTableAccessAsync(services, principal, tenant, target).ConfigureAwait(false))
+            if (!await EvaluateSingleTableAccessAsync(services, principal, target).ConfigureAwait(false))
             {
                 return false;
             }

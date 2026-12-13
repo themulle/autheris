@@ -35,7 +35,6 @@ public sealed record ConsentRequestSubmission(
     string? IdempotencyKey,
     Sid UserSid,
     ClaimsPrincipal? Principal,
-    TenantId ContextTenant,
     AccessRequestContextInput? Context = null,
     IReadOnlyList<WriteRule>? RequestedWriteRules = null,
     bool? RequestWriteOnly = null,

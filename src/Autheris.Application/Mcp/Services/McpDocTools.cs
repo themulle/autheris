@@ -72,8 +72,7 @@ public static partial class McpDocTools
         return new DocCaller(
             IsCanonicalClusterAdmin: IsClusterAdmin(sessionContext),
             IsGovernanceAdmin: Autheris.Application.Security.GatewayRoleEvaluator.HasTenantBoundRole(
-                principal, nameof(GatewayRole.GovernanceAdmin), sessionContext.TenantId),
-            TenantId: sessionContext.TenantId,
+                principal, nameof(GatewayRole.GovernanceAdmin)),
             AuthorSid: !string.IsNullOrWhiteSpace(sessionContext.UserSid) ? sessionContext.UserSid : sessionContext.ServicePrincipalId,
             HasSession: true,
             IsReadOnlySession: sessionContext.IsReadOnly);
@@ -663,7 +662,7 @@ public static partial class McpDocTools
         }
 
         var caller = sessionContext == null
-            ? new DocCaller(false, false, null, null, false, false)
+            ? new DocCaller(false, false, null, false, false)
             : BuildCaller(sessionContext);
 
         var writer = DocAccessPolicy.ResolveWriter(caller, appId, out var denial);
@@ -705,7 +704,7 @@ public static partial class McpDocTools
 
         docId ??= DocumentRules.GenerateDocId(title, sanitized.Text);
 
-        var request = new DepositDocRequest(appId, category, title, sanitized.Text, docId, errorCode, tags, writer.TenantId, writer.AuthorSid);
+        var request = new DepositDocRequest(appId, category, title, sanitized.Text, docId, errorCode, tags, writer.AuthorSid);
 
         var result = replaceVersion.HasValue
             ? await docStore.ReplaceAsync(writer, request, replaceVersion.Value, ct).ConfigureAwait(false)
@@ -716,11 +715,9 @@ public static partial class McpDocTools
             var actorSid = !string.IsNullOrWhiteSpace(writer.AuthorSid)
                 ? new Sid(writer.AuthorSid)
                 : new Sid("mcp-agent");
-            var tenantId = TenantId.TryParse(writer.TenantId, out var tid) ? tid : TenantId.Platform;
             var contentBytes = Encoding.UTF8.GetBytes(sanitized.Text);
             await auditWriter.RecordRequiredAsync(new AuditLogEntry
             {
-                TenantId = tenantId,
                 OccurredAt = TimeProvider.System.GetUtcNow(),
                 EventType = AuditEventTypes.DocIngestionDocumentApplied,
                 ActorSid = actorSid,

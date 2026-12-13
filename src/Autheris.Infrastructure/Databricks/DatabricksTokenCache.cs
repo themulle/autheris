@@ -57,12 +57,12 @@ public sealed class DatabricksTokenCache : IDisposable
         _cache = new MemoryCache(memoryCacheOptions);
     }
 
-    public static string BuildKey(string dataSourceName, string? tenantId, DatabricksAuthMode mode, string principalId, string? callerHash) =>
+    public static string BuildKey(string dataSourceName, DatabricksAuthMode mode, string principalId, string? callerHash) =>
         $"{dataSourceName.ToLowerInvariant()}|{tenantId ?? "-"}|{mode}|{principalId}|{callerHash ?? string.Empty}";
 
-    internal bool TryGet(string dataSourceName, string? tenantId, DatabricksAuthMode mode, string principalId, string? callerHash, DateTimeOffset now, out string token)
+    internal bool TryGet(string dataSourceName, DatabricksAuthMode mode, string principalId, string? callerHash, DateTimeOffset now, out string token)
     {
-        var key = BuildKey(dataSourceName, tenantId, mode, principalId, callerHash);
+        var key = BuildKey(dataSourceName, mode, principalId, callerHash);
         if (_cache.TryGetValue(key, out string? cached) && !string.IsNullOrEmpty(cached))
         {
             token = cached;
@@ -73,9 +73,9 @@ public sealed class DatabricksTokenCache : IDisposable
         return false;
     }
 
-    internal void Set(string dataSourceName, string? tenantId, DatabricksAuthMode mode, string principalId, string? callerHash, string token, DateTimeOffset expiresAt)
+    internal void Set(string dataSourceName, DatabricksAuthMode mode, string principalId, string? callerHash, string token, DateTimeOffset expiresAt)
     {
-        var key = BuildKey(dataSourceName, tenantId, mode, principalId, callerHash);
+        var key = BuildKey(dataSourceName, mode, principalId, callerHash);
         var group = (dataSourceName.ToLowerInvariant(), tenantId ?? "-");
 
         var sourceKeys = _keysBySourceTenant.GetOrAdd(group, _ => new ConcurrentDictionary<string, long>(StringComparer.Ordinal));
@@ -168,9 +168,9 @@ public sealed class DatabricksTokenCache : IDisposable
         }
     }
 
-    internal void Remove(string dataSourceName, string? tenantId, DatabricksAuthMode mode, string principalId, string? callerHash = null)
+    internal void Remove(string dataSourceName, DatabricksAuthMode mode, string principalId, string? callerHash = null)
     {
-        var key = BuildKey(dataSourceName, tenantId, mode, principalId, callerHash);
+        var key = BuildKey(dataSourceName, mode, principalId, callerHash);
         _cache.Remove(key);
         var group = (dataSourceName.ToLowerInvariant(), tenantId ?? "-");
         if (_keysBySourceTenant.TryGetValue(group, out var set))
@@ -184,22 +184,22 @@ public sealed class DatabricksTokenCache : IDisposable
     }
 
     internal bool TryGet(string host, string clientId, DateTimeOffset now, out string token) =>
-        TryGet(host, null, DatabricksAuthMode.OAuthM2M, clientId, string.Empty, now, out token);
+        TryGet(host, DatabricksAuthMode.OAuthM2M, clientId, string.Empty, now, out token);
 
     internal bool TryGet(string host, string clientId, string? callerHash, DateTimeOffset now, out string token) =>
-        TryGet(host, null, DatabricksAuthMode.OAuthM2M, clientId, callerHash, now, out token);
+        TryGet(host, DatabricksAuthMode.OAuthM2M, clientId, callerHash, now, out token);
 
     internal void Set(string host, string clientId, string token, DateTimeOffset expiresAt) =>
-        Set(host, null, DatabricksAuthMode.OAuthM2M, clientId, string.Empty, token, expiresAt);
+        Set(host, DatabricksAuthMode.OAuthM2M, clientId, string.Empty, token, expiresAt);
 
     internal void Set(string host, string clientId, string? callerHash, string token, DateTimeOffset expiresAt) =>
-        Set(host, null, DatabricksAuthMode.OAuthM2M, clientId, callerHash, token, expiresAt);
+        Set(host, DatabricksAuthMode.OAuthM2M, clientId, callerHash, token, expiresAt);
 
     public void Evict(string host, string clientId, string? callerHash)
     {
         if (callerHash is not null)
         {
-            Remove(host, null, DatabricksAuthMode.OAuthM2M, clientId, callerHash);
+            Remove(host, DatabricksAuthMode.OAuthM2M, clientId, callerHash);
             return;
         }
 

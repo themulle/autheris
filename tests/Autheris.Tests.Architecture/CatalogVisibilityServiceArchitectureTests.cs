@@ -147,8 +147,8 @@ public sealed class CatalogVisibilityServiceArchitectureTests
 /// <summary>Synthetic offender (test-only): a capturing lambda that calls the engine, compiled into a closure type nested in this class.</summary>
 internal static class SyntheticCatalogEngineCaller
 {
-    public static Func<IReadOnlyList<Autheris.Domain.Model.TableMetadata>> Build(IReadOnlyList<Autheris.Domain.Model.TableMetadata> all, Autheris.Domain.Common.TenantId tenant)
+    public static Func<IReadOnlyList<Autheris.Domain.Model.TableMetadata>> Build(IReadOnlyList<Autheris.Domain.Model.TableMetadata> all)
     {
-        return () => Autheris.Application.Services.CatalogVisibility.FilterToTenant(all, tenant, [], null);
+        return () => Autheris.Application.Services.CatalogVisibility.FilterToTenant(all, [], null);
     }
 }

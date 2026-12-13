@@ -49,7 +49,6 @@ public sealed class IcebergRestCatalogLoadTableIsolationTests
         new()
         {
             Identifier = new TableIdentifier(tenant, schema, name),
-            OwnerTenantId = ownerTenantId ?? tenant,
             TenantColumnName = tenantColumnName,
             Table = new Table
             {
@@ -287,10 +286,10 @@ public sealed class IcebergRestCatalogLoadTableIsolationTests
             return Task.CompletedTask;
         }
 
-        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, TenantId? tenantId = null, CancellationToken ct = default)
+        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
 
-        public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(string? targetTable = null, Sid? actorSid = null, DateTimeOffset? since = null, int limit = 1000, TenantId? tenantId = null, CancellationToken ct = default)
+        public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(string? targetTable = null, Sid? actorSid = null, DateTimeOffset? since = null, int limit = 1000, CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
 
         public Task<bool> VerifyAuditHashChainAsync(CancellationToken ct = default) => Task.FromResult(true);

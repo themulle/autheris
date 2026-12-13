@@ -28,7 +28,6 @@ using Xunit;
 /// </summary>
 public sealed class VirtualFilterSingleApprovalTests
 {
-    private static readonly TenantId Tenant = new("tenant_lwe");
     private static readonly Sid GovAuthor = new("S-1-5-21-GOV-AUTHOR");
     private static readonly Sid PartialOwner = new("S-1-5-21-OWNER-ONE");
     private static readonly Sid FullOwnerDelegate = new("S-1-5-21-OWNER-ALL");
@@ -51,7 +50,6 @@ public sealed class VirtualFilterSingleApprovalTests
 
     private static VirtualFilter SqlPolicy(string sql = "from conf.client client join md.crane crane on crane.serial_number = client.crane_serial_number where crane.is_delivered is null and target.client_id = client.client_id") => new()
     {
-        TenantId = Tenant,
         Name = "active_cranes_sql",
         Source = "lwetem_prod",
         Sql = sql
@@ -90,7 +88,6 @@ public sealed class VirtualFilterSingleApprovalTests
     {
         var profile = new VirtualFilterAccessProfile
         {
-            TenantId = Tenant,
             Name = "david",
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("S-1-5-21-USER"),
@@ -119,10 +116,8 @@ public sealed class VirtualFilterSingleApprovalTests
         ctx.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext
         {
             UserSid = sid,
-            TenantId = Tenant,
             GroupSids = new HashSet<Sid>(),
             TenantRoles = role is "ClusterAdmin" or "GovernanceAdmin" ? new HashSet<string>() : new HashSet<string>([role]),
-            ClusterRoles = role is "ClusterAdmin" or "GovernanceAdmin" ? new HashSet<string>([role]) : new HashSet<string>(),
             AuthenticationScheme = "Test",
             GroupResolutionStatus = Autheris.Domain.Identity.GroupResolutionStatus.Complete
         };
@@ -137,7 +132,7 @@ public sealed class VirtualFilterSingleApprovalTests
     }
 
     private static readonly MandatoryFilterQuery OrdersQuery =
-        new(new Sid("S-1-5-21-USER"), new HashSet<Sid>(), new HashSet<string>(), Tenant, OrdersTable());
+        new(new Sid("S-1-5-21-USER"), new HashSet<Sid>(), new HashSet<string>(), OrdersTable());
 
     [Fact]
     public async Task Save_of_structured_filter_activates_and_writes_one_audit_entry_with_hashes()
@@ -248,7 +243,7 @@ public sealed class VirtualFilterSingleApprovalTests
         var repo = new InMemoryFilterRepo();
         var service = CreateService(repo, new InMemoryOwnershipRepo());
 
-        var body = new { tenant = "tenant_other", source = "lwetem_prod", sql = SqlPolicy().Sql };
+        var body = new { source = "lwetem_prod", sql = SqlPolicy().Sql };
         var ctx = HttpCtx(GovAuthor, "GovernanceAdmin", body);
         ctx.Request.QueryString = new QueryString("?tenant=tenant_other");
         var res = await VirtualFilterEndpoints.PutFilterAsync("active_cranes_sql", ctx, service);
@@ -398,7 +393,6 @@ public sealed class VirtualFilterSingleApprovalTests
 
         var profile = new VirtualFilterAccessProfile
         {
-            TenantId = Tenant,
             Name = "own_profile",
             GranteeType = GranteeType.User,
             GranteeSid = GovAuthor,
@@ -420,7 +414,6 @@ public sealed class VirtualFilterSingleApprovalTests
 
     private static VirtualFilterAccessProfile Profile(string name, GranteeType type, Sid grantee, UncoveredPolicy uncovered = UncoveredPolicy.Skip) => new()
     {
-        TenantId = Tenant,
         Name = name,
         GranteeType = type,
         GranteeSid = grantee,
@@ -432,7 +425,7 @@ public sealed class VirtualFilterSingleApprovalTests
     private static IGovernanceCapabilities DataGovernanceOfTenant()
     {
         var governance = NSubstitute.Substitute.For<IGovernanceCapabilities>();
-        NSubstitute.SubstituteExtensions.Returns(governance.IsGovernance(NSubstitute.Arg.Any<System.Security.Claims.ClaimsPrincipal?>(), Tenant), true);
+        NSubstitute.SubstituteExtensions.Returns(governance.IsGovernance(NSubstitute.Arg.Any<System.Security.Claims.ClaimsPrincipal?>()), true);
         return governance;
     }
 
@@ -461,10 +454,10 @@ public sealed class VirtualFilterSingleApprovalTests
         await Should.ThrowAsync<UnauthorizedAccessException>(() => service.SaveProfileAsync(profile, roleOnly));
 
         await service.SaveProfileAsync(profile, GovAuthorActor);
-        await Should.ThrowAsync<UnauthorizedAccessException>(() => service.DeleteProfileAsync(Tenant, "declarative", FilterAdminActor));
+        await Should.ThrowAsync<UnauthorizedAccessException>(() => service.DeleteProfileAsync("declarative", FilterAdminActor));
         (await repo.LoadSnapshotAsync()).Profiles.ShouldHaveSingleItem();
 
-        await service.DeleteProfileAsync(Tenant, "declarative", GovAuthorActor);
+        await service.DeleteProfileAsync("declarative", GovAuthorActor);
         (await repo.LoadSnapshotAsync()).Profiles.ShouldBeEmpty();
     }
 
@@ -556,12 +549,12 @@ public sealed class VirtualFilterSingleApprovalTests
 
         // A failing audit leaves the profile in place.
         audit.FailWith = new InvalidOperationException("audit down");
-        await Should.ThrowAsync<InvalidOperationException>(() => service.DeleteProfileAsync(Tenant, "declarative", GovAuthorActor));
+        await Should.ThrowAsync<InvalidOperationException>(() => service.DeleteProfileAsync("declarative", GovAuthorActor));
         (await repo.LoadSnapshotAsync()).Profiles.ShouldHaveSingleItem();
 
         audit.FailWith = null;
-        await service.DeleteProfileAsync(Tenant, "declarative", GovAuthorActor);
-        await service.DeleteFilterAsync(Tenant, "active_cranes_sql", GovAuthorActor);
+        await service.DeleteProfileAsync("declarative", GovAuthorActor);
+        await service.DeleteFilterAsync("active_cranes_sql", GovAuthorActor);
 
         (await repo.LoadSnapshotAsync()).Profiles.ShouldBeEmpty();
         (await repo.LoadSnapshotAsync()).Filters.ShouldBeEmpty();
@@ -578,7 +571,7 @@ public sealed class VirtualFilterSingleApprovalTests
         var managedBy = new ManagedBy("governance/access", "commit-1");
         var syncActor = new VirtualFilterActor(new Sid("S-1-5-21-SYNC"), IsSync: true, IsDataGovernance: true);
         var profile = Profile("synced_user", GranteeType.User, new Sid("S-1-5-21-USER"), UncoveredPolicy.Deny) with { ManagedBy = managedBy };
-        var request = new VirtualFilterSyncRequest(Tenant, managedBy, [SqlPolicy() with { ManagedBy = managedBy }], [profile]);
+        var request = new VirtualFilterSyncRequest(managedBy, [SqlPolicy() with { ManagedBy = managedBy }], [profile]);
 
         await service.ApplySyncAsync(request, syncActor);
 
@@ -620,7 +613,7 @@ public sealed class VirtualFilterSingleApprovalTests
         await Should.ThrowAsync<UnauthorizedAccessException>(() => service.SaveFilterAsync(partialSqlOverwrite, partialOwner));
 
         // Deleting an existing SQL filter also requires GovernanceAdmin or ownership of all referenced tables.
-        await Should.ThrowAsync<UnauthorizedAccessException>(() => service.DeleteFilterAsync(Tenant, "active_cranes_sql", partialOwner));
+        await Should.ThrowAsync<UnauthorizedAccessException>(() => service.DeleteFilterAsync("active_cranes_sql", partialOwner));
         (await repo.LoadSnapshotAsync()).Filters.ShouldHaveSingleItem();
     }
 
@@ -641,7 +634,7 @@ public sealed class VirtualFilterSingleApprovalTests
 
         // Deleting a bound filter affecting the writer's own or group profile must be refused for self-widening.
         (await Should.ThrowAsync<Autheris.Application.Governance.SingleApproval.SingleApprovalRefusedException>(
-            () => service.DeleteFilterAsync(Tenant, "active_cranes_sql", GovAuthorActor)))
+            () => service.DeleteFilterAsync("active_cranes_sql", GovAuthorActor)))
             .Code.ShouldBe("SelfWidening");
 
         // Updating an existing profile for own SID (even when Uncovered remains Deny) can narrow Scope or alter filters.
@@ -651,10 +644,10 @@ public sealed class VirtualFilterSingleApprovalTests
 
         // Deleting an existing profile for own SID or own group removes mandatory filtering.
         (await Should.ThrowAsync<Autheris.Application.Governance.SingleApproval.SingleApprovalRefusedException>(
-            () => service.DeleteProfileAsync(Tenant, "own_deny_profile", GovAuthorActor)))
+            () => service.DeleteProfileAsync("own_deny_profile", GovAuthorActor)))
             .Code.ShouldBe("SelfWidening");
         (await Should.ThrowAsync<Autheris.Application.Governance.SingleApproval.SingleApprovalRefusedException>(
-            () => service.DeleteProfileAsync(Tenant, "group_deny_profile", GovAuthorActor)))
+            () => service.DeleteProfileAsync("group_deny_profile", GovAuthorActor)))
             .Code.ShouldBe("SelfWidening");
 
         // Degraded groups when updating a filter bound to a group profile fails closed as unverifiable.

@@ -78,7 +78,6 @@ internal static partial class SemanticResultCacheCodec
         GatewayOptions gatewayOptions,
         AnalyticsOptions analyticsOptions,
         ClaimsPrincipal principal,
-        TenantId tenantId,
         MetricQueryRequest request,
         DbtSemanticModel anchorModel,
         IReadOnlyList<DbtSemanticModel> allInvolvedModels,
@@ -189,7 +188,6 @@ internal static partial class SemanticResultCacheCodec
             selectedMetricViews,
             analyticsOptions,
             principal,
-            tenantId,
             participation,
             request,
             anchorModel,
@@ -319,7 +317,6 @@ internal static partial class SemanticResultCacheCodec
         IReadOnlyList<(MetricViewCandidate Candidate, string LogicalSource, string ConnectionKey, DataSourceConnectionOptions Options)> selectedMetricViews,
         AnalyticsOptions analyticsOptions,
         ClaimsPrincipal principal,
-        TenantId tenantId,
         WebSqlResultCacheRequest participation,
         MetricQueryRequest request,
         DbtSemanticModel anchorModel,
@@ -542,7 +539,6 @@ internal static partial class SemanticResultCacheCodec
 
             key = new WebSqlResultCacheKey(
                 Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant(),
-                tenantId,
                 userSid,
                 accessedTables);
             return true;

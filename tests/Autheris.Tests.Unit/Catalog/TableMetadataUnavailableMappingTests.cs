@@ -111,7 +111,7 @@ public sealed class TableMetadataUnavailableMappingTests
                 Substitute.For<IRequestExecutorProvider>(), Substitute.For<IGatewayExecutionService>(),
                 NullLogger<GatewayMcpQueryExecutor>.Instance, Autheris.Tests.Unit.Mcp.McpRowCapTests.Options(100), datasetCatalog: catalog, persistedToolValidator: new Autheris.Application.Mcp.Services.PersistedToolValidator());
             return await executor.ExecuteOperationAsync(tool, """{"dataset":"sales.public.orders"}""",
-                new McpSessionContext("s1", "agent", "tenant-a", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER", Roles: ["Analyst"]));
+                new McpSessionContext("s1", "agent", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER", Roles: ["Analyst"]));
         }
 
         var unknown = await Describe(Unknown());
@@ -137,7 +137,7 @@ public sealed class TableMetadataUnavailableMappingTests
 
         var result = await guardrail.ExecuteToolWithGuardrailAsync(
             new McpToolCallRequest("sample_rows", """{"dataset":"sales.public.orders"}"""),
-            new McpSessionContext("s1", "agent", "tenant-a", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER"));
+            new McpSessionContext("s1", "agent", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER"));
 
         result.IsSuccess.ShouldBeFalse();
         result.ErrorMessage!.ShouldNotContain("unavailable", Case.Insensitive);

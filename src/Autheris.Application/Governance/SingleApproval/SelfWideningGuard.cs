@@ -30,7 +30,7 @@ public sealed record SingleApprovalWriter(string SubjectKey, IReadOnlyCollection
 }
 
 /// <summary>What a change did, as hashes only (never values), for the fail-closed audit entry.</summary>
-public sealed record SingleApprovalChange(TenantId Tenant, string EventType, string Target, string? BeforeHash, string? AfterHash);
+public sealed record SingleApprovalChange(string EventType, string Target, string? BeforeHash, string? AfterHash);
 
 /// <summary>
 /// Compensating controls of the single approval (no second approver, still per person): a change takes effect on save, but it can never
@@ -64,7 +64,6 @@ public static class SelfWideningGuard
         ArgumentNullException.ThrowIfNull(change);
         return new AuditLogEntry
         {
-            TenantId = change.Tenant,
             EventType = change.EventType,
             ActorSid = new Sid(writer.SubjectKey),
             TargetTable = change.Target,

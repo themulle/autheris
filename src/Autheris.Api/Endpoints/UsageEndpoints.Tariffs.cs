@@ -86,7 +86,7 @@ public static partial class UsageEndpoints
     private const string GlobalTariffScope = "global";
 
     /// <summary>Entity tag of the version list of one scope and data source: its latest version number; null while it has none.</summary>
-    internal static string? TariffListETag(IReadOnlyList<UsageTariffVersion> versions, string targetTenant)
+    internal static string? TariffListETag(IReadOnlyList<UsageTariffVersion> versions)
     {
         var latest = 0;
         foreach (var version in versions)
@@ -133,8 +133,6 @@ public static partial class UsageEndpoints
         {
             return scopeProblem;
         }
-
-        var targetTenant = global ? TenantId.Platform : EndpointSecurity.GetRequestTenant(httpContext);
         bool filterWildcardOnly = global;
 
         var timeProvider = httpContext.RequestServices?.GetService<TimeProvider>() ?? TimeProvider.System;
@@ -148,7 +146,7 @@ public static partial class UsageEndpoints
             return ApiProblems.BadRequest(ApiErrorCodes.InvalidQuery, "Query parameter 'at' must be a UTC date in yyyy-MM-dd format.", httpContext);
         }
 
-        var tariffs = await tariffService.GetEffectiveTariffsAsync(targetTenant, atDate, dataSource, ct).ConfigureAwait(false);
+        var tariffs = await tariffService.GetEffectiveTariffsAsync(atDate, dataSource, ct).ConfigureAwait(false);
         if (filterWildcardOnly)
         {
             tariffs = tariffs.Where(t => string.Equals(t.TenantId, "*", StringComparison.Ordinal)).ToList();
@@ -169,15 +167,13 @@ public static partial class UsageEndpoints
         {
             return scopeProblem;
         }
-
-        string targetTenant = global ? "*" : EndpointSecurity.GetRequestTenant(httpContext).Value;
         if (string.IsNullOrWhiteSpace(dataSource))
         {
             return ApiProblems.BadRequest(ApiErrorCodes.InvalidQuery, "DataSource is required.", httpContext);
         }
 
-        var versions = await tariffService.GetVersionsAsync(targetTenant, dataSource, ct).ConfigureAwait(false);
-        if (TariffListETag(versions, targetTenant) is { } eTag)
+        var versions = await tariffService.GetVersionsAsync(dataSource, ct).ConfigureAwait(false);
+        if (TariffListETag(versions) is { } eTag)
         {
             httpContext.Response.Headers.ETag = IfMatchPrecondition.ToETag(eTag);
         }
@@ -209,8 +205,6 @@ public static partial class UsageEndpoints
         {
             return ApiProblems.Unauthorized(detail: "An authenticated caller identity is required.", httpContext: httpContext);
         }
-
-        string targetTenant = global ? "*" : EndpointSecurity.GetRequestTenant(httpContext).Value;
         if (string.Equals(dataSource.Trim(), "*", StringComparison.Ordinal) && !EndpointSecurity.IsCanonicalClusterAdmin(httpContext.User))
         {
             return ApiProblems.Forbidden(
@@ -229,7 +223,6 @@ public static partial class UsageEndpoints
             // The version list is the guarded state: the service compares the latest version with the precondition and the store appends only
             // while it is still the latest, so a version added since the caller's read fails the precondition.
             var command = new CreateUsageTariffVersionRequest(
-                TenantId: targetTenant,
                 DataSource: dataSource,
                 ValidFrom: request.ValidFrom,
                 BasePerQuery: request.BasePerQuery,

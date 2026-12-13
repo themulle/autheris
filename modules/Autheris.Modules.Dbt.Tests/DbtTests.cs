@@ -21,11 +21,10 @@ using Xunit;
 
 public sealed class DbtTests
 {
-    private static readonly TenantId CallerTenant = new("postgres");
 
     // The direct governance import runs as the calling governance administrator, never as the sync.
     private static readonly DbtGovernanceImportCaller Caller =
-        new(new VirtualFilterActor(new Sid("S-1-5-21-LWE-GOVADMIN"), IsSync: false), CallerTenant);
+        new(new VirtualFilterActor(new Sid("S-1-5-21-LWE-GOVADMIN"), IsSync: false));
 
     private const string SampleDbtManifestJson = """
     {
@@ -1015,7 +1014,7 @@ public sealed class DbtTests
     public async Task DbtMetadataIngestionService_GovernanceImport_RejectsTheSyncActor()
     {
         var (service, _) = GovernanceService(GovernanceTable("customers", "NORMAL"));
-        var syncCaller = new DbtGovernanceImportCaller(new VirtualFilterActor(new Sid("S-1-5-21-DBT-SYNC"), IsSync: true), CallerTenant);
+        var syncCaller = new DbtGovernanceImportCaller(new VirtualFilterActor(new Sid("S-1-5-21-DBT-SYNC"), IsSync: true));
 
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes("{}"));
         await Should.ThrowAsync<ArgumentException>(() => service.IngestGovernanceStreamAsync(stream, syncCaller));
@@ -1027,7 +1026,7 @@ public sealed class DbtTests
     public async Task DbtMetadataIngestionService_GovernanceImport_AcceptsAForeignPayloadTenantOnlyForClusterAdmin(bool isClusterAdmin, bool expectedSuccess)
     {
         var (service, _) = GovernanceService();
-        var caller = Caller with { IsClusterAdmin = isClusterAdmin };
+        var caller = Caller with { };
 
         const string json = """
             {"access_profiles":{"david":{"tenant":"tenant_other","scope":"lwetem_prod.*.*","uncovered":"deny",

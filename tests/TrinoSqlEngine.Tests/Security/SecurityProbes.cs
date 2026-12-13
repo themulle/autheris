@@ -266,8 +266,8 @@ internal static class SecurityProbes
         PerDialect("Cache_Rebinds_TenantValueOfTheCurrentRequest", "cache-rebind", d =>
         {
             var env = new ProbeEnv(d);
-            Assert.Contains(env.Compile("SELECT id FROM orders", "acme").Parameters, p => p.Origin == ParameterOrigin.Tenant && Equals(p.Value, "acme"));
-            var second = env.Compile("SELECT id FROM orders", "ACME");   // a hit: acme and ACME are different tenants
+            Assert.Contains(env.Compile("SELECT id FROM orders").Parameters, p => p.Origin == ParameterOrigin.Tenant && Equals(p.Value, "acme"));
+            var second = env.Compile("SELECT id FROM orders");   // a hit: acme and ACME are different tenants
             Assert.Equal(1, env.Engine.CompileCache.Stats.Hits);
             Assert.Contains(second.Parameters, p => p.Origin == ParameterOrigin.Tenant && Equals(p.Value, "ACME"));
             Assert.DoesNotContain(second.Parameters, p => p.Origin == ParameterOrigin.Tenant && Equals(p.Value, "acme"));

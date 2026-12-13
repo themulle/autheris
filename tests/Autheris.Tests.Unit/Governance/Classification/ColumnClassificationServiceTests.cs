@@ -75,7 +75,7 @@ public sealed class ColumnClassificationServiceTests
     {
         // A table delegate that is neither a governance administrator nor a member of the container owner group has no authority.
         var f = Create();
-        var delegateOnly = Principal("S-1-DELEGATE", "tenant-a", "Consumer");
+        var delegateOnly = Principal("S-1-DELEGATE", "Consumer");
 
         (await Apply(f, delegateOnly, Add("PII"))).Status.ShouldBe(DomainServiceStatus.Forbidden);
         (await Apply(f, delegateOnly, new ColumnClassificationEdit(null, null, null, new ProtectionEdit(null, null)))).Status.ShouldBe(DomainServiceStatus.Forbidden);
@@ -87,7 +87,7 @@ public sealed class ColumnClassificationServiceTests
     {
         var f = Create();
 
-        var result = await Apply(f, Principal("S-1-OWNER", "tenant-a", "Consumer", inOwnerGroup: true, degraded: true), Add("PII"));
+        var result = await Apply(f, Principal("S-1-OWNER", "Consumer", inOwnerGroup: true, degraded: true), Add("PII"));
 
         result.Status.ShouldBe(DomainServiceStatus.Forbidden);
         f.Store.Writes.ShouldBeEmpty();
@@ -130,7 +130,7 @@ public sealed class ColumnClassificationServiceTests
 
         // Ingestion: a stored Secret column is never lowered, not even by clearing the override.
         var secretColumn = Create(columnOverride: ProtectionClass.Secret);
-        var caller = ColumnClassificationCaller.Ingestion("system:dbt-sync", TenantA);
+        var caller = ColumnClassificationCaller.Ingestion("system:dbt-sync");
         var lowered = await secretColumn.Service.ApplyAsync(
             caller, ColumnRef.ById(ColumnId.ToString()), new ColumnClassificationEdit(null, null, null, new ProtectionEdit(null, null)), dryRun: false);
         lowered.Status.ShouldBe(DomainServiceStatus.Invalid);
@@ -143,7 +143,7 @@ public sealed class ColumnClassificationServiceTests
     public async Task Ingestion_cannot_lower_a_Secret_column()
     {
         var f = Create(columnOverride: ProtectionClass.Secret);
-        var caller = ColumnClassificationCaller.Ingestion("system:dbt-sync", TenantA);
+        var caller = ColumnClassificationCaller.Ingestion("system:dbt-sync");
 
         foreach (var dryRun in new[] { false, true })
         {
@@ -328,9 +328,9 @@ public sealed class ColumnClassificationServiceTests
     [Fact]
     public void Ingestion_Actor_MustBeSystemIdentity()
     {
-        Should.Throw<ArgumentException>(() => ColumnClassificationCaller.Ingestion("S-1-USER", null));
-        Should.Throw<ArgumentException>(() => ColumnClassificationCaller.Ingestion("system:", null));
-        Should.NotThrow(() => ColumnClassificationCaller.Ingestion("system:dbt-sync", null));
+        Should.Throw<ArgumentException>(() => ColumnClassificationCaller.Ingestion("S-1-USER"));
+        Should.Throw<ArgumentException>(() => ColumnClassificationCaller.Ingestion("system:"));
+        Should.NotThrow(() => ColumnClassificationCaller.Ingestion("system:dbt-sync"));
     }
 
     [Fact]

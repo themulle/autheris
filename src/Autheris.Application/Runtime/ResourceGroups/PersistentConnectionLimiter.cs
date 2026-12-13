@@ -29,10 +29,9 @@ public sealed class PersistentConnectionLimiter
     /// Tries to reserve a connection slot. Returns null when the principal or the tenant limit is exhausted.
     /// The returned handle must be disposed when the connection ends.
     /// </summary>
-    public IDisposable? TryAcquire(string principalKey, string tenantKey)
+    public IDisposable? TryAcquire(string principalKey)
     {
         ArgumentNullException.ThrowIfNull(principalKey);
-        ArgumentNullException.ThrowIfNull(tenantKey);
 
         lock (_sync)
         {
@@ -48,7 +47,7 @@ public sealed class PersistentConnectionLimiter
             _perTenant[tenantKey] = tenantCount + 1;
         }
 
-        return new Handle(this, principalKey, tenantKey);
+        return new Handle(this, principalKey);
     }
 
     public int GetPrincipalCount(string principalKey)
@@ -59,7 +58,7 @@ public sealed class PersistentConnectionLimiter
         }
     }
 
-    public int GetTenantCount(string tenantKey)
+    public int GetTenantCount()
     {
         lock (_sync)
         {
@@ -67,7 +66,7 @@ public sealed class PersistentConnectionLimiter
         }
     }
 
-    private void Release(string principalKey, string tenantKey)
+    private void Release(string principalKey)
     {
         lock (_sync)
         {
@@ -95,18 +94,16 @@ public sealed class PersistentConnectionLimiter
     {
         private PersistentConnectionLimiter? _owner;
         private readonly string _principalKey;
-        private readonly string _tenantKey;
 
-        public Handle(PersistentConnectionLimiter owner, string principalKey, string tenantKey)
+        public Handle(PersistentConnectionLimiter owner, string principalKey)
         {
             _owner = owner;
             _principalKey = principalKey;
-            _tenantKey = tenantKey;
         }
 
         public void Dispose()
         {
-            Interlocked.Exchange(ref _owner, null)?.Release(_principalKey, _tenantKey);
+            Interlocked.Exchange(ref _owner, null)?.Release(_principalKey);
         }
     }
 }

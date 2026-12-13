@@ -25,12 +25,11 @@ namespace Autheris.Tests.Unit.Api;
 [Trait("Category", "Security")]
 public sealed class AccessPolicyEndpointsAuthorizationTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
 
     private static HttpContext HttpFor(ClaimsPrincipal principal, string? ifMatch = null)
     {
         var context = new DefaultHttpContext { User = principal };
-        var sec = SecurityPrincipalContext.FromPrincipal(principal, overrideTenant: TenantA);
+        var sec = SecurityPrincipalContext.FromPrincipal(principal);
         context.Items[SecurityPrincipalContext.ItemKey] = sec;
         context.Items[SecurityPrincipalContext.TenantIdItemKey] = TenantA;
         if (ifMatch is not null)
@@ -184,9 +183,9 @@ public sealed class AccessPolicyEndpointsAuthorizationTests
     private sealed class StubPolicyProvider : IAccessPolicySettingsProvider
     {
         public int UpdateCalls { get; private set; }
-        public Task<TenantAccessPolicy> GetEffectiveAsync(TenantId tenant, CancellationToken ct = default) =>
+        public Task<TenantAccessPolicy> GetEffectiveAsync(CancellationToken ct = default) =>
             throw new NotSupportedException();
-        public Task<AccessPolicyUpdateResult> UpdateAsync(TenantId tenant, TenantAccessPolicyUpdate update, int expectedVersion, Sid actor, bool dryRun = false, CancellationToken ct = default)
+        public Task<AccessPolicyUpdateResult> UpdateAsync(TenantAccessPolicyUpdate update, int expectedVersion, Sid actor, bool dryRun = false, CancellationToken ct = default)
         {
             UpdateCalls++;
             return Task.FromResult(new AccessPolicyUpdateResult(AccessPolicyUpdateStatus.Updated));
@@ -195,12 +194,12 @@ public sealed class AccessPolicyEndpointsAuthorizationTests
 
     private sealed class StubPolicyRepo : IAccessPolicySettingsRepository
     {
-        public Task<StoredTenantAccessPolicy?> GetAsync(TenantId tenant, CancellationToken ct = default) =>
+        public Task<StoredTenantAccessPolicy?> GetAsync(CancellationToken ct = default) =>
             Task.FromResult<StoredTenantAccessPolicy?>(null);
-        public Task<AccessPolicyWriteResult> UpsertAsync(TenantId tenant, TenantAccessPolicyUpdate settings, int expectedVersion, Sid actor, CancellationToken ct = default) =>
+        public Task<AccessPolicyWriteResult> UpsertAsync(TenantAccessPolicyUpdate settings, int expectedVersion, Sid actor, CancellationToken ct = default) =>
             Task.FromResult(new AccessPolicyWriteResult(AccessPolicyWriteStatus.Created,
-                new StoredTenantAccessPolicy(tenant, settings, 1, actor.Value, DateTimeOffset.UtcNow)));
-        public Task<bool> DeleteIfVersionAsync(TenantId tenant, int expectedVersion, CancellationToken ct = default) =>
+                new StoredTenantAccessPolicy(settings, 1, actor.Value, DateTimeOffset.UtcNow)));
+        public Task<bool> DeleteIfVersionAsync(int expectedVersion, CancellationToken ct = default) =>
             Task.FromResult(false);
     }
 }

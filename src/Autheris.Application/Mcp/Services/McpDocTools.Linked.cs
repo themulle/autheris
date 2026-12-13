@@ -119,7 +119,7 @@ public static partial class McpDocTools
             category = record.Category.ToWire(),
             docId = record.DocId,
             title,
-            trust = DocTrustLevel.For(record.TenantId),
+            trust = DocTrustLevel.For(),
             version = record.Version,
             updatedAt = record.UpdatedAt,
             offset = start,
@@ -150,7 +150,7 @@ public static partial class McpDocTools
         IReadOnlySet<DocKey>? keys;
         try
         {
-            keys = await linkReader.DocumentsLinkedToAsync(principal, sessionContext.TenantId, tableId, string.IsNullOrWhiteSpace(column) ? null : column.Trim(), ct).ConfigureAwait(false);
+            keys = await linkReader.DocumentsLinkedToAsync(principal, tableId, string.IsNullOrWhiteSpace(column) ? null : column.Trim(), ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -166,7 +166,7 @@ public static partial class McpDocTools
         // The window is fixed, so a dataset filter only sees documents among the best LinkedSearchWindow hits of the query.
         var hits = await searchService.SearchAsync(query, ScopeOf(sessionContext), category, LinkedSearchWindow, ct).ConfigureAwait(false);
         return hits
-            .Where(h => keys.Contains(new DocKey(h.TenantId, h.AppId, h.Category, h.Id.DocId)))
+            .Where(h => keys.Contains(new DocKey(h.AppId, h.Category, h.Id.DocId)))
             .Take(limit)
             .ToList();
     }
@@ -188,8 +188,8 @@ public static partial class McpDocTools
         IReadOnlyDictionary<DocKey, IReadOnlyList<string>> targets;
         try
         {
-            var keys = results.Select(h => new DocKey(h.TenantId, h.AppId, h.Category, h.Id.DocId)).Distinct().ToList();
-            targets = await linkReader.VisibleTargetsOfAsync(principal, sessionContext.TenantId, keys, ct).ConfigureAwait(false);
+            var keys = results.Select(h => new DocKey(h.AppId, h.Category, h.Id.DocId)).Distinct().ToList();
+            targets = await linkReader.VisibleTargetsOfAsync(principal, keys, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -199,7 +199,7 @@ public static partial class McpDocTools
         for (var i = 0; i < results.Count && i < array.Count; i++)
         {
             var hit = results[i];
-            if (targets.TryGetValue(new DocKey(hit.TenantId, hit.AppId, hit.Category, hit.Id.DocId), out var names) && names.Count > 0 && array[i] is JsonObject item)
+            if (targets.TryGetValue(new DocKey(hit.AppId, hit.Category, hit.Id.DocId), out var names) && names.Count > 0 && array[i] is JsonObject item)
             {
                 item["linkedTargets"] = JsonSerializer.SerializeToNode(names, IndentedOptions);
             }

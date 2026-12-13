@@ -26,10 +26,10 @@ public sealed class RecordingGovernanceWriteInvalidator : IGovernanceWriteInvali
         }
     }
 
-    public Task InvalidateTablesAsync(TenantId? tenant, IEnumerable<TableIdentifier> tables, CatalogVersion? catalogVersion = null, Action<string>? metadataInvalidator = null, CancellationToken ct = default) =>
+    public Task InvalidateTablesAsync(IEnumerable<TableIdentifier> tables, CatalogVersion? catalogVersion = null, Action<string>? metadataInvalidator = null, CancellationToken ct = default) =>
         Task.CompletedTask;
 
-    public Task InvalidateWideAsync(TenantId? tenant, CatalogVersion? catalogVersion = null, long governanceEpoch = 0, Guid? tableId = null, DateTimeOffset? occurredAtUtc = null, bool invalidateAccessProfiles = false, CancellationToken ct = default)
+    public Task InvalidateWideAsync(CatalogVersion? catalogVersion = null, long governanceEpoch = 0, Guid? tableId = null, DateTimeOffset? occurredAtUtc = null, bool invalidateAccessProfiles = false, CancellationToken ct = default)
     {
         lock (_gate)
         {

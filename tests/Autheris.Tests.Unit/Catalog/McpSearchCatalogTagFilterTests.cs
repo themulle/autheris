@@ -23,7 +23,6 @@ public sealed class McpSearchCatalogTagFilterTests
     private static readonly McpSessionContext Session = new(
         "s1",
         "agent",
-        "tenant-a",
         DateTimeOffset.UtcNow,
         DateTimeOffset.UtcNow,
         UserSid: "S-1-USER",

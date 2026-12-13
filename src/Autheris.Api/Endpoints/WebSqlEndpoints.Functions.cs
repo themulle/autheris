@@ -88,9 +88,8 @@ public static partial class WebSqlEndpoints
 
             var sources = ParseFunctionSources(httpContext.Request);
             var securityContext = EndpointSecurity.GetSecurityContext(httpContext);
-            var tenantId = securityContext?.TenantId ?? EndpointSecurity.GetRequestTenant(httpContext);
 
-            var set = await functions.ResolveAsync(sources, httpContext.User, tenantId, ct).ConfigureAwait(false);
+            var set = await functions.ResolveAsync(sources, httpContext.User, ct).ConfigureAwait(false);
 
             var response = httpContext.Response;
             response.Headers.CacheControl = "private, no-cache";

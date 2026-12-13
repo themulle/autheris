@@ -21,16 +21,14 @@ internal static class SemanticGroupSizePolicy
 {
     public static Task<EffectiveMinGroupSize> ResolveAsync(
         SemanticQueryPlan plan,
-        TenantId tenantId,
         AnalyticsOptions analyticsOptions,
         IProtectionSnapshotProvider? protectionProvider,
         ILogger? logger,
         CancellationToken ct) =>
-        ResolveAsync(plan, tenantId, analyticsOptions, protectionProvider, logger, additionalMetricView: null, ct);
+        ResolveAsync(plan, analyticsOptions, protectionProvider, logger, additionalMetricView: null, ct);
 
     public static async Task<EffectiveMinGroupSize> ResolveAsync(
         SemanticQueryPlan plan,
-        TenantId tenantId,
         AnalyticsOptions analyticsOptions,
         IProtectionSnapshotProvider? protectionProvider,
         ILogger? logger,
@@ -69,7 +67,7 @@ internal static class SemanticGroupSizePolicy
             foreach (var table in tables)
             {
                 protections[table.Identifier] = await GovernedAggregationService
-                    .LoadProtectionFailClosedAsync(protectionProvider, tenantId, table.Identifier, ct)
+                    .LoadProtectionFailClosedAsync(protectionProvider, table.Identifier, ct)
                     .ConfigureAwait(false);
             }
         }

@@ -229,9 +229,7 @@ public sealed class AuditArchitectureHardeningAu01To19Tests : IDisposable
             Epoch = 1,
             TailSeq = 42,
             TailHash = "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855",
-            TimestampUtc = DateTimeOffset.UtcNow,
-            TenantId = "tenant-test"
-        };
+            TimestampUtc = DateTimeOffset.UtcNow        };
 
         var signedManifest = await service.SignAnchorAsync(manifest);
 
@@ -258,9 +256,7 @@ public sealed class AuditArchitectureHardeningAu01To19Tests : IDisposable
             Epoch = 1,
             TailSeq = 100,
             TailHash = "HASH_ORIGINAL",
-            TimestampUtc = DateTimeOffset.UtcNow,
-            TenantId = "tenant-test"
-        };
+            TimestampUtc = DateTimeOffset.UtcNow        };
 
         var signed = await service.SignAnchorAsync(manifest);
 
@@ -286,9 +282,7 @@ public sealed class AuditArchitectureHardeningAu01To19Tests : IDisposable
             Epoch = 1,
             TailSeq = 99,
             TailHash = "RSA_ENTRY_HASH",
-            TimestampUtc = DateTimeOffset.UtcNow,
-            TenantId = "tenant-test"
-        };
+            TimestampUtc = DateTimeOffset.UtcNow        };
 
         var signedManifest = await service.SignAnchorAsync(manifest);
 
@@ -312,9 +306,7 @@ public sealed class AuditArchitectureHardeningAu01To19Tests : IDisposable
             Epoch = 1,
             TailSeq = 1,
             TailHash = "HASH",
-            TimestampUtc = DateTimeOffset.UtcNow,
-            TenantId = "tenant-test"
-        };
+            TimestampUtc = DateTimeOffset.UtcNow        };
 
         await Should.ThrowAsync<InvalidOperationException>(async () =>
             await verifyOnlyService.SignAnchorAsync(manifest));
@@ -339,8 +331,7 @@ public sealed class AuditArchitectureHardeningAu01To19Tests : IDisposable
                 CreateAuditEntry(2, "TEST_DL_2")
             ],
             ErrorMessage: "Database connection timed out after 3 retries",
-            FailedAt: DateTimeOffset.UtcNow,
-            TenantId: "tenant-test");
+            FailedAt: DateTimeOffset.UtcNow);
 
         var json = JsonSerializer.Serialize(batch);
         json.ShouldNotBeNullOrWhiteSpace();
@@ -430,9 +421,7 @@ public sealed class AuditArchitectureHardeningAu01To19Tests : IDisposable
             TargetColumn = "total_amount",
             Decision = "ALLOW",
             TraceId = "trace-canonical-test",
-            DetailsJson = "{\"filter\":\"status = 'OPEN'\"}",
-            TenantId = new TenantId("tenant-corp-1")
-        };
+            DetailsJson = "{\"filter\":\"status = 'OPEN'\"}"        };
 
         var hash1 = AuditCanonicalizer.ComputeEntryHash(key, 1, "PREV_HASH_ABC", entry);
         var hash2 = AuditCanonicalizer.ComputeEntryHash(
@@ -447,8 +436,7 @@ public sealed class AuditArchitectureHardeningAu01To19Tests : IDisposable
             entry.TargetColumn,
             entry.Decision,
             entry.TraceId,
-            entry.DetailsJson,
-            entry.TenantId.Value);
+            entry.DetailsJson);
 
         hash1.ShouldBe(hash2);
         hash1.ShouldNotBeNullOrWhiteSpace();
@@ -459,7 +447,6 @@ public sealed class AuditArchitectureHardeningAu01To19Tests : IDisposable
 
     private static AuditLogEntry CreateAuditEntry(int sequence, string eventType) => new()
     {
-        TenantId = Autheris.Tests.Common.TestTenants.Default,
         EventType = eventType,
         ActorSid = new Sid($"S-1-5-21-ACTOR-{sequence}"),
         TargetTable = "finance.accounts",

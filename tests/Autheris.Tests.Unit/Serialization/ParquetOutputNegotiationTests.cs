@@ -38,7 +38,6 @@ using Xunit;
 public sealed class ParquetOutputNegotiationTests
 {
     private const string ParquetAccept = ParquetContentNegotiation.ParquetMediaType;
-    private const string Tenant = "tenant_a";
 
     // =========================================================================
     // Helpers
@@ -718,7 +717,7 @@ public sealed class ParquetOutputNegotiationTests
 
         public GovernedSqlQueryRequest? LastRequest { get; private set; }
 
-        public async Task ExecuteGovernedQueryAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId, Func<DbDataReader, CancellationToken, Task> rowWriter, CancellationToken ct = default)
+        public async Task ExecuteGovernedQueryAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, Func<DbDataReader, CancellationToken, Task> rowWriter, CancellationToken ct = default)
         {
             Executions++;
             LastRequest = request;
@@ -733,10 +732,10 @@ public sealed class ParquetOutputNegotiationTests
             await rowWriter(limit > 0 ? new RowLimitedDataReader(reader, limit) : reader, ct);
         }
 
-        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default)
+        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, CancellationToken ct = default)
             => throw new NotSupportedException();
 
-        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default)
+        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, CancellationToken ct = default)
             => throw new NotSupportedException();
     }
 
@@ -914,7 +913,6 @@ public sealed class ParquetOutputNegotiationTests
                 Arg.Any<string>(),
                 Arg.Any<IReadOnlyDictionary<string, object?>?>(),
                 Arg.Any<ClaimsPrincipal>(),
-                Arg.Any<TenantId>(),
                 Arg.Any<Autheris.Application.Sql.Endpoints.Interfaces.SqlEndpointInvocation>(),
                 Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(result));

@@ -21,15 +21,11 @@ public sealed class IdentitySubjectResolver : IIdentitySubjectResolver
         }
 
         var roles = principal.GetUserRoles();
-
-        // 1. Resolve Tenant if present
-        TenantId? tenant = null;
         // DT-SC-03: the one claim reader. A conflicting or malformed tenant claim denies (never first-wins); an absent one stays null.
         var tenantClaim = Autheris.Domain.Tenancy.TenantClaimReader.Read(principal);
         switch (tenantClaim.Kind)
         {
             case Autheris.Domain.Tenancy.ClaimTenantKind.Valid:
-                tenant = tenantClaim.Tenant;
                 break;
             case Autheris.Domain.Tenancy.ClaimTenantKind.Invalid:
                 throw new Autheris.Domain.Exceptions.TenantClaimInvalidException();
@@ -49,7 +45,6 @@ public sealed class IdentitySubjectResolver : IIdentitySubjectResolver
                 Type: SubjectType.ServicePrincipal,
                 Provider: IdentityProviderType.ClientCertificate,
                 DisplayName: $"mTLS:{certId}",
-                Tenant: tenant,
                 Roles: roles
             );
         }
@@ -85,7 +80,7 @@ public sealed class IdentitySubjectResolver : IIdentitySubjectResolver
 
             var provider = tenant.HasValue ? IdentityProviderType.EntraId : IdentityProviderType.ServiceAccount;
 
-            return new SubjectIdentity(spId, SubjectType.ServicePrincipal, provider, appDisplayName, tenant, roles);
+            return new SubjectIdentity(spId, SubjectType.ServicePrincipal, provider, appDisplayName, roles);
         }
 
         // 4. Check for Entra ID Interactive User (OIDC / OAuth2)
@@ -112,7 +107,7 @@ public sealed class IdentitySubjectResolver : IIdentitySubjectResolver
                 }
                 : IdentityProviderType.EntraId;
 
-            return new SubjectIdentity(resolvedId, SubjectType.User, subjectProvider, userDisplayName, tenant, roles);
+            return new SubjectIdentity(resolvedId, SubjectType.User, subjectProvider, userDisplayName, roles);
         }
 
         // 5. Check for On-Premise Active Directory User (Kerberos / Negotiate)
@@ -128,7 +123,6 @@ public sealed class IdentitySubjectResolver : IIdentitySubjectResolver
                 Type: SubjectType.User,
                 Provider: IdentityProviderType.ActiveDirectory,
                 DisplayName: principal.Identity.Name ?? primarySid,
-                Tenant: tenant,
                 Roles: roles
             );
         }
@@ -147,7 +141,6 @@ public sealed class IdentitySubjectResolver : IIdentitySubjectResolver
             Type: SubjectType.User,
             Provider: resolvedProvider,
             DisplayName: principal.Identity.Name ?? genericSid,
-            Tenant: tenant,
             Roles: roles
         );
     }

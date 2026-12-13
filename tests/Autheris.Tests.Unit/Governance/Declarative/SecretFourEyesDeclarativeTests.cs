@@ -66,7 +66,6 @@ public sealed class SecretFourEyesDeclarativeTests
                         TableName = requested.TableName.ToLowerInvariant()
                     },
                     Identifier = requested,
-                    OwnerTenantId = _foreignTables.Contains(requested.TableName) ? "other-tenant" : null,
                     Columns = [new TableColumn { ColumnName = "id" }]
                 };
             });

@@ -42,7 +42,6 @@ public sealed class SqlEndpointDmlGetGuardTests
             string endpointName,
             IReadOnlyDictionary<string, object?>? rawInputs,
             ClaimsPrincipal user,
-            TenantId tenantId,
             SqlEndpointInvocation invocation,
             CancellationToken ct = default)
         {
@@ -208,7 +207,7 @@ public sealed class SqlEndpointDmlGetGuardTests
         var user = BypassSemanticsAndDmlGuardrailTests.CreateWriter();
 
         var ex = await Should.ThrowAsync<WebSqlPolicyException>(() =>
-            endpointService.ExecuteEndpointAsync("bypass_ep", new Dictionary<string, object?>(), user, new TenantId(BypassSemanticsAndDmlGuardrailTests.Tenant), SqlEndpointInvocation.Get, CancellationToken.None));
+            endpointService.ExecuteEndpointAsync("bypass_ep", new Dictionary<string, object?>(), user, SqlEndpointInvocation.Get, CancellationToken.None));
 
         ex.Code.ShouldBe(GovernedSqlErrorCodes.MethodNotAllowed);
         (await fixture.ScalarAsync("SELECT COUNT(*) FROM orders")).ShouldBe(7);
@@ -217,7 +216,6 @@ public sealed class SqlEndpointDmlGetGuardTests
             governed.ExecuteQueryBufferedAsync(
                 new GovernedSqlQueryRequest(sql, DataSourceName: "default", Transport: SqlTransports.SqlEndpoints, ReadOnlyRequired: true),
                 user,
-                new TenantId(BypassSemanticsAndDmlGuardrailTests.Tenant),
                 CancellationToken.None));
 
         directEx.Code.ShouldBe(GovernedSqlErrorCodes.MethodNotAllowed);
@@ -246,13 +244,13 @@ public sealed class SqlEndpointDmlGetGuardTests
 
         if (expectedRead)
         {
-            var result = await endpointService.ExecuteEndpointAsync("variant_ep", null, user, new TenantId(BypassSemanticsAndDmlGuardrailTests.Tenant), SqlEndpointInvocation.Get, CancellationToken.None);
+            var result = await endpointService.ExecuteEndpointAsync("variant_ep", null, user, SqlEndpointInvocation.Get, CancellationToken.None);
             result.ShouldNotBeNull();
         }
         else
         {
             await Should.ThrowAsync<Exception>(() =>
-                endpointService.ExecuteEndpointAsync("variant_ep", null, user, new TenantId(BypassSemanticsAndDmlGuardrailTests.Tenant), SqlEndpointInvocation.Get, CancellationToken.None));
+                endpointService.ExecuteEndpointAsync("variant_ep", null, user, SqlEndpointInvocation.Get, CancellationToken.None));
             (await fixture.ScalarAsync("SELECT COUNT(*) FROM orders")).ShouldBe(7);
         }
     }

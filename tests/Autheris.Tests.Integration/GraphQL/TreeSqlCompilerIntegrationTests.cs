@@ -81,8 +81,7 @@ public sealed class TreeSqlCompilerIntegrationTests
 
     private static Dictionary<TableIdentifier, TreeTableAccess> Access(
         IRowPolicy? articlesRowFilter = null,
-        IRowPolicy? authorsRowFilter = null,
-        string? tenant = null)
+        IRowPolicy? authorsRowFilter = null)
     {
         var authorsDecision = TypedTreeRowPolicy.Allowed(
             Authors,
@@ -94,7 +93,7 @@ public sealed class TreeSqlCompilerIntegrationTests
             articlesRowFilter);
         return new Dictionary<TableIdentifier, TreeTableAccess>
         {
-            [Authors] = new(AuthorsMeta(), authorsDecision, tenant == null ? null : "tenant_id", tenant),
+            [Authors] = new(AuthorsMeta(), authorsDecision, tenant == null ? null : "tenant_id"),
             [Articles] = new(ArticlesMeta(), articlesDecision)
         };
     }
@@ -264,7 +263,7 @@ public sealed class TreeSqlCompilerIntegrationTests
         await SeedAsync(db.ConnectionString);
 
         var root = new TreeQueryNode(Authors, ["id"]) { OrderBy = [new TreeOrder("id")] };
-        var compiled = TreeSqlCompiler.Compile(root, Access(tenant: "t2"), DatabaseDialect.PostgreSql);
+        var compiled = TreeSqlCompiler.Compile(root, Access(), DatabaseDialect.PostgreSql);
         var result = await ExecuteAsync(db.ConnectionString, compiled);
 
         compiled.Sql.ShouldNotContain("'t2'");

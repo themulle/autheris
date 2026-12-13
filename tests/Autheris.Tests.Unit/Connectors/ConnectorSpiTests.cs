@@ -152,7 +152,6 @@ public class ConnectorSpiTests
 
         var session = new ConnectorSessionContext(
             Principal: principal,
-            Tenant: new TenantId("tenant-1"),
             AccessDecision: decision,
             ProjectedColumns: ["Id", "Amount"],
             Arguments: new Dictionary<string, object?>());
@@ -185,7 +184,6 @@ public class ConnectorSpiTests
         // Attacker attempts to infer masked IBAN via WHERE argument
         var session = new ConnectorSessionContext(
             Principal: principal,
-            Tenant: new TenantId("tenant-1"),
             AccessDecision: decision,
             ProjectedColumns: ["Id", "Amount"],
             Arguments: new Dictionary<string, object?>
@@ -217,7 +215,6 @@ public class ConnectorSpiTests
         // Poisoned RLS predicate containing stacked query
         var session = new ConnectorSessionContext(
             Principal: principal,
-            Tenant: new TenantId("tenant-1"),
             AccessDecision: decision,
             ProjectedColumns: ["Id"],
             Arguments: new Dictionary<string, object?>(),
@@ -238,7 +235,7 @@ public class ConnectorSpiTests
         var meta = CreateSampleMetadata(sourceName: "lwetem_prod", sourceType: "SqlServer");
         var decision = TableAccessDecision.Allowed(meta.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true);
         var governed = NSubstitute.Substitute.For<IGovernedSqlExecutionService>();
-        governed.ExecuteQueryBufferedAsync(default!, default!, default, default)
+        governed.ExecuteQueryBufferedAsync(default!, default!, default)
             .ReturnsForAnyArgs(new GovernedSqlResult(
                 "", ["Id"], [new Dictionary<string, object?> { ["Id"] = 7 }], 1, 0));
 
@@ -246,7 +243,6 @@ public class ConnectorSpiTests
 
         var session = new ConnectorSessionContext(
             Principal: CreatePrincipal(),
-            Tenant: new TenantId("tenant-1"),
             AccessDecision: decision,
             ProjectedColumns: ["Id"],
             Arguments: new Dictionary<string, object?>());
@@ -260,7 +256,6 @@ public class ConnectorSpiTests
         await governed.Received(1).ExecuteQueryBufferedAsync(
             Arg.Is<GovernedSqlQueryRequest>(r => r.Sql.Contains("FROM finance.dbo.Invoices", StringComparison.Ordinal) && r.Sql.Contains("\"Id\"", StringComparison.Ordinal)),
             Arg.Any<ClaimsPrincipal>(),
-            new TenantId("tenant-1"),
             Arg.Any<CancellationToken>());
     }
 
@@ -289,7 +284,6 @@ public class ConnectorSpiTests
         var decision = TableAccessDecision.Allowed(table, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true);
         var session = new ConnectorSessionContext(
             Principal: CreatePrincipal(),
-            Tenant: new TenantId("tenant-1"),
             AccessDecision: decision,
             ProjectedColumns: ["id"],
             Arguments: new Dictionary<string, object?>(),
@@ -311,18 +305,16 @@ public class ConnectorSpiTests
         public Task ExecuteGovernedQueryAsync(
             GovernedSqlQueryRequest request,
             ClaimsPrincipal user,
-            TenantId tenantId,
             Func<System.Data.Common.DbDataReader, CancellationToken, Task> rowWriter,
             CancellationToken ct = default) =>
             throw new NotSupportedException();
 
-        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) =>
+        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
         public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(
             GovernedSqlQueryRequest request,
             ClaimsPrincipal user,
-            TenantId tenantId,
             CancellationToken ct = default)
         {
             Requests.Add(request);

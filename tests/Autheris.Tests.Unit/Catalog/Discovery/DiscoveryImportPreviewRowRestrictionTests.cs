@@ -31,7 +31,6 @@ using Xunit;
 public sealed class DiscoveryImportPreviewRowRestrictionTests
 {
     private const string Canary = "CANARY_IMPORT_1675";
-    private static readonly TenantId TenantA = new("tenant-a");
 
     [Fact]
     public async Task Caller_denied_by_mandatory_virtual_filter_gets_no_import_preview()
@@ -39,7 +38,6 @@ public sealed class DiscoveryImportPreviewRowRestrictionTests
         var snapshot = Snapshot(new VirtualFilterAccessProfile
         {
             Name = "region-profile",
-            TenantId = TenantA,
             Scope = "sales.dbo.*",
             GranteeType = GranteeType.Group,
             GranteeSid = new Sid("S-GROUP-EU"),
@@ -57,7 +55,6 @@ public sealed class DiscoveryImportPreviewRowRestrictionTests
         var snapshot = Snapshot(new VirtualFilterAccessProfile
         {
             Name = "hard-tenant",
-            TenantId = TenantA,
             Scope = "finance.*.*",
             GranteeType = GranteeType.Group,
             GranteeSid = new Sid("S-GROUP-ALL"),
@@ -91,7 +88,6 @@ public sealed class DiscoveryImportPreviewRowRestrictionTests
             case "pattern-row-filter":
                 consents.PatternConsents.Add(new Consent
                 {
-                    TenantId = TenantA,
                     ObjectPattern = "sales.dbo.*",
                     GranteeSid = new Sid("S-OTHER"),
                     ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
@@ -104,7 +100,6 @@ public sealed class DiscoveryImportPreviewRowRestrictionTests
                 {
                     ProfileId = "p1",
                     Name = "eu-readers",
-                    TenantId = TenantA,
                     TargetTables = ["sales.dbo.orders"],
                     RowScope = [rowScope]
                 });
@@ -140,7 +135,6 @@ public sealed class DiscoveryImportPreviewRowRestrictionTests
         var unrelated = Snapshot(new VirtualFilterAccessProfile
         {
             Name = "finance-only",
-            TenantId = TenantA,
             Scope = "finance.*.*",
             GranteeType = GranteeType.Group,
             GranteeSid = new Sid("S-GROUP-FIN"),
@@ -149,7 +143,7 @@ public sealed class DiscoveryImportPreviewRowRestrictionTests
         });
         var probe = new TableRowRestrictionProbe(new FixedSnapshotProvider(unrelated), UnfilteredPages(2));
         var (service, discovery, audit, table) = Create(probe, id => TableAccessDecision.Denied(id, "No consent."));
-        var user = DiscoveryTestBuilder.User("S-USER", "tenant-a");
+        var user = DiscoveryTestBuilder.User("S-USER");
 
         var res = await service.GetSamplesAsync(user, table.Identifier.ToString());
         res.Payload!.Available.ShouldBeTrue();
@@ -164,7 +158,7 @@ public sealed class DiscoveryImportPreviewRowRestrictionTests
     private static async Task AssertNoPreviewAsync(ITableRowRestrictionProbe? probe, Func<TableIdentifier, TableAccessDecision> decide)
     {
         var (service, discovery, audit, table) = Create(probe, decide);
-        var user = DiscoveryTestBuilder.User("S-USER", "tenant-a");
+        var user = DiscoveryTestBuilder.User("S-USER");
 
         var res = await service.GetSamplesAsync(user, table.Identifier.ToString());
         res.Outcome.ShouldBe(DiscoveryArtifactOutcome.Ok);
@@ -184,13 +178,12 @@ public sealed class DiscoveryImportPreviewRowRestrictionTests
     {
         var tables = new FakeDiscoveryTableRepository();
         var table = DiscoveryTestBuilder.MakeTable(
-            "sales", "orders", ownerTenantId: "tenant-a", columns: [("id", false, false), ("note", false, false)]);
+            "sales", "orders", columns: [("id", false, false), ("note", false, false)]);
         tables.Tables.Add(table);
 
         var store = new FakeDiscoveryArtifactStore();
         store.ScopedArtifacts[(table.Table.Id, ArtifactProvenance.Import)] = new DiscoveryArtifacts(
             table.Table.Id,
-            "tenant-a",
             SamplesJson: $$"""[{"id":1,"note":"{{Canary}}"},{"id":2,"note":"{{Canary}}_2"}]""",
             StatisticsJson: null,
             ContentSha256: "sha",
@@ -218,7 +211,6 @@ public sealed class DiscoveryImportPreviewRowRestrictionTests
     {
         var consent = new Consent
         {
-            TenantId = TenantA,
             TableIdentifier = new TableIdentifier("sales", "dbo", "orders"),
             GranteeSid = new Sid("S-OTHER"),
             ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
@@ -254,34 +246,33 @@ public sealed class DiscoveryImportPreviewRowRestrictionTests
 
     private sealed class FakeAccessProfiles(params AccessProfile[] profiles) : IAccessProfileRepository
     {
-        public Task<IReadOnlyList<AccessProfile>> GetAllProfilesAsync(TenantId tenantId, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<AccessProfile>> GetAllProfilesAsync(CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<AccessProfile>>(profiles);
 
-        public Task<IReadOnlyList<AccessProfile>> GetProfilesForSubjectAsync(TenantId tenantId, string subject, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<AccessProfile>> GetProfilesForSubjectAsync(string subject, CancellationToken ct = default) => throw new NotSupportedException();
 
-        public Task<AccessProfile?> GetProfileAsync(TenantId tenantId, string profileId, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<AccessProfile?> GetProfileAsync(string profileId, CancellationToken ct = default) => throw new NotSupportedException();
 
         public Task UpsertProfileAsync(AccessProfile profile, CancellationToken ct = default) => throw new NotSupportedException();
 
-        public Task<bool> DeleteProfileAsync(TenantId tenantId, string profileId, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<bool> DeleteProfileAsync(string profileId, CancellationToken ct = default) => throw new NotSupportedException();
 
         public Task<IReadOnlyList<AccessProfile>> GetProfilesForSubjectsAsync(
-            TenantId tenantId,
             IReadOnlyCollection<string> users,
             IReadOnlyCollection<string> groups,
             IReadOnlyCollection<string> roles,
             CancellationToken ct = default) => throw new NotSupportedException();
 
-        public Task<AccessProfileAssignment> AssignProfileAsync(TenantId tenantId, string profileId, AccessProfileAssignment assignment, CancellationToken ct = default) =>
+        public Task<AccessProfileAssignment> AssignProfileAsync(string profileId, AccessProfileAssignment assignment, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
-        public Task<AccessProfileAssignment> DecideAssignmentAsync(TenantId tenantId, string profileId, Guid assignmentId, bool approve, string actor, string? reason, AuditLogEntry decisionAudit, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<PendingAccessProfileAssignmentPage> ListPendingAssignmentsAsync(TenantId tenantId, int max, PendingAssignmentKey? after, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<AccessProfileAssignment> DecideAssignmentAsync(string profileId, Guid assignmentId, bool approve, string actor, string? reason, AuditLogEntry decisionAudit, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<PendingAccessProfileAssignmentPage> ListPendingAssignmentsAsync(int max, PendingAssignmentKey? after, CancellationToken ct = default) => throw new NotSupportedException();
 
-        public Task<AccessProfileAssignment> RenewAssignmentAsync(TenantId tenantId, string profileId, AccessProfileSubjectType subjectType, string subject, DateTimeOffset newExpiresAt, string approvedBy, CancellationToken ct = default) =>
+        public Task<AccessProfileAssignment> RenewAssignmentAsync(string profileId, AccessProfileSubjectType subjectType, string subject, DateTimeOffset newExpiresAt, string approvedBy, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
-        public Task<bool> RemoveAssignmentAsync(TenantId tenantId, string profileId, AccessProfileSubjectType subjectType, string subject, CancellationToken ct = default) =>
+        public Task<bool> RemoveAssignmentAsync(string profileId, AccessProfileSubjectType subjectType, string subject, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
         public Task<IReadOnlyList<DeactivatedProfileAssignment>> GetDeactivatedAssignmentsAsync(CancellationToken ct = default) =>

@@ -60,17 +60,17 @@ public sealed record DocLinkView(
 public interface IDocLinkDiscoveryReader
 {
     /// <summary>Visible links of <paramref name="tables"/>; tables without a visible link are absent from the result.</summary>
-    Task<IReadOnlyDictionary<TableIdentifier, DocLinkView>> ForTablesAsync(string tenantId, IReadOnlyList<TableMetadata> tables, CancellationToken ct = default);
+    Task<IReadOnlyDictionary<TableIdentifier, DocLinkView>> ForTablesAsync(IReadOnlyList<TableMetadata> tables, CancellationToken ct = default);
 
     /// <summary>
     /// Keys of the readable, non-hidden documents linked to <paramref name="table"/> (or to <paramref name="column"/> of it).
     /// The target is NOT checked here: callers must have verified that it is discoverable for their caller.
     /// At most <see cref="DocLinkDiscoveryLimits.MaxLinksResolved"/> links are resolved.
     /// </summary>
-    Task<IReadOnlySet<DocKey>> LinkedDocumentsAsync(string tenantId, TableIdentifier table, string? column, CancellationToken ct = default);
+    Task<IReadOnlySet<DocKey>> LinkedDocumentsAsync(TableIdentifier table, string? column, CancellationToken ct = default);
 
     /// <summary>The raw link targets of the document <paramref name="key"/>; callers must filter them for their caller.</summary>
-    Task<IReadOnlyList<DocLinkTarget>> TargetsOfAsync(string tenantId, DocKey key, CancellationToken ct = default);
+    Task<IReadOnlyList<DocLinkTarget>> TargetsOfAsync(DocKey key, CancellationToken ct = default);
 }
 
 public sealed class DocLinkDiscoveryReader : IDocLinkDiscoveryReader
@@ -89,7 +89,7 @@ public sealed class DocLinkDiscoveryReader : IDocLinkDiscoveryReader
         _store = store ?? throw new ArgumentNullException(nameof(store));
     }
 
-    public async Task<IReadOnlyDictionary<TableIdentifier, DocLinkView>> ForTablesAsync(string tenantId, IReadOnlyList<TableMetadata> tables, CancellationToken ct = default)
+    public async Task<IReadOnlyDictionary<TableIdentifier, DocLinkView>> ForTablesAsync(IReadOnlyList<TableMetadata> tables, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(tables);
         var result = new Dictionary<TableIdentifier, DocLinkView>();
@@ -101,7 +101,7 @@ public sealed class DocLinkDiscoveryReader : IDocLinkDiscoveryReader
         foreach (var batch in visible.Keys.Chunk(DocLinkLimits.MaxTargetsPerSource))
         {
             var targets = batch.Select(static id => new DocLinkTarget(DocLinkTargetKind.Table, id.Domain, id.Schema, id.TableName)).ToList();
-            records.AddRange(await _links.ListForTargetsAsync(tenantId, targets, ct).ConfigureAwait(false));
+            records.AddRange(await _links.ListForTargetsAsync(targets, ct).ConfigureAwait(false));
         }
 
         if (records.Count == 0) return result;
@@ -123,7 +123,7 @@ public sealed class DocLinkDiscoveryReader : IDocLinkDiscoveryReader
                 if (link.Source.Kind == DocLinkSourceKind.Application)
                 {
                     if (column is not null || applications.ContainsKey(link.Source.AppId)) continue;
-                    apps ??= await _store.ListApplicationsAsync(DocAccessPolicy.ResolveDiscoveryReader(tenantId), ct: ct).ConfigureAwait(false);
+                    apps ??= await _store.ListApplicationsAsync(DocAccessPolicy.ResolveDiscoveryReader(), ct: ct).ConfigureAwait(false);
                     var app = apps.FirstOrDefault(a => string.Equals(a.AppId, link.Source.AppId, StringComparison.OrdinalIgnoreCase));
                     if (app is not null)
                     {
@@ -135,7 +135,7 @@ public sealed class DocLinkDiscoveryReader : IDocLinkDiscoveryReader
 
                 var key = KeyOf(link.Source);
                 if (key is null) continue;
-                var reference = await ResolveRefAsync(tenantId, key, docCache, ct).ConfigureAwait(false);
+                var reference = await ResolveRefAsync(key, docCache, ct).ConfigureAwait(false);
                 if (reference is null) continue;
                 if (column is null)
                 {
@@ -164,11 +164,11 @@ public sealed class DocLinkDiscoveryReader : IDocLinkDiscoveryReader
         return result;
     }
 
-    public async Task<IReadOnlySet<DocKey>> LinkedDocumentsAsync(string tenantId, TableIdentifier table, string? column, CancellationToken ct = default)
+    public async Task<IReadOnlySet<DocKey>> LinkedDocumentsAsync(TableIdentifier table, string? column, CancellationToken ct = default)
     {
         var keys = new HashSet<DocKey>();
         if (string.IsNullOrWhiteSpace(tenantId)) return keys;
-        var links = await _links.ListForTargetsAsync(tenantId, [new DocLinkTarget(DocLinkTargetKind.Table, table.Domain, table.Schema, table.TableName)], ct).ConfigureAwait(false);
+        var links = await _links.ListForTargetsAsync([new DocLinkTarget(DocLinkTargetKind.Table, table.Domain, table.Schema, table.TableName)], ct).ConfigureAwait(false);
         var candidates = new HashSet<DocKey>();
         foreach (var link in links.Take(DocLinkDiscoveryLimits.MaxLinksResolved))
         {
@@ -183,20 +183,20 @@ public sealed class DocLinkDiscoveryReader : IDocLinkDiscoveryReader
         var cache = new Dictionary<DocKey, DocRecord?>();
         foreach (var key in candidates)
         {
-            if (await ResolveRefAsync(tenantId, key, cache, ct).ConfigureAwait(false) is not null) keys.Add(key);
+            if (await ResolveRefAsync(key, cache, ct).ConfigureAwait(false) is not null) keys.Add(key);
         }
 
         return keys;
     }
 
-    public async Task<IReadOnlyList<DocLinkTarget>> TargetsOfAsync(string tenantId, DocKey key, CancellationToken ct = default)
+    public async Task<IReadOnlyList<DocLinkTarget>> TargetsOfAsync(DocKey key, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(tenantId)) return [];
-        var links = await _links.ListForSourceAsync(tenantId, DocLinkSource.ForDocument(key), ct).ConfigureAwait(false);
+        var links = await _links.ListForSourceAsync(DocLinkSource.ForDocument(key), ct).ConfigureAwait(false);
         return links.Take(DocLinkLimits.MaxTargetsPerSource).Select(static l => l.Target).ToList();
     }
 
-    private async Task<DiscoveryDocumentRef?> ResolveRefAsync(string tenantId, DocKey key, Dictionary<DocKey, DocRecord?> cache, CancellationToken ct)
+    private async Task<DiscoveryDocumentRef?> ResolveRefAsync(DocKey key, Dictionary<DocKey, DocRecord?> cache, CancellationToken ct)
     {
         if (key.TenantId is not null && !string.Equals(key.TenantId, tenantId, StringComparison.Ordinal)) return null;
         if (!cache.TryGetValue(key, out var record))
@@ -216,7 +216,7 @@ public sealed class DocLinkDiscoveryReader : IDocLinkDiscoveryReader
 
     private static DocKey? KeyOf(DocLinkSource source) =>
         source.Kind == DocLinkSourceKind.Document && source.Category is { } category && source.DocId is { } docId
-            ? new DocKey(source.DocTenantId, source.AppId, category, docId)
+            ? new DocKey(source.AppId, category, docId)
             : null;
 
     private static List<DiscoveryDocumentRef> Newest(IEnumerable<DiscoveryDocumentRef> refs) =>

@@ -12,7 +12,6 @@ public sealed record ProtectionEdit(ProtectionClass? Class, string? MaskCategory
 /// <c>*</c> (global) or a tenant id; <see cref="Tenant"/> addresses the protection row and is required whenever <see cref="Protection"/> is set.
 /// </summary>
 public sealed record ColumnClassificationWrite(
-    TenantId? Tenant,
     string Scope,
     string TableColumnId,
     string Source,
@@ -48,7 +47,6 @@ public sealed record ColumnClassificationWriteResult(ColumnWriteOutcome Outcome,
 /// candidate list never comes from a stale read.
 /// </summary>
 public sealed record TableProtectionWrite(
-    TenantId Tenant,
     Guid TableId,
     ObjectProtection Protection,
     ProtectionClass DeclaredClass,

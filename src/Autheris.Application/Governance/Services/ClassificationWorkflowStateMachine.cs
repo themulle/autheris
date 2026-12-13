@@ -149,7 +149,7 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
                 return Fail(proposal, request, "PROPOSAL_TENANT_MISMATCH", "Classification proposal does not belong to the request tenant.");
             }
 
-            var stored = await _proposalStore.GetProposalByIdAsync(proposal.ProposalId, requestTenant, ct).ConfigureAwait(false);
+            var stored = await _proposalStore.GetProposalByIdAsync(proposal.ProposalId, ct).ConfigureAwait(false);
             if (stored == null)
             {
                 return Fail(proposal, request, "PROPOSAL_NOT_FOUND", "Classification proposal was not found.");
@@ -158,7 +158,7 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
             proposal = stored;
         }
 
-        if (!AreTenantsCompatible(proposal.TenantId, request.TenantId))
+        if (!AreTenantsCompatible())
         {
             return Fail(proposal, request, "PROPOSAL_TENANT_MISMATCH", "Classification proposal does not belong to the request tenant.");
         }
@@ -206,9 +206,9 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
             return Fail(proposal, request, "CLASSIFY_FORBIDDEN", "Caller is not authorized to classify or transition classification for this dataset.");
         }
 
-        var containerRef = await ResolveContainerRefAsync(tenant, proposal.TableIdentifier, ct).ConfigureAwait(false);
-        var callerCtx = SecurityPrincipalContext.FromPrincipal(request.Caller, tenant);
-        if (!await _capabilities.CanClassifyAsync(callerCtx, containerRef, tenant, ct).ConfigureAwait(false))
+        var containerRef = await ResolveContainerRefAsync(proposal.TableIdentifier, ct).ConfigureAwait(false);
+        var callerCtx = SecurityPrincipalContext.FromPrincipal(request.Caller);
+        if (!await _capabilities.CanClassifyAsync(callerCtx, containerRef, ct).ConfigureAwait(false))
         {
             return Fail(proposal, request, "CLASSIFY_FORBIDDEN", "Caller is not authorized to classify or transition classification for this dataset.");
         }
@@ -226,7 +226,7 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
         }
         else
         {
-            var existingProtection = await LoadExistingProtectionAsync(request.TenantId, proposal.TableIdentifier, ct).ConfigureAwait(false);
+            var existingProtection = await LoadExistingProtectionAsync(proposal.TableIdentifier, ct).ConfigureAwait(false);
             var writtenPlan = ResolveWrittenProtection(proposal, request, options);
             var protectionChange = EvaluateProtectionChange(existingProtection, request.ExistingTableClass, writtenPlan);
 
@@ -436,7 +436,7 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
     private static bool IsStatus(TableClassificationProposal proposal, string status) =>
         string.Equals(proposal.Status, status, StringComparison.OrdinalIgnoreCase);
 
-    private static bool AreTenantsCompatible(TenantId? proposalTenant, TenantId? requestTenant)
+    private static bool AreTenantsCompatible()
     {
         if (proposalTenant is null && requestTenant is null)
         {
@@ -474,7 +474,6 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
     }
 
     private async Task<EffectiveProtection?> LoadExistingProtectionAsync(
-        TenantId? tenant,
         TableIdentifier tableId,
         CancellationToken ct)
     {
@@ -486,13 +485,13 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
         if (_tableMetadataRepository is not null)
         {
             var meta = await _tableMetadataRepository.GetTableMetadataAsync(tableId, ct).ConfigureAwait(false);
-            if (meta is null || !CatalogTenantOwnership.IsEligibleTargetInTenant(meta, validTenant, allowDiscoveryHidden: true))
+            if (meta is null || !CatalogTenantOwnership.IsEligibleTargetInTenant(meta, allowDiscoveryHidden: true))
             {
                 return null;
             }
         }
 
-        return await _protectionProvider.GetAsync(validTenant, tableId, ct).ConfigureAwait(false);
+        return await _protectionProvider.GetAsync(tableId, ct).ConfigureAwait(false);
     }
 
     private sealed record WrittenProtectionPlan(
@@ -791,14 +790,14 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
         return false;
     }
 
-    private async Task<ContainerRef> ResolveContainerRefAsync(TenantId tenant, TableIdentifier tableId, CancellationToken ct)
+    private async Task<ContainerRef> ResolveContainerRefAsync(TableIdentifier tableId, CancellationToken ct)
     {
         if (_tableMetadataRepository is not null && _domainRepository is not null)
         {
             var meta = await _tableMetadataRepository.GetTableMetadataAsync(tableId, ct).ConfigureAwait(false);
             if (meta is not null)
             {
-                var defaults = await _domainRepository.GetContainerForTableAsync(tenant, meta.Table.Id, ct).ConfigureAwait(false);
+                var defaults = await _domainRepository.GetContainerForTableAsync(meta.Table.Id, ct).ConfigureAwait(false);
                 if (defaults.IsValid)
                 {
                     return defaults.Container;
@@ -821,15 +820,13 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
             return null;
         }
         var callerCtx = request.Caller is not null
-            ? SecurityPrincipalContext.FromPrincipal(request.Caller, tenant)
+            ? SecurityPrincipalContext.FromPrincipal(request.Caller)
             : new SecurityPrincipalContext
             {
                 UserSid = request.ReviewerSid,
-                ResolvedTenant = tenant,
                 GroupSids = new HashSet<Sid>(),
                 GroupResolutionStatus = Autheris.Domain.Identity.GroupResolutionStatus.Degraded,
                 TenantRoles = new HashSet<string>(),
-                ClusterRoles = new HashSet<string>(),
                 AuthenticationScheme = "Workflow",
                 IsAuthenticated = true
             };
@@ -839,13 +836,13 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
 
         var datasetId = proposal.TableIdentifier.ToString();
         var atomic = _domainRepository as IAtomicGovernanceDomainRepository ?? _governanceDomainService!.AtomicRepository;
-        if (atomic is null) return await WriteProtectionBatchAsync(proposal, request, callerCtx, tenant, datasetId, baselineClass, resolvedColumns, skipped, ct).ConfigureAwait(false);
+        if (atomic is null) return await WriteProtectionBatchAsync(proposal, request, callerCtx, datasetId, baselineClass, resolvedColumns, skipped, ct).ConfigureAwait(false);
         try
         {
             await atomic.ExecuteInTransactionAsync(async innerCt =>
             {
                 skipped.Clear();
-                if (await WriteProtectionBatchAsync(proposal, request, callerCtx, tenant, datasetId, baselineClass, resolvedColumns, skipped, innerCt).ConfigureAwait(false) is { } f)
+                if (await WriteProtectionBatchAsync(proposal, request, callerCtx, datasetId, baselineClass, resolvedColumns, skipped, innerCt).ConfigureAwait(false) is { } f)
                     throw new ProtectionBatchRollbackException(f);
             }, ct).ConfigureAwait(false);
             return null;
@@ -857,7 +854,6 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
         TableClassificationProposal proposal,
         TableClassificationApprovalRequest request,
         SecurityPrincipalContext callerCtx,
-        TenantId tenant,
         string datasetId,
         ProtectionClass baselineClass,
         List<(string ColumnName, ProtectionClass Class, string? MaskCategory)> resolvedColumns,
@@ -865,7 +861,7 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
         CancellationToken ct)
     {
         var tableOutcome = await _governanceDomainService!.SetTableProtectionAsync(
-            ColumnClassificationCaller.ApprovedProposal(callerCtx), tenant, datasetId, baselineClass, requestedMaskCategory: null, ct: ct).ConfigureAwait(false);
+            ColumnClassificationCaller.ApprovedProposal(callerCtx), datasetId, baselineClass, requestedMaskCategory: null, ct: ct).ConfigureAwait(false);
         if (tableOutcome.Status == DomainServiceStatus.NotFound) return null;
         if (tableOutcome.Status != DomainServiceStatus.Ok)
             return Fail(proposal, request, tableOutcome.ErrorCode ?? "PROTECTION_WRITE_FAILED", tableOutcome.ErrorMessage ?? "Failed to write table protection.");

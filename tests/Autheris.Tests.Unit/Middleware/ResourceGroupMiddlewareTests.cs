@@ -25,7 +25,7 @@ public sealed class ResourceGroupMiddlewareTests
 
         public List<ResourceGroupTier> AcquiredTiers { get; } = [];
 
-        public ValueTask<ResourceGroupLeaseResult> TryAcquireLeaseAsync(ResourceGroupTier tier, string tenantId, CancellationToken cancellationToken = default)
+        public ValueTask<ResourceGroupLeaseResult> TryAcquireLeaseAsync(ResourceGroupTier tier, CancellationToken cancellationToken = default)
         {
             AcquiredTiers.Add(tier);
             return ValueTask.FromResult(ResourceGroupLeaseResult.Acquired(tier, new NoopDisposable()));

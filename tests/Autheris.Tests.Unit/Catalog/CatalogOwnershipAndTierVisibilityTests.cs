@@ -28,12 +28,11 @@ using Xunit;
 
 public sealed class CatalogOwnershipAndTierVisibilityTests
 {
-    private const string Tenant = "tenant-a";
     private static readonly TableIdentifier Orders = new("sales", "public", "orders");
     private static readonly TableIdentifier Customers = new("crm", "public", "customers");
     private static readonly TableIdentifier AuditLogs = new("system", "public", "audit_logs");
 
-    private static ClaimsPrincipal CreateUser(string sid = "S-1-USER", string tenant = Tenant, string[]? roles = null)
+    private static ClaimsPrincipal CreateUser(string sid = "S-1-USER", string[]? roles = null)
     {
         var claims = new List<Claim>
         {
@@ -89,7 +88,6 @@ public sealed class CatalogOwnershipAndTierVisibilityTests
         var activeConsent = new Consent
         {
             TableIdentifier = Orders,
-            TenantId = new TenantId(Tenant),
             Effect = ConsentEffect.Allow,
             ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
             ValidTo = DateTimeOffset.UtcNow.AddDays(1)
@@ -97,7 +95,6 @@ public sealed class CatalogOwnershipAndTierVisibilityTests
 
         var pendingReq = new ConsentRequest
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             TableIdentifier = Customers,
             Status = "PENDING",
             RequesterSid = new Sid("S-1-USER")

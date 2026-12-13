@@ -27,17 +27,15 @@ public sealed class DbSessionContextInitializer : IDbSessionContextInitializer
     public Task<DbTransaction?> InitializeSessionAsync(
         DbConnection connection,
         string? provider,
-        TenantId tenantId,
         string? userSid = null,
         string? purpose = null,
         bool requireTransaction = true,
         CancellationToken ct = default) =>
-        InitializeSessionAsync(connection, provider, tenantId, AccessMode.Default, userSid, purpose, requireTransaction, ct);
+        InitializeSessionAsync(connection, provider, AccessMode.Default, userSid, purpose, requireTransaction, ct);
 
     public Task<DbTransaction?> InitializeSessionAsync(
         DbConnection connection,
         string? provider,
-        TenantId tenantId,
         AccessMode accessMode,
         string? userSid = null,
         string? purpose = null,
@@ -45,23 +43,21 @@ public sealed class DbSessionContextInitializer : IDbSessionContextInitializer
         CancellationToken ct = default)
     {
         var dialect = ResolveDialect(provider);
-        return InitializeSessionAsync(connection, dialect, tenantId, accessMode, userSid, purpose, requireTransaction, ct);
+        return InitializeSessionAsync(connection, dialect, accessMode, userSid, purpose, requireTransaction, ct);
     }
 
     public Task<DbTransaction?> InitializeSessionAsync(
         DbConnection connection,
         DatabaseDialect dialect,
-        TenantId tenantId,
         string? userSid = null,
         string? purpose = null,
         bool requireTransaction = true,
         CancellationToken ct = default) =>
-        InitializeSessionAsync(connection, dialect, tenantId, AccessMode.Default, userSid, purpose, requireTransaction, ct);
+        InitializeSessionAsync(connection, dialect, AccessMode.Default, userSid, purpose, requireTransaction, ct);
 
     public async Task<DbTransaction?> InitializeSessionAsync(
         DbConnection connection,
         DatabaseDialect dialect,
-        TenantId tenantId,
         AccessMode accessMode,
         string? userSid = null,
         string? purpose = null,
@@ -86,7 +82,7 @@ public sealed class DbSessionContextInitializer : IDbSessionContextInitializer
                         await ExecuteReadOnlyTransactionAsync(connection, tx, ct).ConfigureAwait(false);
                     }
 
-                    await ExecutePostgreSqlInitAsync(connection, tx, isLocal: true, tenantId, userSid, purpose, ct).ConfigureAwait(false);
+                    await ExecutePostgreSqlInitAsync(connection, tx, isLocal: true, userSid, purpose, ct).ConfigureAwait(false);
                     return tx;
                 }
                 catch
@@ -97,7 +93,7 @@ public sealed class DbSessionContextInitializer : IDbSessionContextInitializer
             }
             else
             {
-                await ExecutePostgreSqlInitAsync(connection, tx: null, isLocal: false, tenantId, userSid, purpose, ct).ConfigureAwait(false);
+                await ExecutePostgreSqlInitAsync(connection, tx: null, isLocal: false, userSid, purpose, ct).ConfigureAwait(false);
                 return null;
             }
         }
@@ -112,7 +108,7 @@ public sealed class DbSessionContextInitializer : IDbSessionContextInitializer
                 var tx = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
                 try
                 {
-                    await ExecuteSqlServerInitAsync(connection, tx, tenantId, userSid, purpose, ct).ConfigureAwait(false);
+                    await ExecuteSqlServerInitAsync(connection, tx, userSid, purpose, ct).ConfigureAwait(false);
                     return tx;
                 }
                 catch
@@ -122,7 +118,7 @@ public sealed class DbSessionContextInitializer : IDbSessionContextInitializer
                 }
             }
 
-            await ExecuteSqlServerInitAsync(connection, tx: null, tenantId, userSid, purpose, ct).ConfigureAwait(false);
+            await ExecuteSqlServerInitAsync(connection, tx: null, userSid, purpose, ct).ConfigureAwait(false);
             return null;
         }
 
@@ -167,7 +163,6 @@ public sealed class DbSessionContextInitializer : IDbSessionContextInitializer
         DbConnection connection,
         DbTransaction? tx,
         DatabaseDialect dialect,
-        TenantId tenantId,
         string? userSid = null,
         string? purpose = null,
         CancellationToken ct = default)
@@ -177,11 +172,11 @@ public sealed class DbSessionContextInitializer : IDbSessionContextInitializer
         if (dialect == DatabaseDialect.PostgreSql)
         {
             bool isLocal = tx != null;
-            await ExecutePostgreSqlInitAsync(connection, tx, isLocal, tenantId, userSid, purpose, ct).ConfigureAwait(false);
+            await ExecutePostgreSqlInitAsync(connection, tx, isLocal, userSid, purpose, ct).ConfigureAwait(false);
         }
         else if (dialect == DatabaseDialect.SqlServer)
         {
-            await ExecuteSqlServerInitAsync(connection, tx, tenantId, userSid, purpose, ct).ConfigureAwait(false);
+            await ExecuteSqlServerInitAsync(connection, tx, userSid, purpose, ct).ConfigureAwait(false);
         }
         else if (dialect == DatabaseDialect.Oracle)
         {
@@ -204,7 +199,6 @@ public sealed class DbSessionContextInitializer : IDbSessionContextInitializer
         DbConnection connection,
         DbTransaction? tx,
         bool isLocal,
-        TenantId tenantId,
         string? userSid,
         string? purpose,
         CancellationToken ct)
@@ -249,7 +243,6 @@ public sealed class DbSessionContextInitializer : IDbSessionContextInitializer
     private static async Task ExecuteSqlServerInitAsync(
         DbConnection connection,
         DbTransaction? tx,
-        TenantId tenantId,
         string? userSid,
         string? purpose,
         CancellationToken ct)

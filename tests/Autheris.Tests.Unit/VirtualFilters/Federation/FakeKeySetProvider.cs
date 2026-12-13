@@ -38,10 +38,9 @@ internal sealed class FakeKeySetProvider : IVirtualFilterKeySetProvider
     public async ValueTask<VirtualFilterKeySet> GetAsync(
         VirtualFilter filter,
         IReadOnlyList<VirtualFilterKeyType> keyTypes,
-        TenantId tenant,
         CancellationToken ct = default)
     {
-        _calls.Enqueue(new Call(filter.Name, keyTypes.ToArray(), tenant));
+        _calls.Enqueue(new Call(filter.Name, keyTypes.ToArray()));
         if (Delay > TimeSpan.Zero)
         {
             await Task.Delay(Delay, IgnoreCancellation ? CancellationToken.None : ct);
@@ -55,5 +54,5 @@ internal sealed class FakeKeySetProvider : IVirtualFilterKeySetProvider
         return VirtualFilterKeySet.Create(keyTypes, _tuples.GetValueOrDefault(filter.Name) ?? []);
     }
 
-    internal sealed record Call(string FilterName, VirtualFilterKeyType[] KeyTypes, TenantId Tenant);
+    internal sealed record Call(string FilterName, VirtualFilterKeyType[] KeyTypes);
 }

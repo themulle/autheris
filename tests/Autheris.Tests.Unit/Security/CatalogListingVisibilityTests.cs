@@ -31,7 +31,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class CatalogListingVisibilityTests
 {
-    private const string Tenant = "tenant-1";
     private const string AnalystSid = "S-1-5-21-ANALYST";
 
     private static readonly TableIdentifier OrdersId = new(Tenant, "raw", "orders");
@@ -52,7 +51,6 @@ public sealed class CatalogListingVisibilityTests
     private static Consent AllowOrders() => new()
     {
         TableIdentifier = OrdersId,
-        TenantId = new TenantId(Tenant),
         GranteeType = GranteeType.User,
         GranteeSid = new Sid(AnalystSid),
         Effect = ConsentEffect.Allow,
@@ -72,7 +70,7 @@ public sealed class CatalogListingVisibilityTests
     private static IConsentRepository Consents(params Consent[] consents)
     {
         var repo = Substitute.For<IConsentRepository>();
-        repo.GetAllActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        repo.GetAllActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>(consents));
         return repo;
     }

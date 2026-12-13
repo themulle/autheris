@@ -40,7 +40,6 @@ using Xunit;
 public sealed class ProfileAssignmentTests
 {
     private static readonly DateTimeOffset FixedNow = new(2026, 11, 15, 10, 0, 0, TimeSpan.Zero);
-    internal static readonly TenantId Tenant = new("tenant-a");
     internal static readonly Sid Requester = new("S-1-5-21-USER-ALICE");
     private static readonly Sid OwnerA = new("S-1-5-21-OWNER-A");
     private static readonly Sid OwnerB = new("S-1-5-21-OWNER-B");
@@ -54,7 +53,6 @@ public sealed class ProfileAssignmentTests
         var patternConsent = new Consent
         {
             Id = Guid.NewGuid(),
-            TenantId = Tenant,
             GranteeType = GranteeType.User,
             GranteeSid = Requester,
             ProfileAssignmentId = assignment.Id,
@@ -91,7 +89,6 @@ public sealed class ProfileAssignmentTests
         var patternConsent = new Consent
         {
             Id = Guid.NewGuid(),
-            TenantId = Tenant,
             GranteeType = GranteeType.User,
             GranteeSid = Requester,
             ProfileAssignmentId = assignment.Id,
@@ -119,7 +116,6 @@ public sealed class ProfileAssignmentTests
         var patternConsent = new Consent
         {
             Id = Guid.NewGuid(),
-            TenantId = Tenant,
             GranteeType = GranteeType.User,
             GranteeSid = Requester,
             ProfileAssignmentId = Guid.NewGuid(),
@@ -209,7 +205,6 @@ public sealed class ProfileAssignmentTests
             Profiles[ProfileId.ToString("D")] = new AccessProfile
             {
                 ProfileId = ProfileId.ToString("D"),
-                TenantId = Tenant,
                 Name = "AnalystProfile",
                 MaskingMode = MaskingPolicyMode.Default,
                 TargetTables = [t1.Identifier.ToString(), $"{(multiSource ? "sf" : "pg")}.analytics.*"],
@@ -218,12 +213,12 @@ public sealed class ProfileAssignmentTests
 
             if (tenantRouteExternal)
             {
-                Routes.Add(new ConsentWorkflowRoute(Tenant.Value, WorkflowRouteScopeKind.Tenant, Tenant.Value,
+                Routes.Add(new ConsentWorkflowRoute(WorkflowRouteScopeKind.Tenant, Tenant.Value,
                     ConsentWorkflowMode.External, ExternalSystemId, 90, 30, false, "admin", FixedNow));
             }
             else
             {
-                Routes.Add(new ConsentWorkflowRoute(Tenant.Value, WorkflowRouteScopeKind.Tenant, Tenant.Value,
+                Routes.Add(new ConsentWorkflowRoute(WorkflowRouteScopeKind.Tenant, Tenant.Value,
                     ConsentWorkflowMode.Internal, null, 60, 30, false, "admin", FixedNow));
             }
 
@@ -243,7 +238,6 @@ public sealed class ProfileAssignmentTests
             var request = new ConsentRequest
             {
                 Id = Guid.NewGuid(),
-                TenantId = Tenant,
                 RequesterSid = Requester,
                 RequestedGranteeType = GranteeType.User,
                 RequestedGranteeRef = Requester.Value,
@@ -298,31 +292,31 @@ public sealed class ProfileAssignmentTests
         public ExternalDecisionAttribution ExternalAttribution(Sid? approver = null) =>
             new(ExternalSystemId, $"EXT-REF-{(approver ?? OwnerA).Value}", "APPROVE", new AssertedApprover((approver ?? OwnerA).Value, ResolvedSid: (approver ?? OwnerA).Value), FixedNow);
 
-        public Task<IReadOnlyList<AccessProfile>> GetProfilesForSubjectAsync(TenantId tenantId, string subject, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AccessProfile>>([]);
-        public Task<IReadOnlyList<AccessProfile>> GetAllProfilesAsync(TenantId tenantId, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AccessProfile>>(Profiles.Values.ToList());
-        public Task<AccessProfile?> GetProfileAsync(TenantId tenantId, string profileId, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<AccessProfile>> GetProfilesForSubjectAsync(string subject, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AccessProfile>>([]);
+        public Task<IReadOnlyList<AccessProfile>> GetAllProfilesAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AccessProfile>>(Profiles.Values.ToList());
+        public Task<AccessProfile?> GetProfileAsync(string profileId, CancellationToken ct = default) =>
             Task.FromResult(Profiles.TryGetValue(profileId, out var p) && p.TenantId == tenantId ? p : null);
         public Task UpsertProfileAsync(AccessProfile profile, CancellationToken ct = default) { Profiles[profile.ProfileId] = profile; return Task.CompletedTask; }
-        public Task<bool> DeleteProfileAsync(TenantId tenantId, string profileId, CancellationToken ct = default) => Task.FromResult(Profiles.Remove(profileId));
-        public Task<IReadOnlyList<AccessProfile>> GetProfilesForSubjectsAsync(TenantId tenantId, IReadOnlyCollection<string> users, IReadOnlyCollection<string> groups, IReadOnlyCollection<string> roles, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AccessProfile>>([]);
-        public Task<AccessProfileAssignment> AssignProfileAsync(TenantId tenantId, string profileId, AccessProfileAssignment assignment, CancellationToken ct = default) => Task.FromResult(assignment);
-        public Task<AccessProfileAssignment> DecideAssignmentAsync(TenantId tenantId, string profileId, Guid assignmentId, bool approve, string actor, string? reason, AuditLogEntry decisionAudit, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<PendingAccessProfileAssignmentPage> ListPendingAssignmentsAsync(TenantId tenantId, int max, PendingAssignmentKey? after, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<AccessProfileAssignment> RenewAssignmentAsync(TenantId tenantId, string profileId, AccessProfileSubjectType subjectType, string subject, DateTimeOffset newExpiresAt, string approvedBy, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<bool> RemoveAssignmentAsync(TenantId tenantId, string profileId, AccessProfileSubjectType subjectType, string subject, CancellationToken ct = default) => Task.FromResult(true);
+        public Task<bool> DeleteProfileAsync(string profileId, CancellationToken ct = default) => Task.FromResult(Profiles.Remove(profileId));
+        public Task<IReadOnlyList<AccessProfile>> GetProfilesForSubjectsAsync(IReadOnlyCollection<string> users, IReadOnlyCollection<string> groups, IReadOnlyCollection<string> roles, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AccessProfile>>([]);
+        public Task<AccessProfileAssignment> AssignProfileAsync(string profileId, AccessProfileAssignment assignment, CancellationToken ct = default) => Task.FromResult(assignment);
+        public Task<AccessProfileAssignment> DecideAssignmentAsync(string profileId, Guid assignmentId, bool approve, string actor, string? reason, AuditLogEntry decisionAudit, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<PendingAccessProfileAssignmentPage> ListPendingAssignmentsAsync(int max, PendingAssignmentKey? after, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<AccessProfileAssignment> RenewAssignmentAsync(string profileId, AccessProfileSubjectType subjectType, string subject, DateTimeOffset newExpiresAt, string approvedBy, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<bool> RemoveAssignmentAsync(string profileId, AccessProfileSubjectType subjectType, string subject, CancellationToken ct = default) => Task.FromResult(true);
         public Task<IReadOnlyList<DeactivatedProfileAssignment>> GetDeactivatedAssignmentsAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<DeactivatedProfileAssignment>>([]);
 
         public Task<IReadOnlyList<TableMetadata>> GetAllTablesAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<TableMetadata>>(Tables);
         public Task<TableMetadata?> GetTableMetadataAsync(TableIdentifier table, CancellationToken ct = default) => Task.FromResult(Tables.FirstOrDefault(t => t.Identifier.Equals(table)));
-        public Task<TableMetadata?> GetTableMetadataAsync(TableIdentifier table, TenantId? tenantId, CancellationToken ct = default) => GetTableMetadataAsync(table, ct);
+        public Task<TableMetadata?> GetTableMetadataAsync(TableIdentifier table, CancellationToken ct = default) => GetTableMetadataAsync(table, ct);
         public Task<TableMetadata> UpsertTableMetadataAsync(TableMetadata table, CancellationToken ct = default) => Task.FromResult(table);
         public Task<bool> DeleteTableMetadataAsync(TableIdentifier table, CancellationToken ct = default) => Task.FromResult(false);
         public Task<TableKeyDefinitionChange?> ReplaceTableKeyDefinitionAsync(TableIdentifier table, IReadOnlyList<string> primaryKey, IReadOnlyList<TableIndexDefinition> indexes, IReadOnlyList<KeyColumnDirection>? primaryKeyDirections = null, CancellationToken ct = default) => Task.FromResult<TableKeyDefinitionChange?>(null);
 
         public Task<ConsentRequest> CreateConsentRequestAsync(ConsentRequest request, CancellationToken ct = default) { Requests.Add(request); return Task.FromResult(request); }
         public Task<ConsentRequest?> GetConsentRequestAsync(Guid requestId, CancellationToken ct = default) => Task.FromResult(Requests.FirstOrDefault(r => r.Id == requestId));
-        public Task<IReadOnlyList<ConsentRequest>> GetRequestsByRequesterSidAsync(Sid requesterSid, TenantId tenantId, string? status = null, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ConsentRequest>>(Requests.Where(r => r.RequesterSid == requesterSid && (r.TenantId == default || r.TenantId == tenantId)).ToList());
-        public Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForApproverAsync(Sid approverSid, TenantId tenantId, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ConsentRequest>>([]);
+        public Task<IReadOnlyList<ConsentRequest>> GetRequestsByRequesterSidAsync(Sid requesterSid, string? status = null, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ConsentRequest>>(Requests.Where(r => r.RequesterSid == requesterSid && (r.TenantId == default || r.TenantId == tenantId)).ToList());
+        public Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForApproverAsync(Sid approverSid, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ConsentRequest>>([]);
         public Task<ConsentRequest> RejectConsentRequestAsync(Guid requestId, Sid approverSid, string reason, CancellationToken ct = default) => throw new NotSupportedException();
         public Task ActivateConsentAsync(Guid requestId, CancellationToken ct = default) => Task.CompletedTask;
         public Task UpdateRequestStatusAsync(Guid requestId, string status, CancellationToken ct = default) => Task.CompletedTask;
@@ -366,7 +360,7 @@ public sealed class ProfileAssignmentTests
             }
             return Task.FromResult(n);
         }
-        public Task<IReadOnlyList<Consent>> GetConsentsByProfileAssignmentAsync(DbTransaction? transaction, TenantId tenantId, Guid profileAssignmentId, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<Consent>> GetConsentsByProfileAssignmentAsync(DbTransaction? transaction, Guid profileAssignmentId, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<Consent>>(Consents.Where(c => (IgnoreTenantFilter || c.TenantId == tenantId) && c.ProfileAssignmentId == profileAssignmentId && !c.IsRevoked).ToList());
         public Task<Consent?> GetConsentByIdInTransactionAsync(DbTransaction transaction, Guid consentId, CancellationToken ct = default) =>
             Task.FromResult(Consents.FirstOrDefault(c => c.Id == consentId));
@@ -376,7 +370,7 @@ public sealed class ProfileAssignmentTests
         public Exception? AppendFailure { get; set; }
         public List<string> CallLog { get; } = [];
         public int CommitCount { get; private set; }
-        public Task<bool> MarkConsentRevokedInTransactionAsync(DbTransaction transaction, TenantId tenantId, Guid consentId, Sid actorSid, string reason, DateTimeOffset now, CancellationToken ct = default)
+        public Task<bool> MarkConsentRevokedInTransactionAsync(DbTransaction transaction, Guid consentId, Sid actorSid, string reason, DateTimeOffset now, CancellationToken ct = default)
         {
             if (LoseRevokeRace.Contains(consentId))
             {
@@ -389,7 +383,7 @@ public sealed class ProfileAssignmentTests
             Consents[idx] = CloneConsent(Consents[idx], isRevoked: true, revokedBy: actorSid, revokedAt: now, revokeReason: reason);
             return Task.FromResult(true);
         }
-        public Task AppendGrantRevokedEventsInTransactionAsync(DbTransaction transaction, TenantId tenantId, IReadOnlyList<RevokedProfileGrant> revokedGrants, DateTimeOffset occurredAt, CancellationToken ct = default)
+        public Task AppendGrantRevokedEventsInTransactionAsync(DbTransaction transaction, IReadOnlyList<RevokedProfileGrant> revokedGrants, DateTimeOffset occurredAt, CancellationToken ct = default)
         {
             CallLog.Add("append");
             if (AppendFailure is not null)
@@ -413,8 +407,8 @@ public sealed class ProfileAssignmentTests
         public Task RecordAuditInTransactionAsync(DbTransaction transaction, AuditLogEntry entry, CancellationToken ct = default) { CallLog.Add("audit"); Audits.Add(entry); return Task.CompletedTask; }
         public Task RecordAuditEventAsync(AuditLogEntry entry, CancellationToken ct = default) { Audits.Add(entry); return Task.CompletedTask; }
         public Task RecordAuditEventAsync(AuditLogEntry entry, DbTransaction existingTx, CancellationToken ct = default) { Audits.Add(entry); return Task.CompletedTask; }
-        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, TenantId? tenantId = null, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>(Audits);
-        public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(string? targetTable = null, Sid? actorSid = null, DateTimeOffset? since = null, int limit = 1000, TenantId? tenantId = null, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>(Audits);
+        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>(Audits);
+        public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(string? targetTable = null, Sid? actorSid = null, DateTimeOffset? since = null, int limit = 1000, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>(Audits);
         public Task<bool> VerifyAuditHashChainAsync(CancellationToken ct = default) => Task.FromResult(true);
         public Task ApplyRequestStepAndStatusInTransactionAsync(DbTransaction transaction, ConsentRequest req, string? newStatus, Sid approverSid, string stepDecision, string? reason, DateTimeOffset decidedAt, CancellationToken ct = default)
         {
@@ -429,8 +423,7 @@ public sealed class ProfileAssignmentTests
                     RequestedGranteeType = target.RequestedGranteeType, RequestedGranteeRef = target.RequestedGranteeRef, BusinessJustification = target.BusinessJustification,
                     Status = !string.IsNullOrWhiteSpace(newStatus) ? newStatus : target.Status,
                     RequestedAt = target.RequestedAt, RequestedValidFrom = target.RequestedValidFrom, RequestedValidTo = target.RequestedValidTo,
-                    UpdatedAt = decidedAt, Version = !string.IsNullOrWhiteSpace(newStatus) ? target.Version + 1 : target.Version,
-                    TenantId = target.TenantId, ContextJson = target.ContextJson, WorkflowMode = target.WorkflowMode,
+                    UpdatedAt = decidedAt, Version = !string.IsNullOrWhiteSpace(newStatus) ? target.Version + 1 : target.Version, ContextJson = target.ContextJson, WorkflowMode = target.WorkflowMode,
                     ExternalSystemId = target.ExternalSystemId, ExternalReference = target.ExternalReference,
                     RequestKind = target.RequestKind, ProfileId = target.ProfileId,
                     RequesterIdentifiers = target.RequesterIdentifiers, RequestedWriteRules = target.RequestedWriteRules,
@@ -441,28 +434,28 @@ public sealed class ProfileAssignmentTests
         }
         public Task InvalidateTablesAfterCommitAsync(IReadOnlyCollection<TableIdentifier> tables, CancellationToken ct = default) { InvalidatedAfterCommit.AddRange(tables); return Task.CompletedTask; }
 
-        public Task<IReadOnlyList<ConsentWorkflowRoute>> GetWorkflowRoutesAsync(TenantId tenantId, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<ConsentWorkflowRoute>> GetWorkflowRoutesAsync(CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<ConsentWorkflowRoute>>(Routes.Where(r => r.TenantId == tenantId.Value).ToList());
-        public Task<ConsentWorkflowRoute?> ResolveWorkflowRouteAsync(TenantId tenantId, TableIdentifier table, CancellationToken ct = default) =>
+        public Task<ConsentWorkflowRoute?> ResolveWorkflowRouteAsync(TableIdentifier table, CancellationToken ct = default) =>
             Task.FromResult(Routes.FirstOrDefault(r => r.TenantId == tenantId.Value));
-        public Task<ConsentWorkflowTableInputs> GetRoutingInputsForTableAsync(TenantId tenantId, TableIdentifier table, CancellationToken ct = default) =>
+        public Task<ConsentWorkflowTableInputs> GetRoutingInputsForTableAsync(TableIdentifier table, CancellationToken ct = default) =>
             Task.FromResult(new ConsentWorkflowTableInputs(Routes.Where(r => r.TenantId == tenantId.Value).ToList()));
-        public Task<IReadOnlyList<ConsentWorkflowRoute>> ListWorkflowRoutesAsync(TenantId tenantId, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<ConsentWorkflowRoute>> ListWorkflowRoutesAsync(CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<ConsentWorkflowRoute>>(Routes.Where(r => r.TenantId == tenantId.Value).ToList());
-        public Task<ConsentWorkflowRoute?> GetWorkflowRouteAsync(TenantId tenantId, WorkflowRouteScopeKind scopeKind, string scopeRef, CancellationToken ct = default) => Task.FromResult<ConsentWorkflowRoute?>(null);
+        public Task<ConsentWorkflowRoute?> GetWorkflowRouteAsync(WorkflowRouteScopeKind scopeKind, string scopeRef, CancellationToken ct = default) => Task.FromResult<ConsentWorkflowRoute?>(null);
         public Task<ConsentWorkflowRoute> UpsertWorkflowRouteAsync(ConsentWorkflowRoute route, long? expectedRowVersion, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<bool> DeleteWorkflowRouteAsync(TenantId tenantId, WorkflowRouteScopeKind scopeKind, string scopeRef, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<bool> DeleteWorkflowRouteAsync(WorkflowRouteScopeKind scopeKind, string scopeRef, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ExternalWorkflowSystem> UpsertExternalWorkflowSystemAsync(ExternalWorkflowSystem system, long? expectedRowVersion, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<(ExternalWorkflowSystem? System, ConsentRerouteResult RerouteResult)> DisableExternalWorkflowSystemAsync(TenantId tenantId, Guid systemId, string actorSid, DateTimeOffset disabledAt, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ConsentRerouteResult> RerouteOpenRequestsAsync(TenantId tenantId, Guid? fromSystemId, ConsentWorkflowMode? fromMode, ConsentWorkflowMode targetMode, Guid? targetSystemId, string actorSid, DateTimeOffset occurredAt, IReadOnlyList<Guid>? requestIds = null, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ExternalWorkflowSystem?> GetExternalWorkflowSystemAsync(TenantId tenantId, Guid systemId, CancellationToken ct = default) =>
-            Task.FromResult<ExternalWorkflowSystem?>(new ExternalWorkflowSystem(ExternalSystemId, Tenant.Value, "servicenow", "ServiceNow", "https://sn.invalid", "sec", true, "admin", FixedNow, null));
-        public Task<ExternalWorkflowSystem?> GetExternalWorkflowSystemByClientIdAsync(TenantId tenantId, string clientId, CancellationToken ct = default) => Task.FromResult<ExternalWorkflowSystem?>(null);
+        public Task<(ExternalWorkflowSystem? System, ConsentRerouteResult RerouteResult)> DisableExternalWorkflowSystemAsync(Guid systemId, string actorSid, DateTimeOffset disabledAt, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<ConsentRerouteResult> RerouteOpenRequestsAsync(Guid? fromSystemId, ConsentWorkflowMode? fromMode, ConsentWorkflowMode targetMode, Guid? targetSystemId, string actorSid, DateTimeOffset occurredAt, IReadOnlyList<Guid>? requestIds = null, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<ExternalWorkflowSystem?> GetExternalWorkflowSystemAsync(Guid systemId, CancellationToken ct = default) =>
+            Task.FromResult<ExternalWorkflowSystem?>(new ExternalWorkflowSystem(ExternalSystemId, "servicenow", "ServiceNow", "https://sn.invalid", "sec", true, "admin", FixedNow, null));
+        public Task<ExternalWorkflowSystem?> GetExternalWorkflowSystemByClientIdAsync(string clientId, CancellationToken ct = default) => Task.FromResult<ExternalWorkflowSystem?>(null);
         public Task<ConsentRequestPage> QueryTenantConsentRequestsAsync(ConsentRequestPageQuery query, CancellationToken ct = default) => Task.FromResult(new ConsentRequestPage([], null));
 
-        public Task<(long LastSeq, string LastHash)> LockAndReadHeadAsync(DbTransaction transaction, string tenantId, CancellationToken ct = default) => Task.FromResult((_seq, _hash));
+        public Task<(long LastSeq, string LastHash)> LockAndReadHeadAsync(DbTransaction transaction, CancellationToken ct = default) => Task.FromResult((_seq, _hash));
         public Task AppendRecordAndAdvanceHeadAsync(DbTransaction transaction, GrantRecord record, CancellationToken ct = default) { CallLog.Add("ledger"); Records.Add(record); _seq = record.Seq; _hash = record.RecordHash; return Task.CompletedTask; }
-        public Task UpdateConsentGrantRecordSeqAsync(DbTransaction transaction, string tenantId, Guid consentId, long seq, CancellationToken ct = default) => Task.CompletedTask;
+        public Task UpdateConsentGrantRecordSeqAsync(DbTransaction transaction, Guid consentId, long seq, CancellationToken ct = default) => Task.CompletedTask;
         public Task InsertConsentRowAsync(DbTransaction transaction, Consent consent, long grantRecordSeq, CancellationToken ct = default) { Consents.Add(CloneConsent(consent, grantRecordSeq: grantRecordSeq)); return Task.CompletedTask; }
 
         private static Consent CloneConsent(
@@ -470,7 +463,7 @@ public sealed class ProfileAssignmentTests
             string? revokeReason = null, long? grantRecordSeq = null, IReadOnlyList<string>? approvingOwners = null) => new()
         {
             Id = c.Id, TableId = c.TableId, TableIdentifier = c.TableIdentifier, ConsentRequestId = c.ConsentRequestId,
-            Effect = c.Effect, TenantId = c.TenantId, GranteeType = c.GranteeType, GranteeSid = c.GranteeSid,
+            Effect = c.Effect, GranteeType = c.GranteeType, GranteeSid = c.GranteeSid,
             CreatedBySid = c.CreatedBySid, ValidFrom = c.ValidFrom, ValidTo = c.ValidTo,
             IsRevoked = isRevoked ?? c.IsRevoked, RevokedBySid = revokedBy ?? c.RevokedBySid, RevokedAt = revokedAt ?? c.RevokedAt,
             RevokeReason = revokeReason ?? c.RevokeReason, Description = c.Description, WriteRules = c.WriteRules,
@@ -479,10 +472,10 @@ public sealed class ProfileAssignmentTests
             ObjectPattern = c.ObjectPattern, DataSource = c.DataSource, ColumnSetMode = c.ColumnSetMode,
             WorkflowMode = c.WorkflowMode, ProfileItemNo = c.ProfileItemNo, ApprovingOwners = approvingOwners ?? c.ApprovingOwners
         };
-        public Task<IReadOnlyList<GrantRecord>> ReadTenantChainAsync(string tenantId, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<GrantRecord>>(Records.OrderBy(r => r.Seq).ToList());
-        public Task<IReadOnlyList<GrantRecord>> ReadConsentChainAsync(string tenantId, Guid consentId, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<GrantRecord>>(Records.Where(r => r.ConsentId == consentId).OrderBy(r => r.Seq).ToList());
-        public Task<GrantRecord?> ReadRecordBySeqAsync(string tenantId, long seq, CancellationToken ct = default) => Task.FromResult(Records.FirstOrDefault(r => r.Seq == seq));
-        public Task<IReadOnlyList<GrantRecord>> ReadRecordRangeAsync(string tenantId, long fromSeq, long? toSeq, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<GrantRecord>>(Records);
+        public Task<IReadOnlyList<GrantRecord>> ReadTenantChainAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<GrantRecord>>(Records.OrderBy(r => r.Seq).ToList());
+        public Task<IReadOnlyList<GrantRecord>> ReadConsentChainAsync(Guid consentId, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<GrantRecord>>(Records.Where(r => r.ConsentId == consentId).OrderBy(r => r.Seq).ToList());
+        public Task<GrantRecord?> ReadRecordBySeqAsync(long seq, CancellationToken ct = default) => Task.FromResult(Records.FirstOrDefault(r => r.Seq == seq));
+        public Task<IReadOnlyList<GrantRecord>> ReadRecordRangeAsync(long fromSeq, long? toSeq, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<GrantRecord>>(Records);
 
         private sealed class FakeAssignmentTx(Fixture fx) : DbTransaction, IProfileAssignmentTransaction
         {

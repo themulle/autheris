@@ -18,7 +18,7 @@ public sealed class AccessProfileStoreSnapshotReadTests
     {
         var (store, begun, commands) = Harness(joined: false);
 
-        var profile = await store.GetProfileAsync(new TenantId("tenant-a"), "p1", default);
+        var profile = await store.GetProfileAsync("p1", default);
 
         profile.ShouldNotBeNull();
         profile.MaskingMode.ShouldBe(MaskingPolicyMode.Default);
@@ -34,7 +34,7 @@ public sealed class AccessProfileStoreSnapshotReadTests
     {
         var (store, begun, commands) = Harness(joined: true);
 
-        var profiles = await store.GetProfilesForSubjectsAsync(new TenantId("tenant-a"), [], ["grp"], [], default);
+        var profiles = await store.GetProfilesForSubjectsAsync([], ["grp"], [], default);
 
         profiles.Count.ShouldBe(1);
         profiles[0].TargetTables.ShouldBe(["sales.*"]);

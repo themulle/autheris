@@ -36,7 +36,7 @@ public sealed class VirtualFilterSideChannelTests
     {
         public ValueTask<MandatoryFilterOutcome> ResolveAsync(MandatoryFilterQuery query, CancellationToken ct = default) => ValueTask.FromResult(outcome);
 
-        public ValueTask<bool> HasActiveProfilesAsync(Autheris.Domain.Common.TenantId tenant, CancellationToken ct = default) => ValueTask.FromResult(false);
+        public ValueTask<bool> HasActiveProfilesAsync(CancellationToken ct = default) => ValueTask.FromResult(false);
     }
 
     public static TheoryData<string, bool> Outcomes() => new()
@@ -79,7 +79,7 @@ public sealed class VirtualFilterSideChannelTests
             Substitute.For<IConsentRepository>(), AllowAll(), Substitute.For<IConsentCacheService>(),
             mandatoryFilters: new FixedOutcome(Outcome(outcome)));
         var subscriber = new ClaimsPrincipal(new ClaimsIdentity([new Claim("tenant_id", "tenant-1"), new Claim(ClaimTypes.PrimarySid, "S-1-5-21-STREAM-USER")], "Test"));
-        var cdcEvent = new CdcEvent("ev-1", Orders, CdcOperation.Insert, "tenant-1", null, new Dictionary<string, object?> { ["id"] = 1, ["client_id"] = 7 }, DateTimeOffset.UtcNow);
+        var cdcEvent = new CdcEvent("ev-1", Orders, CdcOperation.Insert, null, new Dictionary<string, object?> { ["id"] = 1, ["client_id"] = 7 }, DateTimeOffset.UtcNow);
 
         var result = await enforcer.EvaluateAndMaskAsync(cdcEvent, subscriber);
 
@@ -93,7 +93,7 @@ public sealed class VirtualFilterSideChannelTests
         var metadata = Substitute.For<ITableMetadataRepository>();
         metadata.GetTableMetadataAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>()).Returns(Meta(DataSourceType.LakehouseIceberg));
         var consents = Substitute.For<IConsentRepository>();
-        consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IReadOnlyList<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IReadOnlyList<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>(Array.Empty<Consent>()));
         var options = Options.Create(new GatewayOptions());
         var adp = new Autheris.Application.Policy.Pdp.AccessDecisionPoint(

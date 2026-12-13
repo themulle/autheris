@@ -35,7 +35,7 @@ public sealed class ApproverEligibility(IGovernanceCapabilities capabilities, ID
     public ApproverCapacity? Evaluate(SecurityPrincipalContext? decider, ApproverSet set)
     {
         ArgumentNullException.ThrowIfNull(set);
-        if (!TryValidateBaseDecider(decider, set.Tenant))
+        if (!TryValidateBaseDecider(decider))
         {
             return null;
         }
@@ -43,18 +43,18 @@ public sealed class ApproverEligibility(IGovernanceCapabilities capabilities, ID
         if (set.OwnerGroupAssigned &&
             set.OwnerGroupSid is { } ownerGroupSid &&
             !string.IsNullOrWhiteSpace(ownerGroupSid.Value) &&
-            IsTenantMatchingContext(decider!, set.Tenant) &&
+            IsTenantMatchingContext(decider!) &&
             decider!.GroupSids.Contains(ownerGroupSid))
         {
             return ApproverCapacity.DataOwner;
         }
 
-        if (set.GovernanceEligible && _capabilities.IsGovernance(decider!.Principal, set.Tenant))
+        if (set.GovernanceEligible && _capabilities.IsGovernance(decider!.Principal))
         {
             return ApproverCapacity.Governance;
         }
 
-        if (set.ItAdminEligible && _capabilities.IsItAdmin(decider!.Principal, set.Tenant))
+        if (set.ItAdminEligible && _capabilities.IsItAdmin(decider!.Principal))
         {
             return ApproverCapacity.ItAdmin;
         }
@@ -81,14 +81,14 @@ public sealed class ApproverEligibility(IGovernanceCapabilities capabilities, ID
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(set);
-        if (!TryValidateBaseDecider(decider, set.Tenant))
+        if (!TryValidateBaseDecider(decider))
         {
             return null;
         }
 
         if (set.OwnerGroupAssigned && set.Container is { } container && container.Id != Guid.Empty)
         {
-            if (IsTenantMatchingContext(decider!, set.Tenant))
+            if (IsTenantMatchingContext(decider!))
             {
                 if (await _capabilities.IsOwnerMemberAsync(decider!, container, ct).ConfigureAwait(false))
                 {
@@ -107,18 +107,18 @@ public sealed class ApproverEligibility(IGovernanceCapabilities capabilities, ID
         else if (set.OwnerGroupAssigned &&
                  set.OwnerGroupSid is { } ownerGroupSid &&
                  !string.IsNullOrWhiteSpace(ownerGroupSid.Value) &&
-                 IsTenantMatchingContext(decider!, set.Tenant) &&
+                 IsTenantMatchingContext(decider!) &&
                  decider!.GroupSids.Contains(ownerGroupSid))
         {
             return new ApproverEligibilityResult(ApproverCapacity.DataOwner);
         }
 
-        if (set.GovernanceEligible && _capabilities.IsGovernance(decider!.Principal, set.Tenant))
+        if (set.GovernanceEligible && _capabilities.IsGovernance(decider!.Principal))
         {
             return new ApproverEligibilityResult(ApproverCapacity.Governance);
         }
 
-        if (set.ItAdminEligible && _capabilities.IsItAdmin(decider!.Principal, set.Tenant))
+        if (set.ItAdminEligible && _capabilities.IsItAdmin(decider!.Principal))
         {
             return new ApproverEligibilityResult(ApproverCapacity.ItAdmin);
         }
@@ -139,11 +139,11 @@ public sealed class ApproverEligibility(IGovernanceCapabilities capabilities, ID
             return null;
         }
 
-        foreach (var relation in await _deputies.GetActiveRelationsAsync(decider, set.Tenant, ct).ConfigureAwait(false))
+        foreach (var relation in await _deputies.GetActiveRelationsAsync(decider, ct).ConfigureAwait(false))
         {
-            if (await _deputies.IsPrincipalOwnerMemberAsync(set.Tenant, relation, ownerGroup, ct).ConfigureAwait(false) &&
-                !await _deputies.IsPrincipalSubjectAsync(set.Tenant, relation, set.RequesterRef, ct).ConfigureAwait(false) &&
-                !await _deputies.IsPrincipalSubjectAsync(set.Tenant, relation, set.GranteeRef, ct).ConfigureAwait(false))
+            if (await _deputies.IsPrincipalOwnerMemberAsync(relation, ownerGroup, ct).ConfigureAwait(false) &&
+                !await _deputies.IsPrincipalSubjectAsync(relation, set.RequesterRef, ct).ConfigureAwait(false) &&
+                !await _deputies.IsPrincipalSubjectAsync(relation, set.GranteeRef, ct).ConfigureAwait(false))
             {
                 return relation;
             }
@@ -152,7 +152,7 @@ public sealed class ApproverEligibility(IGovernanceCapabilities capabilities, ID
         return null;
     }
 
-    private static bool TryValidateBaseDecider(SecurityPrincipalContext? decider, TenantId targetTenant)
+    private static bool TryValidateBaseDecider(SecurityPrincipalContext? decider)
     {
         if (decider is null ||
             !decider.IsAuthenticated ||
@@ -173,7 +173,7 @@ public sealed class ApproverEligibility(IGovernanceCapabilities capabilities, ID
         return true;
     }
 
-    private static bool IsTenantMatchingContext(SecurityPrincipalContext decider, TenantId objectTenant)
+    private static bool IsTenantMatchingContext(SecurityPrincipalContext decider)
     {
         if (decider.Principal is null)
         {

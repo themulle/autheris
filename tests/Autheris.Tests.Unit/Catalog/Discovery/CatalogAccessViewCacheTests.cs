@@ -135,7 +135,7 @@ public sealed class CatalogAccessViewCacheTests
         await f.FacetsAsync(Caller);
         f.Pdp.Deny.Add(7);
         f.GovernanceStore.Epoch++;
-        f.GovernanceEpochs.InvalidateTenant("tenant-a");
+        f.GovernanceEpochs.InvalidateTenant();
 
         (await f.FacetsAsync(Caller)).TotalCount.ShouldBe(1);
         f.LastFilterDiscoverDecisions.ShouldBe(2);
@@ -153,7 +153,7 @@ public sealed class CatalogAccessViewCacheTests
         (await f.FacetsAsync(Other)).TotalCount.ShouldBe(1);
         (await f.GrantedNamesAsync(Other)).ShouldBe(["t005"]);
         (await f.GrantedNamesAsync(Caller, groups: [GroupA])).ShouldBe(["t003", "t009"]);
-        (await f.GrantedNamesAsync(Caller, tenant: "tenant-b")).ShouldBeEmpty();
+        (await f.GrantedNamesAsync(Caller)).ShouldBeEmpty();
 
         // Same user and groups, another scope claim: a separate view (the claim set is part of the key).
         var before = f.DiscoverDecisions;
@@ -308,13 +308,13 @@ public sealed class CatalogAccessViewCacheTests
             Discovery = new CatalogDiscoverySettings { AccessViewCache = new CatalogAccessViewCacheSettings { SizeLimitMegabytes = 1, MaxEntryMegabytes = 1 } }
         });
         using var cache = new CatalogAccessViewCache(options, epochs, catalog, null, time);
-        var stamp = (await cache.ReadStampAsync(new TenantId("tenant-a"), CancellationToken.None))!;
+        var stamp = (await cache.ReadStampAsync(CancellationToken.None))!;
 
         // ~200 KB per entry: ten entries cannot all stay within 1 MB.
         var stored = 0;
         for (var i = 0; i < 10; i++)
         {
-            stored += await cache.TrySetAsync($"k{i}", new TenantId("tenant-a"), Entry(stamp, 2_000), CancellationToken.None) ? 1 : 0;
+            stored += await cache.TrySetAsync($"k{i}", Entry(stamp, 2_000), CancellationToken.None) ? 1 : 0;
         }
 
         stored.ShouldBeGreaterThan(0);
@@ -322,7 +322,7 @@ public sealed class CatalogAccessViewCacheTests
         Enumerable.Range(0, 10).Count(i => cache.TryGet($"k{i}", stamp) is not null).ShouldBeLessThan(10);
 
         // ~1.9 MB: above the per-entry cap.
-        (await cache.TrySetAsync("big", new TenantId("tenant-a"), Entry(stamp, 20_000), CancellationToken.None)).ShouldBeFalse();
+        (await cache.TrySetAsync("big", Entry(stamp, 20_000), CancellationToken.None)).ShouldBeFalse();
         cache.TryGet("big", stamp).ShouldBeNull();
     }
 
@@ -444,7 +444,6 @@ public sealed class CatalogAccessViewCacheTests
             Effect = effect,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid(sid),
-            TenantId = new TenantId("tenant-a"),
             ValidFrom = validFrom ?? Now.AddDays(-1),
             ValidTo = validTo ?? Now.AddDays(30)
         };
@@ -466,15 +465,15 @@ public sealed class CatalogAccessViewCacheTests
         // Default plugin options: hooks enabled and allowed; whether hooks exist is the plugin host's answer.
         private static GatewayOptions Gateway() => new() { Tenancy = TenancyShape.Multi.Options() };
 
-        public CatalogCaller CallerOf(string sid, string[]? groups = null, string tenant = "tenant-a", string scopes = "Autheris.Catalog.Read")
+        public CatalogCaller CallerOf(string sid, string[]? groups = null, string scopes = "Autheris.Catalog.Read")
         {
-            var principal = DiscoveryTestBuilder.User(sid, tenant, scopes: scopes);
+            var principal = DiscoveryTestBuilder.User(sid, scopes: scopes);
             if (groups is { Length: > 0 })
             {
                 ((ClaimsIdentity)principal.Identity!).AddClaims(groups.Select(static g => new Claim(ClaimTypes.GroupSid, g, ClaimValueTypes.String, IdentityClaimIssuers.Pipeline)));
             }
 
-            return DiscoveryTestBuilder.Caller(principal, new TenantId(tenant));
+            return DiscoveryTestBuilder.Caller(principal);
         }
 
         public Task<DiscoveryFacets> FacetsAsync(string sid, string scopes = "Autheris.Catalog.Read")
@@ -483,10 +482,10 @@ public sealed class CatalogAccessViewCacheTests
             return Service().FacetsAsync(DiscoveryAccessState.Granted, CallerOf(sid, scopes: scopes)).AsTask();
         }
 
-        public async Task<List<string>> GrantedNamesAsync(string sid, string[]? groups = null, string tenant = "tenant-a")
+        public async Task<List<string>> GrantedNamesAsync(string sid, string[]? groups = null)
         {
             _filterMark = Pdp.FilterDecisions;
-            var page = await Service().ListAsync(new DiscoveryQuery(First: 200, Access: DiscoveryAccessState.Granted), CallerOf(sid, groups, tenant));
+            var page = await Service().ListAsync(new DiscoveryQuery(First: 200, Access: DiscoveryAccessState.Granted), CallerOf(sid, groups));
             return page.Items.Select(static o => o.Name).ToList();
         }
 
@@ -597,8 +596,8 @@ public sealed class CatalogAccessViewCacheTests
     private sealed class MutableGovernanceEpochStore : Autheris.Application.Governance.Caching.IGovernanceEpochStore
     {
         public long Epoch { get; set; } = 1;
-        public Task<long> GetEpochAsync(TenantId tenant, CancellationToken ct = default) => Task.FromResult(Epoch);
-        public Task<long> BumpEpochAsync(TenantId tenant, CancellationToken ct = default) => Task.FromResult(++Epoch);
+        public Task<long> GetEpochAsync(CancellationToken ct = default) => Task.FromResult(Epoch);
+        public Task<long> BumpEpochAsync(CancellationToken ct = default) => Task.FromResult(++Epoch);
     }
 
     private sealed class FakeCatalogVersion : ICatalogVersionProvider
@@ -689,14 +688,13 @@ public sealed class CatalogAccessViewHeapEstimateTests
                 GrantKind = PermissionGrantKind.Data,
                 GranteeType = GranteeType.User,
                 GranteeSid = new Sid(Caller),
-                TenantId = new TenantId("tenant-a"),
                 ValidFrom = Now.AddDays(-1),
                 ValidTo = Now.AddDays(30)
             })
             .ToArray();
         var repo = new TestInMemoryConsentRepository(consents, filterWindow: false);
 
-        var candidates = ReadGrantCandidates.LoadAsync(repo, [new Sid(Caller)], Now, new TenantId("tenant-a"), IndividualGrantLimits.Unbounded, CancellationToken.None)
+        var candidates = ReadGrantCandidates.LoadAsync(repo, [new Sid(Caller)], Now, IndividualGrantLimits.Unbounded, CancellationToken.None)
             .GetAwaiter().GetResult();
         var allowed = populateAllowed ? ids.ToFrozenDictionary(static k => k, static _ => true) : FrozenDictionary<TableIdentifier, bool>.Empty;
         return new AccessViewEntry(candidates, allowed, stamp, Now.AddMinutes(5));

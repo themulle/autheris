@@ -10,7 +10,6 @@ using Autheris.Domain.Model;
 /// </summary>
 public sealed record AsyncJobClusterRecord(
     string JobId,
-    string TenantId,
     string OwnerSid,
     string Format,
     AsyncJobState State,

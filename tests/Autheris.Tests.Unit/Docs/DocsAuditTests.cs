@@ -51,7 +51,7 @@ public sealed class DocsAuditTests
     private const string Body = "SecretBodyMarker";
 
     private static McpSessionContext Session() =>
-        new("s1", "c1", "tenant-a", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-5-21-A", Roles: ["GovernanceAdmin"]);
+        new("s1", "c1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-5-21-A", Roles: ["GovernanceAdmin"]);
 
     private static Task<string> Deposit(GovernanceDocStore store, IAuditWriter audit, string appId, string docId, long? replaceVersion = null)
     {
@@ -79,7 +79,7 @@ public sealed class DocsAuditTests
         }
 
         using var corrupt = new System.IO.MemoryStream(Encoding_Corrupt());
-        DocBundleReader.Read(new DocWriter("tenant-a", "S-1"), "app", corrupt, new Autheris.Domain.Options.DocsOptions(), logger);
+        DocBundleReader.Read(new DocWriter("S-1"), "app", corrupt, new Autheris.Domain.Options.DocsOptions(), logger);
         logger.Messages.ShouldNotContain(m => m.Contains(Body, StringComparison.Ordinal));
     }
 
@@ -129,7 +129,7 @@ public sealed class DocsAuditTests
 
         await Deposit(store, audit, "app", "ok");
 
-        var saved = await repo.GetAsync(new Autheris.Application.Docs.Interfaces.DocKey("tenant-a", "app", Autheris.Domain.Model.DocCategory.Runbook, "ok"));
+        var saved = await repo.GetAsync(new Autheris.Application.Docs.Interfaces.DocKey("app", Autheris.Domain.Model.DocCategory.Runbook, "ok"));
         using var details = JsonDocument.Parse(audit.Entries[0].DetailsJson!);
         details.RootElement.GetProperty("contentSha256").GetString().ShouldBe(saved!.ContentSha256);
         details.RootElement.GetProperty("byteCount").GetInt32().ShouldBe(saved.ByteCount);
@@ -145,11 +145,11 @@ public sealed class DocsAuditTests
         var audit = new DocsCapturingAuditWriter();
 
         await Deposit(store, audit, "app", "first");
-        (await repo.GetAsync(new Autheris.Application.Docs.Interfaces.DocKey("tenant-a", "app", Autheris.Domain.Model.DocCategory.Runbook, "first"))).ShouldNotBeNull();
+        (await repo.GetAsync(new Autheris.Application.Docs.Interfaces.DocKey("app", Autheris.Domain.Model.DocCategory.Runbook, "first"))).ShouldNotBeNull();
 
         // Same as the REST write routes: the document is committed first, the audit follows, and a failing audit surfaces as an error.
         audit.ShouldFail = true;
         await Should.ThrowAsync<AuditUnavailableException>(() => Deposit(store, audit, "app", "second"));
-        (await repo.GetAsync(new Autheris.Application.Docs.Interfaces.DocKey("tenant-a", "app", Autheris.Domain.Model.DocCategory.Runbook, "second"))).ShouldNotBeNull();
+        (await repo.GetAsync(new Autheris.Application.Docs.Interfaces.DocKey("app", Autheris.Domain.Model.DocCategory.Runbook, "second"))).ShouldNotBeNull();
     }
 }

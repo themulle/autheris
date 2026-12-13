@@ -73,7 +73,7 @@ public sealed class SqlServerConsentDecisionStatusGuardContractTests : ConsentDe
         var meta = await Repo.GetTableMetadataAsync(table) ?? throw new InvalidOperationException($"Table {table} is not registered.");
         await using var conn = new SqlConnection(_db!.ConnectionString);
         await conn.OpenAsync();
-        await Autheris.Tests.Integration.Governance.ContainerOwnerSeed.SetOwnerAsync(conn, Autheris.Tests.Common.TestTenants.Default.Value, meta.Table.Id, sid);
+        await Autheris.Tests.Integration.Governance.ContainerOwnerSeed.SetOwnerAsync(conn, meta.Table.Id, sid);
     }
 
     protected override async Task<int> CountApprovalStepsAsync(Guid requestId)

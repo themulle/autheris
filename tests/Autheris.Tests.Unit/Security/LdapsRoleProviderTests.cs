@@ -14,10 +14,10 @@ public sealed class LdapsRoleProviderTests
 {
     private const string UserSid = "S-1-5-21-1-2-3-1001";
     private static readonly IdentityRealm Realm = new(
-        "r", IdentityRealmKind.Kerberos, TenantBindingSpecification.Fixed(new TenantId("t")), RealmGroupSource.Resolver, RealmProvisioningMode.Scim, resolverChain: [LdapsRoleProvider.Id]);
+        "r", IdentityRealmKind.Kerberos, TenantBindingSpecification.Fixed(), RealmGroupSource.Resolver, RealmProvisioningMode.Scim, resolverChain: [LdapsRoleProvider.Id]);
 
     private static ResolvedIdentity Identity(string? upn = null, params Claim[] claims) =>
-        new("user-key", upn, "alice", "alice@corp.example", new TenantId("t"), "r", [.. claims]);
+        new("user-key", upn, "alice", "alice@corp.example", "r", [.. claims]);
 
     private static byte[] Binary(string sid)
     {

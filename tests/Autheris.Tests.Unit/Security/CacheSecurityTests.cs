@@ -192,12 +192,11 @@ public sealed class CacheSecurityTests
             StructureVersion: 1,
             ContentVersion: 1,
             PolicyEpoch: 1,
-            TenantId: "tenant-a",
             Groups: "g1,g2",
             Roles: "Analyst",
             Scopes: "read:data");
 
-        var keyDifferentTenant = keyBase with { TenantId = "tenant-b" };
+        var keyDifferentTenant = keyBase with { };
         var keyDifferentGroups = keyBase with { Groups = "g1,g3" };
         var keyDifferentRoles = keyBase with { Roles = "Admin" };
         var keyDifferentScopes = keyBase with { Scopes = "write:data" };

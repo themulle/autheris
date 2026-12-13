@@ -282,10 +282,9 @@ internal static class VirtualFilterStore
         profile.PendingDeletion,
         profile.DeletionRequestedBy?.Value);
 
-    private static VirtualFilter DtoToFilter(FilterDto dto, Guid id, TenantId tenantId, string name, string source) => new()
+    private static VirtualFilter DtoToFilter(FilterDto dto, Guid id, string name, string source) => new()
     {
         Id = id,
-        TenantId = tenantId,
         Name = name,
         Source = source,
         Structured = dto.From == null ? null : new StructuredFilterDefinition
@@ -305,7 +304,7 @@ internal static class VirtualFilterStore
         CreatedBy = string.IsNullOrWhiteSpace(dto.CreatedBy) ? (Sid?)null : new Sid(dto.CreatedBy!),
         ApprovedBy = string.IsNullOrWhiteSpace(dto.ApprovedBy) ? (Sid?)null : new Sid(dto.ApprovedBy!),
         ApprovedAt = dto.ApprovedAt,
-        Draft = dto.Draft == null ? null : DtoToFilter(dto.Draft, Guid.NewGuid(), tenantId, name, source),
+        Draft = dto.Draft == null ? null : DtoToFilter(dto.Draft, Guid.NewGuid(), name, source),
         PendingDeletion = dto.PendingDeletion,
         DeletionRequestedBy = string.IsNullOrWhiteSpace(dto.DeletionRequestedBy) ? (Sid?)null : new Sid(dto.DeletionRequestedBy!),
         Parameters = (dto.Parameters ?? []).Select(p => new RowPolicyParameter(p.Name, p.Type, p.IsList, p.MaxValues)).ToList(),
@@ -315,10 +314,9 @@ internal static class VirtualFilterStore
         ReferencedContainers = (dto.ReferencedContainers ?? []).Select(r => new ReferencedTableContainer(r.Table, r.Container)).ToList()
     };
 
-    private static VirtualFilterAccessProfile DtoToProfile(ProfileDto dto, Guid id, TenantId tenantId, string name) => new()
+    private static VirtualFilterAccessProfile DtoToProfile(ProfileDto dto, Guid id, string name) => new()
     {
         Id = id,
-        TenantId = tenantId,
         Name = name,
         GranteeType = dto.GranteeType,
         GranteeSid = string.IsNullOrWhiteSpace(dto.GranteeSid) ? (Sid?)null : new Sid(dto.GranteeSid!),
@@ -339,7 +337,7 @@ internal static class VirtualFilterStore
         CreatedBy = string.IsNullOrWhiteSpace(dto.CreatedBy) ? (Sid?)null : new Sid(dto.CreatedBy!),
         ApprovedBy = string.IsNullOrWhiteSpace(dto.ApprovedBy) ? (Sid?)null : new Sid(dto.ApprovedBy!),
         ApprovedAt = dto.ApprovedAt,
-        Draft = dto.Draft == null ? null : DtoToProfile(dto.Draft, Guid.NewGuid(), tenantId, name),
+        Draft = dto.Draft == null ? null : DtoToProfile(dto.Draft, Guid.NewGuid(), name),
         PendingDeletion = dto.PendingDeletion,
         DeletionRequestedBy = string.IsNullOrWhiteSpace(dto.DeletionRequestedBy) ? (Sid?)null : new Sid(dto.DeletionRequestedBy!)
     };
@@ -349,10 +347,9 @@ internal static class VirtualFilterStore
         var dto = JsonSerializer.Deserialize<FilterDto>(reader.GetString(4))
             ?? throw new InvalidOperationException("Virtual filter definition is empty.");
         var id = Guid.Parse(reader.GetString(0));
-        var tenantId = new TenantId(reader.GetString(1));
         var name = reader.GetString(2);
         var source = reader.GetString(3);
-        var filter = DtoToFilter(dto, id, tenantId, name, source);
+        var filter = DtoToFilter(dto, id, name, source);
         return filter with
         {
             StoredDefinitionHash = reader.GetString(5),
@@ -373,9 +370,8 @@ internal static class VirtualFilterStore
         }
 
         var id = Guid.Parse(reader.GetString(0));
-        var tenantId = new TenantId(reader.GetString(1));
         var name = reader.GetString(2);
-        var profile = DtoToProfile(dto, id, tenantId, name);
+        var profile = DtoToProfile(dto, id, name);
         return profile with
         {
             StoredDefinitionHash = reader.GetString(4),

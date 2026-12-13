@@ -31,7 +31,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class CacheInvalidationCompositionTests
 {
-    private static readonly string Tenant = "tenant-a";
 
     private static ServiceProvider Build() => Services().BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
 
@@ -70,7 +69,6 @@ public sealed class CacheInvalidationCompositionTests
         using var hosted = ActivatorUtilities.CreateInstance<GovernanceCacheInvalidationHostedService>(provider);
         await hosted.StartAsync(CancellationToken.None);
         var consent = provider.GetRequiredService<ConsentCacheService>();
-        var tenant = new TenantId(Tenant);
         var user = new Sid("S-1-5-21-1553-2-2-1001");
         var table = new TableIdentifier("prod", "sales", "orders");
         var allow = TableAccessDecision.Allowed(
@@ -78,12 +76,12 @@ public sealed class CacheInvalidationCompositionTests
 
         var epochs = provider.GetRequiredService<Autheris.Application.Common.Interfaces.IEpochValidationService>();
 
-        await consent.SetCachedDecisionAsync(tenant, user, table, allow, TimeSpan.FromMinutes(10));
-        (await consent.GetCachedDecisionAsync(tenant, user, table)).ShouldNotBeNull();
+        await consent.SetCachedDecisionAsync(user, table, allow, TimeSpan.FromMinutes(10));
+        (await consent.GetCachedDecisionAsync(user, table)).ShouldNotBeNull();
         var generation = epochs.InvalidationGeneration.ShouldNotBeNull();
 
-        await provider.GetRequiredService<IGovernanceChangeNotifier>().NotifyAsync(new GovernanceChangeEvent(Tenant, 7, null, DateTimeOffset.UtcNow));
-        (await consent.GetCachedDecisionAsync(tenant, user, table)).ShouldBeNull();
+        await provider.GetRequiredService<IGovernanceChangeNotifier>().NotifyAsync(new GovernanceChangeEvent(7, null, DateTimeOffset.UtcNow));
+        (await consent.GetCachedDecisionAsync(user, table)).ShouldBeNull();
         // No table epoch moved, yet the caches stamped with the invalidation log (result cache, materializations, access views)
         // must not reuse anything from before the tenant-wide change.
         epochs.GetInvalidatedSince(generation).ShouldBeNull();
@@ -132,14 +130,14 @@ public sealed class CacheInvalidationCompositionTests
         var now = DateTimeOffset.UtcNow;
 
         await roleCache.SetAsync("realm", key, Resolution());
-        await notifier.NotifyAsync(new GovernanceChangeEvent(Tenant, 7, null, now));
+        await notifier.NotifyAsync(new GovernanceChangeEvent(7, null, now));
         (await roleCache.GetAsync("realm", key)).ShouldNotBeNull("a consent or policy write does not change group resolutions");
 
-        await notifier.NotifyAsync(GovernanceChangeEvent.ForIdentity(Tenant, "realm", now, subjectKey: "alice"));
+        await notifier.NotifyAsync(GovernanceChangeEvent.ForIdentity("realm", now, subjectKey: "alice"));
         (await roleCache.GetAsync("realm", key)).ShouldBeNull();
 
         await roleCache.SetAsync("realm", key, Resolution());
-        await notifier.NotifyAsync(GovernanceChangeEvent.ForIdentity(Tenant, "realm", now, groupId: "grp-1"));
+        await notifier.NotifyAsync(GovernanceChangeEvent.ForIdentity("realm", now, groupId: "grp-1"));
         (await roleCache.GetAsync("realm", key)).ShouldBeNull();
 
         await roleCache.SetAsync("realm", key, Resolution());

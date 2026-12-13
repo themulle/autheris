@@ -239,8 +239,6 @@ public sealed class ForwardAuthAuthenticationHandler : AuthenticationHandler<Aut
         var tenantHeader = !string.IsNullOrWhiteSpace(forwardAuthOptions.TenantHeader)
             ? forwardAuthOptions.TenantHeader
             : "X-Forwarded-Tenant";
-
-        string? tenant = null;
         if (forwardAuthOptions.TrustUpstreamTenant)
         {
             if (headers.TryGetValue(tenantHeader, out var customTenantVal) && !string.IsNullOrWhiteSpace(customTenantVal))
@@ -249,7 +247,6 @@ public sealed class ForwardAuthAuthenticationHandler : AuthenticationHandler<Aut
                 if (forwardAuthOptions.AllowedTenantIds is { Count: > 0 } allowedTenants &&
                     allowedTenants.Contains(candidateTenant, StringComparer.OrdinalIgnoreCase))
                 {
-                    tenant = candidateTenant;
                 }
                 else
                 {
@@ -337,7 +334,7 @@ public sealed class ForwardAuthAuthenticationHandler : AuthenticationHandler<Aut
 
                 var realm = _realmRegistry?.ResolveRealmForScheme(null, SchemeName);
                 if (realm is not null &&
-                    GatewayRoleExtensions.TryParseGatewayRoleValue(baseRole, out _, out var gatewayRole) &&
+                    GatewayRoleExtensions.TryParseGatewayRoleValue(baseRole, out var gatewayRole) &&
                     !realm.AllowedGatewayRoles.Contains(gatewayRole))
                 {
                     DiscardRole("not_allowed_by_realm");

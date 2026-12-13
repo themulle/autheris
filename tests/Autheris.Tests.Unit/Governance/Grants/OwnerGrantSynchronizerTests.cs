@@ -37,7 +37,6 @@ namespace Autheris.Tests.Unit.Governance.Grants;
 [Trait("Category", "Security")]
 public sealed partial class OwnerGrantSynchronizerTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly Sid GovAdminSid = new("S-1-5-21-1001-2002-3003-10");
     private static readonly Sid OwnerUserSid = new("S-1-5-21-1001-2002-3003-20");
     private static readonly Sid OtherUserSid = new("S-1-5-21-1001-2002-3003-30");
@@ -76,10 +75,10 @@ public sealed partial class OwnerGrantSynchronizerTests
         var table = RegisterTable(tables, tableId, "crm", "public", "customers", ("id", null), ("email", "PII"), ("api_secret", "CREDENTIALS"));
 
         var gov = MakeCaller(GovAdminSid, "GovernanceAdmin");
-        var created = await domainSvc.CreateDomainAsync(gov, TenantA, new CreateGovernanceDomainInput("CRM", OwnerGroupSid: GroupA.Value));
+        var created = await domainSvc.CreateDomainAsync(gov, new CreateGovernanceDomainInput("CRM", OwnerGroupSid: GroupA.Value));
         created.Status.ShouldBe(DomainServiceStatus.Created);
 
-        var assigned = await domainSvc.AssignTablesAsync(gov, TenantA, created.Value!.Id, [tableId]);
+        var assigned = await domainSvc.AssignTablesAsync(gov, created.Value!.Id, [tableId]);
         assigned.Status.ShouldBe(DomainServiceStatus.Ok);
 
         consents.All.Count.ShouldBe(1);
@@ -112,13 +111,13 @@ public sealed partial class OwnerGrantSynchronizerTests
         RegisterTable(tables, tableId, "crm", "public", "orders", ("id", null));
 
         var gov = MakeCaller(GovAdminSid, "GovernanceAdmin");
-        var created = await domainSvc.CreateDomainAsync(gov, TenantA, new CreateGovernanceDomainInput("Sales", OwnerGroupSid: GroupA.Value));
-        await domainSvc.AssignTablesAsync(gov, TenantA, created.Value!.Id, [tableId]);
+        var created = await domainSvc.CreateDomainAsync(gov, new CreateGovernanceDomainInput("Sales", OwnerGroupSid: GroupA.Value));
+        await domainSvc.AssignTablesAsync(gov, created.Value!.Id, [tableId]);
 
         consents.Active.Count.ShouldBe(1);
         consents.Active[0].GranteeSid.ShouldBe(GroupA);
 
-        var changed = await domainSvc.AssignOwnerGroupAsync(gov, TenantA, created.Value!.Id, GroupB.Value, expectedVersion: created.Value.Version);
+        var changed = await domainSvc.AssignOwnerGroupAsync(gov, created.Value!.Id, GroupB.Value, expectedVersion: created.Value.Version);
         changed.Status.ShouldBe(DomainServiceStatus.Ok);
 
         consents.All.Count.ShouldBe(2);
@@ -127,7 +126,7 @@ public sealed partial class OwnerGrantSynchronizerTests
         consents.Active.Count.ShouldBe(1);
         consents.Active[0].GranteeSid.ShouldBe(GroupB);
 
-        var cleared = await domainSvc.AssignOwnerGroupAsync(gov, TenantA, created.Value!.Id, null, expectedVersion: changed.Value!.Version);
+        var cleared = await domainSvc.AssignOwnerGroupAsync(gov, created.Value!.Id, null, expectedVersion: changed.Value!.Version);
         cleared.Status.ShouldBe(DomainServiceStatus.Ok);
 
         consents.Active.ShouldBeEmpty();
@@ -142,17 +141,17 @@ public sealed partial class OwnerGrantSynchronizerTests
         RegisterTable(tables, tableId, "crm", "public", "invoices", ("id", null));
 
         var gov = MakeCaller(GovAdminSid, "GovernanceAdmin");
-        var d1 = await domainSvc.CreateDomainAsync(gov, TenantA, new CreateGovernanceDomainInput("D1", OwnerGroupSid: GroupA.Value));
-        var d2 = await domainSvc.CreateDomainAsync(gov, TenantA, new CreateGovernanceDomainInput("D2", OwnerGroupSid: GroupB.Value));
+        var d1 = await domainSvc.CreateDomainAsync(gov, new CreateGovernanceDomainInput("D1", OwnerGroupSid: GroupA.Value));
+        var d2 = await domainSvc.CreateDomainAsync(gov, new CreateGovernanceDomainInput("D2", OwnerGroupSid: GroupB.Value));
 
-        await domainSvc.AssignTablesAsync(gov, TenantA, d1.Value!.Id, [tableId]);
+        await domainSvc.AssignTablesAsync(gov, d1.Value!.Id, [tableId]);
         consents.Active.Single().GranteeSid.ShouldBe(GroupA);
 
-        await domainSvc.AssignTablesAsync(gov, TenantA, d2.Value!.Id, [tableId]);
+        await domainSvc.AssignTablesAsync(gov, d2.Value!.Id, [tableId]);
         consents.Active.Single().GranteeSid.ShouldBe(GroupB);
         consents.All.Single(c => c.GranteeSid == GroupA).IsRevoked.ShouldBeTrue();
 
-        var deleted = await domainSvc.DeleteDomainAsync(gov, TenantA, d2.Value!.Id, expectedVersion: d2.Value.Version);
+        var deleted = await domainSvc.DeleteDomainAsync(gov, d2.Value!.Id, expectedVersion: d2.Value.Version);
         deleted.Status.ShouldBe(DomainServiceStatus.Deleted);
         consents.Active.ShouldBeEmpty();
         consents.All.Single(c => c.GranteeSid == GroupB).RevokeReason.ShouldBe(OwnerGrantSynchronizer.DomainDeletedReason);
@@ -166,11 +165,11 @@ public sealed partial class OwnerGrantSynchronizerTests
         var table = RegisterTable(tables, tableId, "crm", "public", "locations", ("id", null), ("gps", "PII"));
 
         var gov = MakeCaller(GovAdminSid, "GovernanceAdmin");
-        var domain = await domainSvc.CreateDomainAsync(gov, TenantA, new CreateGovernanceDomainInput("Geo", OwnerGroupSid: GroupA.Value));
-        await domainSvc.AssignTablesAsync(gov, TenantA, domain.Value!.Id, [tableId]);
+        var domain = await domainSvc.CreateDomainAsync(gov, new CreateGovernanceDomainInput("Geo", OwnerGroupSid: GroupA.Value));
+        await domainSvc.AssignTablesAsync(gov, domain.Value!.Id, [tableId]);
 
         var ownerGrant = consents.Active.Single();
-        await consents.RevokeSystemConsentByIdAsync(TenantA, ownerGrant.Id, GovAdminSid, "PURPOSE_LIMITATION");
+        await consents.RevokeSystemConsentByIdAsync(ownerGrant.Id, GovAdminSid, "PURPOSE_LIMITATION");
 
         var protection = MakeProtection(domain.Value!.Id, GroupA, ("gps", ClassificationScopes.PiiCode));
 
@@ -178,13 +177,13 @@ public sealed partial class OwnerGrantSynchronizerTests
         denied.IsAllowed.ShouldBeFalse();
 
         // Re-assigning the same table to the same domain or re-saving the same owner must NOT recreate the revoked grant.
-        await domainSvc.AssignTablesAsync(gov, TenantA, domain.Value!.Id, [tableId]);
-        await domainSvc.AssignOwnerGroupAsync(gov, TenantA, domain.Value!.Id, GroupA.Value, expectedVersion: domain.Value.Version);
+        await domainSvc.AssignTablesAsync(gov, domain.Value!.Id, [tableId]);
+        await domainSvc.AssignOwnerGroupAsync(gov, domain.Value!.Id, GroupA.Value, expectedVersion: domain.Value.Version);
         consents.Active.ShouldBeEmpty();
 
         // Changing ownership to a different group creates a new owner grant for the new owner.
-        var reloaded = await domainSvc.GetDomainAsync(gov, TenantA, domain.Value!.Id);
-        await domainSvc.AssignOwnerGroupAsync(gov, TenantA, domain.Value!.Id, GroupB.Value, expectedVersion: reloaded.Value!.Version);
+        var reloaded = await domainSvc.GetDomainAsync(gov, domain.Value!.Id);
+        await domainSvc.AssignOwnerGroupAsync(gov, domain.Value!.Id, GroupB.Value, expectedVersion: reloaded.Value!.Version);
         consents.Active.Single().GranteeSid.ShouldBe(GroupB);
     }
 
@@ -196,15 +195,14 @@ public sealed partial class OwnerGrantSynchronizerTests
         var table = RegisterTable(tables, tableId, "crm", "public", "profiles", ("id", null), ("email", "PII"), ("location", "PII"));
 
         var gov = MakeCaller(GovAdminSid, "GovernanceAdmin");
-        var domain = await domainSvc.CreateDomainAsync(gov, TenantA, new CreateGovernanceDomainInput("Profiles", OwnerGroupSid: GroupA.Value));
-        await domainSvc.AssignTablesAsync(gov, TenantA, domain.Value!.Id, [tableId]);
+        var domain = await domainSvc.CreateDomainAsync(gov, new CreateGovernanceDomainInput("Profiles", OwnerGroupSid: GroupA.Value));
+        await domainSvc.AssignTablesAsync(gov, domain.Value!.Id, [tableId]);
 
         await consents.CreateConsentAsync(new Consent
         {
             Id = Guid.NewGuid(),
             TableId = tableId,
             TableIdentifier = table.Identifier,
-            TenantId = TenantA,
             Effect = ConsentEffect.Deny,
             GranteeType = GranteeType.Group,
             GranteeSid = GroupA,
@@ -228,14 +226,14 @@ public sealed partial class OwnerGrantSynchronizerTests
     public async Task DataProduct_View_Lifecycle_SynchronizesOwnerGrant_AndAllowsClearPiiAccess()
     {
         var (productSvc, products, tables, consents, pdp) = BuildProductHarness();
-        var admin = new ProductCaller(GovAdminSid, TenantA, IsDataProductAdmin: true);
+        var admin = new ProductCaller(GovAdminSid, IsDataProductAdmin: true);
 
         var created = await productSvc.PutAsync(new ProductPutRequest(
             admin, "sales", "customer_view", DataProductKind.View,
             "SELECT id, email FROM crm.public.customers",
             OwnerGroupSid: GroupA));
 
-        var productObj = ProductSource.ObjectOf(TenantA, "sales", "customer_view");
+        var productObj = ProductSource.ObjectOf("sales", "customer_view");
         consents.Active.Count.ShouldBe(1);
         var ownerGrant = consents.Active[0];
         ownerGrant.TableIdentifier.ShouldBe(productObj);
@@ -258,7 +256,6 @@ public sealed partial class OwnerGrantSynchronizerTests
             Id = Guid.NewGuid(),
             TableId = productMeta!.Table.Id,
             TableIdentifier = productObj,
-            TenantId = TenantA,
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = OtherUserSid,
@@ -279,7 +276,7 @@ public sealed partial class OwnerGrantSynchronizerTests
         nonOwnerDecision.GetEffectiveColumnAccess("email", productMeta!).ShouldBe(ColumnAccessLevel.Mask);
 
         // Revoking the owner grant and updating the product definition must NOT recreate the owner grant.
-        await consents.RevokeSystemConsentByIdAsync(TenantA, ownerGrant.Id, GovAdminSid, "PURPOSE_LIMITATION");
+        await consents.RevokeSystemConsentByIdAsync(ownerGrant.Id, GovAdminSid, "PURPOSE_LIMITATION");
         await productSvc.PutAsync(new ProductPutRequest(
             admin, "sales", "customer_view", DataProductKind.View,
             "SELECT id, email FROM crm.public.customers WHERE id > 0",
@@ -301,14 +298,14 @@ public sealed partial class OwnerGrantSynchronizerTests
     public async Task DataProduct_Procedure_OwnerGrant_ReturnsAllDeclaredOutputsClearIncludingNonClearedColumns()
     {
         var (productSvc, products, tables, consents, _) = BuildProductHarness();
-        var admin = new ProductCaller(GovAdminSid, TenantA, IsDataProductAdmin: true);
+        var admin = new ProductCaller(GovAdminSid, IsDataProductAdmin: true);
 
         await productSvc.PutAsync(new ProductPutRequest(
             admin, "sales", "get_orders", DataProductKind.Procedure,
             "api.api.usp_GetOrders",
             OwnerGroupSid: GroupA));
 
-        var productObj = ProductSource.ObjectOf(TenantA, "sales", "get_orders");
+        var productObj = ProductSource.ObjectOf("sales", "get_orders");
         consents.Active.Single(c => c.GrantSource == ConsentGrantSource.Owner).TableIdentifier.ShouldBe(productObj);
 
         const string yaml = """
@@ -353,7 +350,7 @@ public sealed partial class OwnerGrantSynchronizerTests
 
         // Product owner executes procedure: all declared outputs (including non-cleared email & order_id) are clear; undeclared is omitted.
         var ownerPrincipal = MakePrincipal(OwnerUserSid, [GroupA]);
-        var ownerResult = await exec.ExecuteAsync("get_orders", new Dictionary<string, object?> { ["customer_id"] = 1 }, ownerPrincipal, TenantA);
+        var ownerResult = await exec.ExecuteAsync("get_orders", new Dictionary<string, object?> { ["customer_id"] = 1 }, ownerPrincipal);
         ownerResult.Columns.ShouldBe(["order_id", "email", "note"]);
         ownerResult.Rows.Count.ShouldBe(1);
         ownerResult.Rows[0]["order_id"].ShouldBe(101);
@@ -368,7 +365,6 @@ public sealed partial class OwnerGrantSynchronizerTests
             Id = Guid.NewGuid(),
             TableId = productMeta!.Table.Id,
             TableIdentifier = productObj,
-            TenantId = TenantA,
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = OtherUserSid,
@@ -384,16 +380,16 @@ public sealed partial class OwnerGrantSynchronizerTests
             ]
         });
         var nonOwnerPrincipal = MakePrincipal(OtherUserSid, []);
-        var nonOwnerResult = await exec.ExecuteAsync("get_orders", new Dictionary<string, object?> { ["customer_id"] = 1 }, nonOwnerPrincipal, TenantA);
+        var nonOwnerResult = await exec.ExecuteAsync("get_orders", new Dictionary<string, object?> { ["customer_id"] = 1 }, nonOwnerPrincipal);
         nonOwnerResult.Rows[0]["order_id"].ShouldBe("***");
         nonOwnerResult.Rows[0]["email"].ShouldBe("***");
         nonOwnerResult.Rows[0]["note"].ShouldBe("n1");
 
         // Revoking the owner grant immediately denies the owner (procedure returns 404 / KeyNotFoundException with no existence oracle).
         var ownerGrant = consents.Active.Single(c => c.GrantSource == ConsentGrantSource.Owner);
-        await consents.RevokeSystemConsentByIdAsync(TenantA, ownerGrant.Id, GovAdminSid, "REVOKED_BY_GOV");
+        await consents.RevokeSystemConsentByIdAsync(ownerGrant.Id, GovAdminSid, "REVOKED_BY_GOV");
         await Should.ThrowAsync<KeyNotFoundException>(() =>
-            exec.ExecuteAsync("get_orders", new Dictionary<string, object?> { ["customer_id"] = 1 }, ownerPrincipal, TenantA));
+            exec.ExecuteAsync("get_orders", new Dictionary<string, object?> { ["customer_id"] = 1 }, ownerPrincipal));
     }
 
     private static (
@@ -498,7 +494,6 @@ public sealed partial class OwnerGrantSynchronizerTests
         var meta = new TableMetadata
         {
             Identifier = id,
-            OwnerTenantId = TenantA.Value,
             Table = new Table { Id = tableId, SourceName = source, SchemaName = schema, TableName = name, IsActive = true },
             Columns = columns,
             ColumnClassifications = classifications
@@ -516,7 +511,7 @@ public sealed partial class OwnerGrantSynchronizerTests
             new(ClaimTypes.Role, role)
         };
         var principal = PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer")));
-        return SecurityPrincipalContext.FromPrincipal(principal, overrideTenant: TenantA) with
+        return SecurityPrincipalContext.FromPrincipal(principal) with
         {
             GroupSids = groups ?? new HashSet<Sid>(),
             GroupResolutionStatus = GroupResolutionStatus.Complete
@@ -541,7 +536,7 @@ public sealed partial class OwnerGrantSynchronizerTests
     private static SecurityPrincipalContext MakeSecurityContext(Sid sid, IEnumerable<Sid> groups)
     {
         var principal = MakePrincipal(sid, groups);
-        return SecurityPrincipalContext.FromPrincipal(principal, overrideTenant: TenantA) with
+        return SecurityPrincipalContext.FromPrincipal(principal) with
         {
             GroupSids = groups.ToHashSet(),
             GroupResolutionStatus = GroupResolutionStatus.Complete
@@ -553,7 +548,6 @@ public sealed partial class OwnerGrantSynchronizerTests
         var principal = MakePrincipal(userSid, groups);
         return new TableAccessQuery(
             userSid,
-            TenantA,
             groups.ToHashSet(),
             new HashSet<string>(),
             meta,
@@ -567,10 +561,10 @@ public sealed partial class OwnerGrantSynchronizerTests
         private readonly Dictionary<Guid, GovernanceDomain> _domains = [];
         private readonly Dictionary<Guid, Guid> _tableToDomain = [];
 
-        public Task<IReadOnlyList<GovernanceDomain>> ListAsync(TenantId tenant, int limit = 100, int offset = 0, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<GovernanceDomain>> ListAsync(int limit = 100, int offset = 0, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<GovernanceDomain>>(_domains.Values.Where(d => d.Tenant == tenant).Skip(offset).Take(limit).ToList());
 
-        public Task<GovernanceDomain?> GetAsync(TenantId tenant, Guid domainId, CancellationToken ct = default) =>
+        public Task<GovernanceDomain?> GetAsync(Guid domainId, CancellationToken ct = default) =>
             Task.FromResult(_domains.TryGetValue(domainId, out var d) && d.Tenant == tenant ? d : null);
 
         public Task<GovernanceDomainUpsertResult> UpsertAsync(GovernanceDomain domain, int expectedVersion, Sid actor, CancellationToken ct = default)
@@ -582,7 +576,7 @@ public sealed partial class OwnerGrantSynchronizerTests
                 stored));
         }
 
-        public Task<bool> DeleteAsync(TenantId tenant, Guid domainId, int expectedVersion, CancellationToken ct = default)
+        public Task<bool> DeleteAsync(Guid domainId, int expectedVersion, CancellationToken ct = default)
         {
             if (!_domains.TryGetValue(domainId, out var d) || d.Tenant != tenant || d.Version != expectedVersion)
             {
@@ -598,18 +592,18 @@ public sealed partial class OwnerGrantSynchronizerTests
             return Task.FromResult(true);
         }
 
-        public Task<GovernanceDomain> EnsureUnassignedAsync(TenantId tenant, CancellationToken ct = default)
+        public Task<GovernanceDomain> EnsureUnassignedAsync(CancellationToken ct = default)
         {
             if (!_domains.TryGetValue(Guid.Empty, out var unassigned))
             {
-                unassigned = new GovernanceDomain(Guid.Empty, tenant, "Unassigned", null, null, null, ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, true, 1, time.GetUtcNow(), time.GetUtcNow());
+                unassigned = new GovernanceDomain(Guid.Empty, "Unassigned", null, null, null, ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, true, 1, time.GetUtcNow(), time.GetUtcNow());
                 _domains[Guid.Empty] = unassigned;
             }
 
             return Task.FromResult(unassigned);
         }
 
-        public Task AssignTablesAsync(TenantId tenant, Guid domainId, IReadOnlyList<Guid> tableIds, Sid actor, CancellationToken ct = default)
+        public Task AssignTablesAsync(Guid domainId, IReadOnlyList<Guid> tableIds, Sid actor, CancellationToken ct = default)
         {
             foreach (var id in tableIds)
             {
@@ -619,13 +613,13 @@ public sealed partial class OwnerGrantSynchronizerTests
             return Task.CompletedTask;
         }
 
-        public Task<(ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns)> GetProtectionAsync(TenantId tenant, Guid tableId, CancellationToken ct = default) =>
+        public Task<(ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns)> GetProtectionAsync(Guid tableId, CancellationToken ct = default) =>
             Task.FromResult<(ObjectProtection?, IReadOnlyDictionary<string, ObjectProtection>)>((null, new Dictionary<string, ObjectProtection>()));
 
-        public Task SetProtectionAsync(TenantId tenant, Guid tableId, string column, ObjectProtection protection, Sid actor, CancellationToken ct = default) => Task.CompletedTask;
-        public Task SetTableProtectionAsync(TenantId tenant, Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default) => Task.CompletedTask;
+        public Task SetProtectionAsync(Guid tableId, string column, ObjectProtection protection, Sid actor, CancellationToken ct = default) => Task.CompletedTask;
+        public Task SetTableProtectionAsync(Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default) => Task.CompletedTask;
 
-        public Task<ContainerDefaults> GetContainerForTableAsync(TenantId tenant, Guid tableId, CancellationToken ct = default)
+        public Task<ContainerDefaults> GetContainerForTableAsync(Guid tableId, CancellationToken ct = default)
         {
             if (_tableToDomain.TryGetValue(tableId, out var domainId) && _domains.TryGetValue(domainId, out var domain))
             {
@@ -635,7 +629,7 @@ public sealed partial class OwnerGrantSynchronizerTests
             return Task.FromResult(ContainerDefaults.Unassigned);
         }
 
-        public async Task<IReadOnlyList<TableIdentifier>> ListDomainTablesAsync(TenantId tenant, Guid domainId, int limit, CancellationToken ct = default)
+        public async Task<IReadOnlyList<TableIdentifier>> ListDomainTablesAsync(Guid domainId, int limit, CancellationToken ct = default)
         {
             var ids = _tableToDomain.Where(kv => kv.Value == domainId).Select(kv => kv.Key).Take(limit).ToHashSet();
             var allTables = await Autheris.Application.Catalog.CatalogTablePageReader.ReadAllAsync(

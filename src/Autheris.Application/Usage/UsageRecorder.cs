@@ -12,7 +12,7 @@ public sealed class UsageRecorder : IUsageRecorder
         _aggregator = aggregator ?? throw new ArgumentNullException(nameof(aggregator));
     }
 
-    public void Record(in UsageFact fact, TenantId tenant, Sid actor)
+    public void Record(in UsageFact fact, Sid actor)
     {
         try
         {
@@ -26,7 +26,7 @@ public sealed class UsageRecorder : IUsageRecorder
             }
 
             UsageDiagnostics.UnscopedCounter.Add(1);
-            _aggregator.RecordUnscoped(tenant, actor, fact);
+            _aggregator.RecordUnscoped(actor, fact);
         }
         catch
         {

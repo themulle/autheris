@@ -186,7 +186,7 @@ internal static class DecisionServices
         return services.BuildServiceProvider();
     }
 
-    public static IHttpContextAccessor Accessor(ClaimsPrincipal principal, IServiceProvider services, TenantId? tenant = null)
+    public static IHttpContextAccessor Accessor(ClaimsPrincipal principal, IServiceProvider services)
     {
         var context = new DefaultHttpContext { User = principal, RequestServices = services };
         if (tenant != null)

@@ -765,7 +765,7 @@ public sealed class DatabricksStatementExecutionClientTests
         missingDelegationEx.ShouldBeOfType<DatabricksProviderException>().Code.ShouldBe(DatabricksErrorCodes.Configuration);
         handler.Requests.ShouldBeEmpty();
 
-        await client.CancelAsync(StatementId, "dbx", new Autheris.Domain.Connectors.DelegationContext(TenantId: new("tenant-a")), CancellationToken.None);
+        await client.CancelAsync(StatementId, "dbx", new Autheris.Domain.Connectors.DelegationContext(), CancellationToken.None);
         handler.Requests.Count.ShouldBe(1);
         handler.Requests[0].Authorization.ShouldBe("Bearer tenant-a-pat-val");
     }

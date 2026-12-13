@@ -17,10 +17,9 @@ public partial class GovernanceRepository
     /// identifier of its table; the pattern consents are read once per domain; activity rule and hydration are those of the per-table read.
     /// </summary>
     public async Task<IReadOnlyDictionary<TableIdentifier, IReadOnlyList<Consent>>> GetActiveConsentsForSubjectsBatchAsync(
-        IEnumerable<Sid> subjects, IReadOnlyCollection<TableIdentifier> tables, DateTimeOffset atTime, TenantId? tenantId, CancellationToken ct = default)
+        IEnumerable<Sid> subjects, IReadOnlyCollection<TableIdentifier> tables, DateTimeOffset atTime, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(tables);
-        var tenant = TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.Consents));
         var subjectEnumerated = (subjects ?? throw new ArgumentNullException(nameof(subjects))).ToList();
         var subjectSet = subjectEnumerated.ToHashSet();
 
@@ -76,7 +75,7 @@ public partial class GovernanceRepository
                     if (!patternsByDomain.TryGetValue(domainKey, out var patterns))
                     {
                         patternsByDomain[domainKey] = patterns = [];
-                        await ConsentPatternSql.ReadActivePatternConsentsForDomainAsync(conn, table.Domain, tenant, atTime, subjectSet, [], patterns, ct).ConfigureAwait(false);
+                        await ConsentPatternSql.ReadActivePatternConsentsForDomainAsync(conn, table.Domain, atTime, subjectSet, [], patterns, ct).ConfigureAwait(false);
                         patterns = patternsByDomain[domainKey] = patterns.ConvertAll(p => canonical.TryAdd(p.Id, p) ? p : canonical[p.Id]);
                     }
 

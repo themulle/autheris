@@ -15,7 +15,7 @@ using Microsoft.Extensions.Options;
 public interface IOlapRequestLimiter
 {
     /// <summary>Returns a lease that must be disposed, or <c>null</c> when the tenant or the gateway is at capacity (answer 429).</summary>
-    Task<IDisposable?> TryAcquireAsync(string tenantId, CancellationToken ct);
+    Task<IDisposable?> TryAcquireAsync(CancellationToken ct);
 }
 
 /// <inheritdoc cref="IOlapRequestLimiter"/>
@@ -51,9 +51,8 @@ public sealed class OlapRequestLimiter : IOlapRequestLimiter, IDisposable
         }
     }
 
-    public async Task<IDisposable?> TryAcquireAsync(string tenantId, CancellationToken ct)
+    public async Task<IDisposable?> TryAcquireAsync(CancellationToken ct)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
 
         lock (_gate)
         {
@@ -75,14 +74,14 @@ public sealed class OlapRequestLimiter : IOlapRequestLimiter, IDisposable
         {
             if (!globalTaken)
             {
-                ReleaseTenant(tenantId);
+                ReleaseTenant();
             }
         }
 
-        return globalTaken ? new Lease(this, tenantId) : null;
+        return globalTaken ? new Lease(this) : null;
     }
 
-    private void ReleaseTenant(string tenantId)
+    private void ReleaseTenant()
     {
         lock (_gate)
         {
@@ -102,7 +101,7 @@ public sealed class OlapRequestLimiter : IOlapRequestLimiter, IDisposable
 
     public void Dispose() => _global.Dispose();
 
-    private sealed class Lease(OlapRequestLimiter owner, string tenantId) : IDisposable
+    private sealed class Lease(OlapRequestLimiter owner) : IDisposable
     {
         private int _released;
 
@@ -110,7 +109,7 @@ public sealed class OlapRequestLimiter : IOlapRequestLimiter, IDisposable
         {
             if (Interlocked.Exchange(ref _released, 1) == 0)
             {
-                owner.ReleaseTenant(tenantId);
+                owner.ReleaseTenant();
                 owner._global.Release();
             }
         }

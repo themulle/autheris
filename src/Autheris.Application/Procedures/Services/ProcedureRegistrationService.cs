@@ -27,7 +27,7 @@ public sealed class ProcedureRegistrationService : BackgroundService
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan DisabledRetryInterval = TimeSpan.FromMinutes(1);
 
-    private readonly record struct SyncedProcedureKey(string TenantId, string Name)
+    private readonly record struct SyncedProcedureKey(string Name)
     {
         public bool Equals(SyncedProcedureKey other) =>
             string.Equals(TenantId, other.TenantId, StringComparison.OrdinalIgnoreCase) &&
@@ -195,7 +195,7 @@ public sealed class ProcedureRegistrationService : BackgroundService
         {
             ct.ThrowIfCancellationRequested();
 
-            var key = new SyncedProcedureKey(row.TenantId.Value, row.Name);
+            var key = new SyncedProcedureKey(row.Name);
             if (!presentKeys.Add(key))
             {
                 continue;
@@ -209,7 +209,7 @@ public sealed class ProcedureRegistrationService : BackgroundService
 
             if (_syncedHashes.TryGetValue(key, out var knownHash)
                 && string.Equals(knownHash, row.YamlHash, StringComparison.Ordinal)
-                && _registry.TryGet(row.TenantId, row.Name, out var existing)
+                && _registry.TryGet(row.Name, out var existing)
                 && string.Equals(existing?.Definition.TenantId, row.TenantId.Value, StringComparison.OrdinalIgnoreCase))
             {
                 continue;
@@ -219,7 +219,7 @@ public sealed class ProcedureRegistrationService : BackgroundService
             {
                 var definition = ProcedureDefinitionParser.ParseYaml(
                     row.YamlContent, row.Name, allowRlsNone: _loader.AllowRlsNone, maxTimeoutSeconds: _loader.MaxTimeoutSeconds)
-                    with { TenantId = row.TenantId.Value };
+                    with { };
                 var policyRejection = _loader.CheckPolicy(definition);
                 if (policyRejection != null)
                 {
@@ -228,7 +228,7 @@ public sealed class ProcedureRegistrationService : BackgroundService
                     continue;
                 }
 
-                _registry.Register(row.TenantId, definition);
+                _registry.Register(definition);
                 _syncedHashes[key] = row.YamlHash;
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -249,7 +249,7 @@ public sealed class ProcedureRegistrationService : BackgroundService
         _syncedHashes.TryRemove(key, out _);
         if (!_loader.IsDirectoryManaged(key.Name))
         {
-            _registry.Unregister(new TenantId(key.TenantId), key.Name);
+            _registry.Unregister(key.Name);
         }
     }
 
@@ -285,7 +285,6 @@ public sealed class ProcedureRegistrationService : BackgroundService
             await audit.RecordAuditEventAsync(
                 new AuditLogEntry
                 {
-                    TenantId = TenantId.Platform, // startup validation audit (DT-A-6)
                     EventType = "PROCEDURE_DISABLED",
                     ActorSid = new Sid("system:procedure-validator"),
                     TargetTable = entry.Definition.ProcedureName,

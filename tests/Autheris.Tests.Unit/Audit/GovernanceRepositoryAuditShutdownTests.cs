@@ -171,7 +171,6 @@ public sealed class GovernanceRepositoryAuditShutdownTests
 
         var entry = new AuditLogEntry
         {
-            TenantId = TestTenants.Default,
             EventType = "TABLE_QUERY",
             ActorSid = new Sid("sensitive-actor-secret-999"),
             TargetTable = "patients",
@@ -251,7 +250,6 @@ public sealed class GovernanceRepositoryAuditShutdownTests
 
         var entry = new AuditLogEntry
         {
-            TenantId = TestTenants.Default,
             EventType = "TABLE_QUERY",
             ActorSid = new Sid("user-1"),
             TargetTable = "orders",
@@ -327,7 +325,6 @@ public sealed class GovernanceRepositoryAuditShutdownTests
 
     private static AuditLogEntry CreateTierAEntry(string trace) => new()
     {
-        TenantId = TestTenants.Default,
         EventType = "CONSENT_GRANTED",
         ActorSid = new Sid("admin"),
         TargetTable = "users",
@@ -338,7 +335,6 @@ public sealed class GovernanceRepositoryAuditShutdownTests
 
     private static AuditLogEntry CreateTierBEntry(string trace) => new()
     {
-        TenantId = TestTenants.Default,
         EventType = "TABLE_QUERY",
         ActorSid = new Sid("reader"),
         TargetTable = "users",
@@ -369,7 +365,7 @@ public sealed class GovernanceRepositoryAuditShutdownTests
         }
     }
 
-    private sealed record DeadLetterRow(string Id, string BatchJson, string ErrorMessage, string FailedAt, string TenantId);
+    private sealed record DeadLetterRow(string Id, string BatchJson, string ErrorMessage, string FailedAt);
 
     private sealed record PersistedAuditRow(
         long Seq,
@@ -383,8 +379,7 @@ public sealed class GovernanceRepositoryAuditShutdownTests
         string? TraceId,
         string? DetailsJson,
         string PrevHash,
-        string EntryHash,
-        string TenantId);
+        string EntryHash);
 
     private sealed class FakeAuditStore
     {
@@ -576,8 +571,7 @@ public sealed class GovernanceRepositoryAuditShutdownTests
                     GetString("@id"),
                     GetString("@batch"),
                     GetString("@err"),
-                    GetString("@failed"),
-                    GetString("@tenant"));
+                    GetString("@failed"));
                 store.AddDeadLetter(row);
                 return 1;
             }
@@ -671,8 +665,7 @@ public sealed class GovernanceRepositoryAuditShutdownTests
                     ToNullableString(dict[$"@trace{k}"]),
                     ToNullableString(dict[$"@det{k}"]),
                     Convert.ToString(dict[$"@prev{k}"])!,
-                    Convert.ToString(dict[$"@hash{k}"])!,
-                    Convert.ToString(dict[$"@tenantId{k}"])!));
+                    Convert.ToString(dict[$"@hash{k}"])!));
             }
             return list;
         }

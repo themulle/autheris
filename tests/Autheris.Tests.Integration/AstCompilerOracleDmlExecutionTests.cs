@@ -55,7 +55,7 @@ public sealed class AstCompilerOracleDmlExecutionTests : AstCompilerDmlContract,
     private async Task<DbConnection> OpenAsync()
     {
         var conn = await _factory.CreateOpenConnectionAsync(Options());
-        await _sessions.InitializeSessionAsync(conn, "Oracle", new TenantId("tenant-" + Guid.NewGuid().ToString("N")[..8]), requireTransaction: false);
+        await _sessions.InitializeSessionAsync(conn, "Oracle", requireTransaction: false);
         return conn;
     }
 
@@ -139,29 +139,29 @@ public sealed class AstCompilerOracleDmlExecutionTests : AstCompilerDmlContract,
         // tenant comparison keep acme and ACME apart even for DML.
         (await _fx.RawHostileSessionCountAsync($"SELECT COUNT(*) FROM {RawTable("Orders")} WHERE TENANTID = 'acme'")).ShouldBe(5);
 
-        (await ExecAsync($"UPDATE {O} SET status = 'z' WHERE id > 0", "acme")).ShouldBe(3);
-        (await ExecAsync($"DELETE FROM {O} WHERE id > 0", "ACME")).ShouldBe(2);
+        (await ExecAsync($"UPDATE {O} SET status = 'z' WHERE id > 0")).ShouldBe(3);
+        (await ExecAsync($"DELETE FROM {O} WHERE id > 0")).ShouldBe(2);
     }
 
     [Fact]
     public async Task Merge_UpdateWithAClauseCondition_IsRejected_MergeNotSupported()
     {
-        await MergeRejectedAsync($"MERGE INTO {O} t USING {E} s ON t.id = s.orderid WHEN MATCHED AND s.id = 1 THEN UPDATE SET status = 'one'", "acme");
+        await MergeRejectedAsync($"MERGE INTO {O} t USING {E} s ON t.id = s.orderid WHEN MATCHED AND s.id = 1 THEN UPDATE SET status = 'one'");
     }
 
     [Fact]
     public async Task Merge_DeleteClause_AndRepeatedClauses_AreRejected_MergeNotSupported()
     {
-        await MergeRejectedAsync($"MERGE INTO {O} t USING {E} s ON t.id = s.orderid WHEN MATCHED THEN DELETE", "acme");
+        await MergeRejectedAsync($"MERGE INTO {O} t USING {E} s ON t.id = s.orderid WHEN MATCHED THEN DELETE");
         await MergeRejectedAsync(
-            $"MERGE INTO {O} t USING {E} s ON t.id = s.orderid WHEN MATCHED AND s.id = 1 THEN UPDATE SET status = 'a' WHEN MATCHED AND s.id = 3 THEN UPDATE SET status = 'b'", "acme");
+            $"MERGE INTO {O} t USING {E} s ON t.id = s.orderid WHEN MATCHED AND s.id = 1 THEN UPDATE SET status = 'a' WHEN MATCHED AND s.id = 3 THEN UPDATE SET status = 'b'");
     }
 
     [Fact]
     public async Task InList_OverTheOracleLimit_IsRejectedWithTheTypedError_BeforeExecution()
     {
         var items = string.Join(", ", Enumerable.Range(1, 1001));
-        var ex = await Should.ThrowAsync<SqlLimitExceededException>(() => ExecAsync($"DELETE FROM {O} WHERE id IN ({items})", "acme"));
+        var ex = await Should.ThrowAsync<SqlLimitExceededException>(() => ExecAsync($"DELETE FROM {O} WHERE id IN ({items})"));
         ex.Kind.ShouldBe(SqlLimitKind.InListItems);
     }
 
@@ -170,7 +170,7 @@ public sealed class AstCompilerOracleDmlExecutionTests : AstCompilerDmlContract,
     {
         // Oracle treats '' as NULL (SEC-ADG-17): the binder refuses an empty tenant instead of letting NOT NULL or a predicate decide.
         var before = await SnapshotAsync();
-        await RejectedAsync(() => ExecAsync($"UPDATE {O} SET status = 'x' WHERE id > 0", string.Empty));
+        await RejectedAsync(() => ExecAsync($"UPDATE {O} SET status = 'x' WHERE id > 0"));
         (await SnapshotAsync()).ShouldBe(before);
     }
 }

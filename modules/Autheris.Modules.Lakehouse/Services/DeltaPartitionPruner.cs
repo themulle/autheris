@@ -66,8 +66,7 @@ public sealed class DeltaPartitionPruner : IDeltaPartitionPruner
         {
             if (!predicates.TryGetValue(column, out var expected) ||
                 !LakehouseLocationGuard.ProvesTenantOwnership(
-                    file.PartitionValues, file.MinValues, file.MaxValues, column,
-                    LakehouseLocationGuard.NormalizeEqualityPredicate(expected)))
+                    file.PartitionValues, file.MinValues, file.MaxValues, column))
             {
                 return false;
             }

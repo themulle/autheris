@@ -66,7 +66,6 @@ public sealed class WebhookDispatcherServiceTests
         var subscription = new WebhookSubscription
         {
             IsActive = true,
-            TenantId = "tenant-a",
             EventFilters = ["*"]
         };
 
@@ -98,7 +97,7 @@ public sealed class WebhookDispatcherServiceTests
     [Fact]
     public void SR_M_12_TenantScopedSubscription_NeverReceivesGlobalOrForeignEvents_EvenIfClusterWideSet()
     {
-        var subscription = new WebhookSubscription { IsActive = true, IsClusterWide = true, TenantId = "tenant-a", EventFilters = ["*"] };
+        var subscription = new WebhookSubscription { IsActive = true, IsClusterWide = true, EventFilters = ["*"] };
 
         subscription.MatchesEvent("x", "tenant-a").ShouldBeTrue();
         subscription.MatchesEvent("x", "tenant-b").ShouldBeFalse();

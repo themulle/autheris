@@ -54,7 +54,7 @@ public sealed partial class DiscoveryService
 
             var objects = await ResolveObjectsBatchAsync(caller, sid, scopeKey, matches, language: null, ct).ConfigureAwait(false);
             var hiddenVisibility = await _visibilityEvaluator.EvaluateUserHiddenVisibilityAsync(
-                caller.Principal, caller.Tenant, matches, includeHiddenColumns: false, _ownershipRepository, ct).ConfigureAwait(false);
+                caller.Principal, matches, includeHiddenColumns: false, _ownershipRepository, ct).ConfigureAwait(false);
             var byId = new Dictionary<TableIdentifier, TableMetadata>(matches.Count);
             foreach (var table in matches)
             {

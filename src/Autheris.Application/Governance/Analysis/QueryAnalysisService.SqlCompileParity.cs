@@ -136,7 +136,7 @@ public sealed partial class QueryAnalysisService
         {
             var scheme = targetPrincipal.Identity?.AuthenticationType ?? SimulatedTargetAuthenticationType;
             var resolution = await _groupSidResolver
-                .ResolveAsync(targetPrincipal, realm, targetPrincipal.GetTenantId(), scheme, ct)
+                .ResolveAsync(targetPrincipal, realm, scheme, ct)
                 .ConfigureAwait(false);
             status = resolution.Status;
             expiresAt = resolution.ExpiresAt;

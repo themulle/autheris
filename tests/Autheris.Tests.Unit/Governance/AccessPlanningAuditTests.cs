@@ -20,7 +20,6 @@ using Xunit;
 public sealed class AccessPlanningAuditTests
 {
     private const string AdminSid = "S-1-5-21-ADMIN-500";
-    private const string Tenant = "tenant-a";
 
     private readonly IAuditWriter _writer = Substitute.For<IAuditWriter>();
     private readonly ITableMetadataRepository _tableRepo = Substitute.For<ITableMetadataRepository>();
@@ -71,7 +70,7 @@ public sealed class AccessPlanningAuditTests
         AuditDown();
         var request = new AdminRegisterDatasourceRequest("crane", "telemetry", Auth: new DatasourceAuthDto("apiKey", Secret: "s"));
 
-        await Should.ThrowAsync<AuditUnavailableException>(() => _service.RegisterDatasourceAsync(request, AdminSid, Tenant, isClusterAdmin: true));
+        await Should.ThrowAsync<AuditUnavailableException>(() => _service.RegisterDatasourceAsync(request, AdminSid, isClusterAdmin: true));
 
         _secrets.DidNotReceiveWithAnyArgs().SetSecret(default!, default!);
     }
@@ -83,14 +82,14 @@ public sealed class AccessPlanningAuditTests
             "sales.public.orders",
             [new PrincipalAccessGrant("S-1-5-21-ALICE-1001", new Dictionary<string, string> { ["id"] = "clear" }, null, DateTimeOffset.UtcNow.AddDays(30))],
             "access for report");
-        var plan = await _service.PlanAccessAsync(request, AdminSid, Tenant);
+        var plan = await _service.PlanAccessAsync(request, AdminSid);
         var enrollment = _totp.GenerateEnrollment(AdminSid, "admin@autheris.local");
         await _totpSecrets.SetSecretAsync(AdminSid, enrollment.SecretBase32);
         var confirm = await _service.ConfirmPlanAsync(plan.PlanId, _totp.GenerateTotpCode(enrollment.SecretBase32), AdminSid);
         AuditDown();
 
         await Should.ThrowAsync<AuditUnavailableException>(() =>
-            _service.ApplyAccessAsync(new AdminApplyAccessRequest(plan.PlanId, confirm.ConfirmationToken), AdminSid, new TenantId(Tenant)));
+            _service.ApplyAccessAsync(new AdminApplyAccessRequest(plan.PlanId, confirm.ConfirmationToken), AdminSid));
 
         await _consentRepo.DidNotReceiveWithAnyArgs().CreateConsentAsync(default!, default);
     }

@@ -41,7 +41,7 @@ public sealed partial class PermissionInboxServiceTests
         var pages = 0;
         do
         {
-            var page = await fx.Service.GetInboxAsync(owner, TenantA, cursor, 7);
+            var page = await fx.Service.GetInboxAsync(owner, cursor, 7);
             page.Items.Count.ShouldBeLessThanOrEqualTo(7);
             seen.AddRange(page.Items.Select(i => i.Request.Id));
             cursor = page.NextCursor;
@@ -61,11 +61,11 @@ public sealed partial class PermissionInboxServiceTests
         var fx = new InboxFixture(all);
         var owner = ContextFor("user:owner", groups: [SalesOwners]);
 
-        var first = await fx.Service.GetInboxAsync(owner, TenantA, null, 2);
+        var first = await fx.Service.GetInboxAsync(owner, null, 2);
         first.Items.Select(i => i.Request.Id).ShouldBe([all[4].Id, all[3].Id]);
         first.NextCursor.ShouldBe(ConsentRequestCursor.For(all[3]));
 
-        var rest = await fx.Service.GetInboxAsync(owner, TenantA, first.NextCursor, 50);
+        var rest = await fx.Service.GetInboxAsync(owner, first.NextCursor, 50);
         rest.Items.Select(i => i.Request.Id).ShouldBe([all[2].Id, all[1].Id, all[0].Id]);
         rest.NextCursor.ShouldBeNull();
     }
@@ -76,7 +76,7 @@ public sealed partial class PermissionInboxServiceTests
         var fx = new InboxFixture(Timeline(3, _ => OrdersTable));
 
         await Should.ThrowAsync<ArgumentException>(() =>
-            fx.Service.GetInboxAsync(ContextFor("user:owner", groups: [SalesOwners]), TenantA, "not-a-cursor", 10));
+            fx.Service.GetInboxAsync(ContextFor("user:owner", groups: [SalesOwners]), "not-a-cursor", 10));
         fx.RequestPageQueries.ShouldBe(0);
     }
 
@@ -93,7 +93,7 @@ public sealed partial class PermissionInboxServiceTests
             groups: degraded ? [SalesOwners] : null,
             groupStatus: degraded ? GroupResolutionStatus.Degraded : GroupResolutionStatus.Complete);
 
-        var page = await fx.Service.GetInboxAsync(caller, TenantA, null, 50);
+        var page = await fx.Service.GetInboxAsync(caller, null, 50);
 
         page.Items.ShouldBeEmpty();
         page.NextCursor.ShouldBeNull();
@@ -108,7 +108,7 @@ public sealed partial class PermissionInboxServiceTests
         var all = Timeline(60, i => i % 2 == 0 ? OrdersTable : PayrollTable, i => "user:r" + i);
         var fx = new InboxFixture(all);
 
-        var page = await fx.Service.GetInboxAsync(ContextFor("user:owner", groups: [SalesOwners]), TenantA, null, 100);
+        var page = await fx.Service.GetInboxAsync(ContextFor("user:owner", groups: [SalesOwners]), null, 100);
 
         page.Items.Count.ShouldBe(30);
         fx.RequestPageQueries.ShouldBe(1);
@@ -123,7 +123,7 @@ public sealed partial class PermissionInboxServiceTests
         var container = new ContainerRef(ContainerKind.Domain, SalesDomain);
 
         var degradedDg = ContextFor("user:dg", "GovernanceAdmin", groupStatus: GroupResolutionStatus.Degraded);
-        (await fx.Service.GetContainerGrantsAsync(degradedDg, TenantA, container, null, 50, false)).ShouldBeNull();
+        (await fx.Service.GetContainerGrantsAsync(degradedDg, container, null, 50, false)).ShouldBeNull();
         fx.GrantQueries.ShouldBeEmpty();
     }
 
@@ -133,7 +133,6 @@ public sealed partial class PermissionInboxServiceTests
         var matching = new Consent
         {
             Id = Guid.NewGuid(),
-            TenantId = TenantA,
             ObjectPattern = "sales.dbo.*",
             DataSource = "sales",
             TableIdentifier = default,
@@ -143,7 +142,6 @@ public sealed partial class PermissionInboxServiceTests
         var unrelated = new Consent
         {
             Id = Guid.NewGuid(),
-            TenantId = TenantA,
             ObjectPattern = "hr.dbo.*",
             DataSource = "hr",
             TableIdentifier = default,
@@ -152,7 +150,6 @@ public sealed partial class PermissionInboxServiceTests
         };
         var catalogGrant = new CatalogVisibilityGrant
         {
-            TenantId = TenantA,
             ContainerKind = ContainerKind.Domain,
             ContainerId = SalesDomain,
             GranteeSid = new Sid("user:alice")
@@ -161,14 +158,14 @@ public sealed partial class PermissionInboxServiceTests
         var container = new ContainerRef(ContainerKind.Domain, SalesDomain);
         var dg = ContextFor("user:dg", "GovernanceAdmin");
 
-        var first = await fx.Service.GetContainerGrantsAsync(dg, TenantA, container, null, 50, false);
+        var first = await fx.Service.GetContainerGrantsAsync(dg, container, null, 50, false);
         first.ShouldNotBeNull();
         first.PatternGrants.ShouldNotBeNull().ShouldHaveSingleItem().Id.ShouldBe(matching.Id);
         first.CatalogGrants.ShouldNotBeNull().ShouldHaveSingleItem().Id.ShouldBe(catalogGrant.Id);
         first.PatternGrantsTruncated.ShouldBeFalse();
         first.CatalogGrantsTruncated.ShouldBeFalse();
 
-        var later = await fx.Service.GetContainerGrantsAsync(dg, TenantA, container, Guid.NewGuid(), 50, false);
+        var later = await fx.Service.GetContainerGrantsAsync(dg, container, Guid.NewGuid(), 50, false);
         later.ShouldNotBeNull();
         later.PatternGrants.ShouldBeNull();
         later.CatalogGrants.ShouldBeNull();

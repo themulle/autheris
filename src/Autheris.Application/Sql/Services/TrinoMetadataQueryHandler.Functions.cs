@@ -113,7 +113,6 @@ public static partial class TrinoMetadataQueryHandler
         IReadOnlyList<string> sources,
         string? like,
         ClaimsPrincipal user,
-        TenantId tenantId,
         ITableMetadataRepository metadataRepository,
         IConsentRepository? consentRepository,
         GatewayOptions? gatewayOptions,
@@ -122,7 +121,7 @@ public static partial class TrinoMetadataQueryHandler
         int? rowLimit,
         CancellationToken ct)
     {
-        var shapes = await ResolveVisibleSourcesAsync(sources, user, tenantId, metadataRepository, consentRepository, gatewayOptions, visibility, ct).ConfigureAwait(false);
+        var shapes = await ResolveVisibleSourcesAsync(sources, user, metadataRepository, consentRepository, gatewayOptions, visibility, ct).ConfigureAwait(false);
         var set = WebSqlFunctionReferenceService.BuildSet(sources, shapes, gatewayOptions?.WebSql?.AdditionalAllowedFunctions, timeZoneState);
         return ShowFunctionsResult(rawSql, set, like, rowLimit);
     }
@@ -136,7 +135,6 @@ public static partial class TrinoMetadataQueryHandler
     internal static async Task<IReadOnlyDictionary<string, VisibleSourceShape>> ResolveVisibleSourcesAsync(
         IReadOnlyList<string> sources,
         ClaimsPrincipal user,
-        TenantId tenantId,
         ITableMetadataRepository metadataRepository,
         IConsentRepository? consentRepository,
         GatewayOptions? gatewayOptions,
@@ -166,7 +164,7 @@ public static partial class TrinoMetadataQueryHandler
         {
             var sourceTables = await CatalogTablePageReader.ReadDataSourceAsync(metadataRepository, name, ct: ct).ConfigureAwait(false);
             var (visible, _) = await LoadVisibleTablesAsync(
-                sourceTables, user, tenantId, consentRepository, gatewayOptions, visibility, ct).ConfigureAwait(false);
+                sourceTables, user, consentRepository, gatewayOptions, visibility, ct).ConfigureAwait(false);
 
             var dialects = new HashSet<TargetSqlDialect>();
             var hasOther = false;
@@ -174,7 +172,7 @@ public static partial class TrinoMetadataQueryHandler
             foreach (var table in Autheris.Application.DataSources.TransportDiscoveryFilter.ApplyEnablement(liveEnablement, visible))
             {
                 if (!string.Equals(table.Identifier.Domain, name, StringComparison.OrdinalIgnoreCase) ||
-                    !IsAllowedForTenant(table, gatewayOptions, tenantId))
+                    !IsAllowedForTenant(table, gatewayOptions))
                 {
                     continue;
                 }
@@ -210,10 +208,10 @@ public static partial class TrinoMetadataQueryHandler
     }
 
     // A SQL table counts only when a statement on its source would pass the tenant data source allowlist.
-    private static bool IsAllowedForTenant(TableMetadata table, GatewayOptions? gatewayOptions, TenantId tenantId) =>
+    private static bool IsAllowedForTenant(TableMetadata table, GatewayOptions? gatewayOptions) =>
         table.Table.DataSourceType != DataSourceType.Sql ||
         GovernedSqlExecutionService.IsDataSourceAllowedForTenant(
-            gatewayOptions?.WebSql ?? new WebSqlOptions(), tenantId, Autheris.Application.Sql.Services.DataSourceAllowlistGuard.LogicalDataSource(table));
+            gatewayOptions?.WebSql ?? new WebSqlOptions(), Autheris.Application.Sql.Services.DataSourceAllowlistGuard.LogicalDataSource(table));
 
     internal static bool IsWellFormedSourceName(string name)
     {

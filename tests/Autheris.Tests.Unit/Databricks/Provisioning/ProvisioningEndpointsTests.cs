@@ -31,10 +31,10 @@ public sealed class ProvisioningEndpointsTests
     {
         var provisioned = Grant(Now);
         var pending = Grant(Now);
-        var otherSource = new Consent { TableIdentifier = new TableIdentifier("pg", "sales", "orders"), TenantId = Tenant };
-        var otherTenant = new Consent { TableIdentifier = TableId(), TenantId = new TenantId("beta") };
-        var pattern = new Consent { ObjectPattern = Source + ".sales.*", DataSource = Source, TenantId = Tenant };
-        _store.Feedback[(Tenant, provisioned.Id)] = new UcGrantFeedback(Tenant, provisioned.Id, Source, UcGrantState.Provisioned, null, Now, Now);
+        var otherSource = new Consent { TableIdentifier = new TableIdentifier("pg", "sales", "orders")};
+        var otherTenant = new Consent { TableIdentifier = TableId()};
+        var pattern = new Consent { ObjectPattern = Source + ".sales.*", DataSource = Source};
+        _store.Feedback[(Tenant, provisioned.Id)] = new UcGrantFeedback(provisioned.Id, Source, UcGrantState.Provisioned, null, Now, Now);
 
         var result = await ProvisioningEndpoints.LookupAsync([provisioned, pending, otherSource, otherTenant, pattern], Options(), _store, IndividualGrantLimits.Unbounded, CancellationToken.None);
 
@@ -63,7 +63,7 @@ public sealed class ProvisioningEndpointsTests
             PrincipalExternalId = GroupOid, Privilege = "SELECT", State = UcLedgerState.RevokePending, Attempts = 4, LastErrorCode = "UC_FORBIDDEN"
         };
 
-        var (status, body) = await ExecuteAsync(await ProvisioningEndpoints.GetStatusAsync(Source, Context("acme", "GovernanceAdmin"), Monitor(), _store, CancellationToken.None));
+        var (status, body) = await ExecuteAsync(await ProvisioningEndpoints.GetStatusAsync(Source, Context("GovernanceAdmin"), Monitor(), _store, CancellationToken.None));
 
         status.ShouldBe(StatusCodes.Status200OK);
         body.ShouldContain("\"overdueRevokes\":1");
@@ -74,19 +74,19 @@ public sealed class ProvisioningEndpointsTests
     }
 
     [Theory]
-    [InlineData("beta", "GovernanceAdmin", Source, StatusCodes.Status404NotFound)]
-    [InlineData("acme", "GovernanceAdmin", "unknown", StatusCodes.Status404NotFound)]
-    [InlineData("acme", "Reader", Source, StatusCodes.Status403Forbidden)]
-    public async Task Status_is_hidden_from_other_tenants_unknown_sources_and_non_admins(string tenant, string role, string source, int expected)
+    [InlineData("GovernanceAdmin", Source, StatusCodes.Status404NotFound)]
+    [InlineData("GovernanceAdmin", "unknown", StatusCodes.Status404NotFound)]
+    [InlineData("Reader", Source, StatusCodes.Status403Forbidden)]
+    public async Task Status_is_hidden_from_other_tenants_unknown_sources_and_non_admins(string role, string source, int expected)
     {
-        var (status, _) = await ExecuteAsync(await ProvisioningEndpoints.GetStatusAsync(source, Context(tenant, role), Monitor(), _store, CancellationToken.None));
+        var (status, _) = await ExecuteAsync(await ProvisioningEndpoints.GetStatusAsync(source, Context(role), Monitor(), _store, CancellationToken.None));
 
         status.ShouldBe(expected);
     }
 
     private static StaticOptionsMonitor<GatewayOptions> Monitor() => new(Options());
 
-    private static HttpContext Context(string tenant, string role)
+    private static HttpContext Context(string role)
     {
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
             [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ADMIN"), new Claim("tenant_id", tenant), new Claim(ClaimTypes.Role, role)], "TestAuth"));
@@ -97,13 +97,13 @@ public sealed class ProvisioningEndpointsTests
             Response = { Body = new MemoryStream() }
         };
         context.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId(tenant);
-        context.Items[SecurityPrincipalContext.ItemKey] = SecurityPrincipalContext.FromPrincipal(principal, overrideTenant: new TenantId(tenant));
+        context.Items[SecurityPrincipalContext.ItemKey] = SecurityPrincipalContext.FromPrincipal(principal);
         return context;
     }
 
     private static async Task<(int Status, string Body)> ExecuteAsync(IResult result)
     {
-        var context = Context("acme", "GovernanceAdmin");
+        var context = Context("GovernanceAdmin");
         await result.ExecuteAsync(context);
         context.Response.Body.Position = 0;
         return (context.Response.StatusCode, Encoding.UTF8.GetString(((MemoryStream)context.Response.Body).ToArray()));

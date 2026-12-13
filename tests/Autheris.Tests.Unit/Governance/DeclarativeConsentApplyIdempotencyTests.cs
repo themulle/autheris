@@ -240,7 +240,6 @@ public sealed class DeclarativeConsentApplyIdempotencyTests
         await h.Repo.CreateConsentAsync(new Consent
         {
             TableIdentifier = Orders,
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.Group,
             GranteeSid = new Sid(Group),
@@ -262,7 +261,6 @@ public sealed class DeclarativeConsentApplyIdempotencyTests
     private static Consent Stored(IReadOnlyList<ConsentColumnRule> rules, IReadOnlyList<ConsentRowFilter>? filters = null) => new()
     {
         TableIdentifier = Orders,
-        TenantId = Autheris.Tests.Common.TestTenants.Default,
         Effect = ConsentEffect.Allow,
         GranteeType = GranteeType.Group,
         GranteeSid = new Sid(Group),
@@ -289,7 +287,6 @@ public sealed class DeclarativeConsentApplyIdempotencyTests
         ObjectPattern = "default.sales.*",
         DataSource = "default",
         ColumnSetMode = ColumnSetMode.AllNonHidden,
-        TenantId = Autheris.Tests.Common.TestTenants.Default,
         Effect = ConsentEffect.Allow,
         GranteeType = GranteeType.Group,
         GranteeSid = new Sid(Group),

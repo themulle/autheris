@@ -32,7 +32,6 @@ using Xunit;
 
 public sealed class GovernedSqlExecutorResultByteBudgetAndStreamTests
 {
-    private const string Tenant = "tenant_a";
     private const string DataSource = "sales";
 
     private static ClaimsPrincipal CreateUser() =>
@@ -163,8 +162,7 @@ public sealed class GovernedSqlExecutorResultByteBudgetAndStreamTests
         var ex = await Should.ThrowAsync<SqlLimitExceededException>(() =>
             service.ExecuteQueryBufferedAsync(
                 new GovernedSqlQueryRequest("SELECT id, payload FROM items"),
-                CreateUser(),
-                new TenantId(Tenant)));
+                CreateUser()));
 
         ex.Kind.ShouldBe(SqlLimitKind.ResultBytes);
         SqlCompilerErrorMapper.TryMap(ex, out var mapping).ShouldBeTrue();
@@ -205,8 +203,7 @@ public sealed class GovernedSqlExecutorResultByteBudgetAndStreamTests
         var ex = await Should.ThrowAsync<SqlLimitExceededException>(() =>
             service.ExecuteQueryBufferedAsync(
                 new GovernedSqlQueryRequest("SELECT payload FROM items") { ResultByteBudget = tightBudget },
-                CreateUser(),
-                new TenantId(Tenant)));
+                CreateUser()));
 
         ex.Kind.ShouldBe(SqlLimitKind.ResultBytes);
     }
@@ -233,8 +230,7 @@ public sealed class GovernedSqlExecutorResultByteBudgetAndStreamTests
         int seen = 0;
         await foreach (var row in executor.StreamRowsAsync(
             new GovernedSqlQueryRequest("SELECT id, payload FROM items"),
-            CreateUser(),
-            new TenantId(Tenant)))
+            CreateUser()))
         {
             seen++;
             row["id"].ShouldBe(1);
@@ -257,8 +253,7 @@ public sealed class GovernedSqlExecutorResultByteBudgetAndStreamTests
         {
             await foreach (var row in executor.StreamRowsAsync(
                 new GovernedSqlQueryRequest("SELECT id, payload FROM items"),
-                CreateUser(),
-                new TenantId(Tenant)))
+                CreateUser()))
             {
                 row["id"].ShouldBe(1);
                 await secondRowFaulted.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -282,8 +277,7 @@ public sealed class GovernedSqlExecutorResultByteBudgetAndStreamTests
 
         await foreach (var _ in service.StreamRowsAsync(
             new GovernedSqlQueryRequest("SELECT id, payload FROM items"),
-            CreateUser(),
-            new TenantId(Tenant)))
+            CreateUser()))
         {
             break;
         }
@@ -296,8 +290,7 @@ public sealed class GovernedSqlExecutorResultByteBudgetAndStreamTests
         {
             await foreach (var row in faultService.StreamRowsAsync(
                 new GovernedSqlQueryRequest("SELECT id, payload FROM items"),
-                CreateUser(),
-                new TenantId(Tenant)))
+                CreateUser()))
             {
                 received.Add((int)row["id"]!);
             }
@@ -326,7 +319,6 @@ public sealed class GovernedSqlExecutorResultByteBudgetAndStreamTests
             await foreach (var _ in service.StreamRowsAsync(
                 new GovernedSqlQueryRequest("SELECT id, payload FROM items"),
                 CreateUser(),
-                new TenantId(Tenant),
                 cts.Token))
             {
                 await cts.CancelAsync();
@@ -494,10 +486,10 @@ public sealed class GovernedSqlExecutorResultByteBudgetAndStreamTests
 
     internal sealed class EmptyConsentRepository : IConsentRepository
     {
-        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, TenantId? tenantId, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<Consent>>([]);
 
-        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, TenantId? tenantId, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<Consent>>([]);
 
         public Task<Consent> CreateConsentAsync(Consent consent, CancellationToken ct = default) => Task.FromResult(consent);
@@ -532,13 +524,13 @@ public sealed class GovernedSqlExecutorResultByteBudgetAndStreamTests
 
     internal sealed class NoOpDbSessionContextInitializer : IDbSessionContextInitializer
     {
-        public Task<DbTransaction?> InitializeSessionAsync(DbConnection connection, DatabaseDialect dialect, TenantId tenantId, string? userSid = null, string? purpose = null, bool requireTransaction = true, CancellationToken ct = default) =>
+        public Task<DbTransaction?> InitializeSessionAsync(DbConnection connection, DatabaseDialect dialect, string? userSid = null, string? purpose = null, bool requireTransaction = true, CancellationToken ct = default) =>
             Task.FromResult<DbTransaction?>(null);
 
-        public Task<DbTransaction?> InitializeSessionAsync(DbConnection connection, string? provider, TenantId tenantId, string? userSid = null, string? purpose = null, bool requireTransaction = true, CancellationToken ct = default) =>
+        public Task<DbTransaction?> InitializeSessionAsync(DbConnection connection, string? provider, string? userSid = null, string? purpose = null, bool requireTransaction = true, CancellationToken ct = default) =>
             Task.FromResult<DbTransaction?>(null);
 
-        public Task InitializeSessionAsync(DbConnection connection, DbTransaction? tx, DatabaseDialect dialect, TenantId tenantId, string? userSid = null, string? purpose = null, CancellationToken ct = default) =>
+        public Task InitializeSessionAsync(DbConnection connection, DbTransaction? tx, DatabaseDialect dialect, string? userSid = null, string? purpose = null, CancellationToken ct = default) =>
             Task.CompletedTask;
     }
 }

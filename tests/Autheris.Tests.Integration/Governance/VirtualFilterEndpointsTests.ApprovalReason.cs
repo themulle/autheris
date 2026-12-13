@@ -33,7 +33,7 @@ public sealed partial class VirtualFilterEndpointsTests
             source = "lwetem_prod",
             sql = "from conf.client client join md.crane crane on crane.serial_number = client.crane_serial_number where crane.is_delivered is null and target.client_id = client.client_id"
         };
-        var putContext = Context(Tenant, sqlBody, "GovernanceAdmin");
+        var putContext = Context(sqlBody, "GovernanceAdmin");
         var putStatus = await StatusAsync(await VirtualFilterEndpoints.PutFilterAsync("active_cranes_sql", putContext, service), putContext);
 
         putStatus.ShouldBe(StatusCodes.Status200OK);
@@ -44,7 +44,7 @@ public sealed partial class VirtualFilterEndpointsTests
             putDoc.RootElement.TryGetProperty("approval_reason", out _).ShouldBeFalse();
         }
 
-        var listContext = Context(Tenant, null, "GovernanceAdmin");
+        var listContext = Context(null, "GovernanceAdmin");
         var listStatus = await StatusAsync(await VirtualFilterEndpoints.ListAsync(listContext, service), listContext);
         listStatus.ShouldBe(StatusCodes.Status200OK);
         listContext.Response.Body.Position = 0;

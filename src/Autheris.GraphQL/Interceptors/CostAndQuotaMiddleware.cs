@@ -935,12 +935,6 @@ public sealed partial class CostAndQuotaMiddleware
     {
         if (services?.GetService<IUsageRecorder>() is not { } usageRecorder) return;
 
-        TenantId? tenantId = httpContext.Items.TryGetValue(Autheris.Domain.Security.SecurityPrincipalContext.TenantIdItemKey, out var tObj) && tObj is TenantId rt && rt.Value is not null
-            ? rt
-            : Autheris.Domain.Tenancy.TenantClaimReader.Read(principal) is { Kind: Autheris.Domain.Tenancy.ClaimTenantKind.Valid } claim
-                ? claim.Tenant
-                : (TenantId?)null;
-
         if (tenantId is not { Value: not null } validTenant)
         {
             UsageDiagnostics.UnattributedCounter.Add(1);
@@ -949,7 +943,6 @@ public sealed partial class CostAndQuotaMiddleware
 
         usageRecorder.Record(
             new UsageFact(ExtractTableFromDocument(doc), string.Empty, outcome, 0, false, calculatedCost, Array.Empty<GrantRef>(), default),
-            validTenant,
             principal.GetUserSid() ?? new Sid(principal?.Identity?.Name ?? "anonymous"));
     }
 

@@ -30,7 +30,7 @@ public sealed partial class AstCompilerSqlServerExecutionTests
         1);
 
     private Task<List<object?[]>> RunSerialsAsync(string sql, string value) =>
-        RunAsync(sql, "acme", new Dictionary<string, object?> { ["p"] = value });
+        RunAsync(sql, new Dictionary<string, object?> { ["p"] = value });
 
     [Fact]
     public async Task SqlServer_LikeParameter_ContainsValue_ReturnsTheTenantsMatchingRows()
@@ -79,7 +79,7 @@ public sealed partial class AstCompilerSqlServerExecutionTests
     {
         if (!_db.IsAvailable) return;
 
-        Ids(await RunAsync("SELECT id FROM serials WHERE serial LIKE __param_p", "other", new Dictionary<string, object?> { ["p"] = "%12%" }))
+        Ids(await RunAsync("SELECT id FROM serials WHERE serial LIKE __param_p", new Dictionary<string, object?> { ["p"] = "%12%" }))
             .ShouldBe(new List<int> { 6 });
     }
 }

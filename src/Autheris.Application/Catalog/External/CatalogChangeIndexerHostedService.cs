@@ -155,19 +155,17 @@ public sealed class CatalogChangeIndexerHostedService : BackgroundService
             new CatalogTableQuery(IncludeInactive: false),
             static t => t.Table.IsActive,
             ct: ct).ConfigureAwait(false);
-        var tenants = await ResolveTargetTenantsAsync(allTables, ct).ConfigureAwait(false);
         int changesWritten = 0;
 
         foreach (var tenantId in tenants)
         {
-            changesWritten += await IndexTenantAsync(tenantId, allTables, ct).ConfigureAwait(false);
+            changesWritten += await IndexTenantAsync(allTables, ct).ConfigureAwait(false);
         }
 
         return changesWritten;
     }
 
     public async Task<int> IndexTenantAsync(
-        TenantId tenantId,
         IReadOnlyList<TableMetadata>? preloadedTables = null,
         CancellationToken ct = default)
     {
@@ -176,8 +174,8 @@ public sealed class CatalogChangeIndexerHostedService : BackgroundService
             new CatalogTableQuery(IncludeInactive: false),
             static t => t.Table.IsActive,
             ct: ct).ConfigureAwait(false);
-        var virtualFiltered = DiscoveryTenantScope.DropForeignVirtualTables(allTables, tenantId);
-        var inScope = await _visibilityEvaluator.FilterInScopeAsync(virtualFiltered, tenantId, _consentRepository, ct).ConfigureAwait(false);
+        var virtualFiltered = DiscoveryTenantScope.DropForeignVirtualTables(allTables);
+        var inScope = await _visibilityEvaluator.FilterInScopeAsync(virtualFiltered, _consentRepository, ct).ConfigureAwait(false);
         var activeTables = new List<TableMetadata>(inScope);
         var inScopeIds = new HashSet<TableIdentifier>(inScope.Count);
         foreach (var table in inScope)
@@ -185,12 +183,12 @@ public sealed class CatalogChangeIndexerHostedService : BackgroundService
             inScopeIds.Add(table.Identifier);
         }
 
-        var prefetchedProtections = await AddOwnContainerTablesAsync(tenantId, virtualFiltered, inScopeIds, activeTables, ct).ConfigureAwait(false);
+        var prefetchedProtections = await AddOwnContainerTablesAsync(virtualFiltered, inScopeIds, activeTables, ct).ConfigureAwait(false);
         activeTables.Sort(static (a, b) => DiscoveryService.CompareTableKeys(a.Identifier, b.Identifier));
 
-        var existingVersions = await _changeStore.GetObjectVersionsAsync(tenantId, ct).ConfigureAwait(false);
+        var existingVersions = await _changeStore.GetObjectVersionsAsync(ct).ConfigureAwait(false);
         var ownersByTable = activeTables.Count > 0
-            ? await _ownershipRepository.GetDataOwnersForTableMetadataInTenantAsync(activeTables, tenantId, ct).ConfigureAwait(false)
+            ? await _ownershipRepository.GetDataOwnersForTableMetadataInTenantAsync(activeTables, ct).ConfigureAwait(false)
             : new Dictionary<TableIdentifier, IReadOnlyList<ContainerOwnerEntry>>();
         var artifactsByTable = _artifactStore is not null && activeTables.Count > 0
             ? await _artifactStore.GetAllForTablesAsync(activeTables.Select(static t => t.Table.Id).ToList(), ct).ConfigureAwait(false)
@@ -203,7 +201,7 @@ public sealed class CatalogChangeIndexerHostedService : BackgroundService
                 : activeTables.Where(t => !prefetchedProtections.ContainsKey(t.Identifier)).ToList();
             if (missing.Count > 0)
             {
-                batchProtections = await _protectionProvider.ResolveManyAsync(tenantId, missing, ct).ConfigureAwait(false);
+                batchProtections = await _protectionProvider.ResolveManyAsync(missing, ct).ConfigureAwait(false);
             }
         }
 
@@ -225,7 +223,7 @@ public sealed class CatalogChangeIndexerHostedService : BackgroundService
                     ? batchResolved
                     : _protectionProvider is null
                         ? null
-                        : await _protectionProvider.GetAsync(tenantId, table.Identifier, ct).ConfigureAwait(false);
+                        : await _protectionProvider.GetAsync(table.Identifier, ct).ConfigureAwait(false);
             var hash = ExternalCatalogReader.ComputeAdminRepresentationHash(table, owners, artifacts, protection);
 
             if (!existingVersions.TryGetValue(objectId, out var prev)
@@ -249,12 +247,11 @@ public sealed class CatalogChangeIndexerHostedService : BackgroundService
             return 0;
         }
 
-        await _changeStore.ApplyVersionChangesAsync(tenantId, upserts, _timeProvider.GetUtcNow(), ct).ConfigureAwait(false);
+        await _changeStore.ApplyVersionChangesAsync(upserts, _timeProvider.GetUtcNow(), ct).ConfigureAwait(false);
         return upserts.Count;
     }
 
     private async Task<IReadOnlyDictionary<TableIdentifier, EffectiveProtection>?> AddOwnContainerTablesAsync(
-        TenantId tenantId,
         IReadOnlyList<TableMetadata> virtualFiltered,
         HashSet<TableIdentifier> inScopeIds,
         List<TableMetadata> activeTables,
@@ -268,7 +265,7 @@ public sealed class CatalogChangeIndexerHostedService : BackgroundService
         var ownContainers = new HashSet<ContainerRef>();
         if (_domainRepository is not null)
         {
-            var domains = await _domainRepository.ListAsync(tenantId, IGovernanceDomainRepository.MaxPageSize, 0, ct).ConfigureAwait(false);
+            var domains = await _domainRepository.ListAsync(IGovernanceDomainRepository.MaxPageSize, 0, ct).ConfigureAwait(false);
             foreach (var domain in domains)
             {
                 if (domain.Tenant == tenantId && !domain.IsSystemUnassigned)
@@ -280,7 +277,7 @@ public sealed class CatalogChangeIndexerHostedService : BackgroundService
 
         if (_productRepository is not null)
         {
-            var products = await _productRepository.ListProductsAsync(tenantId, null, IGovernanceDomainRepository.MaxPageSize, ct).ConfigureAwait(false);
+            var products = await _productRepository.ListProductsAsync(null, IGovernanceDomainRepository.MaxPageSize, ct).ConfigureAwait(false);
             foreach (var product in products)
             {
                 if (product.Tenant == tenantId)
@@ -315,10 +312,10 @@ public sealed class CatalogChangeIndexerHostedService : BackgroundService
         try
         {
             resolved = candidates.Count > 1
-                ? await _protectionProvider.ResolveManyAsync(tenantId, candidates, ct).ConfigureAwait(false)
+                ? await _protectionProvider.ResolveManyAsync(candidates, ct).ConfigureAwait(false)
                 : new Dictionary<TableIdentifier, EffectiveProtection>
                 {
-                    [candidates[0].Identifier] = await _protectionProvider.GetAsync(tenantId, candidates[0].Identifier, ct).ConfigureAwait(false)
+                    [candidates[0].Identifier] = await _protectionProvider.GetAsync(candidates[0].Identifier, ct).ConfigureAwait(false)
                 };
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
@@ -336,39 +333,6 @@ public sealed class CatalogChangeIndexerHostedService : BackgroundService
         }
 
         return resolved;
-    }
-
-    private async Task<IReadOnlyList<TenantId>> ResolveTargetTenantsAsync(
-        IReadOnlyList<TableMetadata> allTables,
-        CancellationToken ct)
-    {
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        var result = new List<TenantId>();
-
-        void AddIfValid(TenantId? tid)
-        {
-            if (tid is { Value: { Length: > 0 } v } && seen.Add(v))
-            {
-                result.Add(tid.Value);
-            }
-        }
-
-        AddIfValid(TenantResolver.EffectiveDefaultOf(_gatewayOptions.Value.Tenancy));
-
-        foreach (var known in await _changeStore.ListKnownTenantIdsAsync(ct).ConfigureAwait(false))
-        {
-            AddIfValid(known);
-        }
-
-        foreach (var t in allTables)
-        {
-            if (!string.IsNullOrWhiteSpace(t.OwnerTenantId) && TenantId.TryParse(t.OwnerTenantId, out var ownerTenant))
-            {
-                AddIfValid(ownerTenant);
-            }
-        }
-
-        return result;
     }
 
     private async Task WaitForNextTriggerAsync(PeriodicTimer timer, CancellationToken stoppingToken)

@@ -119,13 +119,11 @@ public sealed class QueryAnalysisAndValueProfilingTests
                 Arg.Any<IEnumerable<Sid>>(),
                 Arg.Any<IEnumerable<string>?>(),
                 Arg.Any<DateTimeOffset?>(),
-                Arg.Any<TenantId?>(),
                 Arg.Any<CancellationToken>())
             .Returns(new[]
             {
                 new Consent
                 {
-                    TenantId = Autheris.Tests.Common.TestTenants.Default,
                     TableIdentifier = ordersTable.Identifier,
                     Effect = ConsentEffect.Allow,
                     GranteeSid = new Sid("user-1"),
@@ -230,13 +228,11 @@ public sealed class QueryAnalysisAndValueProfilingTests
                 Arg.Any<IEnumerable<Sid>>(),
                 Arg.Any<IEnumerable<string>?>(),
                 Arg.Any<DateTimeOffset?>(),
-                Arg.Any<TenantId?>(),
                 Arg.Any<CancellationToken>())
             .Returns(new[]
             {
                 new Consent
                 {
-                    TenantId = Autheris.Tests.Common.TestTenants.Default,
                     TableIdentifier = customersTable.Identifier,
                     Effect = ConsentEffect.Allow,
                     GranteeSid = new Sid("analyst-1"),
@@ -314,13 +310,11 @@ public sealed class QueryAnalysisAndValueProfilingTests
                 Arg.Any<IEnumerable<Sid>>(),
                 Arg.Any<IEnumerable<string>?>(),
                 Arg.Any<DateTimeOffset?>(),
-                Arg.Any<TenantId?>(),
                 Arg.Any<CancellationToken>())
             .Returns(new[]
             {
                 new Consent
                 {
-                    TenantId = Autheris.Tests.Common.TestTenants.Default,
                     TableIdentifier = usersTable.Identifier,
                     Effect = ConsentEffect.Allow,
                     GranteeSid = new Sid("dev-1"),
@@ -329,7 +323,6 @@ public sealed class QueryAnalysisAndValueProfilingTests
                 },
                 new Consent
                 {
-                    TenantId = Autheris.Tests.Common.TestTenants.Default,
                     TableIdentifier = auditTable.Identifier,
                     Effect = ConsentEffect.Allow,
                     GranteeSid = new Sid("dev-1"),
@@ -396,7 +389,6 @@ public sealed class QueryAnalysisAndValueProfilingTests
                 Arg.Any<IEnumerable<Sid>>(),
                 Arg.Any<IEnumerable<string>?>(),
                 Arg.Any<DateTimeOffset?>(),
-                Arg.Any<TenantId?>(),
                 Arg.Any<CancellationToken>())
             .Returns(Array.Empty<Consent>());
 
@@ -469,7 +461,6 @@ public sealed class QueryAnalysisAndValueProfilingTests
                 Arg.Any<IEnumerable<Sid>>(),
                 Arg.Any<IEnumerable<string>?>(),
                 Arg.Any<DateTimeOffset?>(),
-                Arg.Any<TenantId?>(),
                 Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
@@ -480,7 +471,6 @@ public sealed class QueryAnalysisAndValueProfilingTests
                     {
                         new Consent
                         {
-                            TenantId = Autheris.Tests.Common.TestTenants.Default,
                             TableIdentifier = ordersTable.Identifier,
                             Effect = ConsentEffect.Allow,
                             GranteeSid = new Sid("member-granted"),
@@ -553,7 +543,6 @@ public sealed class QueryAnalysisAndValueProfilingTests
                 Arg.Any<IEnumerable<Sid>>(),
                 Arg.Any<IEnumerable<string>?>(),
                 Arg.Any<DateTimeOffset?>(),
-                Arg.Any<TenantId?>(),
                 Arg.Any<CancellationToken>())
             .Returns(Array.Empty<Consent>());
 

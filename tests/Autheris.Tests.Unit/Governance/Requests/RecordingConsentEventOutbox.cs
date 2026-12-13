@@ -53,7 +53,7 @@ internal sealed class RecordingConsentEventOutbox : IConsentEventOutbox
         throw new NotSupportedException();
 
     public Task<ConsentEventFeedPage> ReadFeedAsync(
-        TenantId tenantId, long sinceSeq, int pageSize, Guid? externalSystemId = null, DateTimeOffset? retentionCutoff = null, CancellationToken ct = default) =>
+long sinceSeq, int pageSize, Guid? externalSystemId = null, DateTimeOffset? retentionCutoff = null, CancellationToken ct = default) =>
         throw new NotSupportedException();
 
     public Task<int> PurgeExpiredEventsAsync(DateTimeOffset olderThan, CancellationToken ct = default) =>

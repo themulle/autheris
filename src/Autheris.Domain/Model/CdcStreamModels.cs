@@ -134,15 +134,13 @@ public sealed record CdcProtectedBlob(string DekId, byte[] Data);
 
 public sealed record CdcStreamEventRecord(
     CdcStreamId StreamId, long Offset, long ChangeVersion, CdcStreamEventKind Kind, CdcOperation? Operation,
-    CdcTenantScope TenantScope, string? TenantId,
-    string? PriorTenantId /*  before-image tenant when it differs from the event tenant*/,
+    CdcTenantScope TenantScope,     string? PriorTenantId /*  before-image tenant when it differs from the event tenant*/,
     CdcProtectedBlob Payload, DateTimeOffset ProducedAt);
 
 /// <summary>Image write; <see cref="Image"/> null means the image is deleted.</summary>
-public sealed record CdcRowImageWrite(byte[] KeyFingerprint, CdcTenantScope TenantScope, string? TenantId,
-    CdcProtectedBlob? Image, long Offset);
+public sealed record CdcRowImageWrite(byte[] KeyFingerprint, CdcTenantScope TenantScope,     CdcProtectedBlob? Image, long Offset);
 
-public sealed record CdcRowImageRecord(byte[] KeyFingerprint, CdcTenantScope TenantScope, string? TenantId, CdcProtectedBlob Image, long Offset);
+public sealed record CdcRowImageRecord(byte[] KeyFingerprint, CdcTenantScope TenantScope, CdcProtectedBlob Image, long Offset);
 
 public sealed record CdcAppendBatch(
     CdcStreamId StreamId, string Source, TableIdentifier Table, long FencingToken, long ExpectedHeadOffset,

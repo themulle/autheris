@@ -132,7 +132,7 @@ public sealed partial class GovernanceDomainStore(
         {
             foreach (var n in pendingNotifications)
             {
-                await BroadcastChangeAsync(n.TenantId, n.Epoch, n.TableId, n.OccurredAtUtc).ConfigureAwait(false);
+                await BroadcastChangeAsync(n.Epoch, n.TableId, n.OccurredAtUtc).ConfigureAwait(false);
             }
         }
 
@@ -145,33 +145,30 @@ public sealed partial class GovernanceDomainStore(
         }
     }
 
-    public async Task<IReadOnlyList<GovernanceDomain>> ListAsync(TenantId tenant, int limit = 100, int offset = 0, CancellationToken ct = default)
+    public async Task<IReadOnlyList<GovernanceDomain>> ListAsync(int limit = 100, int offset = 0, CancellationToken ct = default)
     {
-        var tenantId = RequireTenant(tenant, GovernanceTable.GovernanceDomains);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limit);
         ArgumentOutOfRangeException.ThrowIfNegative(offset);
         await using var conn = await OpenAsync(ct).ConfigureAwait(false);
-        await using var cmd = Cmd(conn, null, IsSqlServer ? ListSsSql : ListPgSql, tenantId, ("@limit", Math.Min(limit, IGovernanceDomainRepository.MaxPageSize), DbType.Int32), ("@offset", offset, DbType.Int32));
+        await using var cmd = Cmd(conn, null, IsSqlServer ? ListSsSql : ListPgSql, ("@limit", Math.Min(limit, IGovernanceDomainRepository.MaxPageSize), DbType.Int32), ("@offset", offset, DbType.Int32));
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         var items = new List<GovernanceDomain>();
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
-            items.Add(ReadDomain(reader, tenant));
+            items.Add(ReadDomain(reader));
         }
 
         return items;
     }
 
-    public Task<GovernanceDomain?> GetAsync(TenantId tenant, Guid domainId, CancellationToken ct = default)
+    public Task<GovernanceDomain?> GetAsync(Guid domainId, CancellationToken ct = default)
     {
-        var tenantId = RequireTenant(tenant, GovernanceTable.GovernanceDomains);
-        return RunWithReadConnAsync((conn, tx) => ReadByIdAsync(conn, tx, tenantId, tenant, domainId, ct), ct);
+        return RunWithReadConnAsync((conn, tx) => ReadByIdAsync(conn, tx, domainId, ct), ct);
     }
 
     public async Task<GovernanceDomainUpsertResult> UpsertAsync(GovernanceDomain domain, int expectedVersion, Sid actor, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(domain);
-        var tenantId = RequireTenant(domain.Tenant, GovernanceTable.GovernanceDomains);
         var actorValue = RequireBounded(actor.Value, 256, nameof(actor));
         ArgumentOutOfRangeException.ThrowIfNegative(expectedVersion);
         var norm = NormalizeAndValidateDomain(domain, expectedVersion);
@@ -183,35 +180,35 @@ public sealed partial class GovernanceDomainStore(
             {
                 if (expectedVersion == 0)
                 {
-                    await using var ins = Cmd(conn, tx, InsertDomainSql, tenantId, DomainParams(norm, now));
+                    await using var ins = Cmd(conn, tx, InsertDomainSql, DomainParams(norm, now));
                     ins.AddBound("@isSystem", norm.IsSystemUnassigned, DbType.Boolean);
                     ins.AddBound("@createdBy", actorValue);
                     ins.AddBound("@createdAt", now, DbType.DateTimeOffset);
                     await ins.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-                    var createdEpoch = await BumpEpochInTxAsync(conn, tx, tenantId, now, ct).ConfigureAwait(false);
+                    var createdEpoch = await BumpEpochInTxAsync(conn, tx, now, ct).ConfigureAwait(false);
                     var created = norm with { Version = 1, CreatedAt = now, UpdatedAt = now };
                     return (true, (Result: new GovernanceDomainUpsertResult(GovernanceDomainWriteStatus.Created, created), Epoch: createdEpoch));
                 }
 
-                await using var upd = Cmd(conn, tx, UpdateDomainSql, tenantId, DomainParams(norm, now));
+                await using var upd = Cmd(conn, tx, UpdateDomainSql, DomainParams(norm, now));
                 upd.AddBound("@newVersion", expectedVersion + 1, DbType.Int32);
                 upd.AddBound("@expectedVersion", expectedVersion, DbType.Int32);
                 if (await upd.ExecuteNonQueryAsync(ct).ConfigureAwait(false) == 1)
                 {
-                    var updated = await ReadByIdAsync(conn, tx, tenantId, domain.Tenant, domain.Id, ct).ConfigureAwait(false)
+                    var updated = await ReadByIdAsync(conn, tx, domain.Id, ct).ConfigureAwait(false)
                         ?? norm with { Version = expectedVersion + 1, UpdatedAt = now };
-                    var updatedEpoch = await BumpEpochInTxAsync(conn, tx, tenantId, now, ct).ConfigureAwait(false);
+                    var updatedEpoch = await BumpEpochInTxAsync(conn, tx, now, ct).ConfigureAwait(false);
                     return (true, (Result: new GovernanceDomainUpsertResult(GovernanceDomainWriteStatus.Updated, updated), Epoch: updatedEpoch));
                 }
 
-                var exists = await DomainExistsAsync(conn, tx, tenantId, domain.Id, ct).ConfigureAwait(false);
+                var exists = await DomainExistsAsync(conn, tx, domain.Id, ct).ConfigureAwait(false);
                 var status = exists ? GovernanceDomainWriteStatus.Conflict : GovernanceDomainWriteStatus.NotFound;
                 return (false, (Result: new GovernanceDomainUpsertResult(status), Epoch: 0L));
             }, ct).ConfigureAwait(false);
 
             if (outcome.Result.Succeeded)
             {
-                await NotifyChangedAsync(tenantId, outcome.Epoch, null, now).ConfigureAwait(false);
+                await NotifyChangedAsync(outcome.Epoch, null, now).ConfigureAwait(false);
             }
 
             return outcome.Result;
@@ -222,9 +219,8 @@ public sealed partial class GovernanceDomainStore(
         }
     }
 
-    public async Task<bool> DeleteAsync(TenantId tenant, Guid domainId, int expectedVersion, CancellationToken ct = default)
+    public async Task<bool> DeleteAsync(Guid domainId, int expectedVersion, CancellationToken ct = default)
     {
-        var tenantId = RequireTenant(tenant, GovernanceTable.GovernanceDomains);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(expectedVersion);
         if (domainId == Guid.Empty)
         {
@@ -234,51 +230,49 @@ public sealed partial class GovernanceDomainStore(
         var now = _time.GetUtcNow().ToUniversalTime();
         var (deleted, epoch) = await RunInTxAsync(async (conn, tx) =>
         {
-            await using (var unassign = Cmd(conn, tx, DeleteDomainTablesByDomainSql, tenantId, ("@id", domainId.ToString("D"), null)))
+            await using (var unassign = Cmd(conn, tx, DeleteDomainTablesByDomainSql, ("@id", domainId.ToString("D"), null)))
             {
                 await unassign.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
             }
 
-            await using var del = Cmd(conn, tx, DeleteDomainSql, tenantId, ("@id", domainId.ToString("D"), null), ("@expectedVersion", expectedVersion, DbType.Int32), ("@isSystemFalse", false, DbType.Boolean));
+            await using var del = Cmd(conn, tx, DeleteDomainSql, ("@id", domainId.ToString("D"), null), ("@expectedVersion", expectedVersion, DbType.Int32), ("@isSystemFalse", false, DbType.Boolean));
             if (await del.ExecuteNonQueryAsync(ct).ConfigureAwait(false) != 1)
             {
                 return (false, (false, 0L));
             }
 
-            var bumped = await BumpEpochInTxAsync(conn, tx, tenantId, now, ct).ConfigureAwait(false);
+            var bumped = await BumpEpochInTxAsync(conn, tx, now, ct).ConfigureAwait(false);
             return (true, (true, bumped));
         }, ct).ConfigureAwait(false);
 
         if (deleted)
         {
-            await NotifyChangedAsync(tenantId, epoch, null, now).ConfigureAwait(false);
+            await NotifyChangedAsync(epoch, null, now).ConfigureAwait(false);
         }
 
         return deleted;
     }
 
-    public async Task<GovernanceDomain> EnsureUnassignedAsync(TenantId tenant, CancellationToken ct = default)
+    public async Task<GovernanceDomain> EnsureUnassignedAsync(CancellationToken ct = default)
     {
-        var tenantId = RequireTenant(tenant, GovernanceTable.GovernanceDomains);
         var now = _time.GetUtcNow().ToUniversalTime();
 
         try
         {
             var (inserted, epoch, loaded) = await RunInTxAsync(async (conn, tx) =>
             {
-                await using var cmd = Cmd(conn, tx, IsSqlServer ? EnsureUnassignedSsSql : EnsureUnassignedPgSql, tenantId,
-                    ("@id", UnassignedId, null), ("@name", UnassignedName, null), ("@defaultClass", ProtectionClass.Confidential.ToCanonicalName(), null),
+                await using var cmd = Cmd(conn, tx, IsSqlServer ? EnsureUnassignedSsSql : EnsureUnassignedPgSql,                     ("@id", UnassignedId, null), ("@name", UnassignedName, null), ("@defaultClass", ProtectionClass.Confidential.ToCanonicalName(), null),
                     ("@visibility", "ON_REQUEST", null), ("@isSystem", true, DbType.Boolean), ("@createdBy", UnassignedCreatedBy, null),
                     ("@createdAt", now, DbType.DateTimeOffset), ("@updatedAt", now, DbType.DateTimeOffset));
                 var affected = await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-                var bumped = affected > 0 ? await BumpEpochInTxAsync(conn, tx, tenantId, now, ct).ConfigureAwait(false) : 0L;
-                var row = await ReadByIdAsync(conn, tx, tenantId, tenant, Guid.Empty, ct).ConfigureAwait(false);
+                var bumped = affected > 0 ? await BumpEpochInTxAsync(conn, tx, now, ct).ConfigureAwait(false) : 0L;
+                var row = await ReadByIdAsync(conn, tx, Guid.Empty, ct).ConfigureAwait(false);
                 return (affected > 0, (affected > 0, bumped, row));
             }, ct).ConfigureAwait(false);
 
             if (inserted)
             {
-                await NotifyChangedAsync(tenantId, epoch, null, now).ConfigureAwait(false);
+                await NotifyChangedAsync(epoch, null, now).ConfigureAwait(false);
             }
 
             if (loaded is not null)
@@ -292,13 +286,12 @@ public sealed partial class GovernanceDomainStore(
         }
 
         await using var readConn = await OpenAsync(ct).ConfigureAwait(false);
-        return await ReadByIdAsync(readConn, null, tenantId, tenant, Guid.Empty, ct).ConfigureAwait(false)
+        return await ReadByIdAsync(readConn, null, Guid.Empty, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException("System Unassigned domain could not be loaded.");
     }
 
-    public async Task AssignTablesAsync(TenantId tenant, Guid domainId, IReadOnlyList<Guid> tableIds, Sid actor, CancellationToken ct = default)
+    public async Task AssignTablesAsync(Guid domainId, IReadOnlyList<Guid> tableIds, Sid actor, CancellationToken ct = default)
     {
-        var tenantId = RequireTenant(tenant, GovernanceTable.GovernanceDomainTables);
         ArgumentNullException.ThrowIfNull(tableIds);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(tableIds.Count, IGovernanceDomainRepository.MaxBatchAssignCount);
         var actorValue = RequireBounded(actor.Value, 256, nameof(actor));
@@ -311,7 +304,7 @@ public sealed partial class GovernanceDomainStore(
         var now = _time.GetUtcNow().ToUniversalTime();
         var (changed, epoch) = await RunInTxAsync(async (conn, tx) =>
         {
-            if (!await DomainExistsAsync(conn, tx, tenantId, domainId, ct).ConfigureAwait(false))
+            if (!await DomainExistsAsync(conn, tx, domainId, ct).ConfigureAwait(false))
             {
                 throw new KeyNotFoundException($"Governance domain '{domainId}' was not found for tenant.");
             }
@@ -321,8 +314,7 @@ public sealed partial class GovernanceDomainStore(
                 return (false, (false, 0L));
             }
 
-            await using var cmd = Cmd(conn, tx, IsSqlServer ? UpsertDomainTableSsSql : UpsertDomainTablePgSql, tenantId,
-                ("@domainId", domainId.ToString("D"), null), ("@assignedBy", actorValue, null), ("@assignedAt", now, DbType.DateTimeOffset));
+            await using var cmd = Cmd(conn, tx, IsSqlServer ? UpsertDomainTableSsSql : UpsertDomainTablePgSql,                 ("@domainId", domainId.ToString("D"), null), ("@assignedBy", actorValue, null), ("@assignedAt", now, DbType.DateTimeOffset));
             var tableIdParam = cmd.AddBound("@tableId", string.Empty);
             foreach (var tableId in ordered)
             {
@@ -330,23 +322,22 @@ public sealed partial class GovernanceDomainStore(
                 await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
             }
 
-            var bumped = await BumpEpochInTxAsync(conn, tx, tenantId, now, ct).ConfigureAwait(false);
+            var bumped = await BumpEpochInTxAsync(conn, tx, now, ct).ConfigureAwait(false);
             return (true, (true, bumped));
         }, ct).ConfigureAwait(false);
 
         if (changed)
         {
             Guid? singleTable = ordered.Count == 1 ? ordered[0] : null;
-            await NotifyChangedAsync(tenantId, epoch, singleTable, now).ConfigureAwait(false);
+            await NotifyChangedAsync(epoch, singleTable, now).ConfigureAwait(false);
         }
     }
 
-    public Task<(ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns)> GetProtectionAsync(TenantId tenant, Guid tableId, CancellationToken ct = default)
+    public Task<(ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns)> GetProtectionAsync(Guid tableId, CancellationToken ct = default)
     {
-        var tenantId = RequireTableScope(tenant, tableId, GovernanceTable.ObjectProtection);
         return RunWithReadConnAsync(async (conn, tx) =>
         {
-            await using var cmd = Cmd(conn, tx, GetProtectionSql, tenantId, ("@tableId", tableId.ToString("D"), null));
+            await using var cmd = Cmd(conn, tx, GetProtectionSql, ("@tableId", tableId.ToString("D"), null));
             await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
             var acc = new ProtectionAccumulator();
             while (await reader.ReadAsync(ct).ConfigureAwait(false))
@@ -359,16 +350,16 @@ public sealed partial class GovernanceDomainStore(
     }
 
     public async Task<IReadOnlyDictionary<Guid, (ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns)>> GetProtectionBatchAsync(
-        TenantId tenant, IReadOnlyCollection<Guid> tableIds, CancellationToken ct = default)
+IReadOnlyCollection<Guid> tableIds, CancellationToken ct = default)
     {
-        var (tenantId, ids) = RequireBatchScope(tenant, tableIds, GovernanceTable.ObjectProtection);
+        var (tenantId, ids) = RequireBatchScope(tableIds, GovernanceTable.ObjectProtection);
         var accumulators = ids.ToDictionary(static id => id, static _ => new ProtectionAccumulator());
         if (ids.Count > 0)
         {
             await using var conn = await OpenAsync(ct).ConfigureAwait(false);
             foreach (var chunk in ids.Chunk(BatchChunkSize))
             {
-                await using var cmd = Cmd(conn, null, string.Empty, tenantId);
+                await using var cmd = Cmd(conn, null, string.Empty);
                 cmd.CommandText = GetProtectionBatchSqlPrefix + BindTableIds(cmd, chunk) + GetProtectionBatchSqlSuffix;
                 await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
                 while (await reader.ReadAsync(ct).ConfigureAwait(false))
@@ -384,20 +375,20 @@ public sealed partial class GovernanceDomainStore(
         return accumulators.ToDictionary(static kv => kv.Key, static kv => kv.Value.Result());
     }
 
-    public async Task SetTableProtectionAsync(TenantId tenant, Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default)
+    public async Task SetTableProtectionAsync(Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default)
     {
-        var (tenantId, _, normProt, actorValue) = ValidateProtectionWrite(tenant, tableId, string.Empty, protection, actor);
+        var (tenantId, _, normProt, actorValue) = ValidateProtectionWrite(tableId, string.Empty, protection, actor);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(clearColumns?.Count ?? 0, IGovernanceDomainRepository.MaxBatchAssignCount);
         var clear = (clearColumns ?? []).Select(c => RequireBounded(c, 256, nameof(clearColumns))).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var now = _time.GetUtcNow().ToUniversalTime();
         var epoch = await RunInTxAsync(async (conn, tx) =>
         {
-            await WriteProtectionAsync(conn, tx, tenantId, tableId, string.Empty, normProt, actorValue, now, ct).ConfigureAwait(false);
+            await WriteProtectionAsync(conn, tx, tableId, string.Empty, normProt, actorValue, now, ct).ConfigureAwait(false);
             if (clear.Count > 0)
             {
-                await using var upd = Cmd(conn, tx, ClearColumnClassSql, tenantId, ("@tableId", tableId.ToString("D"), null), ("@updatedBy", actorValue, null), ("@updatedAt", now, DbType.DateTimeOffset));
+                await using var upd = Cmd(conn, tx, ClearColumnClassSql, ("@tableId", tableId.ToString("D"), null), ("@updatedBy", actorValue, null), ("@updatedAt", now, DbType.DateTimeOffset));
                 var updCol = upd.AddBound("@columnName", string.Empty);
-                await using var del = Cmd(conn, tx, DeleteEmptyColumnProtectionSql, tenantId, ("@tableId", tableId.ToString("D"), null));
+                await using var del = Cmd(conn, tx, DeleteEmptyColumnProtectionSql, ("@tableId", tableId.ToString("D"), null));
                 var delCol = del.AddBound("@columnName", string.Empty);
                 foreach (var col in clear)
                 {
@@ -408,20 +399,20 @@ public sealed partial class GovernanceDomainStore(
                 }
             }
 
-            var bumped = await BumpEpochInTxAsync(conn, tx, tenantId, now, ct).ConfigureAwait(false);
+            var bumped = await BumpEpochInTxAsync(conn, tx, now, ct).ConfigureAwait(false);
             return (true, bumped);
         }, ct).ConfigureAwait(false);
 
-        await NotifyChangedAsync(tenantId, epoch, tableId, now).ConfigureAwait(false);
+        await NotifyChangedAsync(epoch, tableId, now).ConfigureAwait(false);
     }
 
-    public async Task<bool> IsMaskCategoryReferencedAsync(TenantId? tenant, string category, CancellationToken ct = default)
+    public async Task<bool> IsMaskCategoryReferencedAsync(string category, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(category);
         var normalized = category.Trim().ToUpperInvariant();
         await using var conn = await OpenAsync(ct).ConfigureAwait(false);
         await using var cmd = tenant is { } scoped
-            ? Cmd(conn, null, MaskCategoryReferencedSql, scoped.Value, ("@category", normalized, null))
+            ? Cmd(conn, null, MaskCategoryReferencedSql, ("@category", normalized, null))
             : conn.CreateCommand();
         if (tenant is null)
         {
@@ -434,12 +425,11 @@ public sealed partial class GovernanceDomainStore(
         return count is not null and not DBNull && Convert.ToInt64(count, CultureInfo.InvariantCulture) > 0;
     }
 
-    public Task<ContainerDefaults> GetContainerForTableAsync(TenantId tenant, Guid tableId, CancellationToken ct = default)
+    public Task<ContainerDefaults> GetContainerForTableAsync(Guid tableId, CancellationToken ct = default)
     {
-        var tenantId = RequireTableScope(tenant, tableId, GovernanceTable.GovernanceDomainTables);
         return RunWithReadConnAsync(async (conn, tx) =>
         {
-            await using var cmd = Cmd(conn, tx, GetContainerForTableSql, tenantId, ("@tableId", tableId.ToString("D"), null), ("@unassignedId", UnassignedId, null));
+            await using var cmd = Cmd(conn, tx, GetContainerForTableSql, ("@tableId", tableId.ToString("D"), null), ("@unassignedId", UnassignedId, null));
             await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
             return await reader.ReadAsync(ct).ConfigureAwait(false) ? ReadContainer(reader, 0) : ContainerDefaults.Unassigned;
         }, ct);
@@ -450,9 +440,9 @@ public sealed partial class GovernanceDomainStore(
     /// is missing); for a table without assignment the tenant's Unassigned domain row, else <see cref="ContainerDefaults.Unassigned"/>.
     /// </summary>
     public async Task<IReadOnlyDictionary<Guid, ContainerDefaults>> GetContainersForTablesAsync(
-        TenantId tenant, IReadOnlyCollection<Guid> tableIds, CancellationToken ct = default)
+IReadOnlyCollection<Guid> tableIds, CancellationToken ct = default)
     {
-        var (tenantId, ids) = RequireBatchScope(tenant, tableIds, GovernanceTable.GovernanceDomainTables);
+        var (tenantId, ids) = RequireBatchScope(tableIds, GovernanceTable.GovernanceDomainTables);
         var result = new Dictionary<Guid, ContainerDefaults>(ids.Count);
         if (ids.Count == 0)
         {
@@ -462,7 +452,7 @@ public sealed partial class GovernanceDomainStore(
         await using var conn = await OpenAsync(ct).ConfigureAwait(false);
         foreach (var chunk in ids.Chunk(BatchChunkSize))
         {
-            await using var cmd = Cmd(conn, null, string.Empty, tenantId);
+            await using var cmd = Cmd(conn, null, string.Empty);
             cmd.CommandText = GetContainersForTablesSqlPrefix + BindTableIds(cmd, chunk) + GetContainersForTablesSqlSuffix;
             await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
             while (await reader.ReadAsync(ct).ConfigureAwait(false))
@@ -477,7 +467,7 @@ public sealed partial class GovernanceDomainStore(
 
         if (result.Count < ids.Count)
         {
-            await using var cmd = Cmd(conn, null, GetUnassignedContainerSql, tenantId, ("@unassignedId", UnassignedId, null));
+            await using var cmd = Cmd(conn, null, GetUnassignedContainerSql, ("@unassignedId", UnassignedId, null));
             await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
             var unassigned = await reader.ReadAsync(ct).ConfigureAwait(false) ? ReadContainer(reader, 0) : ContainerDefaults.Unassigned;
             foreach (var id in ids)
@@ -513,10 +503,9 @@ public sealed partial class GovernanceDomainStore(
         return string.Join(",", names);
     }
 
-    private static (string TenantId, List<Guid> Ids) RequireBatchScope(TenantId tenant, IReadOnlyCollection<Guid> tableIds, GovernanceTable table)
+    private static (string TenantId, List<Guid> Ids) RequireBatchScope(IReadOnlyCollection<Guid> tableIds, GovernanceTable table)
     {
         ArgumentNullException.ThrowIfNull(tableIds);
-        var tenantId = RequireTenant(tenant, table);
         var ids = tableIds.Distinct().ToList();
         return ids.Contains(Guid.Empty)
             ? throw new ArgumentException("TableId cannot be empty.", nameof(tableIds))
@@ -556,14 +545,12 @@ public sealed partial class GovernanceDomainStore(
         public (ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns) Result() => (_table, _columns.AsReadOnly());
     }
 
-    public async Task<IReadOnlyList<Guid>> ListDomainTableIdsAsync(TenantId tenant, Guid domainId, int limit, CancellationToken ct = default)
+    public async Task<IReadOnlyList<Guid>> ListDomainTableIdsAsync(Guid domainId, int limit, CancellationToken ct = default)
     {
-        var tenantId = RequireTenant(tenant, GovernanceTable.GovernanceDomainTables);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limit);
         await using var conn = await OpenAsync(ct).ConfigureAwait(false);
         await using var cmd = Cmd(
-            conn, null, IsSqlServer ? ListDomainTableIdsSsSql : ListDomainTableIdsPgSql, tenantId,
-            ("@domainId", domainId.ToString("D"), null),
+            conn, null, IsSqlServer ? ListDomainTableIdsSsSql : ListDomainTableIdsPgSql,             ("@domainId", domainId.ToString("D"), null),
             ("@limit", Math.Min(limit, IGovernanceDomainRepository.MaxPageSize * 10), DbType.Int32));
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         var ids = new List<Guid>();
@@ -578,14 +565,12 @@ public sealed partial class GovernanceDomainStore(
         return ids;
     }
 
-    public async Task<IReadOnlyList<TableIdentifier>> ListDomainTablesAsync(TenantId tenant, Guid domainId, int limit, CancellationToken ct = default)
+    public async Task<IReadOnlyList<TableIdentifier>> ListDomainTablesAsync(Guid domainId, int limit, CancellationToken ct = default)
     {
-        var tenantId = RequireTenant(tenant, GovernanceTable.GovernanceDomainTables);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limit);
         await using var conn = await OpenAsync(ct).ConfigureAwait(false);
         await using var cmd = Cmd(
-            conn, null, IsSqlServer ? ListDomainTablesSsSql : ListDomainTablesPgSql, tenantId,
-            ("@domainId", domainId.ToString("D"), null),
+            conn, null, IsSqlServer ? ListDomainTablesSsSql : ListDomainTablesPgSql,             ("@domainId", domainId.ToString("D"), null),
             ("@limit", Math.Min(limit, IGovernanceDomainRepository.MaxPageSize * 10), DbType.Int32));
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         var tables = new List<TableIdentifier>();
@@ -600,32 +585,30 @@ public sealed partial class GovernanceDomainStore(
         return tables;
     }
 
-    public async Task<long> GetEpochAsync(TenantId tenant, CancellationToken ct = default)
+    public async Task<long> GetEpochAsync(CancellationToken ct = default)
     {
-        var tenantId = RequireTenant(tenant, GovernanceTable.GovernanceEpochs);
         await using var conn = await OpenAsync(ct).ConfigureAwait(false);
-        await using var cmd = Cmd(conn, null, GetEpochSql, tenantId);
+        await using var cmd = Cmd(conn, null, GetEpochSql);
         var scalar = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
         return scalar is null or DBNull ? 0L : Convert.ToInt64(scalar, CultureInfo.InvariantCulture);
     }
 
-    public async Task<long> BumpEpochAsync(TenantId tenant, CancellationToken ct = default)
+    public async Task<long> BumpEpochAsync(CancellationToken ct = default)
     {
-        var tenantId = RequireTenant(tenant, GovernanceTable.GovernanceEpochs);
         var now = _time.GetUtcNow().ToUniversalTime();
         var epoch = await RunInTxAsync(async (conn, tx) =>
         {
-            var bumped = await BumpEpochInTxAsync(conn, tx, tenantId, now, ct).ConfigureAwait(false);
+            var bumped = await BumpEpochInTxAsync(conn, tx, now, ct).ConfigureAwait(false);
             return (true, bumped);
         }, ct).ConfigureAwait(false);
 
-        await NotifyChangedAsync(tenantId, epoch, null, now).ConfigureAwait(false);
+        await NotifyChangedAsync(epoch, null, now).ConfigureAwait(false);
         return epoch;
     }
 
-    private async Task<long> BumpEpochInTxAsync(DbConnection conn, DbTransaction tx, string tenantId, DateTimeOffset now, CancellationToken ct)
+    private async Task<long> BumpEpochInTxAsync(DbConnection conn, DbTransaction tx, DateTimeOffset now, CancellationToken ct)
     {
-        await using var cmd = Cmd(conn, tx, IsSqlServer ? BumpEpochSsSql : BumpEpochPgSql, tenantId, ("@updatedAt", now, DbType.DateTimeOffset));
+        await using var cmd = Cmd(conn, tx, IsSqlServer ? BumpEpochSsSql : BumpEpochPgSql, ("@updatedAt", now, DbType.DateTimeOffset));
         var scalar = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
         if (scalar is null or DBNull)
         {
@@ -635,7 +618,7 @@ public sealed partial class GovernanceDomainStore(
         return Convert.ToInt64(scalar, CultureInfo.InvariantCulture);
     }
 
-    private Task NotifyChangedAsync(string tenantId, long epoch, Guid? tableId, DateTimeOffset occurredAtUtc)
+    private Task NotifyChangedAsync(long epoch, Guid? tableId, DateTimeOffset occurredAtUtc)
     {
         if (_ambientTx.Value is { } state)
         {
@@ -643,12 +626,11 @@ public sealed partial class GovernanceDomainStore(
             return Task.CompletedTask;
         }
 
-        return BroadcastChangeAsync(tenantId, epoch, tableId, occurredAtUtc);
+        return BroadcastChangeAsync(epoch, tableId, occurredAtUtc);
     }
 
-    private Task BroadcastChangeAsync(string tenantId, long epoch, Guid? tableId, DateTimeOffset occurredAtUtc) =>
+    private Task BroadcastChangeAsync(long epoch, Guid? tableId, DateTimeOffset occurredAtUtc) =>
         _writeInvalidator.InvalidateWideAsync(
-            TenantId.TryParse(tenantId, out var parsed) ? parsed : (TenantId?)null,
             governanceEpoch: epoch,
             tableId: tableId,
             occurredAtUtc: occurredAtUtc,
@@ -708,7 +690,7 @@ public sealed partial class GovernanceDomainStore(
         }
     }
 
-    private static DbCommand Cmd(DbConnection conn, DbTransaction? tx, string sql, string tenantId, params (string Name, object? Value, DbType? Type)[] parameters)
+    private static DbCommand Cmd(DbConnection conn, DbTransaction? tx, string sql, params (string Name, object? Value, DbType? Type)[] parameters)
     {
         var cmd = conn.CreateCommand();
         cmd.Transaction = tx;
@@ -722,22 +704,21 @@ public sealed partial class GovernanceDomainStore(
         return cmd;
     }
 
-    private static async Task<bool> DomainExistsAsync(DbConnection conn, DbTransaction? tx, string tenantId, Guid domainId, CancellationToken ct)
+    private static async Task<bool> DomainExistsAsync(DbConnection conn, DbTransaction? tx, Guid domainId, CancellationToken ct)
     {
-        await using var cmd = Cmd(conn, tx, ExistsDomainSql, tenantId, ("@id", domainId.ToString("D"), null));
+        await using var cmd = Cmd(conn, tx, ExistsDomainSql, ("@id", domainId.ToString("D"), null));
         return await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false) is not null and not DBNull;
     }
 
-    private static async Task<GovernanceDomain?> ReadByIdAsync(DbConnection conn, DbTransaction? tx, string tenantId, TenantId tenant, Guid domainId, CancellationToken ct)
+    private static async Task<GovernanceDomain?> ReadByIdAsync(DbConnection conn, DbTransaction? tx, Guid domainId, CancellationToken ct)
     {
-        await using var cmd = Cmd(conn, tx, GetSql, tenantId, ("@id", domainId.ToString("D"), null));
+        await using var cmd = Cmd(conn, tx, GetSql, ("@id", domainId.ToString("D"), null));
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        return await reader.ReadAsync(ct).ConfigureAwait(false) ? ReadDomain(reader, tenant) : null;
+        return await reader.ReadAsync(ct).ConfigureAwait(false) ? ReadDomain(reader) : null;
     }
 
-    private static GovernanceDomain ReadDomain(DbDataReader r, TenantId tenant) => new(
+    private static GovernanceDomain ReadDomain(DbDataReader r) => new(
         Guid.Parse(r.GetString(0)),
-        tenant,
         r.GetString(1),
         r.IsDBNull(2) ? null : r.GetString(2),
         r.IsDBNull(3) ? null : r.GetString(3),
@@ -761,33 +742,31 @@ public sealed partial class GovernanceDomainStore(
         ("@updatedAt", updatedAt, DbType.DateTimeOffset)
     ];
 
-    private async Task WriteProtectionAsync(DbConnection conn, DbTransaction? tx, string tenantId, Guid tableId, string col, ObjectProtection p, string actor, DateTimeOffset now, CancellationToken ct)
+    private async Task WriteProtectionAsync(DbConnection conn, DbTransaction? tx, Guid tableId, string col, ObjectProtection p, string actor, DateTimeOffset now, CancellationToken ct)
     {
         if (p.Class is null && p.MaskCategory is null)
         {
-            await using var del = Cmd(conn, tx, DeleteProtectionSql, tenantId, ("@tableId", tableId.ToString("D"), null), ("@columnName", col, null));
+            await using var del = Cmd(conn, tx, DeleteProtectionSql, ("@tableId", tableId.ToString("D"), null), ("@columnName", col, null));
             await del.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
             return;
         }
 
-        await using var cmd = Cmd(conn, tx, IsSqlServer ? UpsertProtectionSsSql : UpsertProtectionPgSql, tenantId,
-            ("@tableId", tableId.ToString("D"), null), ("@columnName", col, null),
+        await using var cmd = Cmd(conn, tx, IsSqlServer ? UpsertProtectionSsSql : UpsertProtectionPgSql,             ("@tableId", tableId.ToString("D"), null), ("@columnName", col, null),
             ("@protectionClass", (object?)p.Class?.ToCanonicalName() ?? DBNull.Value, DbType.String),
             ("@maskCategory", (object?)p.MaskCategory ?? DBNull.Value, DbType.String), ("@source", ClassificationSource.Admin, null), ("@updatedBy", actor, null), ("@updatedAt", now, DbType.DateTimeOffset));
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
-    private static string RequireTenant(TenantId tenant, GovernanceTable table) =>
-        TenantId.TryParse(TenantScope.RequireTenant(tenant, table.ToSqlName()).Value, out var valid)
+    private static string RequireTenant(GovernanceTable table) =>
+        TenantId.TryParse(TenantScope.RequireTenant(table.ToSqlName()).Value, out var valid)
             ? valid.Value
             : throw new ArgumentException("A valid non-reserved TenantId is required.", nameof(tenant));
 
-    private static string RequireTableScope(TenantId tenant, Guid tableId, GovernanceTable table) =>
-        tableId == Guid.Empty ? throw new ArgumentException("TableId cannot be empty.", nameof(tableId)) : RequireTenant(tenant, table);
+    private static string RequireTableScope(Guid tableId, GovernanceTable table) =>
+        tableId == Guid.Empty ? throw new ArgumentException("TableId cannot be empty.", nameof(tableId)) : RequireTenant(table);
 
-    private static (string TenantId, string Column, ObjectProtection Protection, string Actor) ValidateProtectionWrite(TenantId tenant, Guid tableId, string column, ObjectProtection protection, Sid actor)
+    private static (string TenantId, string Column, ObjectProtection Protection, string Actor) ValidateProtectionWrite(Guid tableId, string column, ObjectProtection protection, Sid actor)
     {
-        var tenantId = RequireTableScope(tenant, tableId, GovernanceTable.ObjectProtection);
         ArgumentNullException.ThrowIfNull(column);
         ArgumentNullException.ThrowIfNull(protection);
         var maskResult = ProtectionWriteValidator.ValidateMaskCategory(protection.MaskCategory);

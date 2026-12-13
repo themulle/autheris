@@ -46,10 +46,8 @@ public sealed class DataContractEndpointsDryRunTests
         ctx.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext
         {
             UserSid = new Sid("S-1-5-21-CALLER"),
-            TenantId = new TenantId("acme"),
             GroupSids = new HashSet<Sid>(),
             TenantRoles = new HashSet<string>(roles),
-            ClusterRoles = new HashSet<string>(),
             AuthenticationScheme = "Bearer"
         };
         ctx.Request.QueryString = new QueryString(query);

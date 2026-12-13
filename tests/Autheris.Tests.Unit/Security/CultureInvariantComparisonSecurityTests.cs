@@ -256,8 +256,8 @@ public sealed class CultureInvariantComparisonSecurityTests
 
         foreach (var tenant in new[] { "tenant-i", "TENANT-I", "TENANT-\u0130" })
         {
-            var trRole = RunWithCulture(TurkishCulture, () => evaluator.HasRole(principal, "SchemaPublisher", tenant));
-            var invRole = RunWithCulture(CultureInfo.InvariantCulture, () => evaluator.HasRole(principal, "SchemaPublisher", tenant));
+            var trRole = RunWithCulture(TurkishCulture, () => evaluator.HasRole(principal, "SchemaPublisher"));
+            var invRole = RunWithCulture(CultureInfo.InvariantCulture, () => evaluator.HasRole(principal, "SchemaPublisher"));
             trRole.ShouldBe(invRole);
         }
     }
@@ -294,13 +294,13 @@ public sealed class CultureInvariantComparisonSecurityTests
         var mixedTenant = CreatePrincipalWithRoles("Tenant-A:SecurityAdmin");
 
         // Exact allow semantics preserved identically under tr-TR and InvariantCulture
-        var trDeniedDifferentTenant = RunWithCulture(TurkishCulture, () => evaluator.HasRole(mixedTenant, "SecurityAdmin", "Tenant-B"));
-        var invDeniedDifferentTenant = RunWithCulture(CultureInfo.InvariantCulture, () => evaluator.HasRole(mixedTenant, "SecurityAdmin", "Tenant-B"));
+        var trDeniedDifferentTenant = RunWithCulture(TurkishCulture, () => evaluator.HasRole(mixedTenant, "SecurityAdmin"));
+        var invDeniedDifferentTenant = RunWithCulture(CultureInfo.InvariantCulture, () => evaluator.HasRole(mixedTenant, "SecurityAdmin"));
         trDeniedDifferentTenant.ShouldBeFalse();
         invDeniedDifferentTenant.ShouldBeFalse();
 
-        var trAllowedSameTenant = RunWithCulture(TurkishCulture, () => evaluator.HasRole(mixedTenant, "SecurityAdmin", "tenant-a"));
-        var invAllowedSameTenant = RunWithCulture(CultureInfo.InvariantCulture, () => evaluator.HasRole(mixedTenant, "SecurityAdmin", "tenant-a"));
+        var trAllowedSameTenant = RunWithCulture(TurkishCulture, () => evaluator.HasRole(mixedTenant, "SecurityAdmin"));
+        var invAllowedSameTenant = RunWithCulture(CultureInfo.InvariantCulture, () => evaluator.HasRole(mixedTenant, "SecurityAdmin"));
         trAllowedSameTenant.ShouldBeTrue();
         invAllowedSameTenant.ShouldBeTrue();
     }

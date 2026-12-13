@@ -71,15 +71,13 @@ public sealed class SecurityReviewRemediationGovernanceTests
             RequestedGranteeRef = userSid.Value,
             BusinessJustification = "POL-3 Unit Test",
             RequestedValidTo = DateTimeOffset.UtcNow.AddDays(7),
-            Status = "PENDING",
-            TenantId = new TenantId("tenant-pol3")
-        });
+            Status = "PENDING"        });
 
         // Activate the consent: freezes column snapshot into CONSENT_COLUMN_RULES
         await repo.ActivateConsentForAutoApproveAsync(request.Id);
 
         // Retrieve active consents
-        var activeConsents = await repo.GetActiveConsentsForSubjectsAsync([userSid], tableId, DateTimeOffset.UtcNow, request.TenantId);
+        var activeConsents = await repo.GetActiveConsentsForSubjectsAsync([userSid], tableId, DateTimeOffset.UtcNow);
         activeConsents.Count.ShouldBe(1);
         activeConsents[0].ColumnRules.Count.ShouldBe(2); // "id" and "name"
         activeConsents[0].ColumnRules.ShouldContain(r => r.ColumnName.Equals("id", StringComparison.OrdinalIgnoreCase));

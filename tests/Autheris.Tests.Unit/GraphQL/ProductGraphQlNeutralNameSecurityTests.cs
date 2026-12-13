@@ -37,13 +37,11 @@ namespace Autheris.Tests.Unit.GraphQL;
 [Collection("CatalogRelation")]
 public sealed class ProductGraphQlNeutralNameSecurityTests
 {
-    private static readonly TenantId T1 = new("T1");
-    private static readonly TenantId T2 = new("T2");
-    private static readonly TableIdentifier OrdersT1 = ProductSource.ObjectOf(T1, "sales", "orders");
-    private static readonly TableIdentifier OrdersT2 = ProductSource.ObjectOf(T2, "sales", "orders");
-    private static readonly TableIdentifier SecretT2 = ProductSource.ObjectOf(T2, "hr", "salaries");
+    private static readonly TableIdentifier OrdersT1 = ProductSource.ObjectOf("sales", "orders");
+    private static readonly TableIdentifier OrdersT2 = ProductSource.ObjectOf("sales", "orders");
+    private static readonly TableIdentifier SecretT2 = ProductSource.ObjectOf("hr", "salaries");
     private static readonly TableIdentifier RealTable = new("products_sales", "order", "items");
-    private static readonly TableIdentifier ShadowT1 = ProductSource.ObjectOf(T1, "sales", "order_items");
+    private static readonly TableIdentifier ShadowT1 = ProductSource.ObjectOf("sales", "order_items");
 
     private static string InternalField(TableIdentifier product) =>
         CatalogSchemaModel.SanitizeGraphQlName($"{product.Domain}_{product.Schema}_{product.TableName}");
@@ -79,7 +77,7 @@ public sealed class ProductGraphQlNeutralNameSecurityTests
         PrimaryKeyColumns = [column]
     };
 
-    private static ClaimsPrincipal Caller(TenantId tenant) => new(new ClaimsIdentity(
+    private static ClaimsPrincipal Caller() => new(new ClaimsIdentity(
     [
         new Claim(ClaimTypes.Name, "alice"),
         new Claim(ClaimTypes.NameIdentifier, "S-1-5-21-ALICE"),
@@ -104,7 +102,6 @@ public sealed class ProductGraphQlNeutralNameSecurityTests
         services.AddSingleton<ITableAccessResolver>(new StubTableAccessResolver((principal, tableId) => new ResolvedTableAccess(
             Table(tableId),
             TableAccessDecision.Allowed(tableId, new Dictionary<string, ColumnAccessLevel>(StringComparer.OrdinalIgnoreCase), null, hasUnconstrainedColumnAllow: true),
-            T1,
             new Sid("S-1-5-21-ALICE"),
             principal ?? new ClaimsPrincipal())));
         services.AddSingleton(env);
@@ -140,9 +137,9 @@ public sealed class ProductGraphQlNeutralNameSecurityTests
         return (executor, accessor);
     }
 
-    private static async Task<string> RunAsync(IRequestExecutor executor, HttpContextAccessor accessor, TenantId tenant, string query)
+    private static async Task<string> RunAsync(IRequestExecutor executor, HttpContextAccessor accessor, string query)
     {
-        accessor.HttpContext = new DefaultHttpContext { User = Caller(tenant) };
+        accessor.HttpContext = new DefaultHttpContext { User = Caller() };
         await using var result = await executor.ExecuteAsync(OperationRequest.FromSourceText(query));
         return JsonSerializer.Serialize(JsonDocument.Parse(result.ToJson()).RootElement);
     }
@@ -153,13 +150,13 @@ public sealed class ProductGraphQlNeutralNameSecurityTests
     {
         var (executor, accessor) = await BuildAsync("Development");
 
-        var t1 = await RunAsync(executor, accessor, T1, "{ products_sales_orders(first: 1) { id } }");
-        var t2 = await RunAsync(executor, accessor, T2, "{ products_sales_orders(first: 1) { id } }");
+        var t1 = await RunAsync(executor, accessor, "{ products_sales_orders(first: 1) { id } }");
+        var t2 = await RunAsync(executor, accessor, "{ products_sales_orders(first: 1) { id } }");
 
         t1.ShouldBe("{\"data\":{\"products_sales_orders\":[{\"id\":1}]}}");
         t2.ShouldBe(t1);
         _reads.ShouldBe([OrdersT1, OrdersT2]);
-        (await RunAsync(executor, accessor, T2, "{ products_sales_orders(first: 1) { __typename } }"))
+        (await RunAsync(executor, accessor, "{ products_sales_orders(first: 1) { __typename } }"))
             .ShouldBe("{\"data\":{\"products_sales_orders\":[{\"__typename\":\"products_sales_orders\"}]}}");
     }
 
@@ -172,8 +169,8 @@ public sealed class ProductGraphQlNeutralNameSecurityTests
 
         for (var i = 0; i < 2; i++)
         {
-            await RunAsync(executor, accessor, T1, query);
-            await RunAsync(executor, accessor, T2, query);
+            await RunAsync(executor, accessor, query);
+            await RunAsync(executor, accessor, query);
         }
 
         _reads.ShouldBe([OrdersT1, OrdersT2, OrdersT1, OrdersT2]);
@@ -187,10 +184,10 @@ public sealed class ProductGraphQlNeutralNameSecurityTests
     {
         var (executor, accessor) = await BuildAsync(environmentName);
 
-        var foreignNeutral = await RunAsync(executor, accessor, T1, "{ products_hr_salaries(first: 1) { id } }");
-        var unknownNeutral = await RunAsync(executor, accessor, T1, "{ products_hr_wages(first: 1) { id } }");
-        var foreignInternal = await RunAsync(executor, accessor, T1, $"{{ {InternalField(SecretT2)}(first: 1) {{ id }} }}");
-        var unknownInternal = await RunAsync(executor, accessor, T1, $"{{ {InternalField(SecretT2)}x(first: 1) {{ id }} }}");
+        var foreignNeutral = await RunAsync(executor, accessor, "{ products_hr_salaries(first: 1) { id } }");
+        var unknownNeutral = await RunAsync(executor, accessor, "{ products_hr_wages(first: 1) { id } }");
+        var foreignInternal = await RunAsync(executor, accessor, $"{{ {InternalField(SecretT2)}(first: 1) {{ id }} }}");
+        var unknownInternal = await RunAsync(executor, accessor, $"{{ {InternalField(SecretT2)}x(first: 1) {{ id }} }}");
 
         foreignNeutral.ShouldBe(unknownNeutral.Replace("products_hr_wages", "products_hr_salaries"));
         foreignInternal.ShouldBe(unknownInternal.Replace(InternalField(SecretT2) + "x", InternalField(SecretT2)));
@@ -203,15 +200,15 @@ public sealed class ProductGraphQlNeutralNameSecurityTests
     {
         var (executor, accessor) = await BuildAsync("Development");
 
-        var own = await RunAsync(executor, accessor, T1, $"{{ {InternalField(OrdersT1)}(first: 1) {{ id }} }}");
-        var unknown = await RunAsync(executor, accessor, T1, $"{{ {InternalField(OrdersT1)}x(first: 1) {{ id }} }}");
-        var typo = await RunAsync(executor, accessor, T1, "{ products_sales_orders(first: 1) { idx } }");
+        var own = await RunAsync(executor, accessor, $"{{ {InternalField(OrdersT1)}(first: 1) {{ id }} }}");
+        var unknown = await RunAsync(executor, accessor, $"{{ {InternalField(OrdersT1)}x(first: 1) {{ id }} }}");
+        var typo = await RunAsync(executor, accessor, "{ products_sales_orders(first: 1) { idx } }");
 
         own.ShouldBe(unknown.Replace(InternalField(OrdersT1) + "x", InternalField(OrdersT1)));
         _reads.ShouldBeEmpty();
         typo.ShouldContain("\"table\":\"products_sales_orders\"");
-        typo.ShouldNotContain(SemanticVirtualTables.TenantSchema(T1));
-        typo.ShouldNotContain(SemanticVirtualTables.TenantSchema(T2));
+        typo.ShouldNotContain(SemanticVirtualTables.TenantSchema());
+        typo.ShouldNotContain(SemanticVirtualTables.TenantSchema());
     }
 
     [Fact]
@@ -221,7 +218,7 @@ public sealed class ProductGraphQlNeutralNameSecurityTests
         // products.sales.order_items of T1 has the neutral name of the real table products_sales.order.items: the real table wins.
         var (executor, accessor) = await BuildAsync("Development", withShadow: true);
 
-        await RunAsync(executor, accessor, T1, "{ products_sales_order_items(first: 1) { id } }");
+        await RunAsync(executor, accessor, "{ products_sales_order_items(first: 1) { id } }");
 
         _reads.ShouldBe([RealTable]);
     }
@@ -233,8 +230,8 @@ public sealed class ProductGraphQlNeutralNameSecurityTests
         var (executor, accessor) = await BuildAsync("Development");
         const string query = "{ __schema { types { name } } __type(name: \"Query\") { fields { name } } }";
 
-        var t1 = await RunAsync(executor, accessor, T1, query);
-        var t2 = await RunAsync(executor, accessor, T2, query);
+        var t1 = await RunAsync(executor, accessor, query);
+        var t2 = await RunAsync(executor, accessor, query);
 
         t1.ShouldContain("\"products_sales_orders\"");
         t1.ShouldNotContain("products_hr_salaries");
@@ -242,8 +239,8 @@ public sealed class ProductGraphQlNeutralNameSecurityTests
         foreach (var json in new[] { t1, t2 })
         {
             json.ShouldContain("products_sales_order_items");
-            json.ShouldNotContain(SemanticVirtualTables.TenantSchema(T1));
-            json.ShouldNotContain(SemanticVirtualTables.TenantSchema(T2));
+            json.ShouldNotContain(SemanticVirtualTables.TenantSchema());
+            json.ShouldNotContain(SemanticVirtualTables.TenantSchema());
         }
     }
 
@@ -253,8 +250,8 @@ public sealed class ProductGraphQlNeutralNameSecurityTests
     {
         var (executor, accessor) = await BuildAsync("Development");
 
-        var foreign = await RunAsync(executor, accessor, T1, $"{{ __type(name: \"{InternalField(SecretT2)}\") {{ name }} }}");
-        var own = await RunAsync(executor, accessor, T1, "{ __type(name: \"products_sales_orders\") { name } }");
+        var foreign = await RunAsync(executor, accessor, $"{{ __type(name: \"{InternalField(SecretT2)}\") {{ name }} }}");
+        var own = await RunAsync(executor, accessor, "{ __type(name: \"products_sales_orders\") { name } }");
 
         foreign.ShouldBe("{\"data\":{\"__type\":null}}");
         own.ShouldBe("{\"data\":{\"__type\":{\"name\":\"products_sales_orders\"}}}");

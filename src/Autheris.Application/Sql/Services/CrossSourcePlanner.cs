@@ -46,7 +46,6 @@ public interface ICrossSourcePlanner
         IReadOnlyDictionary<TableIdentifier, TableAccessDecision> decisions,
         CrossSourceOptions options,
         ClaimsPrincipal user,
-        TenantId tenantId,
         IReadOnlyDictionary<TableIdentifier, VirtualFilterTablePlan>? virtualFilterPlans = null,
         SqlStatement? statement = null,
         FederatedParameterContract? parameters = null);
@@ -102,7 +101,6 @@ public sealed class CrossSourcePlanner : ICrossSourcePlanner
         IReadOnlyDictionary<TableIdentifier, TableAccessDecision> decisions,
         CrossSourceOptions options,
         ClaimsPrincipal user,
-        TenantId tenantId,
         IReadOnlyDictionary<TableIdentifier, VirtualFilterTablePlan>? virtualFilterPlans = null,
         SqlStatement? statement = null,
         FederatedParameterContract? parameters = null)
@@ -282,7 +280,7 @@ public sealed class CrossSourcePlanner : ICrossSourcePlanner
 
         foreach (var st in partitionResult.Subtrees)
         {
-            var plan = SubtreeCompiler.Compile(st, decisions, options, _sqlEngine, user, tenantId);
+            var plan = SubtreeCompiler.Compile(st, decisions, options, _sqlEngine, user);
             subtreePlans.Add(plan);
         }
 

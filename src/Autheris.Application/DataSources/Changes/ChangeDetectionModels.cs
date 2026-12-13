@@ -56,7 +56,6 @@ public sealed record SourceChangeRecord(
 /// Signed stateless cursor payload for <c>changesSince</c> queries (#77 Part 2).
 /// </summary>
 public sealed record ChangesSinceCursorPayload(
-    string TenantId,
     string SubjectId,
     string TableIdentifier,
     long SyncVersion,
@@ -69,7 +68,6 @@ public sealed record ChangesSinceRequest(
     TableIdentifier Table,
     string? Cursor,
     ClaimsPrincipal User,
-    TenantId TenantId,
     IReadOnlyList<IReadOnlyDictionary<string, object?>>? KnownKeys = null,
     IReadOnlyList<string>? SelectColumns = null,
     string? ClientIp = null,

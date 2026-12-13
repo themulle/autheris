@@ -18,7 +18,6 @@ public sealed class DbtTestTargetMap : IDbtTestTargetMap
     private readonly ConcurrentDictionary<string, TenantMapping> _tenantMaps = new(StringComparer.OrdinalIgnoreCase);
 
     public void Replace(
-        TenantId tenant,
         IReadOnlyDictionary<string, TableIdentifier> modelToTable,
         IReadOnlyDictionary<string, IReadOnlyList<string>> testToModels)
     {
@@ -37,7 +36,7 @@ public sealed class DbtTestTargetMap : IDbtTestTargetMap
         _tenantMaps[tenant.Value] = new TenantMapping(modelDict, testDict);
     }
 
-    public bool TryResolveTest(TenantId tenant, string testUniqueId, out IReadOnlyList<TableIdentifier> tables)
+    public bool TryResolveTest(string testUniqueId, out IReadOnlyList<TableIdentifier> tables)
     {
         tables = Array.Empty<TableIdentifier>();
         if (!_tenantMaps.TryGetValue(tenant.Value, out var mapping))
@@ -69,7 +68,7 @@ public sealed class DbtTestTargetMap : IDbtTestTargetMap
         return false;
     }
 
-    public bool TryResolveModel(TenantId tenant, string modelUniqueId, out TableIdentifier table)
+    public bool TryResolveModel(string modelUniqueId, out TableIdentifier table)
     {
         table = default;
         if (!_tenantMaps.TryGetValue(tenant.Value, out var mapping))
@@ -91,7 +90,7 @@ public sealed class DbtTestTargetMap : IDbtTestTargetMap
         return false;
     }
 
-    public IReadOnlyDictionary<string, TableIdentifier> GetKnownModels(TenantId tenant)
+    public IReadOnlyDictionary<string, TableIdentifier> GetKnownModels()
     {
         if (_tenantMaps.TryGetValue(tenant.Value, out var mapping))
         {

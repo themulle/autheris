@@ -35,7 +35,7 @@ public interface IProductCatalogStore
 /// </summary>
 public interface IProductCatalogObjectWriter
 {
-    Task<TableMetadata> UpsertAsync(TenantId tenant, TableMetadata metadata, CancellationToken ct = default);
+    Task<TableMetadata> UpsertAsync(TableMetadata metadata, CancellationToken ct = default);
 }
 
 /// <summary>
@@ -67,7 +67,7 @@ public sealed class ProductCatalogStore(
         if (procDef is null &&
             product.Kind == DataProductKind.Procedure &&
             _procedures is not null &&
-            _procedures.TryGet(product.Tenant, product.Name, out var registered) &&
+            _procedures.TryGet(product.Name, out var registered) &&
             registered is not null &&
             string.Equals(registered.Definition.ProductSchema, product.Schema, StringComparison.OrdinalIgnoreCase))
         {
@@ -75,7 +75,7 @@ public sealed class ProductCatalogStore(
         }
 
         var projected = ProductCatalogProjector.Project(product, loadedAt, now, procDef);
-        var stored = await _metadata.UpsertAsync(product.Tenant, projected, ct).ConfigureAwait(false);
+        var stored = await _metadata.UpsertAsync(projected, ct).ConfigureAwait(false);
         await ProductColumnClassifications.SyncAsync(_columnClassifications, product, stored, ct).ConfigureAwait(false);
     }
 }

@@ -29,7 +29,6 @@ using Xunit;
 /// </summary>
 public sealed class UnknownColumnNamingTests
 {
-    private const string Tenant = "tenant_a";
 
     private sealed class UnknownColumnDbException(string message) : DbException(message)
     {
@@ -74,14 +73,14 @@ public sealed class UnknownColumnNamingTests
     }
 
     internal static Task<GovernedRewrite> RewriteAsync(GovernedSqlRewriter rewriter, string sql) =>
-        rewriter.RewriteCoreAsync(sql, GovernedSqlExecutorX1Tests.Writer(), new TenantId(Tenant), dataSourceName: null, dmlContext: null, CancellationToken.None);
+        rewriter.RewriteCoreAsync(sql, GovernedSqlExecutorX1Tests.Writer(), dataSourceName: null, dmlContext: null, CancellationToken.None);
 
     /// <summary>Executes the rewrite against a provider that rejects the column and returns the sanitized failure and the audit of the attempt.</summary>
     private static async Task<(GovernedSqlException Error, GovernedSqlExecutorX1Tests.Harness Harness)> FailAsync(GovernedRewrite rewrite, string requestSql = "SELECT 1", string driverMessage = "column does not exist")
     {
         var h = GovernedSqlExecutorX1Tests.CreateHarness("PostgreSql", () => new FakeDbCommand { OnExecuteReader = (_, _) => throw new UnknownColumnDbException(driverMessage) });
         var ex = await Should.ThrowAsync<GovernedSqlException>(() => h.Executor.ExecuteRewrittenAsync(
-            new GovernedSqlQueryRequest(requestSql), GovernedSqlExecutorX1Tests.Writer(), new TenantId(Tenant), rewrite, new DmlAuditContext(),
+            new GovernedSqlQueryRequest(requestSql), GovernedSqlExecutorX1Tests.Writer(), rewrite, new DmlAuditContext(),
             new Dictionary<string, object?>(), (_, _) => Task.CompletedTask, CancellationToken.None));
         return (ex, h);
     }

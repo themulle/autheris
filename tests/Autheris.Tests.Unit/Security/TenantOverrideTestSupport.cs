@@ -48,7 +48,7 @@ internal static class TenantOverrideTestSupport
     public static IReadOnlyList<string> ParameterNames(RouteEndpoint endpoint) =>
         endpoint.Metadata.OfType<MethodInfo>().First().GetParameters().Select(p => p.Name!).ToList();
 
-    public static DefaultHttpContext Context(IServiceProvider sp, string role, string homeTenant, string? header = null, string sid = "S-1-5-21-TEST")
+    public static DefaultHttpContext Context(IServiceProvider sp, string role, string? header = null, string sid = "S-1-5-21-TEST")
     {
         var ctx = new DefaultHttpContext { RequestServices = sp };
         if (header is not null)

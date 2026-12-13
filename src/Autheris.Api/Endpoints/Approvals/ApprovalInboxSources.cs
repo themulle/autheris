@@ -113,7 +113,7 @@ internal sealed class HitLInboxSource : IApprovalInboxSource
         }
 
         var tickets = services.GetRequiredService<IHitLStepUpApprovalService>()
-            .GetPendingTickets(approver.TenantId)
+            .GetPendingTickets()
             .OrderByDescending(static t => t.CreatedAt)
             .ThenBy(static t => t.ApprovalId, StringComparer.Ordinal)
             .ToList();
@@ -150,7 +150,6 @@ internal sealed class ClassificationInboxSource : IApprovalInboxSource
     public async Task<InboxSourceResult> ListAsync(HttpContext context, int cap, CancellationToken ct)
     {
         var services = context.RequestServices;
-        var tenant = EndpointSecurity.GetRequestTenant(context);
         var store = services.GetRequiredService<IClassificationProposalStore>();
         var capabilities = services.GetService<IGovernanceCapabilities>();
         var domains = services.GetService<IGovernanceDomainRepository>();
@@ -158,7 +157,7 @@ internal sealed class ClassificationInboxSource : IApprovalInboxSource
 
         var isGovernance = GatewayPolicies.HasRequestRole(context, GatewayRole.GovernanceAdmin) || EndpointSecurity.IsGlobalGovernanceAdmin(context.User);
         var callerSid = context.User.GetUserSid()?.Value;
-        var proposals = (await store.GetPendingProposalsAsync(tenant, null, null, ct).ConfigureAwait(false))
+        var proposals = (await store.GetPendingProposalsAsync(null, null, ct).ConfigureAwait(false))
             // Outside Data Governance a caller can only decide proposals of which they are the data owner, so other rows never reach the DB-backed resolution.
             .Where(p => isGovernance || (!string.IsNullOrWhiteSpace(callerSid) && string.Equals(p.DataOwnerSid, callerSid, StringComparison.OrdinalIgnoreCase)))
             .OrderByDescending(static p => p.CreatedAtUtc)
@@ -282,7 +281,7 @@ internal sealed class ConsentInboxSource : IApprovalInboxSource
         var more = false;
         for (var call = 0; call < MaxServiceCalls; call++)
         {
-            var page = await inbox.GetInboxAsync(caller, tenantId, cursor, cap + 1 - items.Count, ct).ConfigureAwait(false);
+            var page = await inbox.GetInboxAsync(caller, cursor, cap + 1 - items.Count, ct).ConfigureAwait(false);
             foreach (var entry in page.Items)
             {
                 if (items.Count >= cap)
@@ -325,7 +324,6 @@ internal sealed class ProfileAssignmentInboxSource : IApprovalInboxSource
     public async Task<InboxSourceResult> ListAsync(HttpContext context, int cap, CancellationToken ct)
     {
         var (_, userSid, _, isServicePrincipal, _, _) = ConsentApiEndpoints.ResolveCaller(context);
-        var tenantId = EndpointSecurity.GetRequestTenant(context);
         var callerSid = context.User.GetUserSid()?.Value ?? userSid?.Value;
         // Only a caller who passes the decision route's GovernanceAdmin policy may decide; anyone else learns no profile or assignment id
         // and causes no store or catalog read.
@@ -337,7 +335,7 @@ internal sealed class ProfileAssignmentInboxSource : IApprovalInboxSource
         var repository = context.RequestServices.GetRequiredService<IAccessProfileRepository>();
         var ownerCache = new Dictionary<string, IResult?>(StringComparer.Ordinal);
         return await InboxSourceLimits.CollectAsync(
-            PendingAsync(repository, tenantId, ct),
+            PendingAsync(repository, ct),
             cap,
             async (entry, token) =>
             {
@@ -364,12 +362,12 @@ internal sealed class ProfileAssignmentInboxSource : IApprovalInboxSource
     /// request and never leaves the process; the consumer stops reading at its own bounds, so later pages are only fetched on demand.
     /// </summary>
     private static async IAsyncEnumerable<PendingAccessProfileAssignment> PendingAsync(
-        IAccessProfileRepository repository, TenantId tenantId, [EnumeratorCancellation] CancellationToken ct)
+        IAccessProfileRepository repository, [EnumeratorCancellation] CancellationToken ct)
     {
         PendingAssignmentKey? after = null;
         while (true)
         {
-            var page = await repository.ListPendingAssignmentsAsync(tenantId, InboxSourceLimits.PerSourceCap, after, ct).ConfigureAwait(false);
+            var page = await repository.ListPendingAssignmentsAsync(InboxSourceLimits.PerSourceCap, after, ct).ConfigureAwait(false);
             foreach (var entry in page.Items)
             {
                 yield return entry;

@@ -125,7 +125,6 @@ public sealed class AuditChainIntegrityMonitor : BackgroundService
             await _notifications.DispatchAsync(
                 new GovernanceNotificationMessage(
                     eventType,
-                    TenantId.Platform.Value,
                     RealmId: string.Empty,
                     SubjectOrGroupId: "audit-log",
                     summary,

@@ -33,19 +33,18 @@ public sealed class ExternalCatalogSurfaceParityTests
     private const string TenantB = "tenant-b";
     private const string UserSid = "S-1-PARITY-USER";
 
-    private static ClaimsPrincipal DelegatedUser(string tenant = TenantA) =>
-        ExternalCatalogTestHarness.BuildDelegatedUserPrincipal(tenant, UserSid, scopes: "Apps.Read");
+    private static ClaimsPrincipal DelegatedUser() =>
+        ExternalCatalogTestHarness.BuildDelegatedUserPrincipal(UserSid, scopes: "Apps.Read");
 
     private static IReadOnlyList<string?> ObjectIds(JsonElement page) =>
         page.GetProperty("items").EnumerateArray().Select(static i => i.GetProperty("objectId").GetString()).ToList();
 
-    private static void AddConsent(ExternalCatalogTestHarness harness, string tenant, TableMetadata table, Sid sid) =>
+    private static void AddConsent(ExternalCatalogTestHarness harness, TableMetadata table, Sid sid) =>
         harness.Consents.Consents.Add(new Consent
         {
             Id = Guid.NewGuid(),
             TableId = table.Table.Id,
             TableIdentifier = table.Identifier,
-            TenantId = new TenantId(tenant),
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = sid,
@@ -60,20 +59,20 @@ public sealed class ExternalCatalogSurfaceParityTests
     public async Task UserSurfaces_ShowIdenticalObjectVisibility_AcrossListSearchFacetsAndDetail(bool useSnapshot)
     {
         await using var harness = ExternalCatalogTestHarness.Create(catalogSnapshot: useSnapshot);
-        var openGranted = harness.AddTable("sales", "shared_orders", ownerTenantId: TenantA, hidden: false, columns: [("id", false, false)]);
-        var hiddenOwned = harness.AddTable("sales", "hidden_owned_orders", ownerTenantId: TenantA, hidden: true, columns: [("id", false, false)]);
-        var hiddenUnowned = harness.AddTable("sales", "hidden_secret_orders", ownerTenantId: TenantA, hidden: true, columns: [("id", false, false)]);
-        var foreignConsented = harness.AddTable("hr", "foreign_orders", ownerTenantId: TenantB, hidden: false, columns: [("id", false, false)]);
-        var foreignUnconsented = harness.AddTable("hr", "foreign_private", ownerTenantId: TenantB, hidden: false, columns: [("id", false, false)]);
+        var openGranted = harness.AddTable("sales", "shared_orders", hidden: false, columns: [("id", false, false)]);
+        var hiddenOwned = harness.AddTable("sales", "hidden_owned_orders", hidden: true, columns: [("id", false, false)]);
+        var hiddenUnowned = harness.AddTable("sales", "hidden_secret_orders", hidden: true, columns: [("id", false, false)]);
+        var foreignConsented = harness.AddTable("hr", "foreign_orders", hidden: false, columns: [("id", false, false)]);
+        var foreignUnconsented = harness.AddTable("hr", "foreign_private", hidden: false, columns: [("id", false, false)]);
 
-        var user = DelegatedUser(TenantA);
+        var user = DelegatedUser();
         var sid = new Sid(UserSid);
 
         harness.Owners.AssignOwner(hiddenOwned.Identifier, UserSid, "Owner");
-        AddConsent(harness, TenantA, openGranted, sid);
-        AddConsent(harness, TenantA, hiddenOwned, sid);
-        AddConsent(harness, TenantA, hiddenUnowned, sid);
-        AddConsent(harness, TenantA, foreignConsented, sid);
+        AddConsent(harness, openGranted, sid);
+        AddConsent(harness, hiddenOwned, sid);
+        AddConsent(harness, hiddenUnowned, sid);
+        AddConsent(harness, foreignConsented, sid);
 
         string[] expectedVisible =
         [
@@ -111,13 +110,12 @@ public sealed class ExternalCatalogSurfaceParityTests
     public async Task ServicePrincipalRules_RemainExplicit_ForListFacetsAndObjectDetail()
     {
         await using var harness = ExternalCatalogTestHarness.Create(catalogSnapshot: true);
-        var visibleTbl = harness.AddTable("sales", "app_orders", ownerTenantId: TenantA, hidden: false, columns: [("id", false, false)]);
-        var hiddenTbl = harness.AddTable("sales", "app_hidden", ownerTenantId: TenantA, hidden: true, columns: [("id", false, false)]);
-        var foreignTbl = harness.AddTable("hr", "foreign_app", ownerTenantId: TenantB, hidden: false, columns: [("id", false, false)]);
+        var visibleTbl = harness.AddTable("sales", "app_orders", hidden: false, columns: [("id", false, false)]);
+        var hiddenTbl = harness.AddTable("sales", "app_hidden", hidden: true, columns: [("id", false, false)]);
+        var foreignTbl = harness.AddTable("hr", "foreign_app", hidden: false, columns: [("id", false, false)]);
 
         harness.WorkflowRepo.Systems.Add(new ExternalWorkflowSystem(
             Guid.NewGuid(),
-            new TenantId(TenantA),
             "wf-admin",
             "wf-admin",
             "https://example.invalid/hook",
@@ -128,12 +126,10 @@ public sealed class ExternalCatalogSurfaceParityTests
             null));
 
         var adminApp = ExternalCatalogTestHarness.BuildAppPrincipal(
-            TenantA,
             "wf-admin",
             "Autheris.Catalog.Read",
             "Autheris.Catalog.Read.Admin");
         var basicApp = ExternalCatalogTestHarness.BuildAppPrincipal(
-            TenantA,
             "wf-admin",
             "Autheris.Catalog.Read");
 
@@ -159,32 +155,31 @@ public sealed class ExternalCatalogSurfaceParityTests
         var notifier = new StubGovernanceNotifier();
         var repo = Substitute.For<IConsentRepository>();
         var expected = new TableIdentifier("sales", "dbo", "consented");
-        repo.GetTablesWithConsentsForTenantAsync(new TenantId(TenantA), Arg.Any<CancellationToken>())
+        repo.GetTablesWithConsentsForTenantAsync(Arg.Any<CancellationToken>())
             .Returns([expected]);
 
         using var provider = new TenantConsentTablesProvider(epochs, changeNotifier: notifier, timeProvider: clock);
-        var tenant = new TenantId(TenantA);
 
-        (await provider.GetTablesWithConsentsForTenantAsync(repo, tenant)).ShouldContain(expected);
-        (await provider.GetTablesWithConsentsForTenantAsync(repo, tenant)).ShouldContain(expected);
-        await repo.Received(1).GetTablesWithConsentsForTenantAsync(tenant, Arg.Any<CancellationToken>());
+        (await provider.GetTablesWithConsentsForTenantAsync(repo)).ShouldContain(expected);
+        (await provider.GetTablesWithConsentsForTenantAsync(repo)).ShouldContain(expected);
+        await repo.Received(1).GetTablesWithConsentsForTenantAsync(Arg.Any<CancellationToken>());
 
         epochs.InvalidationGeneration = 2;
-        (await provider.GetTablesWithConsentsForTenantAsync(repo, tenant)).ShouldContain(expected);
-        await repo.Received(2).GetTablesWithConsentsForTenantAsync(tenant, Arg.Any<CancellationToken>());
+        (await provider.GetTablesWithConsentsForTenantAsync(repo)).ShouldContain(expected);
+        await repo.Received(2).GetTablesWithConsentsForTenantAsync(Arg.Any<CancellationToken>());
 
-        notifier.Emit(new GovernanceChangeEvent(TenantA, 1, null, clock.GetUtcNow()));
-        (await provider.GetTablesWithConsentsForTenantAsync(repo, tenant)).ShouldContain(expected);
-        await repo.Received(3).GetTablesWithConsentsForTenantAsync(tenant, Arg.Any<CancellationToken>());
+        notifier.Emit(new GovernanceChangeEvent(1, null, clock.GetUtcNow()));
+        (await provider.GetTablesWithConsentsForTenantAsync(repo)).ShouldContain(expected);
+        await repo.Received(3).GetTablesWithConsentsForTenantAsync(Arg.Any<CancellationToken>());
 
         clock.Advance(TimeSpan.FromSeconds(61));
-        (await provider.GetTablesWithConsentsForTenantAsync(repo, tenant)).ShouldContain(expected);
-        await repo.Received(4).GetTablesWithConsentsForTenantAsync(tenant, Arg.Any<CancellationToken>());
+        (await provider.GetTablesWithConsentsForTenantAsync(repo)).ShouldContain(expected);
+        await repo.Received(4).GetTablesWithConsentsForTenantAsync(Arg.Any<CancellationToken>());
 
         epochs.ClusterSequence = null;
-        _ = await provider.GetTablesWithConsentsForTenantAsync(repo, tenant);
-        _ = await provider.GetTablesWithConsentsForTenantAsync(repo, tenant);
-        await repo.Received(6).GetTablesWithConsentsForTenantAsync(tenant, Arg.Any<CancellationToken>());
+        _ = await provider.GetTablesWithConsentsForTenantAsync(repo);
+        _ = await provider.GetTablesWithConsentsForTenantAsync(repo);
+        await repo.Received(6).GetTablesWithConsentsForTenantAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -198,18 +193,18 @@ public sealed class ExternalCatalogSurfaceParityTests
         });
         var evaluator = new CatalogVisibilityEvaluator(options);
 
-        var ownTable = DiscoveryTestBuilder.MakeTable("sales", "own_tbl", ownerTenantId: TenantA);
-        var sharedTable = DiscoveryTestBuilder.MakeTable("ref", "shared_tbl", ownerTenantId: null);
-        var ownerOwnedTable = DiscoveryTestBuilder.MakeTable("core", "owner_tbl", ownerTenantId: "tenant-owner");
-        var unassignedTable = DiscoveryTestBuilder.MakeTable("core", "unassigned_tbl", ownerTenantId: null);
+        var ownTable = DiscoveryTestBuilder.MakeTable("sales", "own_tbl");
+        var sharedTable = DiscoveryTestBuilder.MakeTable("ref", "shared_tbl");
+        var ownerOwnedTable = DiscoveryTestBuilder.MakeTable("core", "owner_tbl");
+        var unassignedTable = DiscoveryTestBuilder.MakeTable("core", "unassigned_tbl");
 
-        var filteredA = await evaluator.FilterInScopeAsync([ownTable, sharedTable], new TenantId(TenantA), consentRepo);
+        var filteredA = await evaluator.FilterInScopeAsync([ownTable, sharedTable], consentRepo);
         filteredA.Count.ShouldBe(2);
-        await consentRepo.DidNotReceive().GetTablesWithConsentsForTenantAsync(Arg.Any<TenantId>(), Arg.Any<CancellationToken>());
+        await consentRepo.DidNotReceive().GetTablesWithConsentsForTenantAsync(Arg.Any<CancellationToken>());
 
-        var filteredOwner = await evaluator.FilterInScopeAsync([ownerOwnedTable, unassignedTable], new TenantId("tenant-owner"), consentRepo);
+        var filteredOwner = await evaluator.FilterInScopeAsync([ownerOwnedTable, unassignedTable], consentRepo);
         filteredOwner.Count.ShouldBe(2);
-        await consentRepo.DidNotReceive().GetTablesWithConsentsForTenantAsync(Arg.Any<TenantId>(), Arg.Any<CancellationToken>());
+        await consentRepo.DidNotReceive().GetTablesWithConsentsForTenantAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -267,9 +262,9 @@ public sealed class ExternalCatalogSurfaceParityTests
     [Fact]
     public async Task ExternalCatalog_WithSnapshot_ReadsZeroFullCatalogQueries_AndBatchesPageArtifacts()
     {
-        var t1 = DiscoveryTestBuilder.MakeTable("sales", "t1", ownerTenantId: TenantA);
-        var t2 = DiscoveryTestBuilder.MakeTable("sales", "t2", ownerTenantId: TenantA);
-        var t3 = DiscoveryTestBuilder.MakeTable("sales", "t3", ownerTenantId: TenantA);
+        var t1 = DiscoveryTestBuilder.MakeTable("sales", "t1");
+        var t2 = DiscoveryTestBuilder.MakeTable("sales", "t2");
+        var t3 = DiscoveryTestBuilder.MakeTable("sales", "t3");
         var all = new[] { t1, t2, t3 };
 
         var repo = Substitute.For<ITableMetadataRepository>();
@@ -283,8 +278,8 @@ public sealed class ExternalCatalogSurfaceParityTests
         snapshotProvider.GetSnapshotAsync(Arg.Any<CancellationToken>()).Returns(snapshot);
 
         var artifacts = Substitute.For<IDiscoveryArtifactStore>();
-        var uploadArtifact = new DiscoveryArtifacts(t1.Table.Id, TenantA, null, null, "upload-sha", "admin", DateTimeOffset.UtcNow, Provenance: ArtifactProvenance.Upload);
-        var importArtifact = new DiscoveryArtifacts(t1.Table.Id, TenantA, null, null, "import-sha", "admin", DateTimeOffset.UtcNow, Provenance: ArtifactProvenance.Import);
+        var uploadArtifact = new DiscoveryArtifacts(t1.Table.Id, null, null, "upload-sha", "admin", DateTimeOffset.UtcNow, Provenance: ArtifactProvenance.Upload);
+        var importArtifact = new DiscoveryArtifacts(t1.Table.Id, null, null, "import-sha", "admin", DateTimeOffset.UtcNow, Provenance: ArtifactProvenance.Import);
         artifacts.GetAllForTablesAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
             .Returns(new Dictionary<Guid, IReadOnlyList<DiscoveryArtifacts>>
             {
@@ -306,8 +301,8 @@ public sealed class ExternalCatalogSurfaceParityTests
             snapshotProvider: snapshotProvider,
             environment: new Autheris.Tests.Common.TestHostEnvironment());
 
-        var app = ExternalCatalogTestHarness.BuildAppPrincipal(TenantA, "wf-client");
-        var list = await reader.ListObjectsAsync(app, new TenantId(TenantA), new ExternalCatalogListQuery());
+        var app = ExternalCatalogTestHarness.BuildAppPrincipal("wf-client");
+        var list = await reader.ListObjectsAsync(app, new ExternalCatalogListQuery());
         list.IsSuccess.ShouldBeTrue();
         list.Value!.Items.Count.ShouldBe(3);
 
@@ -316,14 +311,14 @@ public sealed class ExternalCatalogSurfaceParityTests
             Arg.Any<CancellationToken>());
         await artifacts.DidNotReceive().GetAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
 
-        var facets = await reader.GetFacetsAsync(app, new TenantId(TenantA));
+        var facets = await reader.GetFacetsAsync(app);
         facets.IsSuccess.ShouldBeTrue();
         facets.Value!.TotalCount.ShouldBe(3);
 
-        var obj = await reader.GetObjectAsync(app, new TenantId(TenantA), t1.Identifier.ToString());
+        var obj = await reader.GetObjectAsync(app, t1.Identifier.ToString());
         obj.IsSuccess.ShouldBeTrue();
 
-        var changes = await reader.GetChangesAsync(app, new TenantId(TenantA), sinceSeq: 0, limit: 10);
+        var changes = await reader.GetChangesAsync(app, sinceSeq: 0, limit: 10);
         changes.IsSuccess.ShouldBeTrue();
 
         await artifacts.Received(1).GetAsync(t1.Table.Id, Arg.Any<CancellationToken>());
@@ -332,19 +327,19 @@ public sealed class ExternalCatalogSurfaceParityTests
     [Fact]
     public async Task CatalogChangeIndexer_BatchesArtifactsAndProtections_AndSelectsUploadArtifact()
     {
-        var t1 = DiscoveryTestBuilder.MakeTable("sales", "idx_1", ownerTenantId: TenantA);
-        var t2 = DiscoveryTestBuilder.MakeTable("sales", "idx_2", ownerTenantId: TenantA);
+        var t1 = DiscoveryTestBuilder.MakeTable("sales", "idx_1");
+        var t2 = DiscoveryTestBuilder.MakeTable("sales", "idx_2");
         var repo = new FakeDiscoveryTableRepository();
         repo.Tables.AddRange([t1, t2]);
 
         var artifacts = Substitute.For<IDiscoveryArtifactStore>();
-        var upload = new DiscoveryArtifacts(t1.Table.Id, TenantA, null, null, "upload-sha-1", "admin", DateTimeOffset.UtcNow, Provenance: ArtifactProvenance.Upload);
-        var import = new DiscoveryArtifacts(t1.Table.Id, TenantA, null, null, "import-sha-1", "admin", DateTimeOffset.UtcNow, Provenance: ArtifactProvenance.Import);
+        var upload = new DiscoveryArtifacts(t1.Table.Id, null, null, "upload-sha-1", "admin", DateTimeOffset.UtcNow, Provenance: ArtifactProvenance.Upload);
+        var import = new DiscoveryArtifacts(t1.Table.Id, null, null, "import-sha-1", "admin", DateTimeOffset.UtcNow, Provenance: ArtifactProvenance.Import);
         artifacts.GetAllForTablesAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
             .Returns(new Dictionary<Guid, IReadOnlyList<DiscoveryArtifacts>> { [t1.Table.Id] = [import, upload] });
 
         var protection = Substitute.For<IProtectionSnapshotProvider>();
-        protection.ResolveManyAsync(new TenantId(TenantA), Arg.Any<IReadOnlyList<TableMetadata>>(), Arg.Any<CancellationToken>())
+        protection.ResolveManyAsync(Arg.Any<IReadOnlyList<TableMetadata>>(), Arg.Any<CancellationToken>())
             .Returns(new Dictionary<TableIdentifier, EffectiveProtection>
             {
                 [t1.Identifier] = new EffectiveProtection(new ContainerRef(ContainerKind.Domain, Guid.Empty), null, ProtectionClass.Confidential, ProtectionClass.Confidential, null, new Dictionary<string, ColumnProtection>(), CatalogVisibilityMode.OnRequest),
@@ -357,13 +352,13 @@ public sealed class ExternalCatalogSurfaceParityTests
             repo, new FakeDiscoveryConsentRepository(), new FakeDiscoveryOwnershipRepository(),
             changeStore, options, artifacts, protectionProvider: protection);
 
-        var written = await indexer.IndexTenantAsync(new TenantId(TenantA), [t1, t2]);
+        var written = await indexer.IndexTenantAsync([t1, t2]);
         written.ShouldBe(2);
 
         await artifacts.Received(1).GetAllForTablesAsync(Arg.Is<IReadOnlyCollection<Guid>>(ids => ids.Count == 2), Arg.Any<CancellationToken>());
         await artifacts.DidNotReceive().GetAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
-        await protection.Received(1).ResolveManyAsync(new TenantId(TenantA), Arg.Is<IReadOnlyList<TableMetadata>>(m => m.Count == 2), Arg.Any<CancellationToken>());
-        await protection.DidNotReceive().GetAsync(Arg.Any<TenantId>(), Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>());
+        await protection.Received(1).ResolveManyAsync(Arg.Is<IReadOnlyList<TableMetadata>>(m => m.Count == 2), Arg.Any<CancellationToken>());
+        await protection.DidNotReceive().GetAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>());
     }
 
     private sealed class FakeEpochService : IEpochValidationService

@@ -37,7 +37,6 @@ using FakeRedisState = Autheris.Tests.Unit.Security.Issue1097CacheInvalidationSe
 [Trait("Category", "Security")]
 public sealed class ConsentCacheLoadSnapshotTests
 {
-    private static readonly TenantId Tenant = new("tenant-a");
     private static readonly Sid User = new("S-1-5-21-1553-1-1-1001");
     private static readonly TableIdentifier Orders = new("prod", "sales", "orders");
 
@@ -53,18 +52,18 @@ public sealed class ConsentCacheLoadSnapshotTests
         using var peer = Issue1097CacheInvalidationSecurityTests.CreateRedisConsentCache(mux, epochs, clock);
         var repo = new BlockingConsentRepository(AllowConsent(clock.GetUtcNow()));
         var policy = new TableAccessPolicy(repo, new ConsentResolutionService(), node, new GatewayOptions(), NullMandatoryRowFilterResolver.Instance);
-        var query = new TableAccessQuery(User, Tenant, new HashSet<Sid>(), new HashSet<string>(StringComparer.OrdinalIgnoreCase), Metadata());
+        var query = new TableAccessQuery(User, new HashSet<Sid>(), new HashSet<string>(StringComparer.OrdinalIgnoreCase), Metadata());
 
         var decide = policy.DecideAsync(query, CancellationToken.None);
         await repo.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
         // A schema-wide revoke commits while the consents are loaded: only the tenant generations move, no table epoch.
-        node.InvalidateTenant(Tenant.Value);
+        node.InvalidateTenant();
         repo.Release.SetResult();
         (await decide.WaitAsync(TimeSpan.FromSeconds(5))).IsAllowed.ShouldBeTrue("the in-flight decision was computed before the revoke");
 
-        (await node.GetCachedDecisionAsync(Tenant, User, Orders)).ShouldBeNull("the pre-revoke ALLOW must not be cached in L1");
-        (await peer.GetCachedDecisionAsync(Tenant, User, Orders)).ShouldBeNull("the pre-revoke ALLOW must not be shared through L2");
+        (await node.GetCachedDecisionAsync(User, Orders)).ShouldBeNull("the pre-revoke ALLOW must not be cached in L1");
+        (await peer.GetCachedDecisionAsync(User, Orders)).ShouldBeNull("the pre-revoke ALLOW must not be shared through L2");
         redis.StringCount.ShouldBe(0);
 
         repo.Release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -85,13 +84,13 @@ public sealed class ConsentCacheLoadSnapshotTests
         using var revoker = Issue1097CacheInvalidationSecurityTests.CreateRedisConsentCache(mux, epochs, clock);
         using var reader = Issue1097CacheInvalidationSecurityTests.CreateRedisConsentCache(mux, epochs, clock);
 
-        var snapshot = await writer.GetLoadSnapshotAsync(Tenant, Orders);
+        var snapshot = await writer.GetLoadSnapshotAsync(Orders);
 
         // The revoke happens on another node: the cluster generation moves before this node has seen the change event.
-        revoker.InvalidateTenant(Tenant.Value);
-        await writer.SetCachedDecisionAsync(Tenant, User, Orders, Allowed(), TimeSpan.FromMinutes(10), null, snapshot);
+        revoker.InvalidateTenant();
+        await writer.SetCachedDecisionAsync(User, Orders, Allowed(), TimeSpan.FromMinutes(10), null, snapshot);
 
-        (await reader.GetCachedDecisionAsync(Tenant, User, Orders)).ShouldBeNull("the L2 entry carries the cluster generation from before the load");
+        (await reader.GetCachedDecisionAsync(User, Orders)).ShouldBeNull("the L2 entry carries the cluster generation from before the load");
     }
 
     [Fact]
@@ -106,16 +105,16 @@ public sealed class ConsentCacheLoadSnapshotTests
         using var reader = Issue1097CacheInvalidationSecurityTests.CreateRedisConsentCache(mux, epochs, clock);
 
         redis.FailHashGet = true;
-        var snapshot = await writer.GetLoadSnapshotAsync(Tenant, Orders);
+        var snapshot = await writer.GetLoadSnapshotAsync(Orders);
         redis.FailHashGet = false;
 
         snapshot.ShouldNotBeNull();
         snapshot.Value.ClusterGenerationsKnown.ShouldBeFalse();
-        await writer.SetCachedDecisionAsync(Tenant, User, Orders, Allowed(), TimeSpan.FromMinutes(10), null, snapshot);
+        await writer.SetCachedDecisionAsync(User, Orders, Allowed(), TimeSpan.FromMinutes(10), null, snapshot);
 
         redis.StringCount.ShouldBe(0);
-        (await reader.GetCachedDecisionAsync(Tenant, User, Orders)).ShouldBeNull();
-        (await writer.GetCachedDecisionAsync(Tenant, User, Orders)).ShouldNotBeNull("the node-local entry is still usable");
+        (await reader.GetCachedDecisionAsync(User, Orders)).ShouldBeNull();
+        (await writer.GetCachedDecisionAsync(User, Orders)).ShouldNotBeNull("the node-local entry is still usable");
     }
 
     [Fact]
@@ -127,19 +126,19 @@ public sealed class ConsentCacheLoadSnapshotTests
         using var cache = new ConsentCacheService(
             new MemoryCache(new MemoryCacheOptions()), epochs, new InProcessChannelEventBus(), catalogVersionProvider: catalog);
 
-        var snapshot = await cache.GetLoadSnapshotAsync(Tenant, Orders);
+        var snapshot = await cache.GetLoadSnapshotAsync(Orders);
         catalog.Version = new CatalogVersion(1, 2);
-        await cache.SetCachedDecisionAsync(Tenant, User, Orders, Allowed(), TimeSpan.FromMinutes(10), null, snapshot);
+        await cache.SetCachedDecisionAsync(User, Orders, Allowed(), TimeSpan.FromMinutes(10), null, snapshot);
         cache.GetTrackedKeyCount(Orders).ShouldBe(0);
 
-        snapshot = await cache.GetLoadSnapshotAsync(Tenant, Orders);
+        snapshot = await cache.GetLoadSnapshotAsync(Orders);
         epochs.Epoch++;
-        await cache.SetCachedDecisionAsync(Tenant, User, Orders, Allowed(), TimeSpan.FromMinutes(10), null, snapshot);
+        await cache.SetCachedDecisionAsync(User, Orders, Allowed(), TimeSpan.FromMinutes(10), null, snapshot);
         cache.GetTrackedKeyCount(Orders).ShouldBe(0);
 
-        snapshot = await cache.GetLoadSnapshotAsync(Tenant, Orders);
-        await cache.SetCachedDecisionAsync(Tenant, User, Orders, Allowed(), TimeSpan.FromMinutes(10), null, snapshot);
-        (await cache.GetCachedDecisionAsync(Tenant, User, Orders)).ShouldNotBeNull("an unchanged snapshot is cached under the current catalog version");
+        snapshot = await cache.GetLoadSnapshotAsync(Orders);
+        await cache.SetCachedDecisionAsync(User, Orders, Allowed(), TimeSpan.FromMinutes(10), null, snapshot);
+        (await cache.GetCachedDecisionAsync(User, Orders)).ShouldNotBeNull("an unchanged snapshot is cached under the current catalog version");
     }
 
     private static TableAccessDecision Allowed() =>
@@ -155,7 +154,6 @@ public sealed class ConsentCacheLoadSnapshotTests
     private static Consent AllowConsent(DateTimeOffset now) => new()
     {
         Id = Guid.NewGuid(),
-        TenantId = Tenant,
         TableIdentifier = Orders,
         GranteeType = GranteeType.User,
         GranteeSid = User,
@@ -204,7 +202,7 @@ public sealed class ConsentCacheLoadSnapshotTests
         public int Calls { get; private set; }
 
         public async Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(
-            IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, TenantId? tenantId, CancellationToken ct = default)
+            IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default)
         {
             Calls++;
             Entered.TrySetResult();
@@ -212,7 +210,7 @@ public sealed class ConsentCacheLoadSnapshotTests
             return [consent];
         }
 
-        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, TenantId? tenantId, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Consent>>([]);
+        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Consent>>([]);
         public Task<Consent> CreateConsentAsync(Consent consentToCreate, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<Consent?> GetConsentByIdAsync(Guid consentId, CancellationToken ct = default) => Task.FromResult<Consent?>(null);
         public Task RevokeConsentAsync(Guid consentId, Sid revokedBySid, string reason, ConsentRevocationAuthority authority, CancellationToken ct = default) => Task.CompletedTask;

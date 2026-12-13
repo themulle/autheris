@@ -68,7 +68,7 @@ internal sealed class IdempotencyKeyEndpointFilter : IEndpointFilter
             return keyError;
         }
 
-        if (!TryResolveScope(context, out var tenant, out var callerScope))
+        if (!TryResolveScope(context, out var callerScope))
         {
             return ApiProblems.Forbidden(detail: "A resolved tenant and caller are required for an Idempotency-Key.", httpContext: context);
         }
@@ -89,7 +89,7 @@ internal sealed class IdempotencyKeyEndpointFilter : IEndpointFilter
             return ApiProblems.PayloadTooLarge("The request body is too large.", context);
         }
 
-        var storeKey = BuildStoreKey(context.Request.Method, context.Request.Path.Value, tenant, callerScope, key!);
+        var storeKey = BuildStoreKey(context.Request.Method, context.Request.Path.Value, callerScope, key!);
         var inFlight = new StoredIdempotentApiResponse(requestHash, 0, string.Empty, string.Empty, null);
         bool reserved;
         try
@@ -164,15 +164,14 @@ internal sealed class IdempotencyKeyEndpointFilter : IEndpointFilter
         return next(context);
     }
 
-    internal static string BuildStoreKey(string method, string? path, TenantId tenant, string callerScope, string key)
+    internal static string BuildStoreKey(string method, string? path, string callerScope, string key)
     {
         var material = string.Concat(method, "\n", (path ?? string.Empty).ToLowerInvariant(), "\n", tenant.Value, "\n", callerScope, "\n", key);
         return "idem:" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(material)));
     }
 
-    private static bool TryResolveScope(HttpContext context, out TenantId tenant, out string callerScope)
+    private static bool TryResolveScope(HttpContext context, out string callerScope)
     {
-        tenant = default;
         callerScope = string.Empty;
         SecurityPrincipalContext security;
         try
@@ -201,8 +200,6 @@ internal sealed class IdempotencyKeyEndpointFilter : IEndpointFilter
         {
             return false;
         }
-
-        tenant = resolved;
         return true;
     }
 

@@ -84,14 +84,13 @@ public sealed partial class CrossSourceRelationResolver
         TableIdentifier table,
         TableMetadata metadata,
         ClaimsPrincipal user,
-        TenantId tenantId,
         string? clientIp,
         IReadOnlyList<string>? requestedColumns,
         CancellationToken ct)
     {
         GovernedQueryStages.EnsureCanonicalClusterAdminClaim(user, table);
         var ip = !string.IsNullOrWhiteSpace(clientIp) && IPAddress.TryParse(clientIp, out var parsed) ? parsed : null;
-        var securityContext = SecurityPrincipalContext.FromPrincipal(user, tenantId, clientIp: ip);
+        var securityContext = SecurityPrincipalContext.FromPrincipal(user, clientIp: ip);
         return await Autheris.Application.Policy.Pdp.ReadAccessDecisions.DecideReadAsync(
             _pdp, metadata, securityContext, Autheris.Application.Policy.Pdp.AccessTransport.Rest, requestedColumns, _logger, ct).ConfigureAwait(false);
     }
@@ -213,11 +212,10 @@ public sealed partial class CrossSourceRelationResolver
     private static bool PassesTargetGovernance(
         IReadOnlyDictionary<string, object?> row,
         TableMetadata childMetadata,
-        TableAccessDecision childDecision,
-        TenantId tenantId)
+        TableAccessDecision childDecision)
     {
         // VF-03: a row of a tenanted table without a tenant value, or with another tenant, never passes (ordinal comparison).
-        if (!TenantRowGuard.Matches(row, childMetadata.TenantColumnName, tenantId))
+        if (!TenantRowGuard.Matches(row, childMetadata.TenantColumnName))
         {
             return false;
         }
@@ -263,8 +261,7 @@ public sealed partial class CrossSourceRelationResolver
         IReadOnlyDictionary<string, object?> rawRow,
         IReadOnlyList<string> columnsToProject,
         TableMetadata childMetadata,
-        TableAccessDecision childDecision,
-        TenantId tenantId)
+        TableAccessDecision childDecision)
     {
         var projected = new Dictionary<string, object?>(columnsToProject.Count, StringComparer.OrdinalIgnoreCase);
 
@@ -285,7 +282,7 @@ public sealed partial class CrossSourceRelationResolver
             if (access == ColumnAccessLevel.Mask)
             {
                 var rule = childMetadata.ColumnMaskingRules.TryGetValue(colName, out var r) ? r : DefaultRedactRule;
-                var scopedRule = GatewayExecutionService.ScopeRuleForTenant(rule, tenantId.Value, _maskingProvider.DefaultHmacKeyId);
+                var scopedRule = GatewayExecutionService.ScopeRuleForTenant(rule, _maskingProvider.DefaultHmacKeyId);
                 projected[colName] = _maskingProvider.MaskValue(colName, val, scopedRule);
             }
             else
@@ -298,7 +295,6 @@ public sealed partial class CrossSourceRelationResolver
     }
 
     private Task RecordTargetAuditAsync(
-        TenantId tenantId,
         ClaimsPrincipal user,
         TableRelation relation,
         TableIdentifier targetTable,
@@ -321,7 +317,6 @@ public sealed partial class CrossSourceRelationResolver
 
         return GovernedQueryStages.RecordTableReadAsync(
             _auditLogRepository,
-            tenantId,
             actorSid,
             targetTable,
             allowed,

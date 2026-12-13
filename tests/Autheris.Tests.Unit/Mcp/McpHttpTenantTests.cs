@@ -15,7 +15,6 @@ using Xunit;
 public sealed class McpHttpTenantTests
 {
     private static DefaultHttpContext CreateAuthenticatedContext(
-        string? claimTenant,
         SecurityPrincipalContext? securityContext)
     {
         var claims = new List<Claim>
@@ -49,13 +48,11 @@ public sealed class McpHttpTenantTests
         var securityContext = new SecurityPrincipalContext
         {
             UserSid = new Sid("S-1-5-21-ALICE"),
-            TenantId = new TenantId("acme"),
             GroupSids = new HashSet<Sid>(),
             TenantRoles = new HashSet<string>(["Reader"]),
-            ClusterRoles = new HashSet<string>(),
             AuthenticationScheme = "Bearer"
         };
-        var context = CreateAuthenticatedContext(claimTenant: "dflt", securityContext);
+        var context = CreateAuthenticatedContext(securityContext);
 
         var caller = McpEndpoints.ResolveCaller(context, allowOpenMcp: false);
 
@@ -65,7 +62,7 @@ public sealed class McpHttpTenantTests
     [Fact]
     public void McpHttp_Malformed_Tenant_Claim_Fails_Closed()
     {
-        var context = CreateAuthenticatedContext(claimTenant: "../invalid-tenant", securityContext: null);
+        var context = CreateAuthenticatedContext(securityContext: null);
 
         Should.Throw<TenantClaimInvalidException>(() => McpEndpoints.ResolveCaller(context, allowOpenMcp: false));
     }
@@ -76,13 +73,11 @@ public sealed class McpHttpTenantTests
         var securityContext = new SecurityPrincipalContext
         {
             UserSid = new Sid("S-1-5-21-ALICE"),
-            TenantId = new TenantId("dflt"),
             GroupSids = new HashSet<Sid>(),
             TenantRoles = new HashSet<string>(["Developer"]),
-            ClusterRoles = new HashSet<string>(),
             AuthenticationScheme = "Bearer"
         };
-        var context = CreateAuthenticatedContext(claimTenant: "dflt", securityContext);
+        var context = CreateAuthenticatedContext(securityContext);
 
         var caller = McpEndpoints.ResolveCaller(context, allowOpenMcp: false);
 

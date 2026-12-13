@@ -43,8 +43,6 @@ public sealed class GrantListServiceViewResolutionTests
         // A tenant selected by header and a "ClusterAdmin" tenant-scope role string confer nothing without the canonical flag or a real role.
         var context = Context() with
         {
-            TenantSelectedByHeader = true,
-            TenantHeaderSupplied = true,
             TenantRoles = new HashSet<string>(["ClusterAdmin"], StringComparer.OrdinalIgnoreCase)
         };
 
@@ -102,7 +100,6 @@ public sealed class GrantListServiceViewResolutionTests
         var relation = new DeputyRelation
         {
             Id = Guid.NewGuid(),
-            TenantId = TenantA,
             Source = "hr",
             ExternalId = "x",
             PrincipalRef = "realm|bob",
@@ -158,12 +155,12 @@ public sealed class GrantListServiceViewResolutionTests
 /// <summary>One active relation for every caller; the principal is an owner-group member and never a request subject.</summary>
 file sealed class ActingDeputy(DeputyRelation relation) : IDeputyAuthority
 {
-    public ValueTask<IReadOnlyList<DeputyRelation>> GetActiveRelationsAsync(SecurityPrincipalContext? caller, TenantId tenant, CancellationToken ct = default) =>
+    public ValueTask<IReadOnlyList<DeputyRelation>> GetActiveRelationsAsync(SecurityPrincipalContext? caller, CancellationToken ct = default) =>
         ValueTask.FromResult<IReadOnlyList<DeputyRelation>>([relation]);
 
-    public ValueTask<bool> IsPrincipalOwnerMemberAsync(TenantId tenant, DeputyRelation relation, Sid ownerGroupSid, CancellationToken ct = default) =>
+    public ValueTask<bool> IsPrincipalOwnerMemberAsync(DeputyRelation relation, Sid ownerGroupSid, CancellationToken ct = default) =>
         ValueTask.FromResult(true);
 
-    public ValueTask<bool> IsPrincipalSubjectAsync(TenantId tenant, DeputyRelation relation, string? subjectRef, CancellationToken ct = default) =>
+    public ValueTask<bool> IsPrincipalSubjectAsync(DeputyRelation relation, string? subjectRef, CancellationToken ct = default) =>
         ValueTask.FromResult(false);
 }

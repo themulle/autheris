@@ -17,7 +17,6 @@ internal static class MetricViewMinGroupSize
 {
     internal static async Task<int> ResolveAsync(
         TableMetadata metricView,
-        TenantId tenantId,
         AnalyticsOptions analyticsOptions,
         IProtectionSnapshotProvider? protectionProvider,
         ILogger? logger,
@@ -27,7 +26,7 @@ internal static class MetricViewMinGroupSize
         // Without a provider catalog lowering is deliberately refused (stricter than the aggregation path).
         var protection = protectionProvider is null
             ? GovernedAggregationService.ProtectionUnavailable()
-            : await GovernedAggregationService.LoadProtectionFailClosedAsync(protectionProvider, tenantId, metricView.Identifier, ct).ConfigureAwait(false);
+            : await GovernedAggregationService.LoadProtectionFailClosedAsync(protectionProvider, metricView.Identifier, ct).ConfigureAwait(false);
         return GovernedAggregationService.Resolve(metricView, null, floor, analyticsOptions.Privacy, logger, protection).Value;
     }
 }

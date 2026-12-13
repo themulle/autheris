@@ -64,7 +64,7 @@ public sealed partial class CatalogGraphQlMap
         }
 
         /// <summary>A catalog root field for <paramref name="tenant"/>: a data product by its neutral name only (its schema name is no client name).</summary>
-        public TableIdentifier? ResolveRootField(string field, TenantId tenant)
+        public TableIdentifier? ResolveRootField(string field)
         {
             var names = ProductGraphQlNames.For(Model);
             if (names.IsProductName(field))
@@ -77,7 +77,7 @@ public sealed partial class CatalogGraphQlMap
                 return entry.Identifier;
             }
 
-            return names.ForTenant(tenant).TryToInternal(field, out var internalName) &&
+            return names.ForTenant().TryToInternal(field, out var internalName) &&
                    Model.TablesByQueryFieldName.TryGetValue(internalName, out var product)
                 ? product.Identifier
                 : null;

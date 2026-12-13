@@ -110,14 +110,12 @@ public sealed partial class HttpOAuth2TokenProvider : IHttpOAuth2TokenProvider, 
 
     public Task<string> GetAccessTokenAsync(
         HttpEndpointDescriptor descriptor,
-        string? tenantId = null,
         bool forceRefresh = false,
         CancellationToken ct = default) =>
-        GetAccessTokenAsync(descriptor, tenantId, forceRefresh, requiredDomain: null, ct);
+        GetAccessTokenAsync(descriptor, forceRefresh, requiredDomain: null, ct);
 
     public async Task<string> GetAccessTokenAsync(
         HttpEndpointDescriptor descriptor,
-        string? tenantId,
         bool forceRefresh,
         string? requiredDomain,
         CancellationToken ct = default)
@@ -139,7 +137,7 @@ public sealed partial class HttpOAuth2TokenProvider : IHttpOAuth2TokenProvider, 
 
         var egressOptions = _gatewayOptions?.Value.Egress;
         var tokenUri = HttpOAuth2TokenUrlPolicy.ValidateStatic(oauth2.TokenUrl, descriptor.BaseUrl, egressOptions);
-        var cacheKey = BuildCacheKey(descriptor, oauth2, tenantId, requiredDomain);
+        var cacheKey = BuildCacheKey(descriptor, oauth2, requiredDomain);
         var requestStartedAt = _timeProvider.GetUtcNow();
 
         if (!forceRefresh &&
@@ -474,7 +472,7 @@ public sealed partial class HttpOAuth2TokenProvider : IHttpOAuth2TokenProvider, 
             });
     }
 
-    private static string BuildCacheKey(HttpEndpointDescriptor descriptor, HttpOAuth2Config oauth2, string? tenantId, string? requiredDomain)
+    private static string BuildCacheKey(HttpEndpointDescriptor descriptor, HttpOAuth2Config oauth2, string? requiredDomain)
     {
         var normalizedTenant = string.IsNullOrWhiteSpace(tenantId) ? string.Empty : tenantId.Trim().ToLowerInvariant();
         var normalizedDomain = string.IsNullOrWhiteSpace(requiredDomain) ? string.Empty : requiredDomain.Trim().ToLowerInvariant();

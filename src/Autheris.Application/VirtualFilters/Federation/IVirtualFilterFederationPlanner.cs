@@ -31,7 +31,6 @@ public interface IVirtualFilterFederationPlanner
         SqlStatement? statement,
         IReadOnlyList<ResolvedSourceTable> tables,
         IReadOnlyDictionary<TableIdentifier, TableAccessDecision> decisions,
-        TenantId tenant,
         CancellationToken ct,
         ICollection<VirtualFilterKeySourceRead>? keySourceReads = null);
 }

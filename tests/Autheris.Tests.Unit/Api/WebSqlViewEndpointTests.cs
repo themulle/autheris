@@ -538,8 +538,7 @@ public sealed class WebSqlViewEndpointTests
         public List<GovernedSqlQueryRequest> BufferedRequests { get; } = [];
 
         public async Task ExecuteGovernedQueryAsync(
-            GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId,
-            Func<DbDataReader, GovernedResultInfo, CancellationToken, Task> rowWriter, CancellationToken ct = default)
+            GovernedSqlQueryRequest request, ClaimsPrincipal user,             Func<DbDataReader, GovernedResultInfo, CancellationToken, Task> rowWriter, CancellationToken ct = default)
         {
             Requests.Add(request);
             var table = new DataTable();
@@ -549,14 +548,14 @@ public sealed class WebSqlViewEndpointTests
             await rowWriter(reader, new GovernedResultInfo(SqlResultColumns.Describe(reader), System.Collections.Immutable.ImmutableArray.Create(false)), ct);
         }
 
-        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default)
+        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, CancellationToken ct = default)
         {
             BufferedRequests.Add(request);
             IReadOnlyDictionary<string, object?> row = new Dictionary<string, object?> { ["total_count"] = 42L };
             return Task.FromResult(new GovernedSqlResult(request.Sql, ["total_count"], [row], 1, 0));
         }
 
-        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) =>
+        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, CancellationToken ct = default) =>
             throw new NotSupportedException();
     }
 }

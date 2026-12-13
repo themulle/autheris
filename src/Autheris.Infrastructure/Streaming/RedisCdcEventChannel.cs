@@ -500,7 +500,6 @@ public sealed class RedisCdcEventChannel : ICdcEventChannel, IAsyncDisposable, I
             RequiredString(root, "id"),
             new TableIdentifier(RequiredString(root, "d"), RequiredString(root, "s"), RequiredString(root, "tb")),
             operation,
-            tenantElement.ValueKind == JsonValueKind.Null ? null : tenantElement.GetString(),
             ReadImage(root, "b"),
             ReadImage(root, "a"),
             DateTimeOffset.Parse(RequiredString(root, "ts"), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),

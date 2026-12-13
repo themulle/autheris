@@ -12,9 +12,9 @@ using Autheris.Infrastructure.Persistence.Dialects;
 public partial class GovernanceRepository
 {
     public async Task<IReadOnlySet<TableIdentifier>> GetRecentlyExpiredTableIdsAsync(
-        Sid userSid, TenantId tenantId, DateTimeOffset since, CancellationToken ct = default)
+        Sid userSid, DateTimeOffset since, CancellationToken ct = default)
     {
-        TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.Consents));
+        TenantScope.RequireTenant(nameof(GovernanceTable.Consents));
         const string sql = @"SELECT DISTINCT t.source_name, t.schema_name, t.table_name, c.grantee_sid
                                FROM CONSENTS c
                                JOIN TABLES t ON c.table_id = t.id

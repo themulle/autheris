@@ -107,18 +107,17 @@ public sealed class GrantListIntegrationTests : IClassFixture<GrantListIntegrati
                 {
                     Table = new Table { Id = Guid.NewGuid(), DisplayName = id.TableName, TableName = id.TableName, SchemaName = id.Schema, SourceType = "PostgreSql", SourceName = id.Domain },
                     Identifier = id,
-                    OwnerTenantId = tenant,
                     Columns = [new TableColumn { ColumnName = "id", DataType = "integer" }]
                 });
             }
 
-            await ConsentAsync(repo, OrdersA, Alice, TenantA);
-            await ConsentAsync(repo, OrdersA, Bob, TenantA);
+            await ConsentAsync(repo, OrdersA, Alice);
+            await ConsentAsync(repo, OrdersA, Bob);
             // Catalog visibility follows consents and owner-group membership, not the ownership stub of this fixture: the owner holds a
             // grant on both tables of their tenant so that both are visible to them and only the ownership view differs.
-            await ConsentAsync(repo, OrdersA, Owner, TenantA);
-            await ConsentAsync(repo, SecondA, Owner, TenantA);
-            await ConsentAsync(repo, InvoicesB, "S-1-5-21-GRANTS-B", TenantB);
+            await ConsentAsync(repo, OrdersA, Owner);
+            await ConsentAsync(repo, SecondA, Owner);
+            await ConsentAsync(repo, InvoicesB, "S-1-5-21-GRANTS-B");
             _fixture.Seeded = true;
         }
         finally
@@ -127,14 +126,13 @@ public sealed class GrantListIntegrationTests : IClassFixture<GrantListIntegrati
         }
     }
 
-    private static async Task ConsentAsync(IGovernanceRepository repo, TableIdentifier id, string sid, string tenant)
+    private static async Task ConsentAsync(IGovernanceRepository repo, TableIdentifier id, string sid)
     {
         var meta = await repo.GetTableMetadataAsync(id);
         await repo.CreateConsentAsync(new Consent
         {
             TableId = meta!.Table.Id,
             TableIdentifier = id,
-            TenantId = new TenantId(tenant),
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid(sid),
@@ -144,7 +142,7 @@ public sealed class GrantListIntegrationTests : IClassFixture<GrantListIntegrati
         });
     }
 
-    private async Task<HttpClient> ClientAsync(string sid, string tenant, string roles)
+    private async Task<HttpClient> ClientAsync(string sid, string roles)
     {
         await SeedAsync();
         var client = _fixture.Factory.CreateClient();
@@ -171,7 +169,7 @@ public sealed class GrantListIntegrationTests : IClassFixture<GrantListIntegrati
     [Fact]
     public async Task Self_never_sees_other_principals_grants_with_foreign_granteeRef_id()
     {
-        using var alice = await ClientAsync(Alice, TenantA, "Reader");
+        using var alice = await ClientAsync(Alice, "Reader");
 
         var own = await GetAsync(alice, "/api/v1/grants");
         own.Status.ShouldBe(HttpStatusCode.OK);
@@ -186,7 +184,7 @@ public sealed class GrantListIntegrationTests : IClassFixture<GrantListIntegrati
     [Fact]
     public async Task TenantB_objectId_returns_404_identical_to_missing_for_tenantA_caller()
     {
-        using var alice = await ClientAsync(Alice, TenantA, "Reader");
+        using var alice = await ClientAsync(Alice, "Reader");
 
         var foreign = await GetAsync(alice, "/api/v1/grants?objectId=" + InvoicesB);
         var missing = await GetAsync(alice, "/api/v1/grants?objectId=dom_a.main.does_not_exist");
@@ -200,7 +198,7 @@ public sealed class GrantListIntegrationTests : IClassFixture<GrantListIntegrati
     [Fact]
     public async Task Owner_of_table_A_gets_404_for_table_B()
     {
-        using var owner = await ClientAsync(Owner, TenantA, "Reader");
+        using var owner = await ClientAsync(Owner, "Reader");
 
         var owned = await GetAsync(owner, "/api/v1/grants?objectId=" + OrdersA);
         var other = await GetAsync(owner, "/api/v1/grants?objectId=" + SecondA);
@@ -223,7 +221,7 @@ public sealed class GrantListIntegrationTests : IClassFixture<GrantListIntegrati
     [Fact]
     public async Task Cross_tenant_header_denied_for_non_clusteradmin()
     {
-        using var alice = await ClientAsync(Alice, TenantA, "GovernanceAdmin");
+        using var alice = await ClientAsync(Alice, "GovernanceAdmin");
 
         using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/grants");
         request.Headers.Add("X-Tenant-ID", TenantB);
@@ -236,8 +234,8 @@ public sealed class GrantListIntegrationTests : IClassFixture<GrantListIntegrati
     [Fact]
     public async Task Cursor_replay_across_callers_returns_400()
     {
-        using var admin = await ClientAsync("S-1-5-21-GRANTS-ADMIN", TenantA, "GovernanceAdmin");
-        using var otherAdmin = await ClientAsync("S-1-5-21-GRANTS-ADMIN2", TenantA, "GovernanceAdmin");
+        using var admin = await ClientAsync("S-1-5-21-GRANTS-ADMIN", "GovernanceAdmin");
+        using var otherAdmin = await ClientAsync("S-1-5-21-GRANTS-ADMIN2", "GovernanceAdmin");
 
         var first = await GetAsync(admin, "/api/v1/grants?limit=1");
         first.Status.ShouldBe(HttpStatusCode.OK);
@@ -256,7 +254,7 @@ public sealed class GrantListIntegrationTests : IClassFixture<GrantListIntegrati
     [InlineData("/api/v1/consents/grants")]
     public async Task Removed_routes_return_404(string path)
     {
-        using var admin = await ClientAsync("S-1-5-21-GRANTS-ADMIN", TenantA, "ClusterAdmin,GovernanceAdmin");
+        using var admin = await ClientAsync("S-1-5-21-GRANTS-ADMIN", "ClusterAdmin,GovernanceAdmin");
 
         (await GetAsync(admin, path)).Status.ShouldBe(HttpStatusCode.NotFound);
     }
@@ -264,14 +262,14 @@ public sealed class GrantListIntegrationTests : IClassFixture<GrantListIntegrati
     [Fact]
     public async Task AuthzGrantsList_audit_row_written_on_403_and_404()
     {
-        using var alice = await ClientAsync(Alice, TenantA, "Reader");
+        using var alice = await ClientAsync(Alice, "Reader");
 
         (await GetAsync(alice, "/api/v1/grants?granteeRef.id=" + Bob)).Status.ShouldBe(HttpStatusCode.Forbidden);
         (await GetAsync(alice, "/api/v1/grants?objectId=" + InvoicesB)).Status.ShouldBe(HttpStatusCode.NotFound);
 
         using var scope = _fixture.Factory.Services.CreateScope();
         var audit = scope.ServiceProvider.GetRequiredService<IAuditLogRepository>();
-        var page = await audit.QueryAuditLogPageAsync(new AuditLogPageQuery(new TenantId(TenantA), Actor: new Sid(Alice), PageSize: 100));
+        var page = await audit.QueryAuditLogPageAsync(new AuditLogPageQuery(Actor: new Sid(Alice), PageSize: 100));
 
         var rows = page.Items.Where(e => e.TargetTable.Contains("/api/v1/grants", StringComparison.Ordinal)).ToList();
         rows.ShouldContain(e => e.Decision == "DENY" && e.EventType == AuditEventTypes.AuthzEndpointDenied);

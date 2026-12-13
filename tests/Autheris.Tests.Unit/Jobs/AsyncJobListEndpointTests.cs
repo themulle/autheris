@@ -56,10 +56,10 @@ public sealed class AsyncJobListEndpointTests : IDisposable
         try { Directory.Delete(_root, true); } catch { }
     }
 
-    private void Seed(string id, string tenant, string owner, AsyncJobState state, int minute) =>
-        _manager.UpdateJob(new AsyncJobDescriptor(id, tenant, owner, "SELECT 1", "json", state, T0.AddMinutes(minute)));
+    private void Seed(string id, string owner, AsyncJobState state, int minute) =>
+        _manager.UpdateJob(new AsyncJobDescriptor(id, owner, "SELECT 1", "json", state, T0.AddMinutes(minute)));
 
-    private static DefaultHttpContext Ctx(string tenant = "t1", string sid = Me, params (string Key, string Value)[] query)
+    private static DefaultHttpContext Ctx(string sid = Me, params (string Key, string Value)[] query)
     {
         var services = new ServiceCollection().AddLogging().AddGatewayHttpJson().AddSingleton<IListCursorCodec>(Codec).BuildServiceProvider();
         var ctx = new DefaultHttpContext { RequestServices = services };
@@ -92,10 +92,10 @@ public sealed class AsyncJobListEndpointTests : IDisposable
     [Trait("Category", "Security")]
     public async Task OnlyOwnJobs_ForeignTenantOrOwnerNeverListed()
     {
-        Seed("mine-old", "t1", Me, AsyncJobState.Completed, 1);
-        Seed("mine-new", "t1", Me, AsyncJobState.Running, 5);
-        Seed("other-tenant", "t2", Me, AsyncJobState.Running, 3);
-        Seed("other-owner", "t1", Other, AsyncJobState.Running, 4);
+        Seed("mine-old", Me, AsyncJobState.Completed, 1);
+        Seed("mine-new", Me, AsyncJobState.Running, 5);
+        Seed("other-tenant", Me, AsyncJobState.Running, 3);
+        Seed("other-owner", Other, AsyncJobState.Running, 4);
 
         var (status, body) = await ListAsync(Ctx());
 
@@ -115,7 +115,7 @@ public sealed class AsyncJobListEndpointTests : IDisposable
     [InlineData("")]
     public async Task StateFilter_InvalidValue_Returns400(string state)
     {
-        Seed("mine", "t1", Me, AsyncJobState.Completed, 1);
+        Seed("mine", Me, AsyncJobState.Completed, 1);
 
         var (status, body) = await ListAsync(Ctx(query: [("state", state)]));
 
@@ -137,8 +137,8 @@ public sealed class AsyncJobListEndpointTests : IDisposable
     [Fact]
     public async Task StateFilter_ListsOnlyThatState()
     {
-        Seed("done", "t1", Me, AsyncJobState.Completed, 1);
-        Seed("busy", "t1", Me, AsyncJobState.Running, 2);
+        Seed("done", Me, AsyncJobState.Completed, 1);
+        Seed("busy", Me, AsyncJobState.Running, 2);
 
         var (status, body) = await ListAsync(Ctx(query: [("state", "COMPLETED")]));
 
@@ -150,10 +150,10 @@ public sealed class AsyncJobListEndpointTests : IDisposable
     [Trait("Category", "Security")]
     public async Task Cursor_BoundToCaller()
     {
-        Seed("a", "t1", Me, AsyncJobState.Completed, 1);
-        Seed("b", "t1", Me, AsyncJobState.Completed, 2);
-        Seed("c", "t1", Other, AsyncJobState.Completed, 3);
-        Seed("d", "t1", Other, AsyncJobState.Completed, 4);
+        Seed("a", Me, AsyncJobState.Completed, 1);
+        Seed("b", Me, AsyncJobState.Completed, 2);
+        Seed("c", Other, AsyncJobState.Completed, 3);
+        Seed("d", Other, AsyncJobState.Completed, 4);
 
         var (_, firstPage) = await ListAsync(Ctx(query: [("limit", "1")]));
         Ids(firstPage).ShouldBe(["b"]);
@@ -176,8 +176,8 @@ public sealed class AsyncJobListEndpointTests : IDisposable
     public async Task ServicePrincipal_SeesOwnJobsOnly()
     {
         const string ServicePrincipal = "6f1c2a3b-0000-4000-8000-00000000c0de";
-        Seed("sp-job", "t1", ServicePrincipal, AsyncJobState.Queued, 1);
-        Seed("user-job", "t1", Me, AsyncJobState.Queued, 2);
+        Seed("sp-job", ServicePrincipal, AsyncJobState.Queued, 1);
+        Seed("user-job", Me, AsyncJobState.Queued, 2);
 
         var ctx = Ctx();
         ctx.User = new ClaimsPrincipal(new ClaimsIdentity(

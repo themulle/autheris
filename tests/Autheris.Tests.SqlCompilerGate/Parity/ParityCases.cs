@@ -92,9 +92,9 @@ public static class ParityCases
     private static ConsentRowFilter F(string column, string op, string valueJson, int group = 0) =>
         new() { ColumnName = column, Operator = op, ValueJson = valueJson, FilterGroup = group };
 
-    private static Consent Allow(params ConsentRowFilter[] filters) => new() { TenantId = Autheris.Tests.Common.TestTenants.Default, Effect = ConsentEffect.Allow, RowFilters = filters };
+    private static Consent Allow(params ConsentRowFilter[] filters) => new() { Effect = ConsentEffect.Allow, RowFilters = filters };
 
-    private static Consent Deny(params ConsentRowFilter[] filters) => new() { TenantId = Autheris.Tests.Common.TestTenants.Default, Effect = ConsentEffect.Deny, RowFilters = filters };
+    private static Consent Deny(params ConsentRowFilter[] filters) => new() { Effect = ConsentEffect.Deny, RowFilters = filters };
 
     private static ParityCase Consent(string id, string description, Consent[] allow, Consent[] deny, DatabaseDialect? only = null) =>
         new(id, ProducerKind.ConsentFilter, description, ctx =>
@@ -203,10 +203,10 @@ public static class ParityCases
         {
             var filter = SqlFilterCompiler.Validate(new VirtualFilter
             {
-                TenantId = new TenantId("tenant_gate"), Name = "gate_filter", Source = "gate", Sql = sql(ctx)
+Name = "gate_filter", Source = "gate", Sql = sql(ctx)
             }, [Catalogued(ctx, Customers)]);
             // SR-L-11: every tenanted source table is bound to the caller's tenant through the reserved value.
-            var tenant = new VirtualFilterTenantContext(GateModel.TenantA, _ => GateModel.TenantColumn);
+            var tenant = new VirtualFilterTenantContext(_ => GateModel.TenantColumn);
             var legacy = SqlFilterCompiler.Compile(filter, ctx.Database, tenant);
             var typed = SqlFilterCompiler.CompileTyped(filter, ctx.Database, new FastSqlEngine(), tenant: tenant);
             var rendered = new PolicyPredicateRenderer().Render(typed, PolicyParameterNamer.ToTargetDialect(ctx.Database), RowFilterAliases.Target);
@@ -219,7 +219,7 @@ public static class ParityCases
         {
             var filter = new VirtualFilter
             {
-                TenantId = new TenantId("tenant_gate"), Name = "gate_structured", Source = "gate", KeyColumns = ["c.id"], Structured = definition(ctx)
+Name = "gate_structured", Source = "gate", KeyColumns = ["c.id"], Structured = definition(ctx)
             };
             var binding = new FilterBinding { FilterName = "gate_structured", ColumnMap = new Dictionary<string, string> { ["id"] = "customer_id" } };
             var builder = new StructuredFilterSqlBuilder();

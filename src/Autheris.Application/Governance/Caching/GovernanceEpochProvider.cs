@@ -51,9 +51,8 @@ public sealed class GovernanceEpochProvider : IGovernanceCacheInvalidator, IDisp
         return new CallbackToken(this, callback);
     }
 
-    public async ValueTask<long> GetEpochAsync(TenantId tenant, CancellationToken ct = default)
+    public async ValueTask<long> GetEpochAsync(CancellationToken ct = default)
     {
-        var tenantKey = RequireValidTenant(tenant);
         if (_epochs.TryGetValue(tenantKey, out var cached)
             && _time.GetElapsedTime(cached.CachedAtTimestamp) < _pollInterval)
         {
@@ -63,7 +62,7 @@ public sealed class GovernanceEpochProvider : IGovernanceCacheInvalidator, IDisp
         var startGlobalGen = Volatile.Read(ref _globalGeneration);
         var startTenantGen = _tenantGenerations.GetValueOrDefault(tenantKey);
 
-        var latest = await _epochStore.GetEpochAsync(tenant, ct).ConfigureAwait(false);
+        var latest = await _epochStore.GetEpochAsync(ct).ConfigureAwait(false);
         if (latest < 0)
         {
             throw new InvalidOperationException("Governance epoch cannot be negative.");
@@ -89,13 +88,13 @@ public sealed class GovernanceEpochProvider : IGovernanceCacheInvalidator, IDisp
 
         if (advanced)
         {
-            NotifyEpochAdvanced(tenantKey);
+            NotifyEpochAdvanced();
         }
 
         return latest;
     }
 
-    public void InvalidateTenant(string tenantId)
+    public void InvalidateTenant()
     {
         if (string.IsNullOrWhiteSpace(tenantId))
         {
@@ -105,14 +104,14 @@ public sealed class GovernanceEpochProvider : IGovernanceCacheInvalidator, IDisp
 
         _tenantGenerations.AddOrUpdate(tenantId, 1, static (_, g) => g + 1);
         _epochs.TryRemove(tenantId, out _);
-        NotifyEpochAdvanced(tenantId);
+        NotifyEpochAdvanced();
     }
 
     public void InvalidateAll()
     {
         Interlocked.Increment(ref _globalGeneration);
         _epochs.Clear();
-        NotifyEpochAdvanced(string.Empty);
+        NotifyEpochAdvanced();
     }
 
     private void OnChange(GovernanceChangeEvent change)
@@ -123,11 +122,11 @@ public sealed class GovernanceEpochProvider : IGovernanceCacheInvalidator, IDisp
         }
         else
         {
-            InvalidateTenant(change.TenantId);
+            InvalidateTenant();
         }
     }
 
-    private void NotifyEpochAdvanced(string tenantId)
+    private void NotifyEpochAdvanced()
     {
         Action<string>[] snapshot;
         lock (_callbackLock)
@@ -146,7 +145,7 @@ public sealed class GovernanceEpochProvider : IGovernanceCacheInvalidator, IDisp
         }
     }
 
-    private static string RequireValidTenant(TenantId tenant) =>
+    private static string RequireValidTenant() =>
         !string.IsNullOrWhiteSpace(tenant.Value) && TenantId.TryParse(tenant.Value, out _)
             ? tenant.Value
             : throw new ArgumentException("A valid non-reserved TenantId is required.", nameof(tenant));

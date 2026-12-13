@@ -42,7 +42,6 @@ public sealed class SqlEndpointExecutionService : ISqlEndpointExecutionService
         string endpointName,
         IReadOnlyDictionary<string, object?>? rawInputs,
         ClaimsPrincipal user,
-        TenantId tenantId,
         SqlEndpointInvocation invocation,
         CancellationToken ct = default)
     {
@@ -108,7 +107,7 @@ public sealed class SqlEndpointExecutionService : ISqlEndpointExecutionService
 
         _logger?.LogDebug("Executing declarative SQL endpoint '{EndpointName}' with {ParamCount} parameters.", endpointName, endpoint.Parameters.Count);
 
-        return await _governedSql.ExecuteQueryBufferedAsync(request, user, tenantId, ct).ConfigureAwait(false);
+        return await _governedSql.ExecuteQueryBufferedAsync(request, user, ct).ConfigureAwait(false);
     }
 
     /// <summary>

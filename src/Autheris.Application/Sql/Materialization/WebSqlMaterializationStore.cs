@@ -9,7 +9,6 @@ using Autheris.Domain.Model;
 public sealed class WebSqlMaterializedEntry
 {
     public required string MaterializationId { get; init; }
-    public required string TenantId { get; init; }
     public required string UserSid { get; init; }
     public required string PrincipalCacheKey { get; init; }
     public required string SourceStatementDigest { get; init; }
@@ -167,7 +166,6 @@ public sealed class WebSqlMaterializationStore
 
     public bool TryGet(
         string materializationId,
-        TenantId tenantId,
         string userSid,
         out WebSqlMaterializedEntry? entry,
         out string? expiredReason)
@@ -216,7 +214,7 @@ public sealed class WebSqlMaterializationStore
         }
     }
 
-    public void InvalidateForGovernance(string materializationId, TenantId tenantId, string userSid)
+    public void InvalidateForGovernance(string materializationId, string userSid)
     {
         lock (_gate)
         {
@@ -231,7 +229,7 @@ public sealed class WebSqlMaterializationStore
             }
             else
             {
-                RecordTombstoneLocked(tenantId.Value, userSid, materializationId, WebSqlMaterializationExpiredReasons.GovernanceChanged);
+                RecordTombstoneLocked(userSid, materializationId, WebSqlMaterializationExpiredReasons.GovernanceChanged);
             }
         }
     }
@@ -270,7 +268,7 @@ public sealed class WebSqlMaterializationStore
 
         if (!string.IsNullOrEmpty(tombstoneReason))
         {
-            RecordTombstoneLocked(item.TenantId, item.UserSid, item.MaterializationId, tombstoneReason);
+            RecordTombstoneLocked(item.UserSid, item.MaterializationId, tombstoneReason);
         }
     }
 
@@ -283,7 +281,7 @@ public sealed class WebSqlMaterializationStore
         }
     }
 
-    private void RecordTombstoneLocked(string tenantId, string userSid, string materializationId, string reason)
+    private void RecordTombstoneLocked(string userSid, string materializationId, string reason)
     {
         var key = (tenantId, userSid, materializationId);
         if (_tombstones.TryGetValue(key, out var existingNode))

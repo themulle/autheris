@@ -70,7 +70,7 @@ public sealed class CrossChannelIntegrationFixesTests
             InputJsonSchema: "{}",
             TargetGraphQLOperation: "");
 
-        var session = new McpSessionContext("sess-1", "user-principal", "tenant-1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+        var session = new McpSessionContext("sess-1", "user-principal", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
 
         // Act
         if (cancelled)
@@ -130,7 +130,7 @@ public sealed class CrossChannelIntegrationFixesTests
         var policy = new GovernedRowPolicy(masking, HmacKeyId: null, RequestedColumns: new HashSet<string>(["id", "customer_name"], StringComparer.OrdinalIgnoreCase));
 
         // Act
-        var projected = GovernedConnectorReader.ProjectRow(rawRow, meta, decision, "tenant-1", policy, alreadyMasked: false);
+        var projected = GovernedConnectorReader.ProjectRow(rawRow, meta, decision, policy, alreadyMasked: false);
 
         // Assert
         projected.ContainsKey("id").ShouldBeTrue();
@@ -171,7 +171,7 @@ public sealed class CrossChannelIntegrationFixesTests
         var policy = new GovernedRowPolicy(masking, HmacKeyId: null, RequestedColumns: new HashSet<string>(["id", "salary"], StringComparer.OrdinalIgnoreCase));
 
         // Act
-        var projected = GovernedConnectorReader.ProjectRow(rawRow, meta, decision, "tenant-1", policy, alreadyMasked: false);
+        var projected = GovernedConnectorReader.ProjectRow(rawRow, meta, decision, policy, alreadyMasked: false);
 
         // Assert
         projected.ContainsKey("id").ShouldBeTrue();
@@ -194,7 +194,6 @@ public sealed class CrossChannelIntegrationFixesTests
 
         var clampedConsent = new Consent
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             TableIdentifier = table,
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
@@ -239,7 +238,7 @@ public sealed class CrossChannelIntegrationFixesTests
 
         var guardrail = new AiDataGuardrailService(registry, options, logger, auditLog, decisionPoint: Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll(), tableMetadataRepository: Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AnyTable());
 
-        var session = new McpSessionContext("sess-1", "user-principal", "tenant-1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+        var session = new McpSessionContext("sess-1", "user-principal", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
         var request = new McpToolCallRequest(McpDatasetTools.QuerySql, """{"sql":"SELECT FROM WHERE"}""");
 
         // Act
@@ -288,7 +287,7 @@ public sealed class CrossChannelIntegrationFixesTests
 
         var guardrail = new AiDataGuardrailService(registry, options, logger, auditLog, queryExecutor: queryExecutor, decisionPoint: Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll(), tableMetadataRepository: Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AnyTable());
 
-        var session = new McpSessionContext("sess-1", "user-principal", "tenant-1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+        var session = new McpSessionContext("sess-1", "user-principal", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
         var request = new McpToolCallRequest(McpDatasetTools.DescribeMyAccess, "{}");
 
         // Act

@@ -17,7 +17,6 @@ public sealed class AuditWriterTests
 {
     private static AuditLogEntry Entry(string eventType = AuditEventTypes.AuditConfigChanged) => new()
     {
-        TenantId = Autheris.Tests.Common.TestTenants.Default,
         EventType = eventType,
         ActorSid = new Sid("S-1-5-21-ADMIN"),
         TargetTable = "governance",

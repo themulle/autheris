@@ -28,7 +28,6 @@ namespace Autheris.Tests.Unit.GraphQL;
 /// <summary>GraphQL <c>myAccessRequests</c> and <c>pendingApprovalsForMe</c>: store-side bounded pages and signed cursors, the same convention as their REST counterparts.</summary>
 public sealed class ConsentRequestPagesGraphQlTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly Sid SalesOwners = new("group:S-1-5-21-SALES-OWNERS");
     private static readonly TableIdentifier OrdersTable = new("sales", "dbo", "orders");
 
@@ -39,7 +38,7 @@ public sealed class ConsentRequestPagesGraphQlTests
         }),
         new TestHostEnvironment("Production"));
 
-    public static IHttpContextAccessor AccessorFor(string sid, IReadOnlyCollection<Sid>? groups = null, string tenant = "tenant-a", bool application = false)
+    public static IHttpContextAccessor AccessorFor(string sid, IReadOnlyCollection<Sid>? groups = null, bool application = false)
     {
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
         [
@@ -52,11 +51,9 @@ public sealed class ConsentRequestPagesGraphQlTests
         var context = new SecurityPrincipalContext
         {
             UserSid = new Sid(sid),
-            TenantId = new TenantId(tenant),
             GroupSids = groups?.ToHashSet() ?? [],
             GroupResolutionStatus = GroupResolutionStatus.Complete,
             TenantRoles = new HashSet<string>(),
-            ClusterRoles = new HashSet<string>(),
             AuthenticationScheme = "TestAuth",
             Principal = principal
         };
@@ -65,7 +62,7 @@ public sealed class ConsentRequestPagesGraphQlTests
         return new HttpContextAccessor { HttpContext = http };
     }
 
-    private static ConsentRequest Request(int index, string requester = "S-USER-1", TableIdentifier? table = null, string tenant = "tenant-a") => new()
+    private static ConsentRequest Request(int index, string requester = "S-USER-1", TableIdentifier? table = null) => new()
     {
         Id = new Guid(index, 0, 0, [0, 0, 0, 0, 0, 0, 0, 1]),
         TableId = Guid.NewGuid(),
@@ -78,7 +75,6 @@ public sealed class ConsentRequestPagesGraphQlTests
         RequestedAt = DateTimeOffset.UnixEpoch.AddMinutes(index),
         UpdatedAt = DateTimeOffset.UnixEpoch.AddMinutes(index),
         RequestedValidTo = DateTimeOffset.UnixEpoch.AddDays(30),
-        TenantId = new TenantId(tenant),
         Version = 1
     };
 
@@ -107,9 +103,9 @@ public sealed class ConsentRequestPagesGraphQlTests
             return Task.FromResult(new ConsentRequestPage(window, next));
         }
 
-        public Task<IReadOnlyList<ConsentRequest>> GetRequestsByRequesterSidAsync(Sid requesterSid, TenantId tenantId, string? status = null, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<ConsentRequest>> GetRequestsByRequesterSidAsync(Sid requesterSid, string? status = null, CancellationToken ct = default) =>
             throw new InvalidOperationException("The unbounded load must not be used.");
-        public Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForApproverAsync(Sid approverSid, TenantId tenantId, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForApproverAsync(Sid approverSid, CancellationToken ct = default) =>
             throw new InvalidOperationException("The unbounded load must not be used.");
         public Task<ConsentRequest> CreateConsentRequestAsync(ConsentRequest request, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ConsentRequest?> GetConsentRequestAsync(Guid requestId, CancellationToken ct = default) => throw new NotSupportedException();
@@ -237,7 +233,7 @@ public sealed class ConsentRequestPagesGraphQlTests
     public async Task Tenant_Isolation_Positive_Case_And_Cursor_Cannot_Cross_Tenants()
     {
         var own = Enumerable.Range(1, 3).Select(i => Request(i, "user:bob", OrdersTable)).ToList();
-        var foreign = Request(7, "user:bob", OrdersTable, tenant: "tenant-b");
+        var foreign = Request(7, "user:bob", OrdersTable);
         var fixture = new PermissionInboxServiceTests.InboxFixture([.. own, foreign]);
         var query = new Query();
         var owner = AccessorFor("user:owner", [SalesOwners]);
@@ -249,7 +245,7 @@ public sealed class ConsentRequestPagesGraphQlTests
         page.Items.Concat(rest.Items).ShouldNotContain(i => i.Id == foreign.Id);
 
         // the same caller in tenant-b cannot continue the tenant-a cursor
-        var otherTenant = AccessorFor("user:owner", [SalesOwners], tenant: "tenant-b");
+        var otherTenant = AccessorFor("user:owner", [SalesOwners]);
         (await CaptureAsync(() => query.PendingApprovalsForMeAsync(2, page.NextCursor, fixture.Service, Codec, otherTenant)))
             .Errors[0].Code.ShouldBe("INVALID_CURSOR");
     }

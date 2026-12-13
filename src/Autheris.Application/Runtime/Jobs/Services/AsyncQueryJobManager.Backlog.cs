@@ -8,7 +8,7 @@ using Autheris.Domain.Options;
 public sealed partial class AsyncQueryJobManager
 {
     /// <summary>Per-tenant, per-user and scratch quota backlog caps: counted and reserved under one gate so concurrent submits cannot overshoot them.</summary>
-    private void ReserveBacklog(AsyncJobDescriptor descriptor, TenantId tenantId, string userSid)
+    private void ReserveBacklog(AsyncJobDescriptor descriptor, string userSid)
     {
         var jobId = descriptor.JobId;
         var jobOpts = _jobOptions?.Value ?? _options?.Value?.AsyncJobs ?? new AsyncJobOptions();

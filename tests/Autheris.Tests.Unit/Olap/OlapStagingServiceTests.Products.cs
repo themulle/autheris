@@ -33,9 +33,8 @@ using Xunit;
 public sealed partial class OlapStagingServiceTests
 {
     private const string GatewayDenied = "OLAP_CROSS_SOURCE_DENIED";
-    private static readonly TenantId ProductTenant = new("tenant-1");
-    private static readonly TableIdentifier ProductObject = ProductSource.ObjectOf(ProductTenant, "sales", "orders_view");
-    private static readonly TableIdentifier ProductObjectB = ProductSource.ObjectOf(ProductTenant, "sales", "returns_view");
+    private static readonly TableIdentifier ProductObject = ProductSource.ObjectOf("sales", "orders_view");
+    private static readonly TableIdentifier ProductObjectB = ProductSource.ObjectOf("sales", "returns_view");
 
     private static TableMetadata ProductMeta(TableIdentifier id, string sourceName = ProductSource.Name) => new()
     {
@@ -120,7 +119,7 @@ public sealed partial class OlapStagingServiceTests
 
     private sealed class FuncResolver(Func<ClaimsPrincipal, TableIdentifier, TableAccessDecision> decide) : ICrossDomainAccessResolver
     {
-        public Task<TableAccessDecision> ResolveAccessAsync(ClaimsPrincipal principal, TableIdentifier table, TableMetadata metadata, TenantId? tenant, CancellationToken ct = default) =>
+        public Task<TableAccessDecision> ResolveAccessAsync(ClaimsPrincipal principal, TableIdentifier table, TableMetadata metadata, CancellationToken ct = default) =>
             Task.FromResult(decide(principal, table));
     }
 
@@ -173,7 +172,7 @@ public sealed partial class OlapStagingServiceTests
     {
         public int Calls { get; private set; }
 
-        public Task<TableCacheRoutingDecision> RouteAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default)
+        public Task<TableCacheRoutingDecision> RouteAsync(TableIdentifier table, CancellationToken ct = default)
         {
             Calls++;
             return Task.FromResult(new TableCacheRoutingDecision(
@@ -524,7 +523,7 @@ public sealed partial class OlapStagingServiceTests
 
     private sealed class NoReadAudit : IProductReadAudit
     {
-        public Task RecordReadAsync(ClaimsPrincipal principal, TenantId tenant, string schema, string name, int rowCount, CancellationToken ct = default) => Task.CompletedTask;
+        public Task RecordReadAsync(ClaimsPrincipal principal, string schema, string name, int rowCount, CancellationToken ct = default) => Task.CompletedTask;
     }
 
     private static TableAccessDecision Restricted(TableIdentifier id) => TableAccessDecision.Allowed(

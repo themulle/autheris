@@ -30,8 +30,6 @@ public static class AuditCanonicalizer
     {
         ArgumentNullException.ThrowIfNull(hmacKey);
         ArgumentNullException.ThrowIfNull(entry);
-
-        var tenantId = StoredTenant.RequireWritable(entry.TenantId);
         return ComputeEntryHash(
             hmacKey,
             sequence,
@@ -44,8 +42,7 @@ public static class AuditCanonicalizer
             entry.TargetColumn,
             entry.Decision,
             entry.TraceId,
-            entry.DetailsJson,
-            tenantId);
+            entry.DetailsJson);
     }
 
     /// <summary>
@@ -62,8 +59,7 @@ public static class AuditCanonicalizer
         string? targetColumn,
         string? decision,
         string? traceId,
-        string? detailsJson,
-        string? tenantId = null)
+        string? detailsJson)
     {
         var payload = $"{id}|{prevHash}|{occurredAt:O}|{CanonicalizeField(eventType)}|{CanonicalizeField(actorSid)}|{CanonicalizeField(targetTable)}|{CanonicalizeField(targetColumn)}|{CanonicalizeField(decision)}|{CanonicalizeField(traceId)}|{CanonicalizeField(detailsJson)}|{CanonicalizeField(tenantId)}";
         if (sequence.HasValue)
@@ -90,12 +86,11 @@ public static class AuditCanonicalizer
         string? targetColumn,
         string? decision,
         string? traceId,
-        string? detailsJson,
-        string? tenantId)
+        string? detailsJson)
     {
         ArgumentNullException.ThrowIfNull(hmacKey);
 
-        return HashCanonicalPayload(hmacKey, sequence, id, prevHash, occurredAt, eventType, actorSid, targetTable, targetColumn, decision, traceId, detailsJson, tenantId);
+        return HashCanonicalPayload(hmacKey, sequence, id, prevHash, occurredAt, eventType, actorSid, targetTable, targetColumn, decision, traceId, detailsJson);
     }
 
     /// <summary>
@@ -115,8 +110,7 @@ public static class AuditCanonicalizer
         string? targetColumn,
         string? decision,
         string? traceId,
-        string? detailsJson,
-        string? tenantId)
+        string? detailsJson)
     {
         int estimate = 96 + id.Length + prevHash.Length
             + 2 * ((eventType?.Length ?? 0) + (actorSid?.Length ?? 0) + (targetTable?.Length ?? 0) + (targetColumn?.Length ?? 0)
@@ -175,7 +169,6 @@ public static class AuditCanonicalizer
         string? targetColumn,
         string? decision,
         string? traceId,
-        string? detailsJson,
-        string? tenantId) =>
-        ComputeEntryHash(hmacKey, sequence, id, prevHash, occurredAt, eventType, actorSid, targetTable, targetColumn, decision, traceId, detailsJson, tenantId).ToLowerInvariant();
+        string? detailsJson) =>
+        ComputeEntryHash(hmacKey, sequence, id, prevHash, occurredAt, eventType, actorSid, targetTable, targetColumn, decision, traceId, detailsJson).ToLowerInvariant();
 }

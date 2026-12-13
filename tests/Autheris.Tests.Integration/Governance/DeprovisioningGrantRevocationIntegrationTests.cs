@@ -13,8 +13,6 @@ namespace Autheris.Tests.Integration.Governance;
 /// </summary>
 public sealed class DeprovisioningGrantRevocationIntegrationTests : IDisposable
 {
-    private static readonly TenantId TenantA = new("tenant-a");
-    private static readonly TenantId TenantB = new("tenant-b");
     private static readonly Sid Admin = new("S-1-5-21-ADMIN");
     private static readonly Sid Subject = new("S-1-5-21-Deprovisioned");
     private static readonly Sid SystemActor = new("SYSTEM:DEPROVISIONING");
@@ -41,7 +39,7 @@ public sealed class DeprovisioningGrantRevocationIntegrationTests : IDisposable
     private Task<Consent> CreateAsync(PermissionGrantKind kind) =>
         _repo.CreateConsentAsync(new Consent
         {
-            TableId = _tableId, TableIdentifier = _table, TenantId = TenantA, GranteeType = GranteeType.User, GranteeSid = Subject, Effect = ConsentEffect.Allow,
+            TableId = _tableId, TableIdentifier = _table, GranteeType = GranteeType.User, GranteeSid = Subject, Effect = ConsentEffect.Allow,
             ValidFrom = DateTimeOffset.UtcNow.AddDays(-1), ValidTo = DateTimeOffset.UtcNow.AddDays(30), CreatedBySid = Admin,
             GrantKind = kind, TargetColumns = kind == PermissionGrantKind.Unmask ? ["ssn"] : null
         });
@@ -55,16 +53,16 @@ public sealed class DeprovisioningGrantRevocationIntegrationTests : IDisposable
         var unmask = await CreateAsync(PermissionGrantKind.Unmask);
         var now = DateTimeOffset.UtcNow;
 
-        var dataPath = await _repo.GetAllActiveConsentsForSubjectsAsync([Subject], null, now, TenantA);
+        var dataPath = await _repo.GetAllActiveConsentsForSubjectsAsync([Subject], null, now);
         dataPath.Select(c => c.Id).ShouldBe([data.Id]);
 
-        var all = await _repo.GetActiveGrantsForSubjectsAsync(TenantA, [Subject], now, 100);
+        var all = await _repo.GetActiveGrantsForSubjectsAsync([Subject], now, 100);
         all.Select(c => c.Id).ShouldBe([data.Id, unmask.Id], ignoreOrder: true);
 
-        (await _repo.RevokeSystemConsentByIdAsync(TenantA, data.Id, SystemActor, "SCIM_DEPROVISION")).ShouldBeTrue();
-        (await _repo.RevokeSystemConsentByIdAsync(TenantA, unmask.Id, SystemActor, "SCIM_DEPROVISION")).ShouldBeTrue();
+        (await _repo.RevokeSystemConsentByIdAsync(data.Id, SystemActor, "SCIM_DEPROVISION")).ShouldBeTrue();
+        (await _repo.RevokeSystemConsentByIdAsync(unmask.Id, SystemActor, "SCIM_DEPROVISION")).ShouldBeTrue();
 
-        (await _repo.GetActiveGrantsForSubjectsAsync(TenantA, [Subject], now, 100)).ShouldBeEmpty();
+        (await _repo.GetActiveGrantsForSubjectsAsync([Subject], now, 100)).ShouldBeEmpty();
         (await _repo.GetConsentByIdAsync(unmask.Id))!.IsRevoked.ShouldBeTrue();
     }
 
@@ -75,8 +73,8 @@ public sealed class DeprovisioningGrantRevocationIntegrationTests : IDisposable
         await EnsureTableAsync();
         var data = await CreateAsync(PermissionGrantKind.Data);
 
-        (await _repo.RevokeSystemConsentByIdAsync(TenantB, data.Id, SystemActor, "wrong tenant")).ShouldBeFalse();
+        (await _repo.RevokeSystemConsentByIdAsync(data.Id, SystemActor, "wrong tenant")).ShouldBeFalse();
         (await _repo.GetConsentByIdAsync(data.Id))!.IsRevoked.ShouldBeFalse();
-        (await _repo.RevokeSystemConsentByIdAsync(TenantA, data.Id, SystemActor, "right tenant")).ShouldBeTrue();
+        (await _repo.RevokeSystemConsentByIdAsync(data.Id, SystemActor, "right tenant")).ShouldBeTrue();
     }
 }

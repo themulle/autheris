@@ -112,7 +112,6 @@ public sealed record TableClassificationProposal(
     string? ApprovedBySid = null,
     bool IsAiAssisted = false,
     IReadOnlyList<string>? FirstApproverIdentifiers = null,
-    TenantId? TenantId = null,
     string? FirstApprovalPlanHash = null);
 
 /// <summary>
@@ -141,7 +140,6 @@ public sealed record TableClassificationApprovalRequest(
     string? OverallComment = null,
     string? Justification = null,
     string? StepUpAuthToken = null,
-    TenantId? TenantId = null,
     ClaimsPrincipal? Caller = null,
     ProtectionClass? ExistingTableClass = null);
 

@@ -160,7 +160,7 @@ public sealed class SqlaOuterJoinSafetyTests
             t.Metadata.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true));
 
         Should.Throw<ArgumentException>(() => SubtreeCompiler.Compile(
-            subtree, decisions, new CrossSourceOptions { Enabled = true }, Engine, PlannerTestIdentity.User, default));
+            subtree, decisions, new CrossSourceOptions { Enabled = true }, Engine, PlannerTestIdentity.User));
     }
 
     [Fact]
@@ -181,7 +181,7 @@ public sealed class SqlaOuterJoinSafetyTests
             t.Metadata.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true));
 
         var plan = SubtreeCompiler.Compile(
-            subtree, decisions, new CrossSourceOptions { Enabled = true }, Engine, PlannerTestIdentity.User, new TenantId("t-42"));
+            subtree, decisions, new CrossSourceOptions { Enabled = true }, Engine, PlannerTestIdentity.User);
 
         var tenantValues = plan.Compiled.Parameters.Select(p => p.Value as string).ToList();
         tenantValues.ShouldContain("t-42");

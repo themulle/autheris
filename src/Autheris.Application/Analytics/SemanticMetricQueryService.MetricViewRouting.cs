@@ -86,7 +86,6 @@ public sealed partial class SemanticMetricQueryService
     private async Task<IReadOnlyList<MetricViewCandidate>> ResolveMetricViewCandidatesAsync(
         ClaimsPrincipal principal,
         Sid userSid,
-        TenantId tenantId,
         SemanticJoinPlan joinPlan,
         IReadOnlyList<DbtMetric> fgRequestedMetrics,
         IReadOnlyList<DbtMetric> allCatalogMetrics,
@@ -120,7 +119,7 @@ public sealed partial class SemanticMetricQueryService
         }
 
         var modelMetrics = CollectCatalogMetricsForModel(joinPlan.AnchorModel, fgRequestedMetrics, allCatalogMetrics);
-        var secCtx = SecurityPrincipalContext.FromPrincipal(principal, tenantId);
+        var secCtx = SecurityPrincipalContext.FromPrincipal(principal);
         var results = new List<MetricViewCandidate>(candidateTables.Count);
 
         foreach (var mvTable in candidateTables)
@@ -144,7 +143,6 @@ public sealed partial class SemanticMetricQueryService
             var mvDecision = await EvaluateMetricViewGovernanceAsync(
                 principal,
                 userSid,
-                tenantId,
                 secCtx,
                 mvTable,
                 joinPlan,
@@ -296,7 +294,6 @@ public sealed partial class SemanticMetricQueryService
     private async Task<TableAccessDecision> EvaluateMetricViewGovernanceAsync(
         ClaimsPrincipal principal,
         Sid userSid,
-        TenantId tenantId,
         SecurityPrincipalContext secCtx,
         TableMetadata mvTable,
         SemanticJoinPlan joinPlan,
@@ -318,7 +315,6 @@ public sealed partial class SemanticMetricQueryService
             var supplemental = await BuildProjectedMetricViewConsentsAsync(
                 principal,
                 userSid,
-                tenantId,
                 mvTable,
                 joinPlan,
                 fgRequestedMetrics,
@@ -350,7 +346,6 @@ public sealed partial class SemanticMetricQueryService
     private async Task<List<Consent>> BuildProjectedMetricViewConsentsAsync(
         ClaimsPrincipal principal,
         Sid userSid,
-        TenantId tenantId,
         TableMetadata mvTable,
         SemanticJoinPlan joinPlan,
         IReadOnlyList<DbtMetric> fgRequestedMetrics,
@@ -373,7 +368,7 @@ public sealed partial class SemanticMetricQueryService
             .Distinct()
             .ToList();
 
-        var allSubjectConsents = (await _consentRepository.GetAllActiveConsentsForSubjectsAsync(subjects, roles, now, tenantId, ct).ConfigureAwait(false))
+        var allSubjectConsents = (await _consentRepository.GetAllActiveConsentsForSubjectsAsync(subjects, roles, now, ct).ConfigureAwait(false))
             .Where(c => c.TenantId == tenantId && c.IsActive(now, _grantLimits) && c.Effect == ConsentEffect.Allow)
             .ToList();
 
@@ -382,7 +377,7 @@ public sealed partial class SemanticMetricQueryService
         foreach (var c in allSubjectConsents)
         {
             if (fgRequestedMetrics.Any(m => MatchesMetricIdentifier(c.TableIdentifier, m.Name)) ||
-                joinPlan.InvolvedModels.Any(m => MatchesSemanticObjectIdentifier(c.TableIdentifier, tenantId, m.Name)) ||
+                joinPlan.InvolvedModels.Any(m => MatchesSemanticObjectIdentifier(c.TableIdentifier, m.Name)) ||
                 backingDecisions.Values.Any(d => d.Table == c.TableIdentifier))
             {
                 sourceConsents.Add(c);
@@ -403,12 +398,12 @@ public sealed partial class SemanticMetricQueryService
 
         foreach (var mdl in joinPlan.InvolvedModels)
         {
-            candidateIds.AddRange(CandidateSemanticObjectIdentifiers(tenantId, mdl.Name));
+            candidateIds.AddRange(CandidateSemanticObjectIdentifiers(mdl.Name));
         }
 
         foreach (var cid in candidateIds.Distinct())
         {
-            var specific = await _consentRepository.GetActiveConsentsForSubjectsAsync(subjects, cid, now, tenantId, ct).ConfigureAwait(false);
+            var specific = await _consentRepository.GetActiveConsentsForSubjectsAsync(subjects, cid, now, ct).ConfigureAwait(false);
             foreach (var c in specific.Where(c => c.TenantId == tenantId && c.IsActive(now, _grantLimits) && c.Effect == ConsentEffect.Allow))
             {
                 if (sourceConsents.All(existing => existing.Id != c.Id))
@@ -441,7 +436,6 @@ public sealed partial class SemanticMetricQueryService
             TableIdentifier = mvTable.Identifier,
             ConsentRequestId = sourceConsents[0].ConsentRequestId,
             Effect = ConsentEffect.Allow,
-            TenantId = tenantId,
             GranteeType = sourceConsents[0].GranteeType,
             GranteeSid = sourceConsents[0].GranteeSid,
             ValidFrom = sourceConsents[0].ValidFrom,

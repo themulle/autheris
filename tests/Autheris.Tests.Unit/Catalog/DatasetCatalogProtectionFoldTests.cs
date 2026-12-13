@@ -29,7 +29,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class DatasetCatalogProtectionFoldTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly TableIdentifier Orders = new("sales", "dbo", "orders");
     private static readonly Sid OwnerGroup = new("S-1-5-21-1001-512");
     private static readonly Guid TableId = Guid.NewGuid();
@@ -45,7 +44,7 @@ public sealed class DatasetCatalogProtectionFoldTests
     private readonly InMemoryAuditWriter _audit = new();
     private readonly RecordingAuditWriter _protectionAudit = new();
     private readonly IGovernanceDomainRepository _domains;
-    private readonly DatasetSettingsFakeStore _store = new(Orders) { OwnerTenantId = TenantA.Value };
+    private readonly DatasetSettingsFakeStore _store = new(Orders) { };
     private readonly List<DatasetProtectionPart> _parts = [];
     private readonly DatasetCatalogAdminService _service;
 
@@ -54,14 +53,13 @@ public sealed class DatasetCatalogProtectionFoldTests
         var metadata = new TableMetadata
         {
             Identifier = Orders,
-            OwnerTenantId = TenantA.Value,
             Table = new Table { Id = TableId, SourceName = "sales", SchemaName = "dbo", TableName = "orders", IsActive = true },
             Columns = [new TableColumn { ColumnName = "email" }]
         };
         var domainTables = new InMemoryTableMetadataRepository();
         domainTables.Add(metadata);
 
-        var domain = new GovernanceDomain(DomainId, TenantA, "Sales", null, null, OwnerGroup, ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, false, 1, T0, T0);
+        var domain = new GovernanceDomain(DomainId, "Sales", null, null, OwnerGroup, ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, false, 1, T0, T0);
         var container = new ContainerDefaults(new ContainerRef(ContainerKind.Domain, DomainId), OwnerGroup, ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, IsValid: true);
         _domains = NullFake.Create<IGovernanceDomainRepository>((m, _) => m.Name switch
         {
@@ -132,9 +130,9 @@ public sealed class DatasetCatalogProtectionFoldTests
 
     private sealed class EmptyPolicyRepo : IAccessPolicySettingsRepository
     {
-        public Task<StoredTenantAccessPolicy?> GetAsync(TenantId tenant, CancellationToken ct = default) => Task.FromResult<StoredTenantAccessPolicy?>(null);
-        public Task<AccessPolicyWriteResult> UpsertAsync(TenantId tenant, TenantAccessPolicyUpdate settings, int expectedVersion, Sid actor, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<bool> DeleteIfVersionAsync(TenantId tenant, int expectedVersion, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<StoredTenantAccessPolicy?> GetAsync(CancellationToken ct = default) => Task.FromResult<StoredTenantAccessPolicy?>(null);
+        public Task<AccessPolicyWriteResult> UpsertAsync(TenantAccessPolicyUpdate settings, int expectedVersion, Sid actor, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<bool> DeleteIfVersionAsync(int expectedVersion, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
     private static (System.Security.Claims.ClaimsPrincipal Principal, SecurityPrincipalContext Context) Caller(string sid, bool ownerGroup)
@@ -274,7 +272,6 @@ public sealed class DatasetCatalogProtectionFoldTests
     public async Task EntityTag_And_Response_Use_Only_The_Callers_Tenant_Protection_Row()
     {
         var (principal, _) = Caller("S-1-5-21-1001-30", ownerGroup: true);
-        var tenantB = new TenantId("tenant-b");
 
         var initial = await _service.GetAsync(principal, "sales.dbo.orders", default);
         _protectionByTenant[tenantB] = new ObjectProtection(ProtectionClass.Secret, null, "ADMIN");

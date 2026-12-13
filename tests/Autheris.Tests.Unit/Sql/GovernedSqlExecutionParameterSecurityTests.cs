@@ -31,7 +31,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class GovernedSqlExecutionParameterSecurityTests
 {
-    private const string Tenant = "tenant_test";
     private const string DataSource = "pg_source";
 
     private static ClaimsPrincipal CreateUser() =>
@@ -69,7 +68,7 @@ public sealed class GovernedSqlExecutionParameterSecurityTests
             .Returns(Task.FromResult<TableMetadata?>(tableMeta));
 
         var consents = Substitute.For<IConsentRepository>();
-        consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>(Array.Empty<Consent>()));
 
         var resolution = Substitute.For<IConsentResolutionService>();
@@ -141,7 +140,7 @@ public sealed class GovernedSqlExecutionParameterSecurityTests
             DataSourceName: DataSource);
 
         var ex = await Should.ThrowAsync<WebSqlPolicyException>(async () =>
-            await service.ExecuteQueryBufferedAsync(request, CreateUser(), new TenantId(Tenant)));
+            await service.ExecuteQueryBufferedAsync(request, CreateUser()));
 
         ex.Message.ShouldContain("reserved gateway parameter name");
     }
@@ -159,7 +158,7 @@ public sealed class GovernedSqlExecutionParameterSecurityTests
             DataSourceName: DataSource);
 
         var ex = await Should.ThrowAsync<WebSqlPolicyException>(async () =>
-            await service.ExecuteQueryBufferedAsync(request, CreateUser(), new TenantId(Tenant)));
+            await service.ExecuteQueryBufferedAsync(request, CreateUser()));
 
         ex.Message.ShouldContain("reserved gateway parameter name");
     }
@@ -177,7 +176,7 @@ public sealed class GovernedSqlExecutionParameterSecurityTests
             DataSourceName: DataSource);
 
         var ex = await Should.ThrowAsync<WebSqlPolicyException>(async () =>
-            await service.ExecuteQueryBufferedAsync(request, CreateUser(), new TenantId(Tenant)));
+            await service.ExecuteQueryBufferedAsync(request, CreateUser()));
 
         ex.Message.ShouldContain("reserved gateway identifier");
     }
@@ -194,7 +193,7 @@ public sealed class GovernedSqlExecutionParameterSecurityTests
             DataSourceName: DataSource);
 
         var ex = await Should.ThrowAsync<WebSqlPolicyException>(async () =>
-            await service.ExecuteQueryBufferedAsync(request, CreateUser(), new TenantId(Tenant)));
+            await service.ExecuteQueryBufferedAsync(request, CreateUser()));
 
         ex.Message.ShouldContain("reserved gateway parameter name");
     }
@@ -214,7 +213,7 @@ public sealed class GovernedSqlExecutionParameterSecurityTests
             DataSourceName: DataSource);
 
         var ex = await Should.ThrowAsync<Exception>(async () =>
-            await service.ExecuteQueryBufferedAsync(request, CreateUser(), new TenantId(Tenant)));
+            await service.ExecuteQueryBufferedAsync(request, CreateUser()));
 
         Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.TryMap(ex, out var mapping).ShouldBeTrue();
         mapping.Status.ShouldBe(403);
@@ -237,7 +236,7 @@ public sealed class GovernedSqlExecutionParameterSecurityTests
             DataSourceName: DataSource);
 
         var ex = await Should.ThrowAsync<Exception>(async () =>
-            await service.ExecuteQueryBufferedAsync(request, CreateUser(), new TenantId(Tenant)));
+            await service.ExecuteQueryBufferedAsync(request, CreateUser()));
 
         Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.TryMap(ex, out var mapping).ShouldBeTrue();
         mapping.Title.ShouldNotContain("zz9");
@@ -283,7 +282,7 @@ public sealed class GovernedSqlExecutionParameterSecurityTests
         var supplied = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase) { ["p0"] = "evil" };
         var text = GovernedSqlExecutionService.NormalizeClientParameters("SELECT id FROM orders WHERE region = @p0", supplied, null, out var names);
 
-        var compiled = await service.CompileAsync(text, CreateUser(), new TenantId(Tenant));
+        var compiled = await service.CompileAsync(text, CreateUser());
 
         names.ShouldContain("p0");
         compiled.Parameters.ShouldContain(p => p.Origin == ParameterOrigin.ClientNamed && p.SourceName == "p0" && p.Value == null);
@@ -353,7 +352,7 @@ public sealed class GovernedSqlExecutionParameterSecurityTests
         var text = GovernedSqlExecutionService.NormalizeClientParameters(request.Sql, merged, request.GatewayParameters, out _);
         var service = CreateService(CreateTable(new TableIdentifier(DataSource, "public", "orders")));
 
-        var compiled = await service.CompileAsync(text, CreateUser(), new TenantId(Tenant));
+        var compiled = await service.CompileAsync(text, CreateUser());
 
         compiled.Parameters.ShouldContain(p => p.SourceName == "gw_tf_0" && p.Origin == ParameterOrigin.ClientNamed);
         compiled.Sql.ShouldNotContain(Sentinel);
@@ -467,7 +466,7 @@ public sealed class GovernedSqlExecutionParameterSecurityTests
         // Fail closed either way: with a gateway map the normalizer rejects the text (policy 4xx); without one the statement
         // references an unbound placeholder and the executor rejects it as a bad request before anything reaches the source.
         var rejected = await Should.ThrowAsync<Exception>(async () =>
-            await service.ExecuteQueryBufferedAsync(request, CreateUser(), new TenantId(Tenant)));
+            await service.ExecuteQueryBufferedAsync(request, CreateUser()));
 
         (rejected is WebSqlPolicyException or ArgumentException).ShouldBeTrue();
         rejected.Message.ShouldNotContain(Sentinel);
@@ -562,7 +561,7 @@ public sealed class GovernedSqlExecutionParameterSecurityTests
             PlannedTableRead: planned);
 
         var ex = await Should.ThrowAsync<WebSqlPolicyException>(async () =>
-            await service.ExecuteQueryBufferedAsync(request, CreateUser(), new TenantId(Tenant)));
+            await service.ExecuteQueryBufferedAsync(request, CreateUser()));
 
         ex.Message.ShouldContain("reserved gateway parameter name");
     }
@@ -584,7 +583,7 @@ public sealed class GovernedSqlExecutionParameterSecurityTests
             PlannedTableRead: true);
 
         var ex = await Should.ThrowAsync<WebSqlPolicyException>(async () =>
-            await service.ExecuteQueryBufferedAsync(request, CreateUser(), new TenantId(Tenant)));
+            await service.ExecuteQueryBufferedAsync(request, CreateUser()));
 
         ex.Message.ShouldContain("reserved gateway identifier");
     }
@@ -644,7 +643,7 @@ public sealed class GovernedSqlExecutionParameterSecurityTests
             planned: false);
 
         var ex = await Should.ThrowAsync<SecurityException>(async () =>
-            await service.ExecuteQueryBufferedAsync(request, CreateUser(), new TenantId(Tenant)));
+            await service.ExecuteQueryBufferedAsync(request, CreateUser()));
 
         ex.Message.ShouldNotContain(Sentinel);
     }

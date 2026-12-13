@@ -26,7 +26,7 @@ internal static class SingleTableGovernedCompile
     }
 
     public static CompiledSql Compile(
-        TargetSqlDialect dialect, string schema, string table, (string Name, string Type)[] columns, string tenantColumn, string tenantValue, string sql)
+        TargetSqlDialect dialect, string schema, string table, (string Name, string Type)[] columns, string tenantColumn, string sql)
     {
         var catalog = new InMemoryTableCatalog(
             [new TableCatalogEntry(new TableIdentity(schema, table), [.. columns.Select(c => new CatalogColumn(c.Name, c.Type))], tenantColumn, 1)],

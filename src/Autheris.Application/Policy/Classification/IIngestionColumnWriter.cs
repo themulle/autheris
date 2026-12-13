@@ -29,7 +29,6 @@ public interface IIngestionColumnWriter
     /// </summary>
     Task<DomainServiceResult<ProtectionWriteOutcome>> SetTableProtectionAsync(
         string systemActor,
-        TenantId tenant,
         string datasetId,
         ProtectionClass? requestedClass,
         string? requestedMaskCategory,
@@ -42,7 +41,6 @@ public interface IIngestionColumnWriter
     /// </summary>
     Task<IngestionColumnWriteResult> ApplyAsync(
         string systemActor,
-        TenantId? tenant,
         Guid columnId,
         ColumnClassificationEdit edit,
         bool dryRun,

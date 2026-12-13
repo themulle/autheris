@@ -54,7 +54,6 @@ public sealed class DbtSyncDisplayNameAndOrphanTests
         string? dbtUniqueId,
         string displayName,
         string domain = "warehouse",
-        string? ownerTenantId = "warehouse",
         string? docSource = null,
         bool isActive = true)
     {
@@ -62,7 +61,6 @@ public sealed class DbtSyncDisplayNameAndOrphanTests
         return new TableMetadata
         {
             Identifier = new TableIdentifier(domain, "erp", tableName),
-            OwnerTenantId = ownerTenantId,
             Table = new Table
             {
                 Id = tableId,
@@ -83,8 +81,8 @@ public sealed class DbtSyncDisplayNameAndOrphanTests
         };
     }
 
-    private static DbtGovernanceImportCaller Caller(bool isClusterAdmin = false, string tenant = "warehouse") =>
-        new(new VirtualFilterActor(new Sid("S-1-5-21-TEST"), IsSync: false), new TenantId(tenant), IsClusterAdmin: isClusterAdmin);
+    private static DbtGovernanceImportCaller Caller(bool isClusterAdmin = false) =>
+        new(new VirtualFilterActor(new Sid("S-1-5-21-TEST"), IsSync: false));
 
     private static MemoryStream Manifest(Dictionary<string, object?> sources) =>
         new(JsonSerializer.SerializeToUtf8Bytes(new
@@ -328,8 +326,8 @@ public sealed class DbtSyncDisplayNameAndOrphanTests
     public async Task Orphaned_EntryOfOtherTenant_IsNotReported()
     {
         var kept = Seed("tabc100108", "source.pkg.erp.tabc100108", "tabc100108");
-        var otherDomain = Seed("tabc100999", "source.pkg.erp.tabc100999", "tabc100999", domain: "finance", ownerTenantId: "finance");
-        var otherOwner = Seed("tabc100777", "source.pkg.erp.tabc100777", "tabc100777", ownerTenantId: "finance");
+        var otherDomain = Seed("tabc100999", "source.pkg.erp.tabc100999", "tabc100999", domain: "finance");
+        var otherOwner = Seed("tabc100777", "source.pkg.erp.tabc100777", "tabc100777");
         var (service, _) = CreateHarness(kept, otherDomain, otherOwner);
 
         var result = await service.IngestManifestStreamAsync(

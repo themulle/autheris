@@ -17,19 +17,19 @@ internal static class ProcedureProductMetadataResolver
 {
     public const string DefaultOutputType = "unknown";
 
-    public static ProcedureDefinition? TryResolve(IProcedureRegistry? registry, TableMetadata table, TenantId tenant)
+    public static ProcedureDefinition? TryResolve(IProcedureRegistry? registry, TableMetadata table)
     {
         if (registry is null || table.Table.ObjectKind != DiscoveryObjectKind.Procedure)
         {
             return null;
         }
 
-        if (!ProductSource.TryParse(table.Identifier, tenant, out var productSchema, out var productName))
+        if (!ProductSource.TryParse(table.Identifier, out var productSchema, out var productName))
         {
             return null;
         }
 
-        if (!registry.TryGet(tenant, productName, out var registered) || registered is null)
+        if (!registry.TryGet(productName, out var registered) || registered is null)
         {
             return null;
         }
@@ -271,20 +271,19 @@ internal static class ProcedureProductMetadataResolver
         return result;
     }
 
-    public static DiscoveryObject ApplyTo(DiscoveryObject obj, TableMetadata table, TenantId tenant, IProcedureRegistry? registry) =>
-        ApplyTo(obj, table, tenant, registry, resolved: null, includeHiddenColumns: false);
+    public static DiscoveryObject ApplyTo(DiscoveryObject obj, TableMetadata table, IProcedureRegistry? registry) =>
+        ApplyTo(obj, table, registry, resolved: null, includeHiddenColumns: false);
 
     public static DiscoveryObject ApplyTo(
         DiscoveryObject obj,
         TableMetadata table,
-        TenantId tenant,
         IProcedureRegistry? registry,
         ResolvedProductOrigin? resolved,
         bool includeHiddenColumns = false)
     {
         if (obj.Kind == DiscoveryObjectKind.Procedure)
         {
-            var def = TryResolve(registry, table, tenant);
+            var def = TryResolve(registry, table);
             var description = obj.Description ?? DiscoveryTextSanitizer.SanitizeText(def?.Description ?? def?.Summary, DiscoveryTextSanitizer.MaxDescriptionRunes);
             return obj with
             {

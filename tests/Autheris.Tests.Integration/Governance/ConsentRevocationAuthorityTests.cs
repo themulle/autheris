@@ -15,8 +15,6 @@ namespace Autheris.Tests.Integration.Governance;
 [Trait("Category", "Security")]
 public sealed class ConsentRevocationAuthorityTests : IDisposable
 {
-    private static readonly TenantId TenantA = new("tenant-a");
-    private static readonly TenantId TenantB = new("tenant-b");
     private static readonly Sid Admin = new("S-1-5-21-ADMIN");
     private static readonly Sid Alice = new("S-1-5-21-ALICE");
     private static readonly Sid Bob = new("S-1-5-21-BOB");
@@ -46,11 +44,10 @@ public sealed class ConsentRevocationAuthorityTests : IDisposable
         })).Table.Id;
     }
 
-    private Consent UserConsent(string sid, TenantId tenant, GranteeType type = GranteeType.User) => new()
+    private Consent UserConsent(string sid, GranteeType type = GranteeType.User) => new()
     {
         TableId = _tableId,
         TableIdentifier = _table,
-        TenantId = tenant,
         GranteeType = type,
         GranteeSid = new Sid(sid),
         Effect = ConsentEffect.Allow,
@@ -59,7 +56,7 @@ public sealed class ConsentRevocationAuthorityTests : IDisposable
         CreatedBySid = Admin
     };
 
-    private static ClaimsPrincipal PrincipalWith(string sid, string role, string? tenantId = null)
+    private static ClaimsPrincipal PrincipalWith(string sid, string role)
     {
         var claims = new List<Claim>
         {
@@ -90,8 +87,8 @@ public sealed class ConsentRevocationAuthorityTests : IDisposable
     public async Task Revoke_TokenGovernanceAdmin_SameTenant_Succeeds()
     {
         await EnsureTableAsync();
-        var consent = await _repo.CreateConsentAsync(UserConsent(Alice.Value, TenantA));
-        var authority = ConsentRevocationAuthority.FromPrincipal(PrincipalWith(Admin.Value, "GovernanceAdmin", TenantA.Value));
+        var consent = await _repo.CreateConsentAsync(UserConsent(Alice.Value));
+        var authority = ConsentRevocationAuthority.FromPrincipal(PrincipalWith(Admin.Value, "GovernanceAdmin"));
 
         await _repo.RevokeConsentAsync(consent.Id, Admin, "admin revoke", authority);
 
@@ -102,8 +99,8 @@ public sealed class ConsentRevocationAuthorityTests : IDisposable
     public async Task Revoke_TokenGovernanceAdmin_OtherTenantConsent_ReturnsNotFound_AndKeepsConsent()
     {
         await EnsureTableAsync();
-        var consentB = await _repo.CreateConsentAsync(UserConsent(Alice.Value, TenantB));
-        var authority = ConsentRevocationAuthority.FromPrincipal(PrincipalWith(Admin.Value, "GovernanceAdmin", TenantA.Value));
+        var consentB = await _repo.CreateConsentAsync(UserConsent(Alice.Value));
+        var authority = ConsentRevocationAuthority.FromPrincipal(PrincipalWith(Admin.Value, "GovernanceAdmin"));
 
         await Should.ThrowAsync<KeyNotFoundException>(() => _repo.RevokeConsentAsync(consentB.Id, Admin, "cross-tenant", authority));
 
@@ -114,8 +111,8 @@ public sealed class ConsentRevocationAuthorityTests : IDisposable
     public async Task Revoke_TokenClusterAdmin_AnyTenant_Succeeds()
     {
         await EnsureTableAsync();
-        var consentA = await _repo.CreateConsentAsync(UserConsent(Alice.Value, TenantA));
-        var consentB = await _repo.CreateConsentAsync(UserConsent(Bob.Value, TenantB));
+        var consentA = await _repo.CreateConsentAsync(UserConsent(Alice.Value));
+        var consentB = await _repo.CreateConsentAsync(UserConsent(Bob.Value));
         var authority = ConsentRevocationAuthority.FromPrincipal(PrincipalWith(Admin.Value, "ClusterAdmin"));
 
         await _repo.RevokeConsentAsync(consentA.Id, Admin, "cluster revoke A", authority);
@@ -130,10 +127,10 @@ public sealed class ConsentRevocationAuthorityTests : IDisposable
     {
         await EnsureTableAsync();
         await SeedRoleMemberAsync(Bob, "GovernanceAdmin");
-        var consent = await _repo.CreateConsentAsync(UserConsent(Alice.Value, TenantA));
+        var consent = await _repo.CreateConsentAsync(UserConsent(Alice.Value));
 
         await Should.ThrowAsync<ConsentRevocationForbiddenException>(() =>
-            _repo.RevokeConsentAsync(consent.Id, Bob, "stale db role", ConsentRevocationAuthority.FromPrincipal(PrincipalWith(Bob.Value, "Consumer", TenantA.Value))));
+            _repo.RevokeConsentAsync(consent.Id, Bob, "stale db role", ConsentRevocationAuthority.FromPrincipal(PrincipalWith(Bob.Value, "Consumer"))));
 
         (await _repo.GetConsentByIdAsync(consent.Id))!.IsRevoked.ShouldBeFalse();
     }
@@ -142,8 +139,8 @@ public sealed class ConsentRevocationAuthorityTests : IDisposable
     public async Task Revoke_ConsumerWithoutOwnership_IsDenied_403()
     {
         await EnsureTableAsync();
-        var consent = await _repo.CreateConsentAsync(UserConsent(Alice.Value, TenantA));
-        var consumer = PrincipalWith(Bob.Value, "Consumer", TenantA.Value);
+        var consent = await _repo.CreateConsentAsync(UserConsent(Alice.Value));
+        var consumer = PrincipalWith(Bob.Value, "Consumer");
 
         var ex = await Should.ThrowAsync<ConsentRevocationForbiddenException>(() =>
             _repo.RevokeConsentAsync(consent.Id, Bob, "unauthorized", ConsentRevocationAuthority.FromPrincipal(consumer)));
@@ -161,13 +158,13 @@ public sealed class ConsentRevocationAuthorityTests : IDisposable
         // #1009 W3-12b (D13): the store has no per-table owner fallback any more. A container owner revokes through the grant revoke
         // authority, which hands the store a verified tenant authority; a plain token of a non-admin, non-grantee caller is refused.
         await EnsureTableAsync();
-        var consent = await _repo.CreateConsentAsync(UserConsent(Alice.Value, TenantA));
+        var consent = await _repo.CreateConsentAsync(UserConsent(Alice.Value));
 
         await Should.ThrowAsync<Exception>(() => _repo.RevokeConsentAsync(
-            consent.Id, Owner, "owner revoke", ConsentRevocationAuthority.FromPrincipal(PrincipalWith(Owner.Value, "Consumer", TenantA.Value))));
+            consent.Id, Owner, "owner revoke", ConsentRevocationAuthority.FromPrincipal(PrincipalWith(Owner.Value, "Consumer"))));
         (await _repo.GetConsentByIdAsync(consent.Id))!.IsRevoked.ShouldBeFalse();
 
-        await _repo.RevokeConsentAsync(consent.Id, Owner, "owner revoke", ConsentRevocationAuthority.ForVerifiedRevocation(TenantA, "ContainerOwner"));
+        await _repo.RevokeConsentAsync(consent.Id, Owner, "owner revoke", ConsentRevocationAuthority.ForVerifiedRevocation("ContainerOwner"));
         (await _repo.GetConsentByIdAsync(consent.Id))!.IsRevoked.ShouldBeTrue();
     }
 
@@ -175,11 +172,11 @@ public sealed class ConsentRevocationAuthorityTests : IDisposable
     public async Task Revoke_GranteeSelf_Succeeds()
     {
         await EnsureTableAsync();
-        var userConsent = await _repo.CreateConsentAsync(UserConsent(Alice.Value, TenantA, GranteeType.User));
-        var spConsent = await _repo.CreateConsentAsync(UserConsent(Bob.Value, TenantA, GranteeType.ServicePrincipal));
+        var userConsent = await _repo.CreateConsentAsync(UserConsent(Alice.Value, GranteeType.User));
+        var spConsent = await _repo.CreateConsentAsync(UserConsent(Bob.Value, GranteeType.ServicePrincipal));
 
-        await _repo.RevokeConsentAsync(userConsent.Id, Alice, "self revoke user", ConsentRevocationAuthority.FromPrincipal(PrincipalWith(Alice.Value, "Consumer", TenantA.Value)));
-        await _repo.RevokeConsentAsync(spConsent.Id, Bob, "self revoke sp", ConsentRevocationAuthority.FromPrincipal(PrincipalWith(Bob.Value, "Consumer", TenantA.Value)));
+        await _repo.RevokeConsentAsync(userConsent.Id, Alice, "self revoke user", ConsentRevocationAuthority.FromPrincipal(PrincipalWith(Alice.Value, "Consumer")));
+        await _repo.RevokeConsentAsync(spConsent.Id, Bob, "self revoke sp", ConsentRevocationAuthority.FromPrincipal(PrincipalWith(Bob.Value, "Consumer")));
 
         (await _repo.GetConsentByIdAsync(userConsent.Id))!.IsRevoked.ShouldBeTrue();
         (await _repo.GetConsentByIdAsync(spConsent.Id))!.IsRevoked.ShouldBeTrue();
@@ -193,7 +190,6 @@ public sealed class ConsentRevocationAuthorityTests : IDisposable
         {
             TableId = _tableId,
             TableIdentifier = _table,
-            TenantId = TenantA,
             GranteeType = GranteeType.Group,
             GranteeSid = new Sid("S-1-5-21-GROUP-1"),
             Effect = ConsentEffect.Allow,
@@ -202,7 +198,7 @@ public sealed class ConsentRevocationAuthorityTests : IDisposable
             CreatedBySid = Admin
         });
         var svc = new DeclarativeConsentApplyService(_repo, _repo, _repo);
-        var caller = PrincipalWith(Admin.Value, "GovernanceAdmin", TenantA.Value);
+        var caller = PrincipalWith(Admin.Value, "GovernanceAdmin");
         var manifest = new DeclarativeConsentManifest("2",
         [
             new DeclarativeConsentPolicy(_table.Domain, _table.Schema, _table.TableName, "Group", "S-1-5-21-GROUP-1", "Deny", Description: "integration test grant", ValidUntil: DateTimeOffset.UtcNow.AddDays(30))
@@ -218,24 +214,24 @@ public sealed class ConsentRevocationAuthorityTests : IDisposable
     public async Task Replace_PartialDenial_RollsBackWholeManifest()
     {
         await EnsureTableAsync();
-        var owned = await _repo.CreateConsentAsync(UserConsent(Alice.Value, TenantA));
-        var other = await _repo.CreateConsentAsync(UserConsent(Bob.Value, TenantA));
-        var replacement = UserConsent("S-1-5-21-CARL", TenantA);
+        var owned = await _repo.CreateConsentAsync(UserConsent(Alice.Value));
+        var other = await _repo.CreateConsentAsync(UserConsent(Bob.Value));
+        var replacement = UserConsent("S-1-5-21-CARL");
 
         await Should.ThrowAsync<ConsentRevocationForbiddenException>(() =>
-            _repo.ReplaceConsentsAsync([owned.Id, other.Id], [replacement], Alice, "partial", ConsentRevocationAuthority.FromPrincipal(PrincipalWith(Alice.Value, "Consumer", TenantA.Value))));
+            _repo.ReplaceConsentsAsync([owned.Id, other.Id], [replacement], Alice, "partial", ConsentRevocationAuthority.FromPrincipal(PrincipalWith(Alice.Value, "Consumer"))));
 
         (await _repo.GetConsentByIdAsync(owned.Id))!.IsRevoked.ShouldBeFalse();
         (await _repo.GetConsentByIdAsync(other.Id))!.IsRevoked.ShouldBeFalse();
-        (await _repo.GetActiveConsentsForSubjectsAsync([new Sid("S-1-5-21-CARL")], _table, DateTimeOffset.UtcNow, TenantA)).ShouldBeEmpty();
+        (await _repo.GetActiveConsentsForSubjectsAsync([new Sid("S-1-5-21-CARL")], _table, DateTimeOffset.UtcNow)).ShouldBeEmpty();
     }
 
     [Fact]
     public async Task Revoke_ForeignTenantConsent_ForbiddenAndUnknownLookLikeEachOther()
     {
         await EnsureTableAsync();
-        var consentB = await _repo.CreateConsentAsync(UserConsent(Alice.Value, TenantB));
-        var authority = ConsentRevocationAuthority.FromPrincipal(PrincipalWith(Admin.Value, "GovernanceAdmin", TenantA.Value));
+        var consentB = await _repo.CreateConsentAsync(UserConsent(Alice.Value));
+        var authority = ConsentRevocationAuthority.FromPrincipal(PrincipalWith(Admin.Value, "GovernanceAdmin"));
 
         var foreign = await Should.ThrowAsync<KeyNotFoundException>(() => _repo.RevokeConsentAsync(consentB.Id, Admin, "probe", authority));
         var missingId = Guid.NewGuid();
@@ -248,10 +244,10 @@ public sealed class ConsentRevocationAuthorityTests : IDisposable
     public async Task Revoke_DenialMessage_ContainsNoSidOrTable()
     {
         await EnsureTableAsync();
-        var consent = await _repo.CreateConsentAsync(UserConsent(Alice.Value, TenantA));
+        var consent = await _repo.CreateConsentAsync(UserConsent(Alice.Value));
 
         var ex = await Should.ThrowAsync<ConsentRevocationForbiddenException>(() =>
-            _repo.RevokeConsentAsync(consent.Id, Bob, "denied", ConsentRevocationAuthority.FromPrincipal(PrincipalWith(Bob.Value, "Consumer", TenantA.Value))));
+            _repo.RevokeConsentAsync(consent.Id, Bob, "denied", ConsentRevocationAuthority.FromPrincipal(PrincipalWith(Bob.Value, "Consumer"))));
 
         ex.Message.ShouldNotContain(Bob.Value);
         ex.Message.ShouldNotContain(_table.TableName);
@@ -265,7 +261,6 @@ public sealed class ConsentRevocationAuthorityTests : IDisposable
         await SeedRoleMemberAsync(Bob, "GovernanceAdmin");
         var request = await _repo.CreateConsentRequestAsync(new ConsentRequest
         {
-            TenantId = TenantA,
             TableId = _tableId,
             TableIdentifier = _table,
             RequesterSid = Alice,

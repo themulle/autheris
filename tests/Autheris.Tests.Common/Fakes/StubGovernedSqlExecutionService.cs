@@ -25,20 +25,17 @@ public sealed class StubGovernedSqlExecutionService : IGovernedSqlExecutionServi
     public Task ExecuteGovernedQueryAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
-        TenantId tenantId,
         Func<DbDataReader, GovernedResultInfo, CancellationToken, Task> rowWriter,
         CancellationToken ct = default)
         => ExecuteGovernedQueryAsync(
             request,
             user,
-            tenantId,
             (reader, token) => rowWriter(reader, new GovernedResultInfo(SqlResultColumns.Describe(reader), ImmutableArray<bool>.Empty), token),
             ct);
 
     public Task ExecuteGovernedQueryAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
-        TenantId tenantId,
         Func<DbDataReader, CancellationToken, Task> rowWriter,
         CancellationToken ct = default)
     {
@@ -51,7 +48,6 @@ public sealed class StubGovernedSqlExecutionService : IGovernedSqlExecutionServi
     public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
-        TenantId tenantId,
         CancellationToken ct = default)
     {
         _requests.Add(request);
@@ -63,7 +59,6 @@ public sealed class StubGovernedSqlExecutionService : IGovernedSqlExecutionServi
     public Task ValidateAsync(
         string rawSql,
         ClaimsPrincipal user,
-        TenantId tenantId,
         CancellationToken ct = default)
         => OnValidate is not null
             ? OnValidate(rawSql, user, tenantId, ct)

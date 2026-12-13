@@ -86,7 +86,7 @@ public static class ExternalCatalogApiEndpoints
         string? language = null,
         CancellationToken ct = default)
     {
-        if (!TryResolveTenant(context, out var tenantId, out var denied))
+        if (!TryResolveTenant(context, out var denied))
         {
             return denied!;
         }
@@ -113,7 +113,7 @@ public static class ExternalCatalogApiEndpoints
             Sort: sort,
             Language: language);
 
-        var result = await reader.ListObjectsAsync(context.User, tenantId, query, ct).ConfigureAwait(false);
+        var result = await reader.ListObjectsAsync(context.User, query, ct).ConfigureAwait(false);
         return ToJsonOrProblemResult(context, result);
     }
 
@@ -126,12 +126,12 @@ public static class ExternalCatalogApiEndpoints
         string? language = null,
         CancellationToken ct = default)
     {
-        if (!TryResolveTenant(context, out var tenantId, out var denied))
+        if (!TryResolveTenant(context, out var denied))
         {
             return denied!;
         }
 
-        var result = await reader.GetFacetsAsync(context.User, tenantId, accessStatus, q, mode, language, ct).ConfigureAwait(false);
+        var result = await reader.GetFacetsAsync(context.User, accessStatus, q, mode, language, ct).ConfigureAwait(false);
         if (!result.IsSuccess)
         {
             return ToJsonOrProblemResult(context, result);
@@ -158,12 +158,12 @@ public static class ExternalCatalogApiEndpoints
         ExternalCatalogReader reader,
         CancellationToken ct = default)
     {
-        if (!TryResolveTenant(context, out var tenantId, out var denied))
+        if (!TryResolveTenant(context, out var denied))
         {
             return denied!;
         }
 
-        var result = await reader.GetObjectAsync(context.User, tenantId, objectId, ct).ConfigureAwait(false);
+        var result = await reader.GetObjectAsync(context.User, objectId, ct).ConfigureAwait(false);
         return ToJsonOrProblemResult(context, result);
     }
 
@@ -176,7 +176,7 @@ public static class ExternalCatalogApiEndpoints
         string? groupBy = null,
         CancellationToken ct = default)
     {
-        if (!TryResolveTenant(context, out var tenantId, out var denied))
+        if (!TryResolveTenant(context, out var denied))
         {
             return denied!;
         }
@@ -187,7 +187,7 @@ public static class ExternalCatalogApiEndpoints
         }
 
         var query = new ExternalCatalogRelationQuery(direction, q, page.Cursor, page.Limit, groupBy);
-        var result = await reader.ListRelationsAsync(context.User, tenantId, objectId, query, ct).ConfigureAwait(false);
+        var result = await reader.ListRelationsAsync(context.User, objectId, query, ct).ConfigureAwait(false);
         return ToJsonOrProblemResult(context, result);
     }
 
@@ -197,7 +197,7 @@ public static class ExternalCatalogApiEndpoints
         long sinceSeq = 0,
         CancellationToken ct = default)
     {
-        if (!TryResolveTenant(context, out var tenantId, out var denied))
+        if (!TryResolveTenant(context, out var denied))
         {
             return denied!;
         }
@@ -208,38 +208,33 @@ public static class ExternalCatalogApiEndpoints
             return pageProblem!;
         }
 
-        var result = await reader.GetChangesAsync(context.User, tenantId, sinceSeq, page.Limit, page.Cursor, ct).ConfigureAwait(false);
+        var result = await reader.GetChangesAsync(context.User, sinceSeq, page.Limit, page.Cursor, ct).ConfigureAwait(false);
         return ToJsonOrProblemResult(context, result);
     }
 
     internal static IResult GetExternalOpenApiSpec(HttpContext context) =>
         RespondWithETag(context, CachedOpenApiJson.Value);
 
-    private static bool TryResolveTenant(HttpContext context, out TenantId tenantId, out IResult? error)
+    private static bool TryResolveTenant(HttpContext context, out IResult? error)
     {
         var claim = TenantClaimReader.Read(context.User);
         if (claim.Kind == ClaimTenantKind.Valid)
         {
-            tenantId = claim.Tenant;
             error = null;
             return true;
         }
 
         if (claim.Kind == ClaimTenantKind.Invalid)
         {
-            tenantId = default;
             error = ApiProblems.Forbidden(ApiErrorCodes.TenantClaimInvalid, "The caller tenant claim is invalid.", context);
             return false;
         }
 
         if (context.GetSecurityContext()?.ResolvedTenant is { Value: { Length: > 0 } } resolved)
         {
-            tenantId = resolved;
             error = null;
             return true;
         }
-
-        tenantId = default;
         error = ApiProblems.Forbidden(ApiErrorCodes.TenantUnresolved, "A valid tenant context is required for external catalog access.", context);
         return false;
     }

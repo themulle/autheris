@@ -16,7 +16,7 @@ namespace Autheris.Tests.Unit.Api;
 [Trait("Category", "Security")]
 public sealed class HitLEndpointsSecurityTests
 {
-    private static DefaultHttpContext Ctx(string role, string tenant = "t1")
+    private static DefaultHttpContext Ctx(string role)
     {
         var ctx = new DefaultHttpContext { RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider() };
         ctx.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, role), new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ME")], "test"));
@@ -24,17 +24,15 @@ public sealed class HitLEndpointsSecurityTests
         ctx.Items[Autheris.Domain.Security.SecurityPrincipalContext.ItemKey] = new Autheris.Domain.Security.SecurityPrincipalContext
         {
             UserSid = new Sid("S-1-5-21-ME"),
-            TenantId = new TenantId(tenant),
             GroupSids = new HashSet<Sid>(),
             TenantRoles = new HashSet<string>([role]),
-            ClusterRoles = new HashSet<string>(),
             AuthenticationScheme = "test"
         };
         return ctx;
     }
 
-    private static HitLApprovalTicket Ticket(string tenant) => new(
-        "a1", "tool", tenant, "S-1-5-21-REQ", new TableIdentifier("default", "sales", "orders"), null,
+    private static HitLApprovalTicket Ticket() => new(
+        "a1", "tool", "S-1-5-21-REQ", new TableIdentifier("default", "sales", "orders"), null,
         DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddHours(1), HitLApprovalStatus.Pending);
 
     private static readonly Microsoft.Extensions.Options.IOptions<Autheris.Domain.Options.GatewayOptions> Options =
@@ -62,8 +60,8 @@ public sealed class HitLEndpointsSecurityTests
     public async Task UnknownAndForeignTicket_AreByteIdentical()
     {
         var hitl = new FakeHitl();
-        hitl.Tickets["foreign"] = Ticket("other-tenant");
-        var approver = new HitLApproverContext("S-1-5-21-ME", new List<string>(), "t1");
+        hitl.Tickets["foreign"] = Ticket();
+        var approver = new HitLApproverContext("S-1-5-21-ME", new List<string>());
 
         var unknown = await HitLEndpoints.EnsureTableApproverAsync(Ctx("DataSteward"), hitl, "missing", approver);
         var foreign = await HitLEndpoints.EnsureTableApproverAsync(Ctx("DataSteward"), hitl, "foreign", approver);
@@ -78,8 +76,8 @@ public sealed class HitLEndpointsSecurityTests
     public async Task FailedApproval_ReturnsProblemWithoutDto()
     {
         var hitl = new FakeHitl();
-        hitl.Tickets["a1"] = Ticket("t1");
-        hitl.ApprovalResult = new HitLApprovalResult(false, Ticket("t1"), "TOTP wrong, 2 attempts left");
+        hitl.Tickets["a1"] = Ticket();
+        hitl.ApprovalResult = new HitLApprovalResult(false, Ticket(), "TOTP wrong, 2 attempts left");
         var owners = new AllowAllOwnership();
         var ctx = Ctx("GovernanceAdmin");
         ctx.RequestServices = new ServiceCollection().AddLogging().AddSingleton<IContainerOwnership>(owners).BuildServiceProvider();
@@ -104,7 +102,7 @@ public sealed class HitLEndpointsSecurityTests
 
         public HitLApprovalResult? ApprovalResult { get; set; }
 
-        public Task<HitLApprovalResult> RequestStepUpApprovalAsync(string toolName, string tenantId, string requesterSid, TableIdentifier targetTable, string? justification = null, CancellationToken ct = default)
+        public Task<HitLApprovalResult> RequestStepUpApprovalAsync(string toolName, string requesterSid, TableIdentifier targetTable, string? justification = null, CancellationToken ct = default)
             => throw new NotSupportedException();
 
         public Task<HitLApprovalResult> ApproveStepUpRequestAsync(string approvalId, HitLApproverContext approver, CancellationToken ct = default)
@@ -122,9 +120,9 @@ public sealed class HitLEndpointsSecurityTests
             return Task.FromResult(Tickets.GetValueOrDefault(approvalId));
         }
 
-        public IReadOnlyList<HitLApprovalTicket> GetPendingTickets(string? tenantId = null) => [];
+        public IReadOnlyList<HitLApprovalTicket> GetPendingTickets() => [];
 
-        public Task<bool> TryConsumeApprovedTicketAsync(string approvalId, string toolName, string tenantId, string requesterSid, TableIdentifier targetTable, string? justification = null, CancellationToken ct = default)
+        public Task<bool> TryConsumeApprovedTicketAsync(string approvalId, string toolName, string requesterSid, TableIdentifier targetTable, string? justification = null, CancellationToken ct = default)
             => Task.FromResult(false);
     }
 

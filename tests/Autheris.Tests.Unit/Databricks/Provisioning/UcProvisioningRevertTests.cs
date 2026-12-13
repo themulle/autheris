@@ -175,7 +175,6 @@ public sealed class UcProvisioningRevertTests
             ObjectPattern = Source + ".SALES.ord*",
             DataSource = Source,
             Effect = ConsentEffect.Allow,
-            TenantId = Tenant,
             GranteeType = GranteeType.Group,
             GranteeSid = new Autheris.Domain.Common.Sid(OtherOid),
             GrantKind = PermissionGrantKind.Data,
@@ -341,7 +340,7 @@ public sealed class UcProvisioningRevertTests
     [Fact]
     public async Task Consent_of_another_tenant_on_the_table_blocks_the_revert()
     {
-        _store.Consents.Add(Grant(Now, grantee: OtherOid, tenant: new Autheris.Domain.Common.TenantId("globex")));
+        _store.Consents.Add(Grant(Now, grantee: OtherOid));
         await RunAsync();
         _client.Set(UcSecurableType.Table, Table, "partners").Add(UcPrivileges.Select);
 
@@ -359,7 +358,6 @@ public sealed class UcProvisioningRevertTests
             ObjectPattern = Source + ".sales.*",
             DataSource = Source,
             Effect = ConsentEffect.Allow,
-            TenantId = new Autheris.Domain.Common.TenantId("globex"),
             GranteeType = GranteeType.Group,
             GranteeSid = new Autheris.Domain.Common.Sid(OtherOid),
             GrantKind = PermissionGrantKind.Data,
@@ -449,7 +447,6 @@ public sealed class UcProvisioningRevertTests
             ObjectPattern = "not a pattern",
             DataSource = Source,
             Effect = ConsentEffect.Allow,
-            TenantId = Tenant,
             GranteeType = GranteeType.Group,
             GranteeSid = new Autheris.Domain.Common.Sid(OtherOid),
             GrantKind = PermissionGrantKind.Data,
@@ -623,7 +620,6 @@ public sealed class UcProvisioningRevertTests
         var intentRemoved = new UcRevertIntent(
             Guid.NewGuid(),
             Source,
-            Tenant,
             Table,
             [new UcRevertPair("intruders", "MODIFY"), new UcRevertPair("still-there", "SELECT")],
             1,

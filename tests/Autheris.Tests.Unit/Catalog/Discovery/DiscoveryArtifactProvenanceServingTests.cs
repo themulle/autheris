@@ -28,7 +28,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class DiscoveryArtifactProvenanceServingTests
 {
-    private static readonly TenantId Tenant = new("tenant-a");
 
     private static (
         DiscoveryArtifactService Artifacts,
@@ -46,7 +45,6 @@ public sealed class DiscoveryArtifactProvenanceServingTests
         var orders = DiscoveryTestBuilder.MakeTable(
             "sales",
             "orders",
-            ownerTenantId: Tenant.Value,
             samplesDisabled: samplesDisabled,
             columns:
             [
@@ -59,7 +57,7 @@ public sealed class DiscoveryArtifactProvenanceServingTests
         var store = new FakeDiscoveryArtifactStore();
         var gatewayOptions = Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() });
         var discoveryOptions = Options.Create(new CatalogDiscoveryOptions { Discovery = new CatalogDiscoverySettings() });
-        var policy = TenantAccessPolicy.FromDeploymentDefaults(Tenant, new AccessPolicyOptions
+        var policy = TenantAccessPolicy.FromDeploymentDefaults(new AccessPolicyOptions
         {
             ServeImportSamples = serveImportSamples,
             QuarantineSuspectedPiiSamples = quarantineSuspectedPii
@@ -115,7 +113,6 @@ public sealed class DiscoveryArtifactProvenanceServingTests
         var (artifacts, _, _, store, table) = CreateHarness(FakeAccessDecisionPoint.DenyAll());
         await store.UpsertAsync(new DiscoveryArtifacts(
             table.Table.Id,
-            Tenant.Value,
             """[{"id": 10, "email": "synthetic@example.invalid", "ssn": "000-00-0000"}]""",
             StatisticsJson: null,
             "sha-imp",
@@ -124,7 +121,7 @@ public sealed class DiscoveryArtifactProvenanceServingTests
             1,
             ArtifactProvenance.Import), new Sid("S-1-5-21-SYS-1"));
 
-        var user = DiscoveryTestBuilder.User("S-1-5-21-U1", Tenant.Value);
+        var user = DiscoveryTestBuilder.User("S-1-5-21-U1");
         var res = await artifacts.GetSamplesAsync(user, table.Identifier.ToString());
 
         res.Outcome.ShouldBe(DiscoveryArtifactOutcome.Ok);
@@ -139,7 +136,6 @@ public sealed class DiscoveryArtifactProvenanceServingTests
         var (artifacts, _, _, store, table) = CreateHarness(FakeAccessDecisionPoint.DenyAll());
         await store.UpsertAsync(new DiscoveryArtifacts(
             table.Table.Id,
-            Tenant.Value,
             """[{"id": 1, "email": "real@corp.test", "ssn": "123-45-6789"}]""",
             StatisticsJson: null,
             "sha-up",
@@ -148,7 +144,7 @@ public sealed class DiscoveryArtifactProvenanceServingTests
             1,
             ArtifactProvenance.Upload), new Sid("S-1-5-21-U2"));
 
-        var user = DiscoveryTestBuilder.User("S-1-5-21-U1", Tenant.Value);
+        var user = DiscoveryTestBuilder.User("S-1-5-21-U1");
         var res = await artifacts.GetSamplesAsync(user, table.Identifier.ToString());
 
         res.Outcome.ShouldBe(DiscoveryArtifactOutcome.Ok);
@@ -171,7 +167,6 @@ public sealed class DiscoveryArtifactProvenanceServingTests
         var (artifacts, _, _, store, table) = CreateHarness(pdp);
         await store.UpsertAsync(new DiscoveryArtifacts(
             table.Table.Id,
-            Tenant.Value,
             """[{"id": 1, "email": "alice@corp.test", "ssn": "123-45-6789"}]""",
             StatisticsJson: null,
             "sha-up",
@@ -180,7 +175,7 @@ public sealed class DiscoveryArtifactProvenanceServingTests
             1,
             ArtifactProvenance.Upload), new Sid("S-1-5-21-U2"));
 
-        var user = DiscoveryTestBuilder.User("S-1-5-21-U1", Tenant.Value);
+        var user = DiscoveryTestBuilder.User("S-1-5-21-U1");
         var res = await artifacts.GetSamplesAsync(user, table.Identifier.ToString());
 
         res.Payload!.Available.ShouldBeTrue();
@@ -194,7 +189,6 @@ public sealed class DiscoveryArtifactProvenanceServingTests
         var (artifacts, _, _, store, table) = CreateHarness(FakeAccessDecisionPoint.DenyAll());
         await store.UpsertAsync(new DiscoveryArtifacts(
             table.Table.Id,
-            Tenant.Value,
             """[{"id": 1, "email": "legacy@corp.test"}]""",
             StatisticsJson: null,
             "sha-unk",
@@ -203,7 +197,7 @@ public sealed class DiscoveryArtifactProvenanceServingTests
             1,
             ArtifactProvenance.Unknown), new Sid("S-1-5-21-U2"));
 
-        var user = DiscoveryTestBuilder.User("S-1-5-21-U1", Tenant.Value);
+        var user = DiscoveryTestBuilder.User("S-1-5-21-U1");
         var res = await artifacts.GetSamplesAsync(user, table.Identifier.ToString());
 
         res.Payload!.Available.ShouldBeFalse();
@@ -215,7 +209,6 @@ public sealed class DiscoveryArtifactProvenanceServingTests
         var store = new FakeDiscoveryArtifactStore();
         await Should.ThrowAsync<ArgumentException>(async () => await store.UpsertAsync(new DiscoveryArtifacts(
             Guid.NewGuid(),
-            Tenant.Value,
             """[{"id":1}]""",
             StatisticsJson: """{"table":{"approxRowCount":10}}""",
             "sha",
@@ -231,7 +224,6 @@ public sealed class DiscoveryArtifactProvenanceServingTests
         var (_, discoveryDenied, _, storeDenied, tableDenied) = CreateHarness(FakeAccessDecisionPoint.DenyAll());
         await storeDenied.UpsertAsync(new DiscoveryArtifacts(
             tableDenied.Table.Id,
-            Tenant.Value,
             null,
             StatisticsJson: """{"table":{"approxRowCount":99},"columns":{"id":{"approxDistinctCount":5},"email":{"approxDistinctCount":5}}}""",
             "sha-st",
@@ -240,7 +232,7 @@ public sealed class DiscoveryArtifactProvenanceServingTests
             1,
             ArtifactProvenance.Upload), new Sid("S-1-5-21-U2"));
 
-        var caller = DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User("S-1-5-21-U1", Tenant.Value), Tenant);
+        var caller = DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User("S-1-5-21-U1"));
         var deniedObj = await discoveryDenied.GetAsync(tableDenied.Identifier, caller);
         deniedObj.ShouldNotBeNull();
         deniedObj!.Statistics.ShouldBeNull();
@@ -257,7 +249,6 @@ public sealed class DiscoveryArtifactProvenanceServingTests
         var (_, discoveryAllowed, _, storeAllowed, tableAllowed) = CreateHarness(pdpAllow);
         await storeAllowed.UpsertAsync(new DiscoveryArtifacts(
             tableAllowed.Table.Id,
-            Tenant.Value,
             null,
             StatisticsJson: """{"table":{"approxRowCount":99},"columns":{"id":{"approxDistinctCount":5},"ssn":{"approxDistinctCount":99}}}""",
             "sha-st2",
@@ -281,7 +272,6 @@ public sealed class DiscoveryArtifactProvenanceServingTests
         var (artifacts, _, _, store, table) = CreateHarness(FakeAccessDecisionPoint.AllowAll(), samplesDisabled: true);
         await store.UpsertAsync(new DiscoveryArtifacts(
             table.Table.Id,
-            Tenant.Value,
             """[{"id": 1, "email": "synthetic@example.invalid"}]""",
             null,
             "sha-imp",
@@ -290,7 +280,7 @@ public sealed class DiscoveryArtifactProvenanceServingTests
             1,
             ArtifactProvenance.Import), new Sid("S-1-5-21-SYS-1"));
 
-        var user = DiscoveryTestBuilder.User("S-1-5-21-U1", Tenant.Value);
+        var user = DiscoveryTestBuilder.User("S-1-5-21-U1");
         var res = await artifacts.GetSamplesAsync(user, table.Identifier.ToString());
 
         res.Payload!.Available.ShouldBeFalse();
@@ -312,7 +302,6 @@ public sealed class DiscoveryArtifactProvenanceServingTests
         var (_, discovery, _, store, table) = CreateHarness(pdp);
         await store.UpsertAsync(new DiscoveryArtifacts(
             table.Table.Id,
-            Tenant.Value,
             null,
             StatisticsJson: """{"table":{"approxRowCount":99},"columns":{"id":{"approxDistinctCount":5,"minValue":"1","maxValue":"99","topValues":["1","2"]},"email":{"approxDistinctCount":5,"nullRatio":0.1,"minValue":"alice@corp.test","maxValue":"zoe@corp.test","topValues":["alice@corp.test"]}}}""",
             "sha-st3",
@@ -321,7 +310,7 @@ public sealed class DiscoveryArtifactProvenanceServingTests
             1,
             ArtifactProvenance.Upload), new Sid("S-1-5-21-U2"));
 
-        var caller = DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User("S-1-5-21-U1", Tenant.Value), Tenant);
+        var caller = DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User("S-1-5-21-U1"));
         var obj = await discovery.GetAsync(table.Identifier, caller);
 
         obj.ShouldNotBeNull();
@@ -354,7 +343,6 @@ public sealed class DiscoveryArtifactProvenanceServingTests
         var (artifacts, _, _, store, table) = CreateHarness(pdp);
         await store.UpsertAsync(new DiscoveryArtifacts(
             table.Table.Id,
-            Tenant.Value,
             """[{"id": 10, "email": "synthetic@example.invalid", "ssn": "000-00-0000"}]""",
             StatisticsJson: null,
             "sha-imp",
@@ -365,7 +353,6 @@ public sealed class DiscoveryArtifactProvenanceServingTests
 
         await store.UpsertAsync(new DiscoveryArtifacts(
             table.Table.Id,
-            Tenant.Value,
             """[{"id": 99, "email": "real.user@corp.test", "ssn": "123-45-6789"}]""",
             StatisticsJson: null,
             "sha-up",
@@ -374,7 +361,7 @@ public sealed class DiscoveryArtifactProvenanceServingTests
             2,
             ArtifactProvenance.Upload), new Sid("S-1-5-21-U2"));
 
-        var user = DiscoveryTestBuilder.User("S-1-5-21-U1", Tenant.Value);
+        var user = DiscoveryTestBuilder.User("S-1-5-21-U1");
         var res = await artifacts.GetSamplesAsync(user, table.Identifier.ToString());
 
         res.Outcome.ShouldBe(DiscoveryArtifactOutcome.Ok);
@@ -395,7 +382,6 @@ public sealed class DiscoveryArtifactProvenanceServingTests
         var (artifacts, _, _, store, table) = CreateHarness(FakeAccessDecisionPoint.DenyAll());
         await store.UpsertAsync(new DiscoveryArtifacts(
             table.Table.Id,
-            Tenant.Value,
             """[{"id": 10, "email": "synthetic@example.invalid", "ssn": "000-00-0000"}]""",
             StatisticsJson: null,
             "sha-imp",
@@ -406,7 +392,6 @@ public sealed class DiscoveryArtifactProvenanceServingTests
 
         await store.UpsertAsync(new DiscoveryArtifacts(
             table.Table.Id,
-            Tenant.Value,
             """[{"id": 99, "email": "real.user@corp.test", "ssn": "123-45-6789"}]""",
             StatisticsJson: null,
             "sha-up",
@@ -415,7 +400,7 @@ public sealed class DiscoveryArtifactProvenanceServingTests
             2,
             ArtifactProvenance.Upload), new Sid("S-1-5-21-U2"));
 
-        var user = DiscoveryTestBuilder.User("S-1-5-21-U1", Tenant.Value);
+        var user = DiscoveryTestBuilder.User("S-1-5-21-U1");
         var res = await artifacts.GetSamplesAsync(user, table.Identifier.ToString());
 
         res.Outcome.ShouldBe(DiscoveryArtifactOutcome.Ok);
@@ -441,7 +426,6 @@ public sealed class DiscoveryArtifactProvenanceServingTests
         var (artifacts, _, _, store, table) = CreateHarness(pdp);
         await store.UpsertAsync(new DiscoveryArtifacts(
             table.Table.Id,
-            Tenant.Value,
             """[{"id": 10, "email": "synthetic@example.invalid", "ssn": "000-00-0000"}]""",
             StatisticsJson: null,
             "sha-imp",
@@ -452,7 +436,6 @@ public sealed class DiscoveryArtifactProvenanceServingTests
 
         await store.UpsertAsync(new DiscoveryArtifacts(
             table.Table.Id,
-            Tenant.Value,
             """[{"id": 99, "email": "real.user@corp.test", "ssn": "123-45-6789"}]""",
             StatisticsJson: null,
             "sha-up",
@@ -461,7 +444,7 @@ public sealed class DiscoveryArtifactProvenanceServingTests
             2,
             ArtifactProvenance.Upload), new Sid("S-1-5-21-U2"));
 
-        var user = DiscoveryTestBuilder.User("S-1-5-21-U1", Tenant.Value);
+        var user = DiscoveryTestBuilder.User("S-1-5-21-U1");
         var res = await artifacts.GetSamplesAsync(user, table.Identifier.ToString());
 
         res.Outcome.ShouldBe(DiscoveryArtifactOutcome.Ok);
@@ -482,7 +465,6 @@ public sealed class DiscoveryArtifactProvenanceServingTests
         var (artifacts, _, _, store, table) = CreateHarness(pdp);
         await store.UpsertAsync(new DiscoveryArtifacts(
             table.Table.Id,
-            Tenant.Value,
             """[{"id": 10, "email": "synthetic@example.invalid", "ssn": "000-00-0000"}]""",
             StatisticsJson: null,
             "sha-imp",
@@ -491,7 +473,7 @@ public sealed class DiscoveryArtifactProvenanceServingTests
             1,
             ArtifactProvenance.Import), new Sid("S-1-5-21-SYS-1"));
 
-        var user = DiscoveryTestBuilder.User("S-1-5-21-U1", Tenant.Value);
+        var user = DiscoveryTestBuilder.User("S-1-5-21-U1");
         var res = await artifacts.GetSamplesAsync(user, table.Identifier.ToString());
 
         res.Outcome.ShouldBe(DiscoveryArtifactOutcome.Ok);
@@ -517,7 +499,6 @@ public sealed class DiscoveryArtifactProvenanceServingTests
         var (artifacts, _, _, store, table) = CreateHarness(pdp);
         await store.UpsertAsync(new DiscoveryArtifacts(
             table.Table.Id,
-            Tenant.Value,
             """[{"id": 10, "email": "synthetic@example.invalid", "ssn": "000-00-0000"}]""",
             StatisticsJson: null,
             "sha-imp",
@@ -526,7 +507,7 @@ public sealed class DiscoveryArtifactProvenanceServingTests
             1,
             ArtifactProvenance.Import), new Sid("S-1-5-21-SYS-1"));
 
-        var user = DiscoveryTestBuilder.User("S-1-5-21-U1", Tenant.Value);
+        var user = DiscoveryTestBuilder.User("S-1-5-21-U1");
         var res = await artifacts.GetSamplesAsync(user, table.Identifier.ToString());
 
         res.Outcome.ShouldBe(DiscoveryArtifactOutcome.Ok);
@@ -555,7 +536,6 @@ public sealed class DiscoveryArtifactProvenanceServingTests
         var (artifacts, _, _, store, table) = CreateHarness(pdp);
         await store.UpsertAsync(new DiscoveryArtifacts(
             table.Table.Id,
-            Tenant.Value,
             """[{"id": 10, "email": "synthetic@example.invalid", "ssn": "000-00-0000"}]""",
             StatisticsJson: null,
             "sha-imp",
@@ -564,7 +544,7 @@ public sealed class DiscoveryArtifactProvenanceServingTests
             1,
             ArtifactProvenance.Import), new Sid("S-1-5-21-SYS-1"));
 
-        var user = DiscoveryTestBuilder.User("S-1-5-21-U1", Tenant.Value);
+        var user = DiscoveryTestBuilder.User("S-1-5-21-U1");
         var res = await artifacts.GetSamplesAsync(user, table.Identifier.ToString());
 
         res.Outcome.ShouldBe(DiscoveryArtifactOutcome.Ok);
@@ -584,7 +564,6 @@ public sealed class DiscoveryArtifactProvenanceServingTests
         var (artifacts, _, _, store, table) = CreateHarness(FakeAccessDecisionPoint.DenyAll());
         await store.UpsertAsync(new DiscoveryArtifacts(
             table.Table.Id,
-            Tenant.Value,
             """[{"id": 10, "email": "synthetic@example.invalid", "ssn": "000-00-0000"}]""",
             StatisticsJson: null,
             "sha-imp",
@@ -593,7 +572,7 @@ public sealed class DiscoveryArtifactProvenanceServingTests
             1,
             ArtifactProvenance.Import), new Sid("S-1-5-21-SYS-1"));
 
-        var agentCaller = DiscoveryTestBuilder.User("S-1-5-21-U1", Tenant.Value, scopes: "Agent.Read");
+        var agentCaller = DiscoveryTestBuilder.User("S-1-5-21-U1", scopes: "Agent.Read");
         var res = await artifacts.GetSamplesAsync(agentCaller, table.Identifier.ToString());
 
         res.Outcome.ShouldBe(DiscoveryArtifactOutcome.Ok);
@@ -606,14 +585,14 @@ public sealed class DiscoveryArtifactProvenanceServingTests
 
     private sealed class StubProtectionProvider(Func<TableIdentifier, EffectiveProtection> factory) : IProtectionSnapshotProvider
     {
-        public ValueTask<EffectiveProtection> GetAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default)
+        public ValueTask<EffectiveProtection> GetAsync(TableIdentifier table, CancellationToken ct = default)
             => ValueTask.FromResult(factory(table));
     }
 
     private sealed class StubPolicyProvider(TenantAccessPolicy policy) : IAccessPolicySettingsProvider
     {
-        public Task<TenantAccessPolicy> GetEffectiveAsync(TenantId tenant, CancellationToken ct = default) => Task.FromResult(policy);
-        public Task<AccessPolicyUpdateResult> UpdateAsync(TenantId tenant, TenantAccessPolicyUpdate update, int expectedVersion, Sid actor, bool dryRun = false, CancellationToken ct = default) => throw new NotImplementedException();
+        public Task<TenantAccessPolicy> GetEffectiveAsync(CancellationToken ct = default) => Task.FromResult(policy);
+        public Task<AccessPolicyUpdateResult> UpdateAsync(TenantAccessPolicyUpdate update, int expectedVersion, Sid actor, bool dryRun = false, CancellationToken ct = default) => throw new NotImplementedException();
     }
 
     private sealed class VisibleOnlyCatalogVisibility(TableMetadata table) : ICatalogVisibilityService

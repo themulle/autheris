@@ -27,11 +27,11 @@ public abstract partial class AccessProfileContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
         var p = await NewProfileAsync(MaskingPolicyMode.Strict, legacyUsers: ["tenant-iso-user"]);
 
-        (await Repo.GetProfileAsync(Store.TenantB, p.ProfileId)).ShouldBeNull();
-        (await Repo.GetAllProfilesAsync(Store.TenantB)).ShouldBeEmpty();
-        (await Repo.GetProfilesForSubjectAsync(Store.TenantB, "tenant-iso-user")).ShouldBeEmpty();
-        (await Repo.GetProfilesForSubjectsAsync(Store.TenantB, ["tenant-iso-user"], [], [])).ShouldBeEmpty();
-        (await Repo.GetProfileAsync(Store.TenantA, p.ProfileId)).ShouldNotBeNull();
+        (await Repo.GetProfileAsync(p.ProfileId)).ShouldBeNull();
+        (await Repo.GetAllProfilesAsync()).ShouldBeEmpty();
+        (await Repo.GetProfilesForSubjectAsync("tenant-iso-user")).ShouldBeEmpty();
+        (await Repo.GetProfilesForSubjectsAsync(["tenant-iso-user"], [], [])).ShouldBeEmpty();
+        (await Repo.GetProfileAsync(p.ProfileId)).ShouldNotBeNull();
     }
 
     [RequiresContainerRuntimeFact]
@@ -41,14 +41,14 @@ public abstract partial class AccessProfileContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
         var p = await NewProfileAsync(MaskingPolicyMode.Default);
         var group = Id("grp");
-        await Repo.AssignProfileAsync(Store.TenantA, p.ProfileId, Group(group));
+        await Repo.AssignProfileAsync(p.ProfileId, Group(group));
 
-        (await Repo.DeleteProfileAsync(Store.TenantB, p.ProfileId)).ShouldBeFalse();
-        (await Repo.RemoveAssignmentAsync(Store.TenantB, p.ProfileId, AccessProfileSubjectType.Group, group)).ShouldBeFalse();
+        (await Repo.DeleteProfileAsync(p.ProfileId)).ShouldBeFalse();
+        (await Repo.RemoveAssignmentAsync(p.ProfileId, AccessProfileSubjectType.Group, group)).ShouldBeFalse();
 
-        var read = (await Repo.GetProfileAsync(Store.TenantA, p.ProfileId))!;
+        var read = (await Repo.GetProfileAsync(p.ProfileId))!;
         read.Assignments.Select(a => a.Subject).ShouldBe([group]);
-        Ids(await Repo.GetProfilesForSubjectsAsync(Store.TenantA, [], [group], [])).ShouldContain(p.ProfileId);
+        Ids(await Repo.GetProfilesForSubjectsAsync([], [group], [])).ShouldContain(p.ProfileId);
     }
 
     [RequiresContainerRuntimeFact]
@@ -58,9 +58,9 @@ public abstract partial class AccessProfileContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
 
         Should.Throw<ArgumentException>(() => { _ = new TenantId("invalid tenant!"); });
-        await Should.ThrowAsync<ArgumentException>(() => Repo.GetProfileAsync(default, "p"));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.GetAllProfilesAsync(default));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.GetProfilesForSubjectsAsync(default, ["u"], [], []));
+        await Should.ThrowAsync<ArgumentException>(() => Repo.GetProfileAsync("p"));
+        await Should.ThrowAsync<ArgumentException>(() => Repo.GetAllProfilesAsync());
+        await Should.ThrowAsync<ArgumentException>(() => Repo.GetProfilesForSubjectsAsync(["u"], [], []));
     }
 
     [RequiresContainerRuntimeFact]
@@ -72,8 +72,8 @@ public abstract partial class AccessProfileContract : GovernanceContractBase
         await Repo.UpsertProfileAsync(p);
         await Repo.UpsertProfileAsync(p);
 
-        (await Repo.GetAllProfilesAsync(Store.TenantA)).Count(x => x.ProfileId == p.ProfileId).ShouldBe(1);
-        (await Repo.GetProfileAsync(Store.TenantA, p.ProfileId))!.Assignments.Select(a => a.Subject).ShouldBe(["alice"]);
+        (await Repo.GetAllProfilesAsync()).Count(x => x.ProfileId == p.ProfileId).ShouldBe(1);
+        (await Repo.GetProfileAsync(p.ProfileId))!.Assignments.Select(a => a.Subject).ShouldBe(["alice"]);
     }
 
     [RequiresContainerRuntimeFact]
@@ -83,10 +83,10 @@ public abstract partial class AccessProfileContract : GovernanceContractBase
         var p = await NewProfileAsync(MaskingPolicyMode.Strict);
         var group = Id("Grp");
 
-        await Repo.AssignProfileAsync(Store.TenantA, p.ProfileId, Group(group));
-        await Repo.AssignProfileAsync(Store.TenantA, p.ProfileId, Group(group.ToUpperInvariant()));
+        await Repo.AssignProfileAsync(p.ProfileId, Group(group));
+        await Repo.AssignProfileAsync(p.ProfileId, Group(group.ToUpperInvariant()));
 
-        (await Repo.GetProfileAsync(Store.TenantA, p.ProfileId))!.Assignments.Count.ShouldBe(1);
+        (await Repo.GetProfileAsync(p.ProfileId))!.Assignments.Count.ShouldBe(1);
     }
 
     [RequiresContainerRuntimeFact]
@@ -96,11 +96,11 @@ public abstract partial class AccessProfileContract : GovernanceContractBase
         var group = Id("grp");
         var unmasked = await NewProfileAsync(MaskingPolicyMode.Unmasked);
         var strict = await NewProfileAsync(MaskingPolicyMode.Strict);
-        await Repo.AssignProfileAsync(Store.TenantA, unmasked.ProfileId, Group(group, "admin1", "admin2"));
-        await Repo.AssignProfileAsync(Store.TenantA, strict.ProfileId, Group(group));
+        await Repo.AssignProfileAsync(unmasked.ProfileId, Group(group, "admin1", "admin2"));
+        await Repo.AssignProfileAsync(strict.ProfileId, Group(group));
 
-        var first = Ids(await Repo.GetProfilesForSubjectsAsync(Store.TenantA, [], [group], []));
-        var second = Ids(await Repo.GetProfilesForSubjectsAsync(Store.TenantA, [], [group], []));
+        var first = Ids(await Repo.GetProfilesForSubjectsAsync([], [group], []));
+        var second = Ids(await Repo.GetProfilesForSubjectsAsync([], [group], []));
 
         first.ShouldBe([strict.ProfileId, unmasked.ProfileId]);
         second.ShouldBe(first);
@@ -113,10 +113,10 @@ public abstract partial class AccessProfileContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
         var p = await NewProfileAsync(MaskingPolicyMode.Default);
         var group = Id("grp");
-        await Repo.AssignProfileAsync(Store.TenantA, p.ProfileId, Group(group));
+        await Repo.AssignProfileAsync(p.ProfileId, Group(group));
         var groups = Enumerable.Range(0, 5000).Select(i => $"noise-{i}").Append(group).ToArray();
 
-        var result = await Repo.GetProfilesForSubjectsAsync(Store.TenantA, [], groups, []);
+        var result = await Repo.GetProfilesForSubjectsAsync([], groups, []);
 
         result.Count(x => x.ProfileId == p.ProfileId).ShouldBe(1);
     }
@@ -128,29 +128,29 @@ public abstract partial class AccessProfileContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
         var p = await NewProfileAsync(MaskingPolicyMode.Default);
         var group = Id("grp");
-        await Repo.AssignProfileAsync(Store.TenantA, p.ProfileId, Group(group));
+        await Repo.AssignProfileAsync(p.ProfileId, Group(group));
         var expired = new AccessProfile
         {
-            ProfileId = Id("p"), Name = Id("n"), TenantId = Store.TenantA, MaskingMode = MaskingPolicyMode.Default, TargetTables = ["*.*"],
+            ProfileId = Id("p"), Name = Id("n"), MaskingMode = MaskingPolicyMode.Default, TargetTables = ["*.*"],
             CreatedBy = "admin1", Assignments = [Group(group)], ValidTo = DateTimeOffset.UtcNow.AddMinutes(-5)
         };
         await Repo.UpsertProfileAsync(expired);
 
-        (await Repo.DeleteProfileAsync(Store.TenantA, p.ProfileId)).ShouldBeTrue();
+        (await Repo.DeleteProfileAsync(p.ProfileId)).ShouldBeTrue();
 
-        (await Repo.GetProfileAsync(Store.TenantA, p.ProfileId)).ShouldBeNull();
-        (await Repo.GetAllProfilesAsync(Store.TenantA)).Select(x => x.ProfileId).ShouldNotContain(p.ProfileId);
-        Ids(await Repo.GetProfilesForSubjectsAsync(Store.TenantA, [], [group], [])).ShouldNotContain(p.ProfileId);
-        Ids(await Repo.GetProfilesForSubjectsAsync(Store.TenantA, [], [group], [])).ShouldNotContain(expired.ProfileId);
+        (await Repo.GetProfileAsync(p.ProfileId)).ShouldBeNull();
+        (await Repo.GetAllProfilesAsync()).Select(x => x.ProfileId).ShouldNotContain(p.ProfileId);
+        Ids(await Repo.GetProfilesForSubjectsAsync([], [group], [])).ShouldNotContain(p.ProfileId);
+        Ids(await Repo.GetProfilesForSubjectsAsync([], [group], [])).ShouldNotContain(expired.ProfileId);
     }
 
     private static string Id(string prefix) => prefix + "-" + Guid.NewGuid().ToString("N")[..8];
 
-    private async Task<AccessProfile> NewProfileAsync(MaskingPolicyMode mode, TenantId? tenant = null, DateTimeOffset? createdAt = null, params string[] legacyUsers)
+    private async Task<AccessProfile> NewProfileAsync(MaskingPolicyMode mode, DateTimeOffset? createdAt = null, params string[] legacyUsers)
     {
         var profile = new AccessProfile
         {
-            ProfileId = Id("p"), Name = Id("name"), TenantId = tenant ?? Store.TenantA, MaskingMode = mode, TargetTables = ["*.*"],
+            ProfileId = Id("p"), Name = Id("name"), MaskingMode = mode, TargetTables = ["*.*"],
             CreatedAt = createdAt ?? DateTimeOffset.UtcNow, CreatedBy = "admin1", Assignments = TestAssign.Users(legacyUsers)
         };
         await Repo.UpsertProfileAsync(profile);
@@ -181,16 +181,16 @@ public abstract partial class AccessProfileContract : GovernanceContractBase
         var p = await NewProfileAsync(MaskingPolicyMode.Default, legacyUsers: ["alice", "bob"]);
         AccessProfile Edit(params string[] users) => new()
         {
-            ProfileId = p.ProfileId, Name = p.Name, TenantId = Store.TenantA, MaskingMode = MaskingPolicyMode.Default, TargetTables = ["*.*"],
+            ProfileId = p.ProfileId, Name = p.Name, MaskingMode = MaskingPolicyMode.Default, TargetTables = ["*.*"],
             CreatedBy = "admin1", Assignments = TestAssign.Users(users)
         };
 
         await Repo.UpsertProfileAsync(Edit("alice"));
-        (await Repo.GetProfileAsync(Store.TenantA, p.ProfileId))!.Assignments.Select(a => a.Subject).ShouldBe(["alice"]);
+        (await Repo.GetProfileAsync(p.ProfileId))!.Assignments.Select(a => a.Subject).ShouldBe(["alice"]);
 
         await Repo.UpsertProfileAsync(Edit());
-        (await Repo.GetProfileAsync(Store.TenantA, p.ProfileId))!.Assignments.ShouldBeEmpty();
-        (await Repo.GetProfilesForSubjectAsync(Store.TenantA, "alice")).ShouldBeEmpty();
+        (await Repo.GetProfileAsync(p.ProfileId))!.Assignments.ShouldBeEmpty();
+        (await Repo.GetProfilesForSubjectAsync("alice")).ShouldBeEmpty();
     }
 
     [RequiresContainerRuntimeFact]
@@ -201,9 +201,9 @@ public abstract partial class AccessProfileContract : GovernanceContractBase
         // A profile that carries no typed assignment has no holder: there is no plain-subject fallback that could match a caller.
         var p = await NewProfileAsync(MaskingPolicyMode.Default);
 
-        (await Repo.GetProfilesForSubjectAsync(Store.TenantA, "alice")).ShouldBeEmpty();
-        (await Repo.GetProfilesForSubjectsAsync(Store.TenantA, ["alice"], ["grp"], ["role"])).ShouldBeEmpty();
-        (await Repo.GetProfileAsync(Store.TenantA, p.ProfileId))!.Assignments.ShouldBeEmpty();
+        (await Repo.GetProfilesForSubjectAsync("alice")).ShouldBeEmpty();
+        (await Repo.GetProfilesForSubjectsAsync(["alice"], ["grp"], ["role"])).ShouldBeEmpty();
+        (await Repo.GetProfileAsync(p.ProfileId))!.Assignments.ShouldBeEmpty();
     }
 
     [RequiresContainerRuntimeFact]
@@ -212,14 +212,14 @@ public abstract partial class AccessProfileContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
         var p = await NewProfileAsync(MaskingPolicyMode.Default, legacyUsers: ["alice", "bob"]);
 
-        var read = await Repo.GetProfileAsync(Store.TenantA, p.ProfileId);
+        var read = await Repo.GetProfileAsync(p.ProfileId);
 
         read.ShouldNotBeNull();
         read.Name.ShouldBe(p.Name);
         read.Assignments.Select(a => a.Subject).ShouldBe(["alice", "bob"], ignoreOrder: true);
-        (await Repo.GetProfileAsync(Store.TenantB, p.ProfileId)).ShouldBeNull();
-        (await Repo.GetAllProfilesAsync(Store.TenantA)).Select(x => x.ProfileId).ShouldContain(p.ProfileId);
-        (await Repo.GetAllProfilesAsync(Store.TenantB)).Select(x => x.ProfileId).ShouldNotContain(p.ProfileId);
+        (await Repo.GetProfileAsync(p.ProfileId)).ShouldBeNull();
+        (await Repo.GetAllProfilesAsync()).Select(x => x.ProfileId).ShouldContain(p.ProfileId);
+        (await Repo.GetAllProfilesAsync()).Select(x => x.ProfileId).ShouldNotContain(p.ProfileId);
     }
 
     [RequiresContainerRuntimeFact]
@@ -229,14 +229,14 @@ public abstract partial class AccessProfileContract : GovernanceContractBase
         var paramVal = System.Text.Json.JsonDocument.Parse("\"DELIVERED\"").RootElement.Clone();
         var p = new AccessProfile
         {
-            ProfileId = Id("p"), Name = Id("name"), TenantId = Store.TenantA, MaskingMode = MaskingPolicyMode.Default,
+            ProfileId = Id("p"), Name = Id("name"), MaskingMode = MaskingPolicyMode.Default,
             TargetTables = ["tem.*", "conf.*"],
             RowScope = [new GrantRowScopeEntry("not_delivered", new Dictionary<string, System.Text.Json.JsonElement> { ["status"] = paramVal })],
             CreatedAt = DateTimeOffset.UtcNow, CreatedBy = "admin1", Assignments = TestAssign.Users("alice")
         };
         await Repo.UpsertProfileAsync(p);
 
-        var read = await Repo.GetProfileAsync(Store.TenantA, p.ProfileId);
+        var read = await Repo.GetProfileAsync(p.ProfileId);
 
         read.ShouldNotBeNull();
         read.TargetTables.ShouldBe(["tem.*", "conf.*"], ignoreOrder: true);
@@ -248,12 +248,12 @@ public abstract partial class AccessProfileContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
         var p = await NewProfileAsync(MaskingPolicyMode.Default, legacyUsers: ["S-1-5-21-Delete"]);
-        (await Repo.GetProfilesForSubjectAsync(Store.TenantA, "S-1-5-21-Delete")).Select(x => x.ProfileId).ShouldContain(p.ProfileId);
+        (await Repo.GetProfilesForSubjectAsync("S-1-5-21-Delete")).Select(x => x.ProfileId).ShouldContain(p.ProfileId);
 
-        (await Repo.DeleteProfileAsync(Store.TenantA, p.ProfileId)).ShouldBeTrue();
+        (await Repo.DeleteProfileAsync(p.ProfileId)).ShouldBeTrue();
 
-        (await Repo.GetProfileAsync(Store.TenantA, p.ProfileId)).ShouldBeNull();
-        (await Repo.GetProfilesForSubjectAsync(Store.TenantA, "S-1-5-21-Delete")).ShouldBeEmpty();
+        (await Repo.GetProfileAsync(p.ProfileId)).ShouldBeNull();
+        (await Repo.GetProfilesForSubjectAsync("S-1-5-21-Delete")).ShouldBeEmpty();
     }
 
     [RequiresContainerRuntimeFact]
@@ -262,9 +262,9 @@ public abstract partial class AccessProfileContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
         var p = await NewProfileAsync(MaskingPolicyMode.Default, legacyUsers: ["S-1-5-21-Alice"]);
 
-        (await Repo.GetProfilesForSubjectAsync(Store.TenantA, "s-1-5-21-ALICE")).Select(x => x.ProfileId).ShouldContain(p.ProfileId);
-        (await Repo.GetProfilesForSubjectAsync(Store.TenantB, "S-1-5-21-Alice")).ShouldBeEmpty();
-        (await Repo.GetProfilesForSubjectAsync(Store.TenantA, "S-1-5-21-Nobody")).ShouldBeEmpty();
+        (await Repo.GetProfilesForSubjectAsync("s-1-5-21-ALICE")).Select(x => x.ProfileId).ShouldContain(p.ProfileId);
+        (await Repo.GetProfilesForSubjectAsync("S-1-5-21-Alice")).ShouldBeEmpty();
+        (await Repo.GetProfilesForSubjectAsync("S-1-5-21-Nobody")).ShouldBeEmpty();
     }
 
     [RequiresContainerRuntimeFact]
@@ -274,10 +274,10 @@ public abstract partial class AccessProfileContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
         var p = await NewProfileAsync(MaskingPolicyMode.Strict);
         var group = Id("Grp");
-        await Repo.AssignProfileAsync(Store.TenantA, p.ProfileId, Group(group));
-        await Repo.AssignProfileAsync(Store.TenantA, p.ProfileId, Group(group.ToUpperInvariant()));
+        await Repo.AssignProfileAsync(p.ProfileId, Group(group));
+        await Repo.AssignProfileAsync(p.ProfileId, Group(group.ToUpperInvariant()));
 
-        var read = await Repo.GetProfileAsync(Store.TenantA, p.ProfileId);
+        var read = await Repo.GetProfileAsync(p.ProfileId);
 
         read!.Assignments.Count(a => a.SubjectType == AccessProfileSubjectType.Group).ShouldBe(1);
     }
@@ -288,13 +288,13 @@ public abstract partial class AccessProfileContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
         var p = await NewProfileAsync(MaskingPolicyMode.Strict);
         var group = Id("Grp");
-        await Repo.AssignProfileAsync(Store.TenantA, p.ProfileId, Group(group));
-        Ids(await Repo.GetProfilesForSubjectsAsync(Store.TenantA, [], [group], [])).ShouldContain(p.ProfileId);
+        await Repo.AssignProfileAsync(p.ProfileId, Group(group));
+        Ids(await Repo.GetProfilesForSubjectsAsync([], [group], [])).ShouldContain(p.ProfileId);
 
-        var removed = await Repo.RemoveAssignmentAsync(Store.TenantA, p.ProfileId, AccessProfileSubjectType.Group, group.ToUpperInvariant());
+        var removed = await Repo.RemoveAssignmentAsync(p.ProfileId, AccessProfileSubjectType.Group, group.ToUpperInvariant());
 
         removed.ShouldBeTrue();
-        Ids(await Repo.GetProfilesForSubjectsAsync(Store.TenantA, [], [group], [])).ShouldNotContain(p.ProfileId);
+        Ids(await Repo.GetProfilesForSubjectsAsync([], [group], [])).ShouldNotContain(p.ProfileId);
     }
 
     [RequiresContainerRuntimeFact]
@@ -305,11 +305,11 @@ public abstract partial class AccessProfileContract : GovernanceContractBase
 
         await Repo.UpsertProfileAsync(new AccessProfile
         {
-            ProfileId = p.ProfileId, Name = p.Name, TenantId = Store.TenantA, MaskingMode = p.MaskingMode, TargetTables = ["*.*"],
+            ProfileId = p.ProfileId, Name = p.Name, MaskingMode = p.MaskingMode, TargetTables = ["*.*"],
             CreatedAt = p.CreatedAt, CreatedBy = "admin1", Assignments = TestAssign.Users("ALICE-CASE")
         });
 
-        var read = await Repo.GetProfileAsync(Store.TenantA, p.ProfileId);
+        var read = await Repo.GetProfileAsync(p.ProfileId);
         read!.Assignments.Count.ShouldBe(1);
     }
 
@@ -320,15 +320,15 @@ public abstract partial class AccessProfileContract : GovernanceContractBase
         var p = await NewProfileAsync(MaskingPolicyMode.Strict);
         var group = Id("grp");
         var role = Id("role");
-        await Repo.AssignProfileAsync(Store.TenantA, p.ProfileId, Group(group));
+        await Repo.AssignProfileAsync(p.ProfileId, Group(group));
         await Should.ThrowAsync<AccessProfileAssignmentRejectedException>(() => Repo.AssignProfileAsync(
-            Store.TenantA, p.ProfileId, new AccessProfileAssignment { Subject = role, SubjectType = AccessProfileSubjectType.Role, CreatedBy = "admin1" }));
+p.ProfileId, new AccessProfileAssignment { Subject = role, SubjectType = AccessProfileSubjectType.Role, CreatedBy = "admin1" }));
 
-        Ids(await Repo.GetProfilesForSubjectsAsync(Store.TenantA, [], [group.ToUpperInvariant()], [])).ShouldContain(p.ProfileId);
-        Ids(await Repo.GetProfilesForSubjectsAsync(Store.TenantA, [], [], [role])).ShouldNotContain(p.ProfileId);
-        Ids(await Repo.GetProfilesForSubjectsAsync(Store.TenantA, [group, role], [], [])).ShouldNotContain(p.ProfileId);
-        Ids(await Repo.GetProfilesForSubjectsAsync(Store.TenantB, [], [group], [role])).ShouldNotContain(p.ProfileId);
-        (await Repo.GetProfilesForSubjectsAsync(Store.TenantA, [], [], [])).ShouldBeEmpty();
+        Ids(await Repo.GetProfilesForSubjectsAsync([], [group.ToUpperInvariant()], [])).ShouldContain(p.ProfileId);
+        Ids(await Repo.GetProfilesForSubjectsAsync([], [], [role])).ShouldNotContain(p.ProfileId);
+        Ids(await Repo.GetProfilesForSubjectsAsync([group, role], [], [])).ShouldNotContain(p.ProfileId);
+        Ids(await Repo.GetProfilesForSubjectsAsync([], [group], [role])).ShouldNotContain(p.ProfileId);
+        (await Repo.GetProfilesForSubjectsAsync([], [], [])).ShouldBeEmpty();
     }
 
     [RequiresContainerRuntimeFact]
@@ -339,12 +339,12 @@ public abstract partial class AccessProfileContract : GovernanceContractBase
         var unmasked = await NewProfileAsync(MaskingPolicyMode.Unmasked);
         var def = await NewProfileAsync(MaskingPolicyMode.Default);
         var strict = await NewProfileAsync(MaskingPolicyMode.Strict);
-        await Repo.AssignProfileAsync(Store.TenantA, unmasked.ProfileId, Group(group, "admin1", "admin2"));
-        await Repo.AssignProfileAsync(Store.TenantA, def.ProfileId, Group(group));
-        await Repo.AssignProfileAsync(Store.TenantA, strict.ProfileId, Group(group));
+        await Repo.AssignProfileAsync(unmasked.ProfileId, Group(group, "admin1", "admin2"));
+        await Repo.AssignProfileAsync(def.ProfileId, Group(group));
+        await Repo.AssignProfileAsync(strict.ProfileId, Group(group));
 
-        var first = Ids(await Repo.GetProfilesForSubjectsAsync(Store.TenantA, [], [group], []));
-        var second = Ids(await Repo.GetProfilesForSubjectsAsync(Store.TenantA, [], [group], []));
+        var first = Ids(await Repo.GetProfilesForSubjectsAsync([], [group], []));
+        var second = Ids(await Repo.GetProfilesForSubjectsAsync([], [group], []));
 
         first.ShouldBe([strict.ProfileId, def.ProfileId, unmasked.ProfileId]);
         second.ShouldBe(first);
@@ -356,20 +356,20 @@ public abstract partial class AccessProfileContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
         var p = await NewProfileAsync(MaskingPolicyMode.Unmasked);
         var group = Id("AUT-Unmask");
-        var pending = await Repo.AssignProfileAsync(Store.TenantA, p.ProfileId, Group(group, created: "admin1"));
+        var pending = await Repo.AssignProfileAsync(p.ProfileId, Group(group, created: "admin1"));
         pending.Status.ShouldBe(AccessProfileAssignmentStatus.Pending);
         pending.Id.ShouldNotBe(Guid.Empty);
-        Ids(await Repo.GetProfilesForSubjectsAsync(Store.TenantA, [], [group], [])).ShouldNotContain(p.ProfileId);
+        Ids(await Repo.GetProfilesForSubjectsAsync([], [group], [])).ShouldNotContain(p.ProfileId);
 
-        Rejected(() => Repo.DecideAssignmentAsync(Store.TenantA, p.ProfileId, pending.Id, true, "ADMIN1", null, ProfileDecisionAudit.Entry(Store.TenantA.Value)), AccessProfileAssignmentRules.SameApprover);
-        Ids(await Repo.GetProfilesForSubjectsAsync(Store.TenantA, [], [group], [])).ShouldNotContain(p.ProfileId);
+        Rejected(() => Repo.DecideAssignmentAsync(p.ProfileId, pending.Id, true, "ADMIN1", null, ProfileDecisionAudit.Entry()), AccessProfileAssignmentRules.SameApprover);
+        Ids(await Repo.GetProfilesForSubjectsAsync([], [group], [])).ShouldNotContain(p.ProfileId);
 
-        var approved = await Repo.DecideAssignmentAsync(Store.TenantA, p.ProfileId, pending.Id, true, "admin2", null, ProfileDecisionAudit.Entry(Store.TenantA.Value));
+        var approved = await Repo.DecideAssignmentAsync(p.ProfileId, pending.Id, true, "admin2", null, ProfileDecisionAudit.Entry());
 
         approved.ApprovedBy.ShouldBe("admin2");
         approved.Status.ShouldBe(AccessProfileAssignmentStatus.Approved);
-        Ids(await Repo.GetProfilesForSubjectsAsync(Store.TenantA, [], [group], [])).ShouldContain(p.ProfileId);
-        var stored = (await Repo.GetProfileAsync(Store.TenantA, p.ProfileId))!.Assignments.Single(a => a.Subject == group);
+        Ids(await Repo.GetProfilesForSubjectsAsync([], [group], [])).ShouldContain(p.ProfileId);
+        var stored = (await Repo.GetProfileAsync(p.ProfileId))!.Assignments.Single(a => a.Subject == group);
         stored.ApprovedBy.ShouldBe("admin2");
         stored.ApprovedAt.ShouldNotBeNull();
     }
@@ -382,14 +382,14 @@ public abstract partial class AccessProfileContract : GovernanceContractBase
         var p = await NewProfileAsync(MaskingPolicyMode.Unmasked);
         for (var i = 0; i < 20; i++)
         {
-            var pending = await Repo.AssignProfileAsync(Store.TenantA, p.ProfileId, Group(Id("grp"), "admin1"));
+            var pending = await Repo.AssignProfileAsync(p.ProfileId, Group(Id("grp"), "admin1"));
 
-            var approve = Attempt(() => Repo.DecideAssignmentAsync(Store.TenantA, p.ProfileId, pending.Id, true, "admin2", null, ProfileDecisionAudit.Entry(Store.TenantA.Value)));
-            var reject = Attempt(() => Repo.DecideAssignmentAsync(Store.TenantA, p.ProfileId, pending.Id, false, "admin3", "race", ProfileDecisionAudit.Entry(Store.TenantA.Value)));
+            var approve = Attempt(() => Repo.DecideAssignmentAsync(p.ProfileId, pending.Id, true, "admin2", null, ProfileDecisionAudit.Entry()));
+            var reject = Attempt(() => Repo.DecideAssignmentAsync(p.ProfileId, pending.Id, false, "admin3", "race", ProfileDecisionAudit.Entry()));
             var outcomes = await Task.WhenAll(approve, reject);
 
             outcomes.Count(o => o).ShouldBe(1, "exactly one decision wins");
-            var final = (await Repo.GetProfileAsync(Store.TenantA, p.ProfileId))!.Assignments.Single(a => a.Id == pending.Id);
+            var final = (await Repo.GetProfileAsync(p.ProfileId))!.Assignments.Single(a => a.Id == pending.Id);
             final.Status.ShouldBe(outcomes[0] ? AccessProfileAssignmentStatus.Approved : AccessProfileAssignmentStatus.Rejected);
             (final.ApprovedBy is null).ShouldBe(!outcomes[0]);
             (final.RejectedBy is null).ShouldBe(outcomes[0]);
@@ -402,11 +402,11 @@ public abstract partial class AccessProfileContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
         var p = await NewProfileAsync(MaskingPolicyMode.Unmasked);
-        var pending = await Repo.AssignProfileAsync(Store.TenantA, p.ProfileId, Group(Id("grp"), "admin1"));
+        var pending = await Repo.AssignProfileAsync(p.ProfileId, Group(Id("grp"), "admin1"));
 
         var outcomes = await Task.WhenAll(
-            Attempt(() => Repo.DecideAssignmentAsync(Store.TenantA, p.ProfileId, pending.Id, true, "admin2", null, ProfileDecisionAudit.Entry(Store.TenantA.Value))),
-            Attempt(() => Repo.DecideAssignmentAsync(Store.TenantA, p.ProfileId, pending.Id, true, "admin3", null, ProfileDecisionAudit.Entry(Store.TenantA.Value))));
+            Attempt(() => Repo.DecideAssignmentAsync(p.ProfileId, pending.Id, true, "admin2", null, ProfileDecisionAudit.Entry())),
+            Attempt(() => Repo.DecideAssignmentAsync(p.ProfileId, pending.Id, true, "admin3", null, ProfileDecisionAudit.Entry())));
 
         outcomes.Count(o => o).ShouldBe(1);
     }
@@ -417,11 +417,11 @@ public abstract partial class AccessProfileContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
         var p = await NewProfileAsync(MaskingPolicyMode.Unmasked);
-        var pending = await Repo.AssignProfileAsync(Store.TenantA, p.ProfileId, Group(Id("grp"), "admin1"));
+        var pending = await Repo.AssignProfileAsync(p.ProfileId, Group(Id("grp"), "admin1"));
 
-        await Should.ThrowAsync<KeyNotFoundException>(() => Repo.DecideAssignmentAsync(Store.TenantB, p.ProfileId, pending.Id, true, "admin2", null, ProfileDecisionAudit.Entry(Store.TenantA.Value)));
-        await Should.ThrowAsync<KeyNotFoundException>(() => Repo.DecideAssignmentAsync(Store.TenantA, p.ProfileId, Guid.NewGuid(), true, "admin2", null, ProfileDecisionAudit.Entry(Store.TenantA.Value)));
-        (await Repo.GetProfileAsync(Store.TenantA, p.ProfileId))!.Assignments.Single().Status.ShouldBe(AccessProfileAssignmentStatus.Pending);
+        await Should.ThrowAsync<KeyNotFoundException>(() => Repo.DecideAssignmentAsync(p.ProfileId, pending.Id, true, "admin2", null, ProfileDecisionAudit.Entry()));
+        await Should.ThrowAsync<KeyNotFoundException>(() => Repo.DecideAssignmentAsync(p.ProfileId, Guid.NewGuid(), true, "admin2", null, ProfileDecisionAudit.Entry()));
+        (await Repo.GetProfileAsync(p.ProfileId))!.Assignments.Single().Status.ShouldBe(AccessProfileAssignmentStatus.Pending);
     }
 
     [RequiresContainerRuntimeFact]
@@ -431,12 +431,12 @@ public abstract partial class AccessProfileContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
         var unmasked = await NewProfileAsync(MaskingPolicyMode.Unmasked);
         var masked = await NewProfileAsync(MaskingPolicyMode.Default);
-        var open = await Repo.AssignProfileAsync(Store.TenantA, unmasked.ProfileId, Group(Id("grp"), "admin1"));
-        var decided = await Repo.AssignProfileAsync(Store.TenantA, unmasked.ProfileId, Group(Id("grp"), "admin1"));
-        await Repo.DecideAssignmentAsync(Store.TenantA, unmasked.ProfileId, decided.Id, false, "admin2", null, ProfileDecisionAudit.Entry(Store.TenantA.Value));
-        await Repo.AssignProfileAsync(Store.TenantA, masked.ProfileId, Group(Id("grp")));
+        var open = await Repo.AssignProfileAsync(unmasked.ProfileId, Group(Id("grp"), "admin1"));
+        var decided = await Repo.AssignProfileAsync(unmasked.ProfileId, Group(Id("grp"), "admin1"));
+        await Repo.DecideAssignmentAsync(unmasked.ProfileId, decided.Id, false, "admin2", null, ProfileDecisionAudit.Entry());
+        await Repo.AssignProfileAsync(masked.ProfileId, Group(Id("grp")));
 
-        var page = await Repo.ListPendingAssignmentsAsync(Store.TenantA, 500);
+        var page = await Repo.ListPendingAssignmentsAsync(500);
 
         page.Items.Select(i => i.Assignment.Id).ShouldContain(open.Id);
         page.Items.Select(i => i.Assignment.Id).ShouldNotContain(decided.Id);
@@ -449,9 +449,9 @@ public abstract partial class AccessProfileContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
         var p = await NewProfileAsync(MaskingPolicyMode.Unmasked);
-        var pending = await Repo.AssignProfileAsync(Store.TenantA, p.ProfileId, Group(Id("grp"), "admin1"));
+        var pending = await Repo.AssignProfileAsync(p.ProfileId, Group(Id("grp"), "admin1"));
 
-        (await Repo.ListPendingAssignmentsAsync(Store.TenantB, 500)).Items.Select(i => i.Assignment.Id).ShouldNotContain(pending.Id);
+        (await Repo.ListPendingAssignmentsAsync(500)).Items.Select(i => i.Assignment.Id).ShouldNotContain(pending.Id);
     }
 
     [RequiresContainerRuntimeFact]
@@ -461,14 +461,14 @@ public abstract partial class AccessProfileContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
         var p = await NewProfileAsync(MaskingPolicyMode.Unmasked);
         var group = Id("grp");
-        var first = await Repo.AssignProfileAsync(Store.TenantA, p.ProfileId, Group(group, "admin1"));
-        await Repo.DecideAssignmentAsync(Store.TenantA, p.ProfileId, first.Id, false, "admin2", "no", ProfileDecisionAudit.Entry(Store.TenantA.Value));
+        var first = await Repo.AssignProfileAsync(p.ProfileId, Group(group, "admin1"));
+        await Repo.DecideAssignmentAsync(p.ProfileId, first.Id, false, "admin2", "no", ProfileDecisionAudit.Entry());
 
-        var again = await Repo.AssignProfileAsync(Store.TenantA, p.ProfileId, Group(group, "admin1"));
+        var again = await Repo.AssignProfileAsync(p.ProfileId, Group(group, "admin1"));
 
         again.Id.ShouldNotBe(first.Id);
         again.Status.ShouldBe(AccessProfileAssignmentStatus.Pending);
-        var stored = (await Repo.GetProfileAsync(Store.TenantA, p.ProfileId))!.Assignments.Single(a => a.Subject == group);
+        var stored = (await Repo.GetProfileAsync(p.ProfileId))!.Assignments.Single(a => a.Subject == group);
         stored.Id.ShouldBe(again.Id);
         stored.RejectedBy.ShouldBeNull();
         stored.RejectReason.ShouldBeNull();
@@ -481,11 +481,11 @@ public abstract partial class AccessProfileContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
         var p = await NewProfileAsync(MaskingPolicyMode.Unmasked);
         var group = Id("grp");
-        var pending = await Repo.AssignProfileAsync(Store.TenantA, p.ProfileId, Group(group, "admin1"));
-        await Repo.DecideAssignmentAsync(Store.TenantA, p.ProfileId, pending.Id, false, "admin2", null, ProfileDecisionAudit.Entry(Store.TenantA.Value));
+        var pending = await Repo.AssignProfileAsync(p.ProfileId, Group(group, "admin1"));
+        await Repo.DecideAssignmentAsync(p.ProfileId, pending.Id, false, "admin2", null, ProfileDecisionAudit.Entry());
 
-        Ids(await Repo.GetProfilesForSubjectsAsync(Store.TenantA, [], [group], [])).ShouldNotContain(p.ProfileId);
-        var stored = (await Repo.GetProfileAsync(Store.TenantA, p.ProfileId))!.Assignments.Single(a => a.Subject == group);
+        Ids(await Repo.GetProfilesForSubjectsAsync([], [group], [])).ShouldNotContain(p.ProfileId);
+        var stored = (await Repo.GetProfileAsync(p.ProfileId))!.Assignments.Single(a => a.Subject == group);
         stored.Status.ShouldBe(AccessProfileAssignmentStatus.Rejected);
         stored.RejectedBy.ShouldBe("admin2");
     }
@@ -509,10 +509,10 @@ public abstract partial class AccessProfileContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
         var p = await NewProfileAsync(MaskingPolicyMode.Default);
 
-        Rejected(() => Repo.AssignProfileAsync(Store.TenantA, p.ProfileId, new AccessProfileAssignment { Subject = "carol", CreatedBy = "admin1" }),
+        Rejected(() => Repo.AssignProfileAsync(p.ProfileId, new AccessProfileAssignment { Subject = "carol", CreatedBy = "admin1" }),
             AccessProfileAssignmentRules.RequiresExpiry);
 
-        (await Repo.GetProfileAsync(Store.TenantA, p.ProfileId))!.Assignments.ShouldBeEmpty();
+        (await Repo.GetProfileAsync(p.ProfileId))!.Assignments.ShouldBeEmpty();
     }
 
     [RequiresContainerRuntimeTheory]
@@ -526,10 +526,10 @@ public abstract partial class AccessProfileContract : GovernanceContractBase
         var p = await NewProfileAsync(MaskingPolicyMode.Unmasked);
 
         var ex = await Should.ThrowAsync<AccessProfileAssignmentRejectedException>(() =>
-            Repo.AssignProfileAsync(Store.TenantA, p.ProfileId, UserGrant("dave", days, created, approved, why)));
+            Repo.AssignProfileAsync(p.ProfileId, UserGrant("dave", days, created, approved, why)));
 
         ex.Code.ShouldBeOneOf(AccessProfileAssignmentRules.ApprovalRequired, AccessProfileAssignmentRules.TooLong);
-        (await Repo.GetProfilesForSubjectsAsync(Store.TenantA, ["dave"], [], [])).ShouldBeEmpty();
+        (await Repo.GetProfilesForSubjectsAsync(["dave"], [], [])).ShouldBeEmpty();
     }
 
     [RequiresContainerRuntimeFact]
@@ -537,21 +537,21 @@ public abstract partial class AccessProfileContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
         var p = await NewProfileAsync(MaskingPolicyMode.Unmasked);
-        await Repo.AssignProfileAsync(Store.TenantA, p.ProfileId, UserGrant("dave", 29));
-        Ids(await Repo.GetProfilesForSubjectsAsync(Store.TenantA, ["DAVE"], [], [])).ShouldContain(p.ProfileId);
+        await Repo.AssignProfileAsync(p.ProfileId, UserGrant("dave", 29));
+        Ids(await Repo.GetProfilesForSubjectsAsync(["DAVE"], [], [])).ShouldContain(p.ProfileId);
 
-        Rejected(() => Repo.RenewAssignmentAsync(Store.TenantA, p.ProfileId, AccessProfileSubjectType.User, "dave", DateTimeOffset.UtcNow.AddDays(20), "dave"), AccessProfileAssignmentRules.SelfRenewal);
-        Rejected(() => Repo.RenewAssignmentAsync(Store.TenantA, p.ProfileId, AccessProfileSubjectType.User, "dave", DateTimeOffset.UtcNow.AddDays(20), "admin1"), AccessProfileAssignmentRules.SameApprover);
+        Rejected(() => Repo.RenewAssignmentAsync(p.ProfileId, AccessProfileSubjectType.User, "dave", DateTimeOffset.UtcNow.AddDays(20), "dave"), AccessProfileAssignmentRules.SelfRenewal);
+        Rejected(() => Repo.RenewAssignmentAsync(p.ProfileId, AccessProfileSubjectType.User, "dave", DateTimeOffset.UtcNow.AddDays(20), "admin1"), AccessProfileAssignmentRules.SameApprover);
 
-        var renewed = await Repo.RenewAssignmentAsync(Store.TenantA, p.ProfileId, AccessProfileSubjectType.User, "dave", DateTimeOffset.UtcNow.AddDays(20), "owner2");
+        var renewed = await Repo.RenewAssignmentAsync(p.ProfileId, AccessProfileSubjectType.User, "dave", DateTimeOffset.UtcNow.AddDays(20), "owner2");
         renewed.RenewalCount.ShouldBe(1);
-        renewed = await Repo.RenewAssignmentAsync(Store.TenantA, p.ProfileId, AccessProfileSubjectType.User, "dave", DateTimeOffset.UtcNow.AddDays(10), "owner3");
+        renewed = await Repo.RenewAssignmentAsync(p.ProfileId, AccessProfileSubjectType.User, "dave", DateTimeOffset.UtcNow.AddDays(10), "owner3");
         renewed.RenewalCount.ShouldBe(2);
 
-        var stored = (await Repo.GetProfileAsync(Store.TenantA, p.ProfileId))!.Assignments.Single();
+        var stored = (await Repo.GetProfileAsync(p.ProfileId))!.Assignments.Single();
         stored.RenewalCount.ShouldBe(2);
         stored.ApprovedBy.ShouldBe("owner3");
-        Ids(await Repo.GetProfilesForSubjectsAsync(Store.TenantA, ["dave"], [], [])).ShouldContain(p.ProfileId);
+        Ids(await Repo.GetProfilesForSubjectsAsync(["dave"], [], [])).ShouldContain(p.ProfileId);
     }
 
     [RequiresContainerRuntimeFact]
@@ -560,7 +560,7 @@ public abstract partial class AccessProfileContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
         var profile = new AccessProfile
         {
-            ProfileId = Id("p"), Name = Id("name"), TenantId = Store.TenantA, MaskingMode = MaskingPolicyMode.Default, TargetTables = ["*.*"],
+            ProfileId = Id("p"), Name = Id("name"), MaskingMode = MaskingPolicyMode.Default, TargetTables = ["*.*"],
             CreatedAt = DateTimeOffset.UtcNow, CreatedBy = "admin1",
             Assignments = [new AccessProfileAssignment { Subject = Id("perm"), SubjectType = AccessProfileSubjectType.User, CreatedBy = "admin1" }]
         };
@@ -568,7 +568,7 @@ public abstract partial class AccessProfileContract : GovernanceContractBase
         var ex = await Should.ThrowAsync<AccessProfileAssignmentRejectedException>(() => Repo.UpsertProfileAsync(profile));
 
         ex.Code.ShouldBe(AccessProfileAssignmentRules.RequiresExpiry);
-        (await Repo.GetProfileAsync(Store.TenantA, profile.ProfileId)).ShouldBeNull();
+        (await Repo.GetProfileAsync(profile.ProfileId)).ShouldBeNull();
     }
 
     [RequiresContainerRuntimeFact]
@@ -577,7 +577,7 @@ public abstract partial class AccessProfileContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
         var profile = new AccessProfile
         {
-            ProfileId = Id("p"), Name = Id("name"), TenantId = Store.TenantA, MaskingMode = MaskingPolicyMode.Unmasked, TargetTables = ["*.*"],
+            ProfileId = Id("p"), Name = Id("name"), MaskingMode = MaskingPolicyMode.Unmasked, TargetTables = ["*.*"],
             CreatedAt = DateTimeOffset.UtcNow, CreatedBy = "admin1",
             Assignments = [new AccessProfileAssignment { Subject = Id("u"), SubjectType = AccessProfileSubjectType.User, CreatedBy = "admin1", ExpiresAt = DateTimeOffset.UtcNow.AddDays(5) }]
         };
@@ -594,12 +594,12 @@ public abstract partial class AccessProfileContract : GovernanceContractBase
         var user = Id("u");
         var p = new AccessProfile
         {
-            ProfileId = Id("p"), Name = Id("n"), TenantId = Store.TenantA, MaskingMode = MaskingPolicyMode.Default, TargetTables = ["*.*"],
+            ProfileId = Id("p"), Name = Id("n"), MaskingMode = MaskingPolicyMode.Default, TargetTables = ["*.*"],
             CreatedBy = "admin1", Assignments = TestAssign.Users(user), ValidTo = DateTimeOffset.UtcNow.AddMinutes(-5)
         };
         await Repo.UpsertProfileAsync(p);
 
-        Ids(await Repo.GetProfilesForSubjectAsync(Store.TenantA, user)).ShouldNotContain(p.ProfileId);
+        Ids(await Repo.GetProfilesForSubjectAsync(user)).ShouldNotContain(p.ProfileId);
     }
 
     [RequiresContainerRuntimeFact]
@@ -608,22 +608,22 @@ public abstract partial class AccessProfileContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
         var p = await NewProfileAsync(MaskingPolicyMode.Unmasked, legacyUsers: ["keep", "drop"]);
         var group = Id("AUT-Unmask");
-        await Repo.AssignProfileAsync(Store.TenantA, p.ProfileId, Group(group, "admin1", "admin2"));
-        await Repo.AssignProfileAsync(Store.TenantA, p.ProfileId, UserGrant("dave", 10));
+        await Repo.AssignProfileAsync(p.ProfileId, Group(group, "admin1", "admin2"));
+        await Repo.AssignProfileAsync(p.ProfileId, UserGrant("dave", 10));
         var edited = new AccessProfile
         {
-            ProfileId = p.ProfileId, Name = "renamed-" + p.ProfileId, TenantId = Store.TenantA, MaskingMode = MaskingPolicyMode.Unmasked, TargetTables = ["*.*"],
+            ProfileId = p.ProfileId, Name = "renamed-" + p.ProfileId, MaskingMode = MaskingPolicyMode.Unmasked, TargetTables = ["*.*"],
             CreatedBy = "admin1", Assignments = [.. TestAssign.Users("keep"), Group(group, "admin1", "admin2"), UserGrant("dave", 10)]
         };
 
         await Repo.UpsertProfileAsync(edited);
 
-        var read = (await Repo.GetProfileAsync(Store.TenantA, p.ProfileId))!;
+        var read = (await Repo.GetProfileAsync(p.ProfileId))!;
         read.Name.ShouldBe("renamed-" + p.ProfileId);
         read.Assignments.Select(a => a.Subject).ShouldBe(["keep", "dave", group], ignoreOrder: true); // the typed list is authoritative: "drop" is omitted and gone
         read.Assignments.Single(a => a.Subject == "dave").ApprovedBy.ShouldBe("owner1");
         read.Assignments.Single(a => a.Subject == group).ApprovedBy.ShouldBe("admin2");
-        Ids(await Repo.GetProfilesForSubjectsAsync(Store.TenantA, ["dave"], [group], [])).ShouldContain(p.ProfileId);
+        Ids(await Repo.GetProfilesForSubjectsAsync(["dave"], [group], [])).ShouldContain(p.ProfileId);
     }
 
     [RequiresContainerRuntimeFact]
@@ -633,14 +633,14 @@ public abstract partial class AccessProfileContract : GovernanceContractBase
         var p = await NewProfileAsync(MaskingPolicyMode.Default);
         var g1 = Id("g1");
         var g2 = Id("g2");
-        await Repo.AssignProfileAsync(Store.TenantA, p.ProfileId, Group(g1));
-        await Repo.AssignProfileAsync(Store.TenantA, p.ProfileId, Group(g2));
+        await Repo.AssignProfileAsync(p.ProfileId, Group(g1));
+        await Repo.AssignProfileAsync(p.ProfileId, Group(g2));
 
-        (await Repo.RemoveAssignmentAsync(Store.TenantA, p.ProfileId, AccessProfileSubjectType.Group, g1)).ShouldBeTrue();
-        (await Repo.RemoveAssignmentAsync(Store.TenantA, p.ProfileId, AccessProfileSubjectType.Group, g1)).ShouldBeFalse();
+        (await Repo.RemoveAssignmentAsync(p.ProfileId, AccessProfileSubjectType.Group, g1)).ShouldBeTrue();
+        (await Repo.RemoveAssignmentAsync(p.ProfileId, AccessProfileSubjectType.Group, g1)).ShouldBeFalse();
 
-        Ids(await Repo.GetProfilesForSubjectsAsync(Store.TenantA, [], [g1], [])).ShouldBeEmpty();
-        Ids(await Repo.GetProfilesForSubjectsAsync(Store.TenantA, [], [g2], [])).ShouldContain(p.ProfileId);
+        Ids(await Repo.GetProfilesForSubjectsAsync([], [g1], [])).ShouldBeEmpty();
+        Ids(await Repo.GetProfilesForSubjectsAsync([], [g2], [])).ShouldContain(p.ProfileId);
     }
 
     [RequiresContainerRuntimeFact]
@@ -648,7 +648,7 @@ public abstract partial class AccessProfileContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
 
-        await Should.ThrowAsync<KeyNotFoundException>(() => Repo.AssignProfileAsync(Store.TenantA, "does-not-exist", Group("g")));
+        await Should.ThrowAsync<KeyNotFoundException>(() => Repo.AssignProfileAsync("does-not-exist", Group("g")));
     }
 
     [RequiresContainerRuntimeFact]
@@ -657,12 +657,12 @@ public abstract partial class AccessProfileContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
         var p = await NewProfileAsync(MaskingPolicyMode.Default);
         var group = Id("grp");
-        await Repo.AssignProfileAsync(Store.TenantA, p.ProfileId, Group(group));
+        await Repo.AssignProfileAsync(p.ProfileId, Group(group));
 
-        (await Repo.DeleteProfileAsync(Store.TenantA, p.ProfileId)).ShouldBeTrue();
+        (await Repo.DeleteProfileAsync(p.ProfileId)).ShouldBeTrue();
 
-        (await Repo.GetProfileAsync(Store.TenantA, p.ProfileId)).ShouldBeNull();
-        (await Repo.GetProfilesForSubjectsAsync(Store.TenantA, [], [group], [])).ShouldBeEmpty();
+        (await Repo.GetProfileAsync(p.ProfileId)).ShouldBeNull();
+        (await Repo.GetProfilesForSubjectsAsync([], [group], [])).ShouldBeEmpty();
     }
 
     [RequiresContainerRuntimeFact]
@@ -673,13 +673,13 @@ public abstract partial class AccessProfileContract : GovernanceContractBase
         var second = replica.AccessProfiles;
         var p = await NewProfileAsync(MaskingPolicyMode.Unmasked);
         var group = Id("AUT-Unmask");
-        var pending = await Repo.AssignProfileAsync(Store.TenantA, p.ProfileId, Group(group, "admin1"));
+        var pending = await Repo.AssignProfileAsync(p.ProfileId, Group(group, "admin1"));
 
-        Ids(await second.GetProfilesForSubjectsAsync(Store.TenantA, [], [group], [])).ShouldNotContain(p.ProfileId);
-        await Repo.DecideAssignmentAsync(Store.TenantA, p.ProfileId, pending.Id, true, "admin2", null, ProfileDecisionAudit.Entry(Store.TenantA.Value));
-        Ids(await second.GetProfilesForSubjectsAsync(Store.TenantA, [], [group], [])).ShouldContain(p.ProfileId);
-        await second.RemoveAssignmentAsync(Store.TenantA, p.ProfileId, AccessProfileSubjectType.Group, group);
-        Ids(await Repo.GetProfilesForSubjectsAsync(Store.TenantA, [], [group], [])).ShouldNotContain(p.ProfileId);
+        Ids(await second.GetProfilesForSubjectsAsync([], [group], [])).ShouldNotContain(p.ProfileId);
+        await Repo.DecideAssignmentAsync(p.ProfileId, pending.Id, true, "admin2", null, ProfileDecisionAudit.Entry());
+        Ids(await second.GetProfilesForSubjectsAsync([], [group], [])).ShouldContain(p.ProfileId);
+        await second.RemoveAssignmentAsync(p.ProfileId, AccessProfileSubjectType.Group, group);
+        Ids(await Repo.GetProfilesForSubjectsAsync([], [group], [])).ShouldNotContain(p.ProfileId);
     }
 
     [RequiresContainerRuntimeFact]
@@ -688,10 +688,10 @@ public abstract partial class AccessProfileContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
         var p = await NewProfileAsync(MaskingPolicyMode.Default);
         var group = Id("grp");
-        await Repo.AssignProfileAsync(Store.TenantA, p.ProfileId, Group(group));
+        await Repo.AssignProfileAsync(p.ProfileId, Group(group));
         var groups = Enumerable.Range(0, 2500).Select(i => $"noise-{i}").Append(group).ToArray();
 
-        var result = await Repo.GetProfilesForSubjectsAsync(Store.TenantA, [], groups, []);
+        var result = await Repo.GetProfilesForSubjectsAsync([], groups, []);
 
         result.Count(x => x.ProfileId == p.ProfileId).ShouldBe(1);
     }

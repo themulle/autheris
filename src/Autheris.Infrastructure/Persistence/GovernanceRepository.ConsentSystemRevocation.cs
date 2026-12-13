@@ -36,21 +36,20 @@ public partial class GovernanceRepository
 
     /// <summary>All grant kinds including scheduled future grants; with <paramref name="maxResults"/> &gt; 0 only Allow rows are read and bounded.</summary>
     public Task<IReadOnlyList<Consent>> GetActiveGrantsForSubjectsAsync(
-        TenantId tenantId, IReadOnlyCollection<Sid> subjects, DateTimeOffset atTime, int maxResults, CancellationToken ct = default) =>
-        GetActiveGrantsForSubjectsAfterAsync(tenantId, subjects, atTime, afterId: null, maxResults, ct);
+IReadOnlyCollection<Sid> subjects, DateTimeOffset atTime, int maxResults, CancellationToken ct = default) =>
+        GetActiveGrantsForSubjectsAfterAsync(subjects, atTime, afterId: null, maxResults, ct);
 
     /// <summary>Keyset-paginated grant enumeration ordered by consent ID for deprovisioning sweeps.</summary>
     public async Task<IReadOnlyList<Consent>> GetActiveGrantsForSubjectsAfterAsync(
-        TenantId tenantId, IReadOnlyCollection<Sid> subjects, DateTimeOffset atTime, Guid? afterId, int maxResults, CancellationToken ct = default)
+IReadOnlyCollection<Sid> subjects, DateTimeOffset atTime, Guid? afterId, int maxResults, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(subjects);
-        var all = await AllActiveCoreAsync(subjects, atTime, TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.Consents)), false, maxResults, ct, includeFuture: true, afterId: afterId).ConfigureAwait(false);
+        var all = await AllActiveCoreAsync(subjects, atTime, false, maxResults, ct, includeFuture: true, afterId: afterId).ConfigureAwait(false);
         return maxResults > 0 && all.Count > maxResults ? all.Take(maxResults).ToList() : all;
     }
 
-    public async Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForSubjectAsync(Sid subject, TenantId tenantId, CancellationToken ct = default)
+    public async Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForSubjectAsync(Sid subject, CancellationToken ct = default)
     {
-        var validTenant = TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.ConsentRequests));
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = SelectPendingRequestsForSubjectSql;
@@ -83,11 +82,10 @@ public partial class GovernanceRepository
     /// retention, the compensation stays silent (accepted). Arguments are validated before a connection opens.
     /// </summary>
     public async Task<bool> RevokeSystemConsentByIdAsync(
-        TenantId tenantId, Guid consentId, Sid revokedBySid, string reason, SystemRevocationKind kind = SystemRevocationKind.Revoked, Guid? renewedConsentId = null, CancellationToken ct = default)
+Guid consentId, Sid revokedBySid, string reason, SystemRevocationKind kind = SystemRevocationKind.Revoked, Guid? renewedConsentId = null, CancellationToken ct = default)
     {
         ValidateRevocationKind(consentId, kind, renewedConsentId);
-        var tenant = TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.Consents));
-        StoredTenant.RequireWritable(tenant);
+        StoredTenant.RequireWritable();
         ArgumentException.ThrowIfNullOrWhiteSpace(revokedBySid.Value);
         var grantWriter = RequireGrantWriter();
         TableIdentifier? invalidateTable = null;
@@ -121,20 +119,19 @@ public partial class GovernanceRepository
             }
 
             var announced = kind == SystemRevocationKind.RenewalRollback
-                && await HasCommittedGrantRenewedEventAsync(conn, tx, tenant, consentId, ct).ConfigureAwait(false);
+                && await HasCommittedGrantRenewedEventAsync(conn, tx, consentId, ct).ConfigureAwait(false);
             var isPattern = !string.IsNullOrWhiteSpace(found.ObjectPattern);
             var scopeLabel = isPattern ? found.ObjectPattern! : found.Table.ToString();
             var now = TimeProvider.System.GetUtcNow();
-            if (!await MarkRevokedForTenantAsync(conn, tx, consentId, tenant, revokedBySid, reason, now, ct).ConfigureAwait(false))
+            if (!await MarkRevokedForTenantAsync(conn, tx, consentId, revokedBySid, reason, now, ct).ConfigureAwait(false))
             {
                 await RollbackTransactionAsync(tx, ct).ConfigureAwait(false);
                 return false;
             }
 
-            await ConsentGrantSqlCore.RecordRevokedGrantAsync(grantWriter, tx, consentId, found.Table, tenant, found, revokedBySid, reason, now, ct).ConfigureAwait(false);
+            await ConsentGrantSqlCore.RecordRevokedGrantAsync(grantWriter, tx, consentId, found.Table, found, revokedBySid, reason, now, ct).ConfigureAwait(false);
             await RecordAuditEventAsync(new AuditLogEntry
             {
-                TenantId = tenant,
                 EventType = AuditEventTypes.ConsentRevoked,
                 ActorSid = revokedBySid,
                 TargetTable = scopeLabel,
@@ -159,16 +156,16 @@ public partial class GovernanceRepository
             switch (kind)
             {
                 case SystemRevocationKind.Revoked:
-                    await EmitGrantRevokedEventsInTransactionAsync(conn, tx, [new PendingGrantRevokedEvent(consentId, tenant, found.Table, now)], ct)
+                    await EmitGrantRevokedEventsInTransactionAsync(conn, tx, [new PendingGrantRevokedEvent(consentId, found.Table, now)], ct)
                         .ConfigureAwait(false);
                     break;
                 case SystemRevocationKind.Renewal:
-                    await EmitGrantRenewedEventInTransactionAsync(conn, tx, renewedConsentId!.Value, consentId, tenant, found.Table, now, ct)
+                    await EmitGrantRenewedEventInTransactionAsync(conn, tx, renewedConsentId!.Value, consentId, found.Table, now, ct)
                         .ConfigureAwait(false);
                     break;
                 case SystemRevocationKind.RenewalRollback when announced:
                     await EmitGrantRevokedEventsInTransactionAsync(
-                        conn, tx, [new PendingGrantRevokedEvent(consentId, tenant, found.Table, now)], ct, requireRoutingRow: true).ConfigureAwait(false);
+                        conn, tx, [new PendingGrantRevokedEvent(consentId, found.Table, now)], ct, requireRoutingRow: true).ConfigureAwait(false);
                     break;
             }
 
@@ -182,11 +179,11 @@ public partial class GovernanceRepository
 
         if (publishCatalog)
         {
-            await _writeInvalidator.InvalidateWideAsync(tenant, newCatalogVersion, ct: ct).ConfigureAwait(false);
+            await _writeInvalidator.InvalidateWideAsync(newCatalogVersion, ct: ct).ConfigureAwait(false);
         }
         else if (invalidateTable is { } table)
         {
-            await _writeInvalidator.InvalidateTablesAsync(tenant, [table], metadataInvalidator: InvalidateTableMetadata, ct: ct).ConfigureAwait(false);
+            await _writeInvalidator.InvalidateTablesAsync([table], metadataInvalidator: InvalidateTableMetadata, ct: ct).ConfigureAwait(false);
         }
 
         return true;
@@ -215,7 +212,7 @@ public partial class GovernanceRepository
     private const string GrantRenewedExistsSql = @"SELECT CASE WHEN EXISTS (SELECT 1 FROM CONSENT_EVENTS
     WHERE tenant_id = @tenant AND type = @type AND subject_id = @subjectId) THEN 1 ELSE 0 END";
 
-    private static async Task<bool> HasCommittedGrantRenewedEventAsync(DbConnection conn, DbTransaction tx, TenantId tenant, Guid consentId, CancellationToken ct)
+    private static async Task<bool> HasCommittedGrantRenewedEventAsync(DbConnection conn, DbTransaction tx, Guid consentId, CancellationToken ct)
     {
         await using var cmd = conn.CreateCommand();
         cmd.Transaction = tx;
@@ -231,7 +228,7 @@ public partial class GovernanceRepository
                                 WHERE id = @id AND tenant_id = @t AND is_revoked = 0";
 
     private static async Task<bool> MarkRevokedForTenantAsync(
-        DbConnection conn, DbTransaction tx, Guid consentId, TenantId tenant, Sid actor, string reason, DateTimeOffset now, CancellationToken ct)
+        DbConnection conn, DbTransaction tx, Guid consentId, Sid actor, string reason, DateTimeOffset now, CancellationToken ct)
     {
         await using var cmd = conn.CreateCommand();
         cmd.Transaction = tx;

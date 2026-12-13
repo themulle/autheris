@@ -382,8 +382,6 @@ public sealed class ModuleEndpointRegistrar : IModuleEndpointRegistrar
         public string Decision { get; set; } = ErrorDecision;
 
         public string? ErrorType { get; set; }
-
-        public TenantId? Tenant { get; set; }
     }
 
     private static async ValueTask<IResult?> CheckPreconditionsAsync(HttpContext httpContext, ModuleAuditState state)
@@ -407,7 +405,6 @@ public sealed class ModuleEndpointRegistrar : IModuleEndpointRegistrar
                     var roles = authData.Roles.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
                     if (roles.Length > 0 && !roles.Any(r => user.IsInRole(r)))
                     {
-                        state.Tenant = TryResolveTenant(httpContext);
                         return Results.StatusCode(StatusCodes.Status403Forbidden);
                     }
                 }
@@ -417,7 +414,6 @@ public sealed class ModuleEndpointRegistrar : IModuleEndpointRegistrar
         // Enforce tenant context via EndpointSecurity.GetRequestTenant (fail-closed 403 when missing or invalid)
         try
         {
-            state.Tenant = EndpointSecurity.GetRequestTenant(httpContext);
         }
         catch (Autheris.Domain.Exceptions.GatewayUnauthorizedException)
         {
@@ -445,18 +441,6 @@ public sealed class ModuleEndpointRegistrar : IModuleEndpointRegistrar
         }
 
         return null;
-    }
-
-    private static TenantId? TryResolveTenant(HttpContext httpContext)
-    {
-        try
-        {
-            return EndpointSecurity.GetRequestTenant(httpContext);
-        }
-        catch (Exception ex) when (ex is System.Security.SecurityException or Autheris.Domain.Exceptions.GatewaySecurityException)
-        {
-            return null;
-        }
     }
 
     private static string ClassifyResponse(object? response, HttpContext httpContext)
@@ -491,7 +475,6 @@ public sealed class ModuleEndpointRegistrar : IModuleEndpointRegistrar
         {
             EventType = auditPolicy?.EventType ?? AuditEventTypes.CatalogRead,
             ActorSid = new Sid(sidValue),
-            TenantId = state.Tenant ?? TenantId.Platform,
             TargetTable = CapAuditString(httpContext.Request.Path.Value ?? $"module:{moduleId}"),
             Decision = state.Decision,
             DetailsJson = BuildModuleAuditDetails(moduleId, requestPath, state.ErrorType),

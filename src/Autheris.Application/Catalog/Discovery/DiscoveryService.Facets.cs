@@ -60,13 +60,13 @@ public sealed partial class DiscoveryService
                 ct: ct).ConfigureAwait(false);
 
             var productOrigins = await ProductOriginResolver
-                .ResolveBatchAsync(candidates, caller.Tenant, _procedureRegistry, _productRepository, CreateOriginVisibility(caller, sid, scopeKey), ct)
+                .ResolveBatchAsync(candidates, _procedureRegistry, _productRepository, CreateOriginVisibility(caller, sid, scopeKey), ct)
                 .ConfigureAwait(false);
             var semanticOrigins = await Semantic.SemanticOriginResolver
-                .ResolveBatchAsync(candidates, caller.Tenant, CreateOriginVisibility(caller, sid, scopeKey), _semanticCatalog, _metadataRepository, _productRepository, ct)
+                .ResolveBatchAsync(candidates, CreateOriginVisibility(caller, sid, scopeKey), _semanticCatalog, _metadataRepository, _productRepository, ct)
                 .ConfigureAwait(false);
             var facets = BuildFacets(candidates, productOrigins, semanticOrigins);
-            await WriteFacetsAuditAsync(caller.Tenant, sid, access, facets, ct).ConfigureAwait(false);
+            await WriteFacetsAuditAsync(sid, access, facets, ct).ConfigureAwait(false);
             return facets;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -171,7 +171,6 @@ public sealed partial class DiscoveryService
     }
 
     private async Task WriteFacetsAuditAsync(
-        TenantId tenant,
         Sid actorSid,
         DiscoveryAccessState? access,
         DiscoveryFacets facets,
@@ -184,7 +183,6 @@ public sealed partial class DiscoveryService
 
         var entry = new AuditLogEntry
         {
-            TenantId = tenant,
             OccurredAt = _timeProvider.GetUtcNow(),
             ActorSid = actorSid,
             EventType = AuditEventTypes.CatalogRead,
@@ -197,9 +195,7 @@ public sealed partial class DiscoveryService
                 accessStatus = access?.ToString().ToLowerInvariant(),
                 totalCount = facets.TotalCount,
                 domainCount = facets.Domains.Count,
-                schemaCount = facets.Domains.Sum(static d => d.Schemas.Count),
-                tenant = tenant.Value
-            })
+                schemaCount = facets.Domains.Sum(static d => d.Schemas.Count)            })
         };
 
         await _auditWriter.RecordAsync(entry, ct).ConfigureAwait(false);

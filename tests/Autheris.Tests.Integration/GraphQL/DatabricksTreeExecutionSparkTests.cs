@@ -216,8 +216,8 @@ public sealed class DatabricksTreeExecutionSparkTests(SparkProxyFixture spark) :
         return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(payload, Encoding.UTF8, "application/json") };
     }
 
-    private static ResolvedTableAccess Resolved(TableMetadata meta, TableAccessDecision decision, string tenant) =>
-        new(meta, decision, new TenantId(tenant), new Sid("S-1-5-21-USER"), new ClaimsPrincipal(new ClaimsIdentity([new Claim("tenant_id", tenant)])));
+    private static ResolvedTableAccess Resolved(TableMetadata meta, TableAccessDecision decision) =>
+        new(meta, decision, new Sid("S-1-5-21-USER"), new ClaimsPrincipal(new ClaimsIdentity([new Claim("tenant_id", tenant)])));
 
     [SparkFact]
     public async Task CorrelatedOneToMany_ManyToOne_NullFields_AndMaskLiterals_ExecuteOnSpark()
@@ -226,8 +226,8 @@ public sealed class DatabricksTreeExecutionSparkTests(SparkProxyFixture spark) :
 
         var (service, _) = CreateService(new Dictionary<TableIdentifier, ResolvedTableAccess>
         {
-            [Orders] = Resolved(OrdersMeta(maskEmail: true), Decision(Orders, maskEmail: true), "acme"),
-            [Entitlements] = Resolved(EntitlementsMeta(), Decision(Entitlements), "acme")
+            [Orders] = Resolved(OrdersMeta(maskEmail: true), Decision(Orders, maskEmail: true)),
+            [Entitlements] = Resolved(EntitlementsMeta(), Decision(Entitlements))
         });
         var acmePrincipal = new ClaimsPrincipal(new ClaimsIdentity([new Claim("tenant_id", "acme")], "Bearer"));
 
@@ -251,8 +251,8 @@ public sealed class DatabricksTreeExecutionSparkTests(SparkProxyFixture spark) :
         // Verify raw NULL email property is emitted when email is Clear and DB value is NULL (ignoreNullFields = false)
         var (clearService, _) = CreateService(new Dictionary<TableIdentifier, ResolvedTableAccess>
         {
-            [Orders] = Resolved(OrdersMeta(), Decision(Orders, maskEmail: false), "acme"),
-            [Entitlements] = Resolved(EntitlementsMeta(), Decision(Entitlements), "acme")
+            [Orders] = Resolved(OrdersMeta(), Decision(Orders, maskEmail: false)),
+            [Entitlements] = Resolved(EntitlementsMeta(), Decision(Entitlements))
         });
         using var clearDoc = await clearService.ExecuteAsync(acmePrincipal, new TreeQueryNode(Orders, ["id", "email"]) { Where = new TreeComparison("id", TreeFilterOperator.Eq, 6) }, null, "spark-null");
         clearDoc.RootElement[0].TryGetProperty("email", out var emailProp).ShouldBeTrue();
@@ -261,8 +261,8 @@ public sealed class DatabricksTreeExecutionSparkTests(SparkProxyFixture spark) :
         // N:1 singular object: Entitlement 1 -> Order 1 (present), Entitlement 2 (for 'other') -> Order 2 ('acme', so null)
         var (otherService, _) = CreateService(new Dictionary<TableIdentifier, ResolvedTableAccess>
         {
-            [Orders] = Resolved(OrdersMeta(), Decision(Orders), "other"),
-            [Entitlements] = Resolved(EntitlementsMeta(), Decision(Entitlements), "other")
+            [Orders] = Resolved(OrdersMeta(), Decision(Orders)),
+            [Entitlements] = Resolved(EntitlementsMeta(), Decision(Entitlements))
         });
         var otherPrincipal = new ClaimsPrincipal(new ClaimsIdentity([new Claim("tenant_id", "other")], "Bearer"));
         var singular = new TreeQueryNode(Entitlements, ["id"])
@@ -281,8 +281,8 @@ public sealed class DatabricksTreeExecutionSparkTests(SparkProxyFixture spark) :
 
         var (service, _) = CreateService(new Dictionary<TableIdentifier, ResolvedTableAccess>
         {
-            [Orders] = Resolved(OrdersMeta(), Decision(Orders), "acme"),
-            [Entitlements] = Resolved(EntitlementsMeta(), Decision(Entitlements), "acme")
+            [Orders] = Resolved(OrdersMeta(), Decision(Orders)),
+            [Entitlements] = Resolved(EntitlementsMeta(), Decision(Entitlements))
         });
         var acmePrincipal = new ClaimsPrincipal(new ClaimsIdentity([new Claim("tenant_id", "acme")], "Bearer"));
 
@@ -308,7 +308,7 @@ public sealed class DatabricksTreeExecutionSparkTests(SparkProxyFixture spark) :
         {
             var (ciService, _) = CreateService(new Dictionary<TableIdentifier, ResolvedTableAccess>
             {
-                [OrdersCi] = Resolved(OrdersCiMeta(), Decision(OrdersCi), "acme")
+                [OrdersCi] = Resolved(OrdersCiMeta(), Decision(OrdersCi))
             });
             using var ciDoc = await ciService.ExecuteAsync(acmePrincipal, new TreeQueryNode(OrdersCi, ["id"]) { Limit = 10 }, null, "spark-ci");
             ciDoc.RootElement.EnumerateArray().Select(r => r.GetProperty("id").GetInt32()).ShouldBe([1]);
@@ -328,7 +328,7 @@ public sealed class DatabricksTreeExecutionSparkTests(SparkProxyFixture spark) :
             new PolicyPredicateRenderer());
         var (secService, _) = CreateService(new Dictionary<TableIdentifier, ResolvedTableAccess>
         {
-            [Orders] = Resolved(OrdersMeta(), Decision(Orders, existsPolicy), "acme")
+            [Orders] = Resolved(OrdersMeta(), Decision(Orders, existsPolicy))
         });
         using var secDoc = await secService.ExecuteAsync(
             acmePrincipal,

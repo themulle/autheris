@@ -41,12 +41,10 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed partial class Issue1436ConsentAndClassificationSecurityTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
-    private static readonly TenantId TenantB = new("tenant-b");
     private static readonly DateTimeOffset Now = new(2026, 5, 10, 12, 0, 0, TimeSpan.Zero);
     private static readonly TableIdentifier OrdersId = new("sales", "dbo", "orders");
 
-    private static ClaimsPrincipal AdminPrincipal(string sid, TenantId tenant, params string[] roles)
+    private static ClaimsPrincipal AdminPrincipal(string sid, params string[] roles)
     {
         var claims = new List<Claim>
         {
@@ -61,23 +59,20 @@ public sealed partial class Issue1436ConsentAndClassificationSecurityTests
         return new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"));
     }
 
-    private static SecurityPrincipalContext AdminContext(string sid, TenantId tenant, params string[] roles) => new()
+    private static SecurityPrincipalContext AdminContext(string sid, params string[] roles) => new()
     {
         UserSid = new Sid(sid),
-        TenantId = tenant,
         GroupSids = new HashSet<Sid>(),
         GroupResolutionStatus = GroupResolutionStatus.Complete,
         TenantRoles = new HashSet<string>(roles, StringComparer.OrdinalIgnoreCase),
-        ClusterRoles = new HashSet<string>(),
         AuthenticationScheme = "ExternalWorkflow",
         IsAuthenticated = true,
-        Principal = AdminPrincipal(sid, tenant, roles)
+        Principal = AdminPrincipal(sid, roles)
     };
 
-    private static TableMetadata OrdersTable(TenantId? ownerTenant = null, bool isActive = true) => new()
+    private static TableMetadata OrdersTable(bool isActive = true) => new()
     {
         Identifier = OrdersId,
-        OwnerTenantId = ownerTenant?.Value,
         Table = new Table
         {
             Id = Guid.NewGuid(),
@@ -109,7 +104,6 @@ public sealed partial class Issue1436ConsentAndClassificationSecurityTests
         {
             Id = Guid.NewGuid(),
             Version = 1,
-            TenantId = TenantA,
             RequesterSid = new Sid("user:bob"),
             RequestKind = ConsentRequestKind.Data,
             TableIdentifier = OrdersId,
@@ -131,7 +125,7 @@ public sealed partial class Issue1436ConsentAndClassificationSecurityTests
             engine.DecideAsync(new PermissionDecisionCommand(
                 pendingExternal.Id,
                 1,
-                AdminContext("user:alice", TenantA, "GovernanceAdmin"),
+                AdminContext("user:alice", "GovernanceAdmin"),
                 Approve: approve,
                 ValidTo: approve ? Now.AddDays(10) : null,
                 Reason: approve ? null : "Rejected internally.")));
@@ -149,7 +143,6 @@ public sealed partial class Issue1436ConsentAndClassificationSecurityTests
         {
             Id = Guid.NewGuid(),
             Version = 1,
-            TenantId = TenantA,
             RequesterSid = new Sid("user:bob"),
             RequestKind = ConsentRequestKind.Data,
             TableIdentifier = OrdersId,
@@ -171,7 +164,7 @@ public sealed partial class Issue1436ConsentAndClassificationSecurityTests
             engineInternal.DecideAsync(new PermissionDecisionCommand(
                 internalReq.Id,
                 1,
-                AdminContext("user:alice", TenantA, "GovernanceAdmin"),
+                AdminContext("user:alice", "GovernanceAdmin"),
                 Approve: true,
                 ValidTo: Now.AddDays(10),
                 External: evidence)));
@@ -187,7 +180,6 @@ public sealed partial class Issue1436ConsentAndClassificationSecurityTests
         {
             Id = Guid.NewGuid(),
             Version = 1,
-            TenantId = TenantA,
             RequesterSid = new Sid("user:bob"),
             RequestKind = ConsentRequestKind.Data,
             TableIdentifier = OrdersId,
@@ -208,7 +200,7 @@ public sealed partial class Issue1436ConsentAndClassificationSecurityTests
         var ok = await engineExternal.DecideAsync(new PermissionDecisionCommand(
             externalReq.Id,
             1,
-            AdminContext("user:alice", TenantA, "GovernanceAdmin"),
+            AdminContext("user:alice", "GovernanceAdmin"),
             Approve: true,
             ValidTo: Now.AddDays(10),
             External: new ExternalDecisionEvidence(extSystemId, "TICKET-42")));
@@ -228,13 +220,12 @@ public sealed partial class Issue1436ConsentAndClassificationSecurityTests
     {
         var manifest = new DeclarativeConsentManifest(
             "1.0",
-            [new DeclarativeConsentPolicy("sales", "dbo", "orders", "User", "user:bob", "Allow", [new DeclarativeColumnRule("id", "Clear")], Description: "Allow clear read on id column", ValidUntil: DateTimeOffset.UtcNow.AddDays(30), TenantId: TenantA.Value)],
-            TenantId: TenantA.Value);
-        var caller = AdminPrincipal("user:gov", TenantA, "GovernanceAdmin");
+            [new DeclarativeConsentPolicy("sales", "dbo", "orders", "User", "user:bob", "Allow", [new DeclarativeColumnRule("id", "Clear")], Description: "Allow clear read on id column", ValidUntil: DateTimeOffset.UtcNow.AddDays(30))]);
+        var caller = AdminPrincipal("user:gov", "GovernanceAdmin");
 
         var (missingResult, missingConsents) = await RunDeclarativeApplyAsync([], caller, manifest, dryRun);
-        var (foreignResult, foreignConsents) = await RunDeclarativeApplyAsync([OrdersTable(ownerTenant: TenantB)], caller, manifest, dryRun);
-        var (inactiveResult, inactiveConsents) = await RunDeclarativeApplyAsync([OrdersTable(ownerTenant: TenantA, isActive: false)], caller, manifest, dryRun);
+        var (foreignResult, foreignConsents) = await RunDeclarativeApplyAsync([OrdersTable()], caller, manifest, dryRun);
+        var (inactiveResult, inactiveConsents) = await RunDeclarativeApplyAsync([OrdersTable(isActive: false)], caller, manifest, dryRun);
 
         foreignResult.Applied.ShouldBe(0);
         foreignResult.Details.ShouldBe(missingResult.Details);
@@ -248,7 +239,7 @@ public sealed partial class Issue1436ConsentAndClassificationSecurityTests
     [Fact]
     public async Task AccessPlanning_PlanAccess_And_ApplyAccess_RejectForeignTenantIdenticallyToMissing()
     {
-        var foreignTables = new InMemoryTableMetadataRepository(OrdersTable(ownerTenant: TenantB));
+        var foreignTables = new InMemoryTableMetadataRepository(OrdersTable());
         var emptyTables = new InMemoryTableMetadataRepository();
         var missingPlanSvc = CreateAccessPlanningService(emptyTables, new TrackingWritableConsentRepo());
         var foreignPlanSvc = CreateAccessPlanningService(foreignTables, new TrackingWritableConsentRepo());
@@ -258,8 +249,8 @@ public sealed partial class Issue1436ConsentAndClassificationSecurityTests
             [new PrincipalAccessGrant("user:bob", new Dictionary<string, string> { ["id"] = "Clear" }, ValidUntil: Now.AddDays(30))],
             "Grant access");
 
-        var missingOutcome = await CaptureOutcomeAsync(() => missingPlanSvc.PlanAccessAsync(req, "user:admin", TenantA.Value));
-        var foreignOutcome = await CaptureOutcomeAsync(() => foreignPlanSvc.PlanAccessAsync(req, "user:admin", TenantA.Value));
+        var missingOutcome = await CaptureOutcomeAsync(() => missingPlanSvc.PlanAccessAsync(req, "user:admin"));
+        var foreignOutcome = await CaptureOutcomeAsync(() => foreignPlanSvc.PlanAccessAsync(req, "user:admin"));
         foreignOutcome.ExceptionType.ShouldBe(missingOutcome.ExceptionType);
         foreignOutcome.ExceptionMessage.ShouldBe(missingOutcome.ExceptionMessage);
         if (missingOutcome.Result is not null && foreignOutcome.Result is not null)
@@ -269,7 +260,7 @@ public sealed partial class Issue1436ConsentAndClassificationSecurityTests
         }
 
         // Also test TOCTOU ownership transfer between Plan and Apply vs table removed before Apply.
-        var tableA = OrdersTable(ownerTenant: TenantA);
+        var tableA = OrdersTable();
         var mutableForeignTables = new InMemoryTableMetadataRepository(tableA);
         var writableForeignConsents = new TrackingWritableConsentRepo();
         var totp = new TotpVerificationService();
@@ -278,12 +269,12 @@ public sealed partial class Issue1436ConsentAndClassificationSecurityTests
         await secrets.SetSecretAsync("user:admin", enrollment.SecretBase32);
 
         var foreignApplySvc = CreateAccessPlanningService(mutableForeignTables, writableForeignConsents, totp, secrets);
-        var planF = await foreignApplySvc.PlanAccessAsync(req, "user:admin", TenantA.Value);
+        var planF = await foreignApplySvc.PlanAccessAsync(req, "user:admin");
         var confirmedF = await foreignApplySvc.ConfirmPlanAsync(planF.PlanId, totp.GenerateTotpCode(enrollment.SecretBase32), "user:admin");
         confirmedF.ConfirmationToken.ShouldNotBeNullOrWhiteSpace();
-        mutableForeignTables.Add(tableA with { OwnerTenantId = TenantB.Value });
+        mutableForeignTables.Add(tableA with { });
         var foreignApplyOutcome = await CaptureOutcomeAsync(() =>
-            foreignApplySvc.ApplyAccessAsync(new AdminApplyAccessRequest(planF.PlanId, confirmedF.ConfirmationToken!), "user:admin", TenantA));
+            foreignApplySvc.ApplyAccessAsync(new AdminApplyAccessRequest(planF.PlanId, confirmedF.ConfirmationToken!), "user:admin"));
 
         var mutableMissingTables = new InMemoryTableMetadataRepository(tableA);
         var writableMissingConsents = new TrackingWritableConsentRepo();
@@ -291,11 +282,11 @@ public sealed partial class Issue1436ConsentAndClassificationSecurityTests
         var missingSecrets = new InMemoryTotpSecretStore();
         await missingSecrets.SetSecretAsync("user:admin", enrollment.SecretBase32);
         var missingApplySvc = CreateAccessPlanningService(mutableMissingTables, writableMissingConsents, missingTotp, missingSecrets);
-        var planM = await missingApplySvc.PlanAccessAsync(req, "user:admin", TenantA.Value);
+        var planM = await missingApplySvc.PlanAccessAsync(req, "user:admin");
         var confirmedM = await missingApplySvc.ConfirmPlanAsync(planM.PlanId, missingTotp.GenerateTotpCode(enrollment.SecretBase32), "user:admin");
         mutableMissingTables.Add(tableA with { Table = tableA.Table with { IsActive = false } });
         var missingApplyOutcome = await CaptureOutcomeAsync(() =>
-            missingApplySvc.ApplyAccessAsync(new AdminApplyAccessRequest(planM.PlanId, confirmedM.ConfirmationToken!), "user:admin", TenantA));
+            missingApplySvc.ApplyAccessAsync(new AdminApplyAccessRequest(planM.PlanId, confirmedM.ConfirmationToken!), "user:admin"));
 
         writableForeignConsents.ReplacedBatches.ShouldBeEmpty();
         foreignApplyOutcome.ExceptionType.ShouldBe(missingApplyOutcome.ExceptionType);
@@ -309,15 +300,15 @@ public sealed partial class Issue1436ConsentAndClassificationSecurityTests
     [Fact]
     public async Task ClassificationApproval_DowngradeExistingSecretTable_RequiresStepUpAndFourEyesDistinctApprover()
     {
-        var table = OrdersTable(ownerTenant: TenantA);
+        var table = OrdersTable();
         var tables = new InMemoryTableMetadataRepository(table);
         var domainRepo = new InMemoryClassProtectionDomainRepo();
         var auditWriter = new InMemoryAuditWriter();
         var cap = new GovernanceCapabilities(domainRepository: domainRepo);
         var domainSvc = new GovernanceDomainService(domainRepo, tables, new TrackingWritableConsentRepo(), auditWriter, cap, timeProvider: new FakeTimeProvider(Now), columnStore: new LegacyRepositoryTableStore(domainRepo));
 
-        var govAdmin1 = AdminContext("user:gov1", TenantA, "GovernanceAdmin");
-        var setRes = await domainSvc.SetTableProtectionAsync(TableCallers.Manual(govAdmin1), TenantA, OrdersId.ToString(), ProtectionClass.Secret, null);
+        var govAdmin1 = AdminContext("user:gov1", "GovernanceAdmin");
+        var setRes = await domainSvc.SetTableProtectionAsync(TableCallers.Manual(govAdmin1), OrdersId.ToString(), ProtectionClass.Secret, null);
         setRes.Status.ShouldBe(DomainServiceStatus.Ok);
 
         var totp = new DeterministicTotpService();
@@ -350,18 +341,16 @@ public sealed partial class Issue1436ConsentAndClassificationSecurityTests
                 new ColumnClassificationProposal("ssn", "varchar", "L2_INTERNAL", 2, null, "NONE", 0.9, false, ProposedProtectionClass: ProtectionClass.Internal)
             ],
             Now,
-            ProposedBySid: "user:requester",
-            TenantId: TenantA);
+            ProposedBySid: "user:requester");
         await proposalStore.SaveProposalAsync(proposal);
 
-        var gov1Principal = AdminPrincipal("user:gov1", TenantA, "GovernanceAdmin");
-        var gov2Principal = AdminPrincipal("user:gov2", TenantA, "GovernanceAdmin");
+        var gov1Principal = AdminPrincipal("user:gov1", "GovernanceAdmin");
+        var gov2Principal = AdminPrincipal("user:gov2", "GovernanceAdmin");
 
         // 1. Missing Step-Up rejected.
         var noTotp = await sm.TransitionAsync(proposal, new TableClassificationApprovalRequest(
             proposal.ProposalId, OrdersId, new Sid("user:gov1"), "DATA_GOVERNANCE_REVIEWER", "APPROVE",
-            [],
-            TenantId: TenantA, Caller: gov1Principal));
+            [], Caller: gov1Principal));
         noTotp.Success.ShouldBeFalse();
         noTotp.RequiresStepUpAuth.ShouldBeTrue();
         noTotp.ErrorCode.ShouldBe("STEP_UP_AUTH_REQUIRED");
@@ -370,29 +359,26 @@ public sealed partial class Issue1436ConsentAndClassificationSecurityTests
         var step1 = await sm.TransitionAsync(proposal, new TableClassificationApprovalRequest(
             proposal.ProposalId, OrdersId, new Sid("user:gov1"), "DATA_GOVERNANCE_REVIEWER", "APPROVE",
             [],
-            StepUpAuthToken: "111111",
-            TenantId: TenantA, Caller: gov1Principal));
+            StepUpAuthToken: "111111", Caller: gov1Principal));
         step1.Success.ShouldBeTrue();
         step1.NewStatus.ShouldBe(SecretFourEyesRule.PendingSecondApproval);
 
-        var (protAfterStep1, _) = await domainRepo.GetProtectionAsync(TenantA, table.Table.Id);
+        var (protAfterStep1, _) = await domainRepo.GetProtectionAsync(table.Table.Id);
         protAfterStep1!.Class.ShouldBe(ProtectionClass.Secret);
 
         // 3. Same approver cannot give second approval (fresh TOTP passes Step-Up and hits four-eyes check).
-        var savedStep1 = (await proposalStore.GetProposalByIdAsync(proposal.ProposalId, TenantA))!;
+        var savedStep1 = (await proposalStore.GetProposalByIdAsync(proposal.ProposalId))!;
         var sameApprover = await sm.TransitionAsync(savedStep1, new TableClassificationApprovalRequest(
             proposal.ProposalId, OrdersId, new Sid("user:gov1"), "DATA_GOVERNANCE_REVIEWER", "APPROVE",
             [],
-            StepUpAuthToken: "222222",
-            TenantId: TenantA, Caller: gov1Principal));
+            StepUpAuthToken: "222222", Caller: gov1Principal));
         sameApprover.Success.ShouldBeFalse();
         sameApprover.ErrorCode.ShouldBe(ConsentDecisionErrorCodes.FourEyesSameApprover);
 
         // 4. Second distinct approver without TOTP fails Step-Up.
         var secondNoTotp = await sm.TransitionAsync(savedStep1, new TableClassificationApprovalRequest(
             proposal.ProposalId, OrdersId, new Sid("user:gov2"), "DATA_GOVERNANCE_REVIEWER", "APPROVE",
-            [],
-            TenantId: TenantA, Caller: gov2Principal));
+            [], Caller: gov2Principal));
         secondNoTotp.Success.ShouldBeFalse();
         secondNoTotp.RequiresStepUpAuth.ShouldBeTrue();
 
@@ -400,27 +386,26 @@ public sealed partial class Issue1436ConsentAndClassificationSecurityTests
         var step2 = await sm.TransitionAsync(savedStep1, new TableClassificationApprovalRequest(
             proposal.ProposalId, OrdersId, new Sid("user:gov2"), "DATA_GOVERNANCE_REVIEWER", "APPROVE",
             [],
-            StepUpAuthToken: "333333",
-            TenantId: TenantA, Caller: gov2Principal));
+            StepUpAuthToken: "333333", Caller: gov2Principal));
         step2.Success.ShouldBeTrue($"{step2.ErrorCode}: {step2.Message}");
         step2.NewStatus.ShouldBe("CLASSIFIED");
 
-        var (protAfterStep2, _) = await domainRepo.GetProtectionAsync(TenantA, table.Table.Id);
+        var (protAfterStep2, _) = await domainRepo.GetProtectionAsync(table.Table.Id);
         protAfterStep2!.Class.ShouldBe(ProtectionClass.Internal);
     }
 
     [Fact]
     public async Task ClassificationApproval_DowngradeSecretColumnOnly_ViaEffectiveProtectionClass_AndServerSideSod()
     {
-        var table = OrdersTable(ownerTenant: TenantA);
+        var table = OrdersTable();
         var tables = new InMemoryTableMetadataRepository(table);
         var domainRepo = new InMemoryClassProtectionDomainRepo();
         var cap = new GovernanceCapabilities(domainRepository: domainRepo);
         var domainSvc = new GovernanceDomainService(domainRepo, tables, new TrackingWritableConsentRepo(), new InMemoryAuditWriter(), cap, timeProvider: new FakeTimeProvider(Now), columnStore: new LegacyRepositoryTableStore(domainRepo));
 
-        var govAdmin1 = AdminContext("user:gov1", TenantA, "GovernanceAdmin");
-        await domainSvc.SetTableProtectionAsync(TableCallers.Manual(govAdmin1), TenantA, OrdersId.ToString(), ProtectionClass.Confidential, null);
-        await domainRepo.SetProtectionAsync(TenantA, table.Table.Id, "ssn", new ObjectProtection(ProtectionClass.Secret, "PII_SSN"), new Sid("user:gov1"));
+        var govAdmin1 = AdminContext("user:gov1", "GovernanceAdmin");
+        await domainSvc.SetTableProtectionAsync(TableCallers.Manual(govAdmin1), OrdersId.ToString(), ProtectionClass.Confidential, null);
+        await domainRepo.SetProtectionAsync(table.Table.Id, "ssn", new ObjectProtection(ProtectionClass.Secret, "PII_SSN"), new Sid("user:gov1"));
 
         var proposalStore = new InMemoryClassificationProposalStore();
         var totp = new TotpVerificationService();
@@ -452,16 +437,14 @@ public sealed partial class Issue1436ConsentAndClassificationSecurityTests
                 new ColumnClassificationProposal("ssn", "varchar", "L1_PUBLIC", 1, null, "NONE", 1.0, false, ProposedProtectionClass: ProtectionClass.Internal)
             ],
             Now,
-            ProposedBySid: "user:requester",
-            TenantId: TenantA);
+            ProposedBySid: "user:requester");
         await proposalStore.SaveProposalAsync(proposal);
 
         // Even when ExistingTableClass is omitted by caller, server-side SoD blocks requester from deciding own downgrade.
         var sodBlocked = await sm.TransitionAsync(proposal, new TableClassificationApprovalRequest(
             proposal.ProposalId, OrdersId, new Sid("user:requester"), "DATA_GOVERNANCE_REVIEWER", "APPROVE",
             [new ColumnClassificationDecision("ssn", "OVERRIDE", "", 1, "NONE", EffectiveProtectionClass: ProtectionClass.Internal)],
-            TenantId: TenantA,
-            Caller: AdminPrincipal("user:requester", TenantA, "GovernanceAdmin")));
+            Caller: AdminPrincipal("user:requester", "GovernanceAdmin")));
         sodBlocked.Success.ShouldBeFalse();
         sodBlocked.ErrorCode.ShouldBe("SOD_REQUESTER_DOWNGRADE_FORBIDDEN");
 
@@ -470,8 +453,7 @@ public sealed partial class Issue1436ConsentAndClassificationSecurityTests
             proposal.ProposalId, OrdersId, new Sid("user:gov1"), "DATA_GOVERNANCE_REVIEWER", "APPROVE",
             [new ColumnClassificationDecision("ssn", "OVERRIDE", "", 1, "NONE", EffectiveProtectionClass: ProtectionClass.Internal)],
             StepUpAuthToken: totp.GenerateTotpCode(e1.SecretBase32),
-            TenantId: TenantA,
-            Caller: AdminPrincipal("user:gov1", TenantA, "GovernanceAdmin"));
+            Caller: AdminPrincipal("user:gov1", "GovernanceAdmin"));
 
         var step1 = await sm.TransitionAsync(proposal, req);
         step1.Success.ShouldBeTrue();

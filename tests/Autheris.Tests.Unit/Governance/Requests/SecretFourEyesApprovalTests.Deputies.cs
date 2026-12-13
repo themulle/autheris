@@ -102,9 +102,9 @@ public sealed partial class SecretFourEyesApprovalTests
         await h.Engine.DecideAsync(h.Approve(DeputyAlice()));
         var inbox = h.Inbox();
 
-        (await inbox.GetInboxAsync(OwnerBob(), Tenant, null, 50)).Items.ShouldBeEmpty();
-        (await inbox.GetInboxAsync(DeputyAlice(), Tenant, null, 50)).Items.ShouldBeEmpty();
-        (await inbox.GetInboxAsync(OwnerCarol(), Tenant, null, 50)).Items.ShouldHaveSingleItem();
+        (await inbox.GetInboxAsync(OwnerBob(), null, 50)).Items.ShouldBeEmpty();
+        (await inbox.GetInboxAsync(DeputyAlice(), null, 50)).Items.ShouldBeEmpty();
+        (await inbox.GetInboxAsync(OwnerCarol(), null, 50)).Items.ShouldHaveSingleItem();
     }
 
     [Fact]

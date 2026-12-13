@@ -71,7 +71,6 @@ public static class GovernedQueryStages
         TableIdentifier table,
         TableMetadata metadata,
         ClaimsPrincipal user,
-        TenantId tenantId,
         string? clientIp,
         IReadOnlyList<string>? requestedColumns,
         CancellationToken ct,
@@ -82,7 +81,7 @@ public static class GovernedQueryStages
         ArgumentNullException.ThrowIfNull(user);
 
         var ip = !string.IsNullOrWhiteSpace(clientIp) && IPAddress.TryParse(clientIp, out var parsed) ? parsed : null;
-        var securityContext = SecurityPrincipalContext.FromPrincipal(user, tenantId, clientIp: ip);
+        var securityContext = SecurityPrincipalContext.FromPrincipal(user, clientIp: ip);
 
         var decision = await Autheris.Application.Policy.Pdp.ReadAccessDecisions.DecideReadAsync(
             pdp, metadata, securityContext, Autheris.Application.Policy.Pdp.AccessTransport.Rest, requestedColumns, logger, ct).ConfigureAwait(false);
@@ -144,7 +143,6 @@ public static class GovernedQueryStages
     /// <summary>The one shape of an audit entry of a governed read (trace id defaults to the current W3C trace).</summary>
     public static AuditLogEntry BuildEntry(
         string eventType,
-        TenantId tenant,
         Sid actor,
         string target,
         bool allowed,
@@ -152,7 +150,6 @@ public static class GovernedQueryStages
         string? traceId = null) =>
         new()
         {
-            TenantId = tenant,
             EventType = eventType,
             ActorSid = actor,
             TargetTable = target,
@@ -203,7 +200,6 @@ public static class GovernedQueryStages
     /// <summary>Builds and writes a <c>TABLE_QUERY</c>-family entry.</summary>
     public static Task RecordTableReadAsync(
         IAuditLogRepository audit,
-        TenantId tenant,
         Sid actor,
         TableIdentifier table,
         bool allowed,
@@ -217,15 +213,14 @@ public static class GovernedQueryStages
         IReadOnlyList<DecisionGrantRef>? grants = null)
     {
         var effectiveGrants = allowed ? grants : null;
-        RecordUsageFact(usageRecorder, tenant, actor, table, allowed, dataSource, effectiveGrants);
+        RecordUsageFact(usageRecorder, actor, table, allowed, dataSource, effectiveGrants);
         var enrichedDetails = WithGrantsDetails(details, allowed, effectiveGrants);
-        return WriteAsync(audit, BuildEntry(eventType, tenant, actor, table.ToString(), allowed, enrichedDetails, traceId), tier, ct);
+        return WriteAsync(audit, BuildEntry(eventType, actor, table.ToString(), allowed, enrichedDetails, traceId), tier, ct);
     }
 
     /// <summary>Builds and writes a <c>TABLE_QUERY</c>-family entry through the unified audit contract.</summary>
     public static Task RecordTableReadAsync(
         IAuditWriter audit,
-        TenantId tenant,
         Sid actor,
         TableIdentifier table,
         bool allowed,
@@ -239,9 +234,9 @@ public static class GovernedQueryStages
         IReadOnlyList<DecisionGrantRef>? grants = null)
     {
         var effectiveGrants = allowed ? grants : null;
-        RecordUsageFact(usageRecorder, tenant, actor, table, allowed, dataSource, effectiveGrants);
+        RecordUsageFact(usageRecorder, actor, table, allowed, dataSource, effectiveGrants);
         var enrichedDetails = WithGrantsDetails(details, allowed, effectiveGrants);
-        return WriteAsync(audit, BuildEntry(eventType, tenant, actor, table.ToString(), allowed, enrichedDetails, traceId), tier, ct);
+        return WriteAsync(audit, BuildEntry(eventType, actor, table.ToString(), allowed, enrichedDetails, traceId), tier, ct);
     }
 
     /// <summary>Maps all contributing PDP decision grants of an allowed decision into usage <see cref="Autheris.Application.Usage.GrantRef"/> values.</summary>
@@ -327,7 +322,6 @@ public static class GovernedQueryStages
 
     private static void RecordUsageFact(
         Autheris.Application.Usage.IUsageRecorder? usageRecorder,
-        TenantId tenant,
         Sid actor,
         TableIdentifier table,
         bool allowed,
@@ -348,6 +342,6 @@ public static class GovernedQueryStages
             AnalysisCost: 0,
             Grants: allowed ? ToGrantRefs(grants) : Array.Empty<Autheris.Application.Usage.GrantRef>(),
             Source: default);
-        usageRecorder.Record(fact, tenant, actor);
+        usageRecorder.Record(fact, actor);
     }
 }

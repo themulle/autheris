@@ -43,7 +43,6 @@ public sealed class SubgraphCanaryRouter : ISubgraphCanaryRouter
         string subgraphName,
         Uri defaultUri,
         ClaimsPrincipal? principal,
-        string? tenantId,
         string? variantHeader,
         CancellationToken ct = default)
     {

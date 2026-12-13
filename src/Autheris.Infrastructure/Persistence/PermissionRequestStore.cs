@@ -136,11 +136,9 @@ public sealed class PermissionRequestStore(
     private bool IsSqlServer => _dialect is SqlServerGovernanceDialect;
 
     public async Task<int> CountPendingRequestsForRequesterAsync(
-        TenantId tenantId,
         Sid requesterSid,
         CancellationToken ct = default)
     {
-        var validTenant = TenantScope.RequireTenant(tenantId, GovernanceTable.ConsentRequests.ToSqlName());
         await using var conn = await OpenAsync(ct).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = IsSqlServer ? CountPendingSsSql : CountPendingPgSql;
@@ -151,13 +149,11 @@ public sealed class PermissionRequestStore(
     }
 
     public async Task<IReadOnlyList<Consent>> GetActiveUnmaskGrantsForSubjectsAsync(
-        TenantId tenantId,
         TableIdentifier table,
         IEnumerable<Sid> subjects,
         DateTimeOffset atTime,
         CancellationToken ct = default)
     {
-        var validTenant = TenantScope.RequireTenant(tenantId, GovernanceTable.Consents.ToSqlName());
         ArgumentNullException.ThrowIfNull(subjects);
         var subjectList = subjects.ToList();
         var subjectSet = subjectList.ToHashSet();
@@ -280,7 +276,7 @@ public sealed class PermissionRequestStore(
                 && !string.IsNullOrWhiteSpace(req.TenantId.Value)
                 && !TenantId.IsReserved(req.TenantId))
             {
-                await BumpGovernanceEpochInTxAsync(conn, tx, req.TenantId.Value, decision.DecidedAt, ct)
+                await BumpGovernanceEpochInTxAsync(conn, tx, decision.DecidedAt, ct)
                     .ConfigureAwait(false);
             }
 
@@ -328,7 +324,6 @@ public sealed class PermissionRequestStore(
                 RequestedValidFrom = req.RequestedValidFrom,
                 RequestedValidTo = decision.ApprovedValidTo,
                 UpdatedAt = decision.DecidedAt,
-                TenantId = req.TenantId,
                 ContextJson = req.ContextJson,
                 RequesterIdentifiers = req.RequesterIdentifiers,
                 ApprovalSteps = updatedSteps,
@@ -386,7 +381,6 @@ public sealed class PermissionRequestStore(
     private async Task BumpGovernanceEpochInTxAsync(
         DbConnection conn,
         DbTransaction tx,
-        string tenantId,
         DateTimeOffset now,
         CancellationToken ct)
     {

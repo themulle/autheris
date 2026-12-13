@@ -77,14 +77,14 @@ public sealed class ProductConnector : IAutherisConnector
         public async Task<IReadOnlyList<IReadOnlyDictionary<string, object?>>> ReadBatchAsync(ConnectorSplit split, ConnectorSessionContext session, CancellationToken ct = default)
         {
             ArgumentNullException.ThrowIfNull(session);
-            if (session.Tenant is not { } tenant || !ProductSource.TryParse(productObject, tenant, out var schema, out var name))
+            if (session.Tenant is not { } tenant || !ProductSource.TryParse(productObject, out var schema, out var name))
             {
                 throw new ProductLoadException(ProductErrorCodes.Unavailable);
             }
 
             // the router re-reads the product of the caller's tenant and loads or refuses per its mode; the key is that product's own result
-            var route = await router.RouteAsync(tenant, productObject, ct).ConfigureAwait(false);
-            var key = ProductSource.CacheKey(tenant, schema, name);
+            var route = await router.RouteAsync(productObject, ct).ConfigureAwait(false);
+            var key = ProductSource.CacheKey(schema, name);
             if (route.Metadata is null || route.Metadata.Table != key)
             {
                 throw new ProductLoadException(ProductErrorCodes.Unavailable);
@@ -113,7 +113,7 @@ public sealed class ProductConnector : IAutherisConnector
                 // the read is on record before the rows leave the reader (an audit failure aborts it)
                 if (readAudit is not null)
                 {
-                    await readAudit.RecordReadAsync(session.Principal, tenant, schema, name, rows.Count, ct).ConfigureAwait(false);
+                    await readAudit.RecordReadAsync(session.Principal, schema, name, rows.Count, ct).ConfigureAwait(false);
                 }
 
                 return rows;

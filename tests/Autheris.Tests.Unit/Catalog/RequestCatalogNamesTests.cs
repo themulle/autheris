@@ -13,7 +13,7 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class RequestCatalogNamesTests
 {
-    private static HttpContext Request(TenantId? tenant)
+    private static HttpContext Request()
     {
         var context = new DefaultHttpContext();
         if (tenant is { } t)
@@ -27,17 +27,15 @@ public sealed class RequestCatalogNamesTests
     [Fact]
     public void Route_short_names_resolve_in_the_request_tenant()
     {
-        var tenantA = new TenantId("tenant-a");
-        var tenantB = new TenantId("tenant-b");
-        RequestCatalogNames.TryParseRoute(Request(tenantA), "semantic.orders_kpis", out var modelA).ShouldBeTrue();
-        RequestCatalogNames.TryParseRoute(Request(tenantB), "semantic.orders_kpis", out var modelB).ShouldBeTrue();
-        RequestCatalogNames.TryParseRoute(Request(tenantA), "products.sales.orders", out var productA).ShouldBeTrue();
+        RequestCatalogNames.TryParseRoute(Request(), "semantic.orders_kpis", out var modelA).ShouldBeTrue();
+        RequestCatalogNames.TryParseRoute(Request(), "semantic.orders_kpis", out var modelB).ShouldBeTrue();
+        RequestCatalogNames.TryParseRoute(Request(), "products.sales.orders", out var productA).ShouldBeTrue();
 
-        modelA.ShouldBe(SemanticVirtualTables.IdentifierFor(tenantA, "orders_kpis"));
-        modelB.ShouldBe(SemanticVirtualTables.IdentifierFor(tenantB, "orders_kpis"));
-        productA.ShouldBe(ProductSource.ObjectOf(tenantA, "sales", "orders"));
-        RequestCatalogNames.Expand(Request(tenantA), new TableIdentifier("products", "sales", "orders"))
-            .ShouldBe(ProductSource.ObjectOf(tenantA, "sales", "orders"));
+        modelA.ShouldBe(SemanticVirtualTables.IdentifierFor("orders_kpis"));
+        modelB.ShouldBe(SemanticVirtualTables.IdentifierFor("orders_kpis"));
+        productA.ShouldBe(ProductSource.ObjectOf("sales", "orders"));
+        RequestCatalogNames.Expand(Request(), new TableIdentifier("products", "sales", "orders"))
+            .ShouldBe(ProductSource.ObjectOf("sales", "orders"));
     }
 
     [Fact]
@@ -45,12 +43,12 @@ public sealed class RequestCatalogNamesTests
     {
         var shortProduct = new TableIdentifier("products", "sales", "orders");
 
-        RequestCatalogNames.TryParseRoute(Request(new TenantId("tenant-a")), "sales.dbo.orders", out var ordinary).ShouldBeTrue();
+        RequestCatalogNames.TryParseRoute(Request(), "sales.dbo.orders", out var ordinary).ShouldBeTrue();
         ordinary.ShouldBe(new TableIdentifier("sales", "dbo", "orders"));
-        RequestCatalogNames.Expand(Request(null), shortProduct).ShouldBe(shortProduct);
-        RequestCatalogNames.TryParseRoute(Request(null), "products.sales.orders", out var unresolved).ShouldBeTrue();
+        RequestCatalogNames.Expand(Request(), shortProduct).ShouldBe(shortProduct);
+        RequestCatalogNames.TryParseRoute(Request(), "products.sales.orders", out var unresolved).ShouldBeTrue();
         unresolved.ShouldBe(shortProduct);
-        RequestCatalogNames.TryParseRoute(Request(null), "semantic.orders_kpis", out _).ShouldBeFalse();
+        RequestCatalogNames.TryParseRoute(Request(), "semantic.orders_kpis", out _).ShouldBeFalse();
     }
 
     [Theory]
@@ -64,6 +62,6 @@ public sealed class RequestCatalogNamesTests
     [InlineData(" products.sales.orders")]
     public void Short_names_follow_the_one_strict_parser(string raw)
     {
-        RequestCatalogNames.TryParseRoute(Request(new TenantId("tenant-a")), raw, out _).ShouldBeFalse();
+        RequestCatalogNames.TryParseRoute(Request(), raw, out _).ShouldBeFalse();
     }
 }

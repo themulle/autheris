@@ -187,7 +187,6 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
         principal = resolved.Principal;
         var metadata = resolved.Metadata;
         var decision = resolved.Decision;
-        var tenantId = resolved.Tenant;
         var userSid = resolved.UserSid;
 
         // Audit evaluation (F-OPS-02: W3C Trace Correlation)
@@ -197,7 +196,7 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
         if (!decision.IsAllowed)
         {
             await GovernedQueryStages.RecordTableReadAsync(
-                _auditWriter, tenantId, userSid, table, allowed: false,
+                _auditWriter, userSid, table, allowed: false,
                 GovernedQueryStages.DecisionDetails(decision), ct,
                 usageRecorder: _usageRecorder,
                 dataSource: metadata.Table.SourceName).ConfigureAwait(false);
@@ -226,7 +225,6 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
                 new Autheris.Application.Security.HitLStepUpRequest(
                     Surface: "http:table",
                     Principal: principal,
-                    TenantId: tenantId.Value,
                     RequesterSid: userSid.Value,
                     Tables: [new Autheris.Application.Security.HitLStepUpTableTarget(table, decision, metadata)],
                     SuppliedTicketId: suppliedHeaderTicket,
@@ -289,7 +287,7 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
             }
 
             effectiveRequestedFields = (requestedFields != null && requestedFields.Count > 0)
-                ? await ResolveRequestedFieldsAsync(requestedFields, metadata, decision, authorizedColumns, tenantId, userSid, table, traceId, ct).ConfigureAwait(false)
+                ? await ResolveRequestedFieldsAsync(requestedFields, metadata, decision, authorizedColumns, userSid, table, traceId, ct).ConfigureAwait(false)
                 : authorizedColumns;
 
             // 4a.3 / 2.1: ordering, filtering and counting are pushed into the SQL statement; other data sources cannot do it (never ignored).
@@ -324,7 +322,7 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
             failureDetails["is_allowed"] = false;
             failureDetails["reasons"] = new[] { ex.Message };
             await GovernedQueryStages.RecordTableReadAsync(
-                _auditWriter, tenantId, userSid, table, allowed: false, failureDetails, ct,
+                _auditWriter, userSid, table, allowed: false, failureDetails, ct,
                 usageRecorder: _usageRecorder,
                 dataSource: metadata.Table.SourceName).ConfigureAwait(false);
             throw;
@@ -332,13 +330,13 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
 
         // SR15-32: ALLOW audit is recorded only after successful validation of all query parameters
         await GovernedQueryStages.RecordTableReadAsync(
-            _auditWriter, tenantId, userSid, table, allowed: true,
+            _auditWriter, userSid, table, allowed: true,
             GovernedQueryStages.WithQueryShape(GovernedQueryStages.DecisionDetails(decision), filter, orderBy), ct,
             grants: decision.Grants).ConfigureAwait(false);
 
         // O10: bound concurrent reads of the same table by the same user (each slow read holds a database worker).
         var maxConcurrentReads = _options?.DataSources?.MaxConcurrentReadsPerUserAndTable ?? 0;
-        using var readLease = await AcquireReadLeaseAsync(tenantId, userSid, table, maxConcurrentReads, metadata.Table.SourceName, ct).ConfigureAwait(false);
+        using var readLease = await AcquireReadLeaseAsync(userSid, table, maxConcurrentReads, metadata.Table.SourceName, ct).ConfigureAwait(false);
 
         IReadOnlyList<IReadOnlyDictionary<string, object?>> rawRows;
         bool rlsPushdownAlreadyOccurred = false;
@@ -358,7 +356,6 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
         {
             var session = new Autheris.Domain.Connectors.ConnectorSessionContext(
                 Principal: principal,
-                Tenant: tenantId,
                 AccessDecision: decision,
                 ProjectedColumns: effectiveRequestedFields,
                 Arguments: execArgs,
@@ -392,7 +389,6 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
                 RequestHeaders: requestHeaders,
                 Limit: rowLimit,
                 Offset: after ?? 0,
-                Tenant: tenantId,
                 Items: pageItems
             );
 
@@ -422,7 +418,6 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
             rawRows,
             metadata,
             decision,
-            tenantId.Value,
             rlsPushdownAlreadyOccurred,
             inDbMaskingAlreadyOccurred,
             new Autheris.Application.DataSources.Connectors.GovernedRowPolicy(
@@ -442,7 +437,6 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
                 AnalysisCost: 0,
                 Grants: GovernedQueryStages.ToGrantRefs(decision),
                 Source: sourceStats),
-            tenantId,
             userSid);
 
         // Issue #94: the transport must not offer a continuation when no deterministic order was possible.
@@ -505,9 +499,8 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
         }
     }
 
-    private static bool TryReadTenantHeader(IReadOnlyDictionary<string, string[]>? requestHeaders, out TenantId tenant)
+    private static bool TryReadTenantHeader(IReadOnlyDictionary<string, string[]>? requestHeaders)
     {
-        tenant = default;
         // One spelling: HTTP header names are case-insensitive; the dictionary of a non-HTTP caller is matched ordinally ignoring case.
         if (requestHeaders is null)
         {
@@ -561,34 +554,22 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
             throw new GatewayUnauthorizedException("No valid user SID in the authentication token.");
         }
         var userSid = userSidNullable.Value;
-
-        // Resolve TenantId upfront for cache and consent isolation (DT-A-12 / DT-SC-09).
-        // The tenant is the stamped claim tenant (claims only; the HTTP ingress and the MCP session built it from a resolved tenant). The
-        // development anonymous principal has no claim: it gets the configured default tenant only, and none without one (unresolved, 403).
-        // A tenant header selects a tenant for a canonical ClusterAdmin only (same rule as SecurityContextFactory); a differing header from
-        // any other principal, the dev-anonymous one included, is rejected without any state change.
-        TenantId tenantId;
         var isDevAnonymous = string.Equals(principal.Identity?.AuthenticationType, "InsecureAnonymousAuth", StringComparison.Ordinal);
         if (isDevAnonymous)
         {
-            tenantId = TenantResolver.EffectiveDefaultOf(_options?.Tenancy) is { } devDefault && devDefault.Value is not null
-                ? devDefault
-                : throw new TenantUnresolvedException();
         }
         else
         {
             var principalClaim = TenantClaimReader.Read(principal);
             if (principalClaim.Kind == ClaimTenantKind.Valid)
             {
-                tenantId = principalClaim.Tenant;
             }
             else if (principalClaim.Kind == ClaimTenantKind.Invalid)
             {
                 throw new TenantClaimInvalidException();
             }
-            else if (Autheris.Domain.Security.ClusterAdminPolicy.IsCanonicalClusterAdmin(principal) && TryReadTenantHeader(requestHeaders, out var adminHeaderTenant))
+            else if (Autheris.Domain.Security.ClusterAdminPolicy.IsCanonicalClusterAdmin(principal) && TryReadTenantHeader(requestHeaders))
             {
-                tenantId = adminHeaderTenant; // ClusterAdmin without a tenant claim: the header names the tenant of the tenant-scoped operation
             }
             else
             {
@@ -596,12 +577,11 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
             }
         }
 
-        if (TryReadTenantHeader(requestHeaders, out var parsedFromHeader) &&
+        if (TryReadTenantHeader(requestHeaders) &&
             !string.Equals(parsedFromHeader.Value, tenantId.Value, StringComparison.OrdinalIgnoreCase))
         {
             if (Autheris.Domain.Security.ClusterAdminPolicy.IsCanonicalClusterAdmin(principal))
             {
-                tenantId = parsedFromHeader;
             }
             else
             {
@@ -626,7 +606,7 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
         }
 
         var clientIp = _clientIpResolver?.ResolveClientIp();
-        var secContext = Autheris.Domain.Security.SecurityPrincipalContext.FromPrincipal(principal, tenantId, clientIp: clientIp);
+        var secContext = Autheris.Domain.Security.SecurityPrincipalContext.FromPrincipal(principal, clientIp: clientIp);
         var accessRequest = new Autheris.Application.Policy.Pdp.AccessRequest(
             secContext,
             metadata,
@@ -635,7 +615,7 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
             Columns: requestedFields);
         var decision = await _accessDecisionPoint.DecideAsync(accessRequest, ct).ConfigureAwait(false);
 
-        return new ResolvedTableAccess(metadata, decision, tenantId, userSid, principal);
+        return new ResolvedTableAccess(metadata, decision, userSid, principal);
     }
 
     /// <summary>
@@ -647,7 +627,6 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
         TableMetadata metadata,
         TableAccessDecision decision,
         IReadOnlyList<string> authorizedColumns,
-        TenantId tenantId,
         Sid userSid,
         TableIdentifier table,
         string? traceId,
@@ -663,7 +642,7 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
             {
                 // O1: Gesperrte (Deny) Spalte: dieselbe Antwort wie unbekannt (kein Existenz-Orakel), Audit-Eintrag mit dem echten Grund.
                 await GovernedQueryStages.RecordTableReadAsync(
-                    _auditWriter, tenantId, userSid, table, allowed: false,
+                    _auditWriter, userSid, table, allowed: false,
                     new Dictionary<string, object?>(StringComparer.Ordinal)
                     {
                         ["column"] = catalogCol.ColumnName,
@@ -693,7 +672,7 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
         return resolved;
     }
 
-    private async ValueTask<IDisposable?> AcquireReadLeaseAsync(TenantId tenantId, Sid userSid, TableIdentifier table, int maxConcurrentReads, string? dataSource, CancellationToken ct)
+    private async ValueTask<IDisposable?> AcquireReadLeaseAsync(Sid userSid, TableIdentifier table, int maxConcurrentReads, string? dataSource, CancellationToken ct)
     {
         if (_concurrencyGate == null || maxConcurrentReads <= 0)
         {
@@ -715,7 +694,6 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
                     AnalysisCost: 0,
                     Grants: [],
                     Source: default),
-                tenantId,
                 userSid);
             throw new GatewayThrottledException(ThrottledRetryAfterSeconds);
         }
@@ -805,10 +783,8 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
         {
             return TableAccessDecision.Denied(table, $"Table '{table}' not found in metadata catalog.");
         }
-
-        var tenantId = principal.GetTenantId();
         var clientIp = _clientIpResolver?.ResolveClientIp();
-        var secContext = Autheris.Domain.Security.SecurityPrincipalContext.FromPrincipal(principal, tenantId, clientIp: clientIp);
+        var secContext = Autheris.Domain.Security.SecurityPrincipalContext.FromPrincipal(principal, clientIp: clientIp);
         var accessRequest = new Autheris.Application.Policy.Pdp.AccessRequest(
             secContext,
             metadata,
@@ -820,7 +796,7 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
         {
             // F-OPS-02: W3C Trace Correlation (the stage defaults the trace id to the current trace)
             await GovernedQueryStages.RecordTableReadAsync(
-                _auditWriter, tenantId, userSid, table, decision.IsAllowed,
+                _auditWriter, userSid, table, decision.IsAllowed,
                 GovernedQueryStages.DecisionDetails(decision, includeVirtualFilters: false), ct,
                 eventType: "CHILD_RELATION_CHECK",
                 usageRecorder: _usageRecorder,
@@ -837,11 +813,11 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
     /// SEC D-3: returns a tenant-scoped copy of HMAC rules and the rule itself for every other rule type.
     /// Idempotent: a rule that is already tenant-scoped is never scoped twice.
     /// </summary>
-    internal static MaskingRule ScopeRuleForTenant(MaskingRule rule, string? tenant, string? defaultKeyId) =>
-        !string.IsNullOrWhiteSpace(tenant) && IsHmacRule(rule) ? CreateTenantScopedHmacRule(rule, tenant, defaultKeyId) : rule;
+    internal static MaskingRule ScopeRuleForTenant(MaskingRule rule, string? defaultKeyId) =>
+        !string.IsNullOrWhiteSpace(tenant) && IsHmacRule(rule) ? CreateTenantScopedHmacRule(rule, defaultKeyId) : rule;
 
-    internal static MaskingRule CreateTenantScopedHmacRule(MaskingRule rule, string tenant, string? defaultKeyId) =>
-        MaskingRule.CreateTenantScopedHmacRule(rule, tenant, defaultKeyId);
+    internal static MaskingRule CreateTenantScopedHmacRule(MaskingRule rule, string? defaultKeyId) =>
+        MaskingRule.CreateTenantScopedHmacRule(rule, defaultKeyId);
 
     public async Task<IReadOnlyList<IReadOnlyDictionary<string, object?>>> ExecuteDeclarativeHttpReadAsync(
         TableMetadata table,

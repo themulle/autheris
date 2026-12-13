@@ -91,7 +91,7 @@ internal sealed class ConsentApiTestHarness : IAsyncDisposable
         var clock = new FakeTimeProvider(FixedNow);
         var signer = EcdsaGrantRecordSigner.CreateEphemeral("test-grant-key-1");
         var store = new InMemoryConsentStore(signer, clock);
-        var systemId = store.RegisterExternalSystem("tenant-a", "servicenow-prod", true);
+        var systemId = store.RegisterExternalSystem("servicenow-prod", true);
         var denials = new RecordingDenialRecorder();
         var resolver = new IdentitySubjectResolver();
         var guard = new ConsentDecisionGuard(resolver);
@@ -163,30 +163,29 @@ internal sealed class ConsentApiTestHarness : IAsyncDisposable
     }
 
     public Guid RegisterExternalSystem(
-        string tenantId, string clientId, bool enabled, ExternalWorkflowSystemRole role = ExternalWorkflowSystemRole.Workflow) =>
-        Store.RegisterExternalSystem(tenantId, clientId, enabled, role);
+string clientId, bool enabled, ExternalWorkflowSystemRole role = ExternalWorkflowSystemRole.Workflow) =>
+        Store.RegisterExternalSystem(clientId, enabled, role);
 
-    public ConsentRequest SeedExternalRequest(string tenantId, Guid externalSystemId, string externalRef) =>
-        Store.SeedExternalRequest(tenantId, externalSystemId, externalRef);
+    public ConsentRequest SeedExternalRequest(Guid externalSystemId, string externalRef) =>
+        Store.SeedExternalRequest(externalSystemId, externalRef);
 
-    public ConsentRequest SeedInternalRequest(string tenantId) =>
-        Store.SeedInternalRequest(tenantId);
+    public ConsentRequest SeedInternalRequest() =>
+        Store.SeedInternalRequest();
 
-    public static ClaimsPrincipal BuildAppPrincipal(string tenantId, string clientId, params string[] roles) =>
-        BuildPrincipal("app", tenantId, clientId, roles);
+    public static ClaimsPrincipal BuildAppPrincipal(string clientId, params string[] roles) =>
+        BuildPrincipal("app", clientId, roles);
 
-    public static ClaimsPrincipal BuildUserPrincipal(string tenantId, string userSid, params string[] roles) =>
-        BuildPrincipal("user", tenantId, userSid, roles);
+    public static ClaimsPrincipal BuildUserPrincipal(string userSid, params string[] roles) =>
+        BuildPrincipal("user", userSid, roles);
 
-    public static ClaimsPrincipal BuildDelegatedUserPrincipal(string tenantId, string userSid, string scope, string? roles = null)
+    public static ClaimsPrincipal BuildDelegatedUserPrincipal(string userSid, string scope, string? roles = null)
     {
         var roleList = string.IsNullOrWhiteSpace(roles) ? null : roles.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        return BuildPrincipal("user", tenantId, userSid, roleList, [scope]);
+        return BuildPrincipal("user", userSid, roleList, [scope]);
     }
 
     public static ClaimsPrincipal BuildPrincipal(
         string mode,
-        string tenantId,
         string subjectOrClient,
         string[]? roles = null,
         string[]? scopes = null,
@@ -637,7 +636,7 @@ internal sealed class RecordingDenialRecorder : IConsentDecisionDenialRecorder
     public List<(string Reason, string TenantId)> Denials { get; } = new();
     public int Count => Denials.Count;
 
-    public Task RecordAsync(ClaimsPrincipal? principal, string reasonClass, TenantId tenantId, CancellationToken ct = default)
+    public Task RecordAsync(ClaimsPrincipal? principal, string reasonClass, CancellationToken ct = default)
     {
         Denials.Add((reasonClass, tenantId.Value));
         return Task.CompletedTask;
@@ -681,7 +680,7 @@ internal sealed class InMemoryTestIdempotencyStore : IIdempotencyStore
 /// <summary>External decision double: the evidence/engine path is covered by ExternalDecisionEngineTests; this only applies the CAS and one grant.</summary>
 internal sealed class HarnessExternalDecisionService(InMemoryConsentStore store, TimeProvider clock) : IExternalDecisionService
 {
-    public async Task<PermissionDecisionResult> DecideAsync(ExternalDecisionEnvelope envelope, TenantId tenant, CancellationToken ct = default)
+    public async Task<PermissionDecisionResult> DecideAsync(ExternalDecisionEnvelope envelope, CancellationToken ct = default)
     {
         var existing = store.Requests.FirstOrDefault(r => r.Id == envelope.RequestId);
         if (existing is null || existing.TenantId != tenant)
@@ -707,7 +706,6 @@ internal sealed class HarnessExternalDecisionService(InMemoryConsentStore store,
         var consent = new Consent
         {
             Id = Guid.NewGuid(),
-            TenantId = existing.TenantId,
             TableIdentifier = existing.TableIdentifier,
             ConsentRequestId = existing.Id,
             GranteeType = existing.RequestedGranteeType,

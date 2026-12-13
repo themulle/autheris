@@ -52,7 +52,7 @@ public sealed class FederationTests
             new Claim(ClaimTypes.Role, "Auditor")
         ], "TestAuth"));
 
-        await service.ApplySecurityHeadersAsync(request, "FinanceSubgraph", principal, "tenant-alpha");
+        await service.ApplySecurityHeadersAsync(request, "FinanceSubgraph", principal);
 
         request.Headers.Contains("X-Gateway-Subject").ShouldBeTrue();
         request.Headers.GetValues("X-Gateway-Subject").ShouldContain("S-1-5-21-USER-123");
@@ -81,7 +81,7 @@ public sealed class FederationTests
 
         await Should.ThrowAsync<SecurityException>(async () =>
         {
-            await service.ApplySecurityHeadersAsync(request, "LocalExploit", null, null);
+            await service.ApplySecurityHeadersAsync(request, "LocalExploit", null);
         });
     }
 
@@ -194,7 +194,7 @@ public sealed class FederationTests
 
         var roleEvaluatorMock = Substitute.For<IGatewayRoleEvaluator>();
         // Mock explicitly rejects admin role
-        roleEvaluatorMock.HasAnyRole(Arg.Any<ClaimsPrincipal>(), Arg.Any<IEnumerable<GatewayRole>>(), Arg.Any<string?>())
+        roleEvaluatorMock.HasAnyRole(Arg.Any<ClaimsPrincipal>(), Arg.Any<IEnumerable<GatewayRole>>())
             .Returns(false);
 
         var masker = new SubgraphResultMasker(maskingProvider, options, NullLogger<SubgraphResultMasker>.Instance, roleEvaluatorMock);
@@ -259,7 +259,6 @@ public sealed class FederationTests
             Arg.Any<HttpRequestMessage>(),
             "InventorySubgraph",
             principal,
-            "tenant-xyz",
             Arg.Any<CancellationToken>());
 
         innerHandler.LastRequest.ShouldNotBeNull();

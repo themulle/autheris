@@ -42,8 +42,6 @@ using Xunit;
 /// </summary>
 public sealed class Issue1431LowPersistenceFindingsTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
-    private static readonly TenantId TenantB = new("tenant-b");
     private static readonly Sid Requester = new("S-1-5-21-1001-2002-3003-11");
     private static readonly DateTimeOffset T0 = new(2026, 12, 3, 10, 0, 0, TimeSpan.Zero);
 
@@ -55,8 +53,8 @@ public sealed class Issue1431LowPersistenceFindingsTests
             IdentityStoreDialect.SqlServer,
             (_, _) => Task.FromResult(new IdentityStoreScope(conn, () => ValueTask.CompletedTask)));
 
-        await store.AddGroupMemberAsync(TenantA, "realm-1", "group-1", "user-1");
-        await store.AddGroupNestingEdgeAsync(TenantA, "realm-1", "parent-1", "child-1");
+        await store.AddGroupMemberAsync("realm-1", "group-1", "user-1");
+        await store.AddGroupNestingEdgeAsync("realm-1", "parent-1", "child-1");
 
         conn.Commands.Count.ShouldBe(2);
         var memberCmd = conn.Commands[0];
@@ -78,7 +76,6 @@ public sealed class Issue1431LowPersistenceFindingsTests
 
         var def = new CallerAttributeDefinition(
             Guid.NewGuid(),
-            TenantA,
             "cost_center",
             CallerAttributeType.Text,
             CallerAttributeCardinality.List,
@@ -89,7 +86,7 @@ public sealed class Issue1431LowPersistenceFindingsTests
             FilterApprovalStatus.Active);
 
         await attrRepo.SaveDefinitionAsync(def, "actor-1", T0);
-        await attrRepo.SaveServiceSetAsync(TenantA, "aaaaaaaa-0000-0000-0000-0000000000a1", "cost_center", ["eng"], "actor-1", T0);
+        await attrRepo.SaveServiceSetAsync("aaaaaaaa-0000-0000-0000-0000000000a1", "cost_center", ["eng"], "actor-1", T0);
 
         conn.Commands.Any(c => c.CommandText.Contains("SELECT 1 FROM CALLER_ATTRIBUTES", StringComparison.OrdinalIgnoreCase)).ShouldBeFalse();
         conn.Commands.Any(c => c.CommandText.Contains("SELECT 1 FROM CALLER_ATTRIBUTE_SERVICE_SETS", StringComparison.OrdinalIgnoreCase)).ShouldBeFalse();
@@ -114,7 +111,6 @@ public sealed class Issue1431LowPersistenceFindingsTests
 
         var def = new CallerAttributeDefinition(
             Guid.NewGuid(),
-            TenantA,
             "cost_center",
             CallerAttributeType.Text,
             CallerAttributeCardinality.List,
@@ -125,7 +121,7 @@ public sealed class Issue1431LowPersistenceFindingsTests
             FilterApprovalStatus.Active);
 
         await attrRepo.SaveDefinitionAsync(def, "actor-1", T0);
-        await attrRepo.SaveServiceSetAsync(TenantA, "aaaaaaaa-0000-0000-0000-0000000000a1", "cost_center", ["eng"], "actor-1", T0);
+        await attrRepo.SaveServiceSetAsync("aaaaaaaa-0000-0000-0000-0000000000a1", "cost_center", ["eng"], "actor-1", T0);
 
         var defProbe = conn.Commands.Single(c => c.CommandText.Contains("SELECT 1 FROM CALLER_ATTRIBUTES", StringComparison.Ordinal));
         defProbe.CommandText.ShouldContain("WITH (UPDLOCK, HOLDLOCK)", Case.Sensitive);
@@ -149,7 +145,6 @@ public sealed class Issue1431LowPersistenceFindingsTests
             ICallerAttributeRepository attrRepo = repo;
             var def = new CallerAttributeDefinition(
                 Guid.NewGuid(),
-                default,
                 "cost_center",
                 CallerAttributeType.Text,
                 CallerAttributeCardinality.List,
@@ -160,12 +155,12 @@ public sealed class Issue1431LowPersistenceFindingsTests
                 FilterApprovalStatus.Active);
 
             await Should.ThrowAsync<ArgumentException>(() => attrRepo.SaveDefinitionAsync(def, "actor-1", T0));
-            await Should.ThrowAsync<ArgumentException>(() => attrRepo.DeleteDefinitionAsync(default, "cost_center"));
-            await Should.ThrowAsync<ArgumentException>(() => attrRepo.SaveServiceSetAsync(default, "aaaaaaaa-0000-0000-0000-0000000000a1", "cost_center", ["eng"], "actor-1", T0));
+            await Should.ThrowAsync<ArgumentException>(() => attrRepo.DeleteDefinitionAsync("cost_center"));
+            await Should.ThrowAsync<ArgumentException>(() => attrRepo.SaveServiceSetAsync("aaaaaaaa-0000-0000-0000-0000000000a1", "cost_center", ["eng"], "actor-1", T0));
 
             await Should.ThrowAsync<ArgumentException>(() => CallerAttributeStore.SaveDefinitionAsync(conn, null!, dialect, def, "actor-1", T0, null, CancellationToken.None));
-            await Should.ThrowAsync<ArgumentException>(() => CallerAttributeStore.DeleteDefinitionAsync(conn, null!, default, "cost_center", CancellationToken.None));
-            await Should.ThrowAsync<ArgumentException>(() => CallerAttributeStore.SaveServiceSetAsync(conn, null!, dialect, default, "aaaaaaaa-0000-0000-0000-0000000000a1", "cost_center", ["eng"], "actor-1", T0, null, CancellationToken.None));
+            await Should.ThrowAsync<ArgumentException>(() => CallerAttributeStore.DeleteDefinitionAsync(conn, null!, "cost_center", CancellationToken.None));
+            await Should.ThrowAsync<ArgumentException>(() => CallerAttributeStore.SaveServiceSetAsync(conn, null!, dialect, "aaaaaaaa-0000-0000-0000-0000000000a1", "cost_center", ["eng"], "actor-1", T0, null, CancellationToken.None));
             conn.Commands.ShouldBeEmpty();
             conn.Dispose();
         }
@@ -181,7 +176,6 @@ public sealed class Issue1431LowPersistenceFindingsTests
 
         var sub = new CloudEventWebhookSubscription(
             "sub-1",
-            TenantA.Value,
             "https://example.test/webhook",
             "*",
             [],
@@ -215,7 +209,6 @@ public sealed class Issue1431LowPersistenceFindingsTests
 
         var sub = new CloudEventWebhookSubscription(
             "sub-overflow",
-            TenantA.Value,
             "https://example.test/webhook",
             "*",
             [],
@@ -248,19 +241,19 @@ public sealed class Issue1431LowPersistenceFindingsTests
 
         var reqId = Guid.NewGuid();
 
-        await approvals.GetConsentRequestAsync(TenantA, reqId);
+        await approvals.GetConsentRequestAsync(reqId);
         var getCmd = conn.Commands.Last(c => c.CommandText.Contains("FROM CONSENT_REQUESTS r", StringComparison.Ordinal));
         getCmd.CommandText.ShouldContain("AND r.tenant_id = @tenant", Case.Sensitive);
         getCmd.Parameters.ShouldContain(p => p.Name == "@tenant" && Equals(p.Value, TenantA.Value));
 
-        await approvals.WithdrawConsentRequestAsync(TenantA, reqId, Requester);
+        await approvals.WithdrawConsentRequestAsync(reqId, Requester);
         var withdrawUpdate = conn.Commands.Last(c => c.CommandText.StartsWith("UPDATE CONSENT_REQUESTS SET status = 'WITHDRAWN'", StringComparison.Ordinal));
         withdrawUpdate.CommandText.ShouldContain("AND tenant_id = @tenant", Case.Sensitive);
         withdrawUpdate.Parameters.ShouldContain(p => p.Name == "@tenant" && Equals(p.Value, TenantA.Value));
         var withdrawRead = conn.Commands.Last(c => c.CommandText.Contains("FROM CONSENT_REQUESTS r", StringComparison.Ordinal));
         withdrawRead.CommandText.ShouldContain("AND r.tenant_id = @tenant", Case.Sensitive);
 
-        await approvals.DeleteConsentRequestAsync(TenantA, reqId);
+        await approvals.DeleteConsentRequestAsync(reqId);
         var deleteSteps = conn.Commands.Last(c => c.CommandText.StartsWith("DELETE FROM APPROVAL_STEPS", StringComparison.Ordinal));
         deleteSteps.CommandText.ShouldContain("tenant_id = @tenant", Case.Sensitive);
         deleteSteps.Parameters.ShouldContain(p => p.Name == "@tenant" && Equals(p.Value, TenantA.Value));
@@ -268,7 +261,7 @@ public sealed class Issue1431LowPersistenceFindingsTests
         deleteReq.CommandText.ShouldContain("AND tenant_id = @tenant", Case.Sensitive);
         deleteReq.Parameters.ShouldContain(p => p.Name == "@tenant" && Equals(p.Value, TenantA.Value));
 
-        var draftReq = CreatePendingRequest(reqId, TenantA);
+        var draftReq = CreatePendingRequest(reqId);
         await using (var tx = await conn.BeginTransactionAsync())
         {
             await ConsentSqlCore.TryClaimConsentRequestActivationAsync(conn, tx, draftReq, allowPendingAutoApprove: true, "ALLOW", T0, CancellationToken.None);
@@ -294,12 +287,12 @@ public sealed class Issue1431LowPersistenceFindingsTests
     public async Task ConsentRequest_CrossTenantGetAndWithdraw_AreDeniedAndLeaveRequestIntact()
     {
         await using var harness = ConsentApiTestHarness.Create();
-        var reqA = harness.Store.SeedInternalRequest(TenantA.Value);
+        var reqA = harness.Store.SeedInternalRequest();
         IConsentApprovalRepository storeApprovals = harness.Store;
 
         // Tenant B cannot read or withdraw Tenant A's request even with the exact same request id and requester SID.
-        (await storeApprovals.GetConsentRequestAsync(TenantB, reqA.Id)).ShouldBeNull();
-        (await storeApprovals.WithdrawConsentRequestAsync(TenantB, reqA.Id, reqA.RequesterSid)).ShouldBeFalse();
+        (await storeApprovals.GetConsentRequestAsync(reqA.Id)).ShouldBeNull();
+        (await storeApprovals.WithdrawConsentRequestAsync(reqA.Id, reqA.RequesterSid)).ShouldBeFalse();
         reqA.Status.ShouldBe("PENDING");
 
         // PermissionRequestEngine passes caller tenant to both lookup and withdraw.
@@ -349,7 +342,7 @@ public sealed class Issue1431LowPersistenceFindingsTests
         {
             RequestServices = harness.Services,
             Response = { Body = new System.IO.MemoryStream() },
-            User = ConsentApiTestHarness.BuildUserPrincipal(TenantB.Value, reqA.RequesterSid.Value, "Developer")
+            User = ConsentApiTestHarness.BuildUserPrincipal(reqA.RequesterSid.Value, "Developer")
         };
 
         var getResult = await ConsentApiEndpoints.GetRequestByIdAsync(reqA.Id, tenantBContext, trackingRepo, harness.Store);
@@ -368,17 +361,17 @@ public sealed class Issue1431LowPersistenceFindingsTests
     [Trait("Category", "Security")]
     public async Task ConsentApprovalRepository_DefaultInterfaceOverloads_RejectCrossTenantRequests()
     {
-        var reqA = CreatePendingRequest(Guid.NewGuid(), TenantA);
+        var reqA = CreatePendingRequest(Guid.NewGuid());
         var fake = new LegacyOnlyApprovalFake(reqA);
         IConsentApprovalRepository repo = fake;
 
-        (await repo.GetConsentRequestAsync(TenantB, reqA.Id)).ShouldBeNull();
-        (await repo.WithdrawConsentRequestAsync(TenantB, reqA.Id, reqA.RequesterSid)).ShouldBeFalse();
+        (await repo.GetConsentRequestAsync(reqA.Id)).ShouldBeNull();
+        (await repo.WithdrawConsentRequestAsync(reqA.Id, reqA.RequesterSid)).ShouldBeFalse();
         fake.WithdrawCalls.ShouldBe(0);
         reqA.Status.ShouldBe("PENDING");
 
-        (await repo.GetConsentRequestAsync(TenantA, reqA.Id)).ShouldBeSameAs(reqA);
-        (await repo.WithdrawConsentRequestAsync(TenantA, reqA.Id, reqA.RequesterSid)).ShouldBeTrue();
+        (await repo.GetConsentRequestAsync(reqA.Id)).ShouldBeSameAs(reqA);
+        (await repo.WithdrawConsentRequestAsync(reqA.Id, reqA.RequesterSid)).ShouldBeTrue();
         fake.WithdrawCalls.ShouldBe(1);
         reqA.Status.ShouldBe("WITHDRAWN");
     }
@@ -405,7 +398,7 @@ public sealed class Issue1431LowPersistenceFindingsTests
             return Task.FromResult(true);
         }
 
-        public Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForApproverAsync(Sid approverSid, TenantId tenantId, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForApproverAsync(Sid approverSid, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
         public Task<ConsentRequest> RejectConsentRequestAsync(Guid requestId, Sid approverSid, string reason, CancellationToken ct = default) =>
@@ -418,7 +411,7 @@ public sealed class Issue1431LowPersistenceFindingsTests
             throw new NotSupportedException();
     }
 
-    private static ConsentRequest CreatePendingRequest(Guid id, TenantId tenant) => new()
+    private static ConsentRequest CreatePendingRequest(Guid id) => new()
     {
         Id = id,
         TableId = Guid.NewGuid(),
@@ -432,7 +425,6 @@ public sealed class Issue1431LowPersistenceFindingsTests
         RequestedValidFrom = T0,
         RequestedValidTo = T0.AddDays(7),
         UpdatedAt = T0,
-        TenantId = tenant,
         Version = 1,
         WorkflowMode = ConsentWorkflowMode.Internal,
         RequestKind = ConsentRequestKind.Data,

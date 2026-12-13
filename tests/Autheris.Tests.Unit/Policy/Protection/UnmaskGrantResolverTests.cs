@@ -15,16 +15,14 @@ namespace Autheris.Tests.Unit.Policy.Protection;
 [Trait("Category", "Security")]
 public sealed class UnmaskGrantResolverTests
 {
-    private static readonly TenantId Tenant = new("tenant-a");
     private static readonly TableIdentifier Table = new("hr", "public", "employees");
     private static readonly Sid User = new("S-1-5-21-1001");
     private static readonly Sid Group = new("S-1-5-21-2001");
     private static readonly DateTimeOffset T0 = new(2026, 11, 22, 12, 0, 0, TimeSpan.Zero);
 
-    private static Consent Unmask(Sid grantee, GranteeType type, IReadOnlyList<string>? columns = null, DateTimeOffset? validTo = null, TenantId? tenant = null) => new()
+    private static Consent Unmask(Sid grantee, GranteeType type, IReadOnlyList<string>? columns = null, DateTimeOffset? validTo = null) => new()
     {
         Id = Guid.NewGuid(),
-        TenantId = tenant ?? Tenant,
         TableIdentifier = Table,
         GranteeType = type,
         GranteeSid = grantee,
@@ -57,7 +55,7 @@ public sealed class UnmaskGrantResolverTests
         }
 
         public ValueTask<UnmaskCoverage> Resolve(bool groupsComplete = true, params Sid[] subjects) =>
-            Sut.ResolveAsync(Tenant, subjects.Length == 0 ? [User] : subjects, groupsComplete, Table);
+            Sut.ResolveAsync(subjects.Length == 0 ? [User] : subjects, groupsComplete, Table);
 
         public void Dispose()
         {
@@ -127,7 +125,7 @@ public sealed class UnmaskGrantResolverTests
         h.Consents.UnmaskReadCount.ShouldBe(1);
 
         h.Consents.Remove(grant.Id);
-        await h.ChangeNotifier.NotifyAsync(new GovernanceChangeEvent(Tenant.Value, 1, null, T0));
+        await h.ChangeNotifier.NotifyAsync(new GovernanceChangeEvent(1, null, T0));
 
         (await h.Resolve()).IsEmpty.ShouldBeTrue();
     }
@@ -163,7 +161,7 @@ public sealed class UnmaskGrantResolverTests
     public async Task Other_tenant_grant_is_ignored()
     {
         using var h = new Harness();
-        await h.Consents.CreateConsentAsync(Unmask(User, GranteeType.User, tenant: new TenantId("tenant-b")));
+        await h.Consents.CreateConsentAsync(Unmask(User, GranteeType.User));
 
         (await h.Resolve()).IsEmpty.ShouldBeTrue();
     }
@@ -172,10 +170,10 @@ public sealed class UnmaskGrantResolverTests
     {
         public Exception? Failure { get; set; }
 
-        public Task<long> GetEpochAsync(TenantId tenant, CancellationToken ct = default) =>
+        public Task<long> GetEpochAsync(CancellationToken ct = default) =>
             Failure is { } ex ? Task.FromException<long>(ex) : Task.FromResult(0L);
 
-        public Task<long> BumpEpochAsync(TenantId tenant, CancellationToken ct = default) => Task.FromResult(1L);
+        public Task<long> BumpEpochAsync(CancellationToken ct = default) => Task.FromResult(1L);
     }
 
     private sealed class Notifier : IGovernanceChangeNotifier

@@ -56,7 +56,6 @@ public sealed class ConsentIndexUsageTests : IDisposable
         {
             await _repo.CreateConsentAsync(new Autheris.Domain.Model.Consent
             {
-                TenantId = new Autheris.Domain.Common.TenantId(tenant),
                 TableId = meta.Table.Id,
                 TableIdentifier = table,
                 Effect = Autheris.Domain.Model.ConsentEffect.Allow,
@@ -67,7 +66,7 @@ public sealed class ConsentIndexUsageTests : IDisposable
             });
         }
 
-        var forA = await _repo.GetActiveConsentsForSubjectsAsync([subject], table, now, new Autheris.Domain.Common.TenantId("tenant-a"));
+        var forA = await _repo.GetActiveConsentsForSubjectsAsync([subject], table, now);
 
         forA.ShouldHaveSingleItem().TenantId.Value.ShouldBe("tenant-a");
     }

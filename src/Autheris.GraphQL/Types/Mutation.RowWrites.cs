@@ -66,8 +66,8 @@ public sealed partial class Mutation
             dataset,
             httpContextAccessor,
             resolverContext,
-            (principal, tenantId, table, token) =>
-                rowWriteService.InsertRowAsync(principal, tenantId, table, ToFieldMap(row), idempotencyKey, AccessTransport.GraphQl, token),
+            (principal, table, token) =>
+                rowWriteService.InsertRowAsync(principal, table, ToFieldMap(row), idempotencyKey, AccessTransport.GraphQl, token),
             ct);
 
     public Task<RowWritePayload> UpsertDatasetRowAsync(
@@ -82,8 +82,8 @@ public sealed partial class Mutation
             dataset,
             httpContextAccessor,
             resolverContext,
-            (principal, tenantId, table, token) =>
-                rowWriteService.UpsertRowAsync(principal, tenantId, table, ToFieldMap(row), idempotencyKey, AccessTransport.GraphQl, token),
+            (principal, table, token) =>
+                rowWriteService.UpsertRowAsync(principal, table, ToFieldMap(row), idempotencyKey, AccessTransport.GraphQl, token),
             ct);
 
     public Task<RowWritePayload> UpdateDatasetRowByPkAsync(
@@ -99,8 +99,8 @@ public sealed partial class Mutation
             dataset,
             httpContextAccessor,
             resolverContext,
-            (principal, tenantId, table, token) =>
-                rowWriteService.UpdateRowByPkAsync(principal, tenantId, table, ToFieldMap(key), ToFieldMap(patch), idempotencyKey, AccessTransport.GraphQl, token),
+            (principal, table, token) =>
+                rowWriteService.UpdateRowByPkAsync(principal, table, ToFieldMap(key), ToFieldMap(patch), idempotencyKey, AccessTransport.GraphQl, token),
             ct);
 
     public Task<RowWritePayload> DeleteDatasetRowByPkAsync(
@@ -115,8 +115,8 @@ public sealed partial class Mutation
             dataset,
             httpContextAccessor,
             resolverContext,
-            (principal, tenantId, table, token) =>
-                rowWriteService.DeleteRowByPkAsync(principal, tenantId, table, ToFieldMap(key), idempotencyKey, AccessTransport.GraphQl, token),
+            (principal, table, token) =>
+                rowWriteService.DeleteRowByPkAsync(principal, table, ToFieldMap(key), idempotencyKey, AccessTransport.GraphQl, token),
             ct);
 
     public async Task<TableWritePolicyPayload> SetTableWritePolicyAsync(
@@ -129,7 +129,6 @@ public sealed partial class Mutation
         ArgumentNullException.ThrowIfNull(input);
         _ = GetAuthenticatedUserSid(httpContextAccessor, resolverContext);
         var principal = Autheris.GraphQL.Security.GraphQlCallerPrincipal.Resolve(resolverContext, httpContextAccessor);
-        var tenantId = ResolveRowWriteTenantId(httpContextAccessor, principal, resolverContext);
 
         if (!Autheris.Domain.Common.DatasetId.TryParse(input.Dataset, out var table))
         {
@@ -168,10 +167,9 @@ public sealed partial class Mutation
             stamped = map;
         }
 
-        var caller = SecurityPrincipalContext.FromPrincipal(principal, tenantId);
+        var caller = SecurityPrincipalContext.FromPrincipal(principal);
         var result = await policyService.UpsertAsync(
             caller,
-            tenantId,
             new UpsertTableWritePolicyInput(
                 DatasetId: table.ToString(),
                 Mode: mode,
@@ -235,8 +233,6 @@ public sealed partial class Mutation
                 .SetMessage("Read-only tokens cannot execute write mutations.")
                 .Build());
         }
-
-        var tenantId = ResolveRowWriteTenantId(httpContextAccessor, principal, resolverContext);
         if (!Autheris.Domain.Common.DatasetId.TryParse(dataset, out var table))
         {
             throw new GraphQLException(ErrorBuilder.New()
@@ -319,20 +315,6 @@ public sealed partial class Mutation
         }
 
         return map;
-    }
-
-    private static TenantId ResolveRowWriteTenantId(
-        IHttpContextAccessor? httpContextAccessor,
-        System.Security.Claims.ClaimsPrincipal principal,
-        HotChocolate.Resolvers.IResolverContext? resolverContext)
-    {
-        var contextTenant = GetContextTenantId(httpContextAccessor, resolverContext);
-        if (!string.IsNullOrWhiteSpace(contextTenant.Value))
-        {
-            return contextTenant;
-        }
-
-        return principal.GetTenantId();
     }
 
     private static IReadOnlyList<WriteOperation> ParseWriteOperations(IReadOnlyList<string>? names)

@@ -19,7 +19,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class QueryRoutingTests
 {
-    private const string Tenant = "tenant_test";
 
     private static TableMetadata CreateTable(string domain, string table, DataSourceType dsType, string? sourceName = null)
     {
@@ -70,7 +69,7 @@ public sealed class QueryRoutingTests
         var target = new TableAccessTarget("crm", "public", "customers", null, "crm.public.customers");
         var sqlMeta = CreateMetadata([target]);
 
-        var decision = await router.RouteAsync(sqlMeta, null, new TenantId(Tenant), isDml: false);
+        var decision = await router.RouteAsync(sqlMeta, null, isDml: false);
 
         decision.SourceClass.ShouldBe(QuerySourceClass.HomogeneousSql);
     }
@@ -94,7 +93,7 @@ public sealed class QueryRoutingTests
         var target2 = new TableAccessTarget("crm", "public", "orders", "o", "crm.public.orders");
         var sqlMeta = CreateMetadata([target1, target2]);
 
-        var decision = await router.RouteAsync(sqlMeta, null, new TenantId(Tenant), isDml: false);
+        var decision = await router.RouteAsync(sqlMeta, null, isDml: false);
 
         decision.SourceClass.ShouldBe(QuerySourceClass.HomogeneousSql);
     }
@@ -118,7 +117,7 @@ public sealed class QueryRoutingTests
         var target2 = new TableAccessTarget("erp", "public", "invoices", "i", "erp.public.invoices");
         var sqlMeta = CreateMetadata([target1, target2]);
 
-        var decision = await router.RouteAsync(sqlMeta, null, new TenantId(Tenant), isDml: false);
+        var decision = await router.RouteAsync(sqlMeta, null, isDml: false);
 
         decision.SourceClass.ShouldBe(QuerySourceClass.CrossSource);
         decision.Tables.Count.ShouldBe(2);
@@ -143,7 +142,7 @@ public sealed class QueryRoutingTests
         var target2 = new TableAccessTarget("logistics", "public", "shipments", "s", "logistics.public.shipments");
         var meta = CreateMetadata([target1, target2]);
 
-        var decision = await router.RouteAsync(meta, null, new TenantId(Tenant), isDml: false);
+        var decision = await router.RouteAsync(meta, null, isDml: false);
 
         decision.SourceClass.ShouldBe(QuerySourceClass.CrossSource);
     }
@@ -167,7 +166,7 @@ public sealed class QueryRoutingTests
         var sqlMeta = CreateMetadata([target]);
 
         await Should.ThrowAsync<WebSqlPolicyException>(async () =>
-            await router.RouteAsync(sqlMeta, null, new TenantId(Tenant), isDml: false));
+            await router.RouteAsync(sqlMeta, null, isDml: false));
     }
 
     [Fact]
@@ -190,7 +189,7 @@ public sealed class QueryRoutingTests
         var sqlMeta = CreateMetadata([target1, target2]);
 
         var ex = await Should.ThrowAsync<WebSqlPolicyException>(async () =>
-            await router.RouteAsync(sqlMeta, null, new TenantId(Tenant), isDml: false));
+            await router.RouteAsync(sqlMeta, null, isDml: false));
 
         ex.Message.ShouldContain("Cross-catalog queries across multiple data sources are not supported in WebSQL.");
     }
@@ -215,7 +214,7 @@ public sealed class QueryRoutingTests
         var sqlMeta = CreateMetadata([target1, target2], SqlStatementType.Insert);
 
         var ex = await Should.ThrowAsync<WebSqlPolicyException>(async () =>
-            await router.RouteAsync(sqlMeta, null, new TenantId(Tenant), isDml: true));
+            await router.RouteAsync(sqlMeta, null, isDml: true));
 
         ex.Message.ShouldContain("DML");
     }
@@ -241,7 +240,7 @@ public sealed class QueryRoutingTests
 
         // Client requested specific dataSource "cat1", but query references "cat2"
         var ex = await Should.ThrowAsync<WebSqlPolicyException>(async () =>
-            await router.RouteAsync(sqlMeta, "cat1", new TenantId(Tenant), isDml: false));
+            await router.RouteAsync(sqlMeta, "cat1", isDml: false));
 
         ex.Message.ShouldContain("does not match requested data source");
     }

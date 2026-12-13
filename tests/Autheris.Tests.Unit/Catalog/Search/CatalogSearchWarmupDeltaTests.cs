@@ -168,12 +168,10 @@ public sealed class CatalogSearchWarmupDeltaTests
     public async Task MaskRuleChangedToHidden_SearchSnapshotRebuilt_TermNoLongerMatches()
     {
         var time = new FakeTimeProvider(new DateTimeOffset(2026, 11, 15, 12, 0, 0, TimeSpan.Zero));
-        const string tenant = "tenant-a";
         var ssnColumnId = Guid.NewGuid();
         var sensitive = MakeTable("people", "People directory", ["id", "ssn"]);
         sensitive = sensitive with
         {
-            OwnerTenantId = tenant,
             Columns =
             [
                 new TableColumn { ColumnName = "id", DataType = "text" },
@@ -196,7 +194,7 @@ public sealed class CatalogSearchWarmupDeltaTests
         };
         var tables = Enumerable.Range(0, 20).Select(i => MakeTable($"filler_{i}", $"Filler table {i}", ["id"])).Append(sensitive).ToList();
         var repo = new InMemoryDeltaMetadataRepository(tables);
-        var classStore = new Autheris.Tests.Unit.Governance.Classification.TestInMemoryClassificationStore(tenant);
+        var classStore = new Autheris.Tests.Unit.Governance.Classification.TestInMemoryClassificationStore();
         ClassificationMaskRule Rule(CatalogTextVisibility text) => new()
         {
             Scope = ClassificationScopes.Global,

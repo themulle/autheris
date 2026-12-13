@@ -22,7 +22,6 @@ public sealed class GrantRecordCanonicalizerTests
         var recordedUtc = new DateTimeOffset(2026, 11, 14, 10, 0, 1, TimeSpan.Zero);
 
         var recordUtc = new GrantRecord(
-            TenantId: "tenant-alpha",
             Seq: 7,
             Id: id,
             RecordType: GrantRecordType.Issued,

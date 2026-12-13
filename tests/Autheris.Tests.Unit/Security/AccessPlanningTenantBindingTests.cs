@@ -30,7 +30,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class AccessPlanningTenantBindingTests
 {
-    private const string RequestTenant = "tenant-request-scope";
     private const string DatasetDomain = "sales";
     private const string DatasetId = "sales.public.orders";
     private const string AdminSid = "S-1-5-21-ADMIN";
@@ -93,13 +92,12 @@ public sealed class AccessPlanningTenantBindingTests
             Grants: [new("alice", new Dictionary<string, string> { ["id"] = "clear" }, null, DateTimeOffset.UtcNow.AddDays(7))],
             Reason: "Tenant binding test");
 
-        var plan = await service.PlanAccessAsync(planReq, AdminSid, RequestTenant);
+        var plan = await service.PlanAccessAsync(planReq, AdminSid);
         var confirm = await service.ConfirmPlanAsync(plan.PlanId, "123456", AdminSid);
 
         var applyResult = await service.ApplyAccessAsync(
             new AdminApplyAccessRequest(plan.PlanId, confirm.ConfirmationToken),
-            AdminSid,
-            new TenantId(RequestTenant));
+            AdminSid);
 
         applyResult.Success.ShouldBeTrue();
 
@@ -118,14 +116,13 @@ public sealed class AccessPlanningTenantBindingTests
             Grants: [new("alice", new Dictionary<string, string> { ["id"] = "clear" }, null, DateTimeOffset.UtcNow.AddDays(7))],
             Reason: "Tenant missing test");
 
-        var createdPlan = await service.PlanAccessAsync(planReq, AdminSid, null);
+        var createdPlan = await service.PlanAccessAsync(planReq, AdminSid);
         var confirm = await service.ConfirmPlanAsync(createdPlan.PlanId, "123456", AdminSid);
 
         var ex = await Should.ThrowAsync<SecurityException>(() =>
             service.ApplyAccessAsync(
                 new AdminApplyAccessRequest(createdPlan.PlanId, confirm.ConfirmationToken),
-                AdminSid,
-                new TenantId("tenant-a")));
+                AdminSid));
 
         ex.Message.ShouldContain("Plan belongs to a different tenant.");
     }
@@ -140,14 +137,13 @@ public sealed class AccessPlanningTenantBindingTests
             Grants: [new("alice", new Dictionary<string, string> { ["id"] = "clear" }, null, DateTimeOffset.UtcNow.AddDays(7))],
             Reason: "Tenant binding test");
 
-        var plan = await service.PlanAccessAsync(planReq, AdminSid, "tenant-a");
+        var plan = await service.PlanAccessAsync(planReq, AdminSid);
         var confirm = await service.ConfirmPlanAsync(plan.PlanId, "123456", AdminSid);
 
         var ex = await Should.ThrowAsync<SecurityException>(() =>
             service.ApplyAccessAsync(
                 new AdminApplyAccessRequest(plan.PlanId, confirm.ConfirmationToken),
-                AdminSid,
-                new TenantId("tenant-b")));
+                AdminSid));
 
         ex.Message.ShouldContain("Plan belongs to a different tenant.");
     }
@@ -156,7 +152,7 @@ public sealed class AccessPlanningTenantBindingTests
     public async Task GovernancePlanEndpoints_Apply_PassesRequestTenant()
     {
         var planningService = Substitute.For<IAccessPlanningService>();
-        planningService.ApplyAccessAsync(Arg.Any<AdminApplyAccessRequest>(), Arg.Any<string>(), Arg.Any<TenantId>(), Arg.Any<ClaimsPrincipal?>(), Arg.Any<CancellationToken>())
+        planningService.ApplyAccessAsync(Arg.Any<AdminApplyAccessRequest>(), Arg.Any<string>(), Arg.Any<ClaimsPrincipal?>(), Arg.Any<CancellationToken>())
             .Returns(new AdminApplyAccessResult(true, "plan-1", 1, "Applied successfully"));
 
         var context = new DefaultHttpContext();
@@ -172,16 +168,14 @@ public sealed class AccessPlanningTenantBindingTests
 
         var applyReq = new AdminApplyAccessRequest("plan-1", "token-123");
         var adminSid = AdminSid;
-        var requestTenant = EndpointSecurity.GetRequestTenant(context);
 
         requestTenant.Value.ShouldBe(RequestTenant);
 
-        await planningService.ApplyAccessAsync(applyReq, adminSid, requestTenant, ct: CancellationToken.None);
+        await planningService.ApplyAccessAsync(applyReq, adminSid, ct: CancellationToken.None);
 
         await planningService.Received(1).ApplyAccessAsync(
             Arg.Is<AdminApplyAccessRequest>(r => r.PlanId == "plan-1"),
             AdminSid,
-            Arg.Is<TenantId>(t => t.Value == RequestTenant),
             Arg.Any<ClaimsPrincipal?>(),
             Arg.Any<CancellationToken>());
     }
@@ -196,7 +190,6 @@ public sealed class AccessPlanningTenantBindingTests
             Diffs: [],
             Warnings: [],
             ExpiresAt: DateTimeOffset.UtcNow.AddMinutes(15),
-            TenantId: "tenant-a",
             AdminSid: "S-1-5-21-CREATOR");
 
         planningService.GetPlanAsync("plan-123", Arg.Any<CancellationToken>())

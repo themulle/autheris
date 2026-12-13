@@ -20,7 +20,7 @@ namespace Autheris.Tests.Unit.Products;
 [Trait("Category", "Security")]
 public sealed class ProductStageTwoTests
 {
-    private static readonly TableIdentifier ProductObject = ProductSource.ObjectOf(ProductHarness.Tenant, "sales", "orders_view");
+    private static readonly TableIdentifier ProductObject = ProductSource.ObjectOf("sales", "orders_view");
 
     private readonly ProductHarness _h = new();
     private readonly RecordingCacheStore _store = new();
@@ -45,7 +45,7 @@ public sealed class ProductStageTwoTests
         var loaded = await loader.LoadAsync(product);
         var callsAfterLoad = _runner.Calls;
 
-        var decision = await new ProductResultRouter(_h.Store, loader, _catalog).RouteAsync(ProductHarness.Tenant, ProductObject);
+        var decision = await new ProductResultRouter(_h.Store, loader, _catalog).RouteAsync(ProductObject);
 
         decision.IsCached.ShouldBeTrue();
         decision.CanSatisfyFully.ShouldBeTrue();
@@ -65,8 +65,8 @@ public sealed class ProductStageTwoTests
         var product = await CreateAsync(new LoadSettings(LoadMode.Schedule, Interval: TimeSpan.FromHours(1)));
         var router = new ProductResultRouter(_h.Store, Loader(), _catalog);
 
-        (await Should.ThrowAsync<ProductLoadException>(() => router.RouteAsync(new TenantId("tenant-b"), ProductObject))).Code.ShouldBe(ProductErrorCodes.Unavailable);
-        (await Should.ThrowAsync<ProductLoadException>(() => router.RouteAsync(ProductHarness.Tenant, ProductObject))).Code.ShouldBe(ProductErrorCodes.Unavailable);
+        (await Should.ThrowAsync<ProductLoadException>(() => router.RouteAsync(ProductObject))).Code.ShouldBe(ProductErrorCodes.Unavailable);
+        (await Should.ThrowAsync<ProductLoadException>(() => router.RouteAsync(ProductObject))).Code.ShouldBe(ProductErrorCodes.Unavailable);
         _runner.Calls.ShouldBe(0);
         product.Status.ShouldBe(DataProductStatus.Active);
     }
@@ -79,10 +79,10 @@ public sealed class ProductStageTwoTests
         await loader.LoadAsync(product);
         var router = new ProductResultRouter(_h.Store, loader, _catalog);
 
-        (await router.RouteAsync(ProductHarness.Tenant, ProductObject)).CanSatisfyFully.ShouldBeTrue();
+        (await router.RouteAsync(ProductObject)).CanSatisfyFully.ShouldBeTrue();
         _time.Advance(TimeSpan.FromMinutes(31));
 
-        (await Should.ThrowAsync<ProductLoadException>(() => router.RouteAsync(ProductHarness.Tenant, ProductObject))).Code.ShouldBe(ProductErrorCodes.Stale);
+        (await Should.ThrowAsync<ProductLoadException>(() => router.RouteAsync(ProductObject))).Code.ShouldBe(ProductErrorCodes.Stale);
     }
 
     [Fact]
@@ -91,8 +91,8 @@ public sealed class ProductStageTwoTests
         await CreateAsync(new LoadSettings(LoadMode.OnDemand, TtlMinutes: 10));
         var router = new ProductResultRouter(_h.Store, Loader(), _catalog);
 
-        await router.RouteAsync(ProductHarness.Tenant, ProductObject);
-        await router.RouteAsync(ProductHarness.Tenant, ProductObject);
+        await router.RouteAsync(ProductObject);
+        await router.RouteAsync(ProductObject);
 
         _runner.Calls.ShouldBe(1, "the first access loads, the second is served from the result");
     }
@@ -114,11 +114,9 @@ public sealed class ProductStageTwoTests
         {
             IsAuthenticated = true,
             UserSid = ProductHarness.Carol,
-            ResolvedTenant = ProductHarness.Tenant,
             GroupSids = new HashSet<Sid>(),
             GroupResolutionStatus = GroupResolutionStatus.Complete,
             TenantRoles = new HashSet<string>(),
-            ClusterRoles = new HashSet<string>(),
             AuthenticationScheme = "Bearer"
         };
 

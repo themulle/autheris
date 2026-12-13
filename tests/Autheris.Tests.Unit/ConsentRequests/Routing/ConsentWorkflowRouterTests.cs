@@ -25,7 +25,6 @@ using Xunit;
 
 public sealed class ConsentWorkflowRouterTests
 {
-    private static readonly TenantId Tenant = new("tenant-routing");
     private static readonly TableIdentifier Table = new("sales_db", "dbo", "orders");
     private static readonly DateTimeOffset FixedNow = new(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
 
@@ -33,7 +32,7 @@ public sealed class ConsentWorkflowRouterTests
 
     private sealed class StubProtection(Guid? domainId) : IProtectionSnapshotProvider
     {
-        public ValueTask<EffectiveProtection> GetAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default) =>
+        public ValueTask<EffectiveProtection> GetAsync(TableIdentifier table, CancellationToken ct = default) =>
             ValueTask.FromResult(new EffectiveProtection(
                 domainId is { } id ? new ContainerRef(ContainerKind.Domain, id) : default,
                 null,
@@ -47,7 +46,7 @@ public sealed class ConsentWorkflowRouterTests
     private static ConsentWorkflowRouter Router(IReadOnlyList<ConsentWorkflowRoute> routes, Guid? tableDomain)
     {
         var adminRepo = Substitute.For<IConsentWorkflowAdminRepository>();
-        adminRepo.GetRoutingInputsForTableAsync(Tenant, Table, Arg.Any<CancellationToken>())
+        adminRepo.GetRoutingInputsForTableAsync(Table, Arg.Any<CancellationToken>())
             .Returns(new ConsentWorkflowTableInputs(routes));
         return new ConsentWorkflowRouter(
             auditRepository: Substitute.For<IAuditLogRepository>(),
@@ -63,11 +62,11 @@ public sealed class ConsentWorkflowRouterTests
         var domainSystemId = Guid.NewGuid();
         var routes = new List<ConsentWorkflowRoute>
         {
-            new(Tenant.Value, WorkflowRouteScopeKind.Tenant, "*", ConsentWorkflowMode.External, Guid.NewGuid(), 90, 30, true, "admin", FixedNow),
-            new(Tenant.Value, WorkflowRouteScopeKind.Domain, DomainId.ToString("D"), ConsentWorkflowMode.External, domainSystemId, 14, 7, true, "admin", FixedNow)
+            new(WorkflowRouteScopeKind.Tenant, "*", ConsentWorkflowMode.External, Guid.NewGuid(), 90, 30, true, "admin", FixedNow),
+            new(WorkflowRouteScopeKind.Domain, DomainId.ToString("D"), ConsentWorkflowMode.External, domainSystemId, 14, 7, true, "admin", FixedNow)
         };
 
-        var resolution = await Router(routes, DomainId).ResolveForTableAsync(Tenant, Table);
+        var resolution = await Router(routes, DomainId).ResolveForTableAsync(Table);
 
         resolution.Mode.ShouldBe(ConsentWorkflowMode.External);
         resolution.ExternalSystemId.ShouldBe(domainSystemId);
@@ -83,12 +82,12 @@ public sealed class ConsentWorkflowRouterTests
         // Routes whose scope kind was removed (data owner / data source) or is unknown never match, never auto-approve and never act as wildcard.
         var routes = new List<ConsentWorkflowRoute>
         {
-            new(Tenant.Value, WorkflowRouteScopeKind.Unknown, "owner-1", ConsentWorkflowMode.External, Guid.NewGuid(), 30, 15, true, "admin", FixedNow),
-            new(Tenant.Value, (WorkflowRouteScopeKind)99, "sales_db", ConsentWorkflowMode.External, Guid.NewGuid(), 30, 15, true, "admin", FixedNow),
-            new(Tenant.Value, WorkflowRouteScopeKind.Unknown, "*", ConsentWorkflowMode.External, Guid.NewGuid(), 30, 15, true, "admin", FixedNow)
+            new(WorkflowRouteScopeKind.Unknown, "owner-1", ConsentWorkflowMode.External, Guid.NewGuid(), 30, 15, true, "admin", FixedNow),
+            new((WorkflowRouteScopeKind)99, "sales_db", ConsentWorkflowMode.External, Guid.NewGuid(), 30, 15, true, "admin", FixedNow),
+            new(WorkflowRouteScopeKind.Unknown, "*", ConsentWorkflowMode.External, Guid.NewGuid(), 30, 15, true, "admin", FixedNow)
         };
 
-        var resolution = await Router(routes, DomainId).ResolveForTableAsync(Tenant, Table);
+        var resolution = await Router(routes, DomainId).ResolveForTableAsync(Table);
 
         resolution.Mode.ShouldBe(ConsentWorkflowMode.Internal);
         resolution.ExternalSystemId.ShouldBeNull();
@@ -111,18 +110,18 @@ public sealed class ConsentWorkflowRouterTests
     {
         var routes = new List<ConsentWorkflowRoute>
         {
-            new(Tenant.Value, WorkflowRouteScopeKind.Domain, DomainId.ToString("D"), ConsentWorkflowMode.External, Guid.NewGuid(), 14, 7, true, "admin", FixedNow)
+            new(WorkflowRouteScopeKind.Domain, DomainId.ToString("D"), ConsentWorkflowMode.External, Guid.NewGuid(), 14, 7, true, "admin", FixedNow)
         };
 
-        (await Router(routes, Guid.NewGuid()).ResolveForTableAsync(Tenant, Table)).Mode.ShouldBe(ConsentWorkflowMode.Internal);
-        (await Router(routes, null).ResolveForTableAsync(Tenant, Table)).Mode.ShouldBe(ConsentWorkflowMode.Internal);
+        (await Router(routes, Guid.NewGuid()).ResolveForTableAsync(Table)).Mode.ShouldBe(ConsentWorkflowMode.Internal);
+        (await Router(routes, null).ResolveForTableAsync(Table)).Mode.ShouldBe(ConsentWorkflowMode.Internal);
     }
 
     [Fact]
     public async Task No_Route_IsInternal()
     {
         var adminRepo = Substitute.For<IConsentWorkflowAdminRepository>();
-        adminRepo.GetRoutingInputsForTableAsync(Tenant, Table, Arg.Any<CancellationToken>())
+        adminRepo.GetRoutingInputsForTableAsync(Table, Arg.Any<CancellationToken>())
             .Returns(new ConsentWorkflowTableInputs([]));
 
         var router = new ConsentWorkflowRouter(
@@ -131,7 +130,7 @@ public sealed class ConsentWorkflowRouterTests
             logger: NullLogger<ConsentWorkflowRouter>.Instance,
             timeProvider: new FakeTimeProvider(FixedNow));
 
-        var resolution = await router.ResolveForTableAsync(Tenant, Table);
+        var resolution = await router.ResolveForTableAsync(Table);
 
         resolution.Mode.ShouldBe(ConsentWorkflowMode.Internal);
         resolution.ExternalSystemId.ShouldBeNull();
@@ -145,8 +144,8 @@ public sealed class ConsentWorkflowRouterTests
     public async Task Domain_Max_Above_Tenant_IsRejected()
     {
         var adminRepo = Substitute.For<IConsentWorkflowAdminRepository>();
-        adminRepo.GetWorkflowRouteAsync(Tenant, WorkflowRouteScopeKind.Tenant, "*", Arg.Any<CancellationToken>())
-            .Returns(new ConsentWorkflowRoute(Tenant.Value, WorkflowRouteScopeKind.Tenant, "*", ConsentWorkflowMode.Internal, null, 30, 14, true, "admin", FixedNow));
+        adminRepo.GetWorkflowRouteAsync(WorkflowRouteScopeKind.Tenant, "*", Arg.Any<CancellationToken>())
+            .Returns(new ConsentWorkflowRoute(WorkflowRouteScopeKind.Tenant, "*", ConsentWorkflowMode.Internal, null, 30, 14, true, "admin", FixedNow));
 
         var configRepo = Substitute.For<IConsentWorkflowConfigRepository>();
         var body = new ConsentWorkflowAdminEndpoints.UpsertWorkflowRouteRequest(

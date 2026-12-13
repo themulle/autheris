@@ -411,9 +411,9 @@ public sealed class CatalogGraphQlChangeSignalTests
         doc.RootElement.GetProperty("status").GetString().ShouldBe(expectedText);
     }
 
-    private static async Task<AuditContext> PollAsync(SchemaStatusAuditSampler sampler, string sid, string tenant = "tenant-a")
+    private static async Task<AuditContext> PollAsync(SchemaStatusAuditSampler sampler, string sid)
     {
-        var audit = new AuditContext { ActorSid = new Autheris.Domain.Common.Sid(sid), TenantId = new Autheris.Domain.Common.TenantId(tenant) };
+        var audit = new AuditContext { ActorSid = new Autheris.Domain.Common.Sid(sid)};
         var context = new DefaultHttpContext { RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider() };
         context.Features.Set(audit);
         await CatalogApiEndpoints.GetGraphQlSchemaStatusAsync(new FixedFreshness(false), context, sampler, CancellationToken.None);
@@ -428,7 +428,7 @@ public sealed class CatalogGraphQlChangeSignalTests
 
         (await PollAsync(sampler, "S-1-5-21-1")).IsHandled.ShouldBeFalse();
         (await PollAsync(sampler, "S-1-5-21-2")).IsHandled.ShouldBeFalse("another caller's first poll is never suppressed by the first caller");
-        (await PollAsync(sampler, "S-1-5-21-1", tenant: "tenant-b")).IsHandled.ShouldBeFalse("the key includes the tenant");
+        (await PollAsync(sampler, "S-1-5-21-1")).IsHandled.ShouldBeFalse("the key includes the tenant");
         (await PollAsync(sampler, "S-1-5-21-1")).IsHandled.ShouldBeTrue("the same caller is aggregated");
     }
 

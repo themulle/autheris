@@ -61,10 +61,10 @@ public sealed partial class PersistentSemanticCatalog : ISemanticCatalogService,
         }
     }
 
-    public async Task RegisterManifestAsync(DbtSemanticManifest manifest, TenantId tenantId, string? importedBy = null, CancellationToken cancellationToken = default)
+    public async Task RegisterManifestAsync(DbtSemanticManifest manifest, string? importedBy = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(manifest);
-        if (!_tenancy.TryMapKey(tenantId, out var key))
+        if (!_tenancy.TryMapKey())
         {
             throw new GatewayForbiddenException();
         }
@@ -73,14 +73,14 @@ public sealed partial class PersistentSemanticCatalog : ISemanticCatalogService,
         var hash = SemanticManifestJson.ComputeHash(json);
         var version = string.IsNullOrWhiteSpace(manifest.Version) ? SemanticCatalogPartition.DefaultVersion : manifest.Version;
         var stored = new StoredSemanticManifest(
-            key, version, hash, SemanticManifestJson.FormatVersion, manifest.SemanticModels.Count, manifest.Metrics.Count, json,
+version, hash, SemanticManifestJson.FormatVersion, manifest.SemanticModels.Count, manifest.Metrics.Count, json,
             string.IsNullOrWhiteSpace(importedBy) ? "system" : importedBy, _time.GetUtcNow());
 
         var entry = _entries.GetOrAdd(key.Value, static _ => new TenantEntry());
         await entry.Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            await _store.SaveAsync(key, stored, cancellationToken).ConfigureAwait(false);
+            await _store.SaveAsync(stored, cancellationToken).ConfigureAwait(false);
             // The local view is swapped only after the row is durable: a failed save leaves the previous manifest in place.
             entry.Current = new Snapshot(SemanticCatalogPartition.From(manifest), hash, _time.GetUtcNow());
         }
@@ -90,36 +90,36 @@ public sealed partial class PersistentSemanticCatalog : ISemanticCatalogService,
         }
     }
 
-    public async Task<IReadOnlyList<DbtMetric>> ListMetricsAsync(string? modelOrDataset, TenantId tenantId, CancellationToken cancellationToken = default) =>
-        (await PartitionAsync(tenantId, cancellationToken).ConfigureAwait(false)).ListMetrics(modelOrDataset);
+    public async Task<IReadOnlyList<DbtMetric>> ListMetricsAsync(string? modelOrDataset, CancellationToken cancellationToken = default) =>
+        (await PartitionAsync(cancellationToken).ConfigureAwait(false)).ListMetrics(modelOrDataset);
 
-    public async Task<DbtMetric?> GetMetricAsync(string metricName, TenantId tenantId, CancellationToken cancellationToken = default) =>
-        (await PartitionAsync(tenantId, cancellationToken).ConfigureAwait(false)).GetMetric(metricName);
+    public async Task<DbtMetric?> GetMetricAsync(string metricName, CancellationToken cancellationToken = default) =>
+        (await PartitionAsync(cancellationToken).ConfigureAwait(false)).GetMetric(metricName);
 
-    public async Task<IReadOnlyList<DbtSemanticModel>> ListSemanticModelsAsync(TenantId tenantId, CancellationToken cancellationToken = default) =>
-        (await PartitionAsync(tenantId, cancellationToken).ConfigureAwait(false)).ListModels();
+    public async Task<IReadOnlyList<DbtSemanticModel>> ListSemanticModelsAsync(CancellationToken cancellationToken = default) =>
+        (await PartitionAsync(cancellationToken).ConfigureAwait(false)).ListModels();
 
-    public async Task<DbtSemanticModel?> GetSemanticModelAsync(string modelName, TenantId tenantId, CancellationToken cancellationToken = default) =>
-        (await PartitionAsync(tenantId, cancellationToken).ConfigureAwait(false)).GetModel(modelName);
+    public async Task<DbtSemanticModel?> GetSemanticModelAsync(string modelName, CancellationToken cancellationToken = default) =>
+        (await PartitionAsync(cancellationToken).ConfigureAwait(false)).GetModel(modelName);
 
-    public async Task<string> GetManifestVersionAsync(TenantId tenantId, CancellationToken cancellationToken = default) =>
-        (await PartitionAsync(tenantId, cancellationToken).ConfigureAwait(false)).Version;
+    public async Task<string> GetManifestVersionAsync(CancellationToken cancellationToken = default) =>
+        (await PartitionAsync(cancellationToken).ConfigureAwait(false)).Version;
 
-    public async Task<IReadOnlyList<DbtTimeSpine>> ListTimeSpinesAsync(TenantId tenantId, CancellationToken cancellationToken = default) =>
-        (await PartitionAsync(tenantId, cancellationToken).ConfigureAwait(false)).ListTimeSpines();
+    public async Task<IReadOnlyList<DbtTimeSpine>> ListTimeSpinesAsync(CancellationToken cancellationToken = default) =>
+        (await PartitionAsync(cancellationToken).ConfigureAwait(false)).ListTimeSpines();
 
-    public async Task<IReadOnlyList<MetricViewConsistencyDiagnostic>> ListMetricViewDiagnosticsAsync(TenantId tenantId, CancellationToken cancellationToken = default) =>
-        (await PartitionAsync(tenantId, cancellationToken).ConfigureAwait(false)).ListMetricViewDiagnostics();
+    public async Task<IReadOnlyList<MetricViewConsistencyDiagnostic>> ListMetricViewDiagnosticsAsync(CancellationToken cancellationToken = default) =>
+        (await PartitionAsync(cancellationToken).ConfigureAwait(false)).ListMetricViewDiagnostics();
 
-    public async Task<IReadOnlyList<DbtSavedQuery>> ListSavedQueriesAsync(TenantId tenantId, CancellationToken cancellationToken = default) =>
-        (await PartitionAsync(tenantId, cancellationToken).ConfigureAwait(false)).ListSavedQueries();
+    public async Task<IReadOnlyList<DbtSavedQuery>> ListSavedQueriesAsync(CancellationToken cancellationToken = default) =>
+        (await PartitionAsync(cancellationToken).ConfigureAwait(false)).ListSavedQueries();
 
-    public async Task<IReadOnlyList<SemanticImportDiagnostic>> ListImportDiagnosticsAsync(TenantId tenantId, CancellationToken cancellationToken = default) =>
-        (await PartitionAsync(tenantId, cancellationToken).ConfigureAwait(false)).ListImportDiagnostics();
+    public async Task<IReadOnlyList<SemanticImportDiagnostic>> ListImportDiagnosticsAsync(CancellationToken cancellationToken = default) =>
+        (await PartitionAsync(cancellationToken).ConfigureAwait(false)).ListImportDiagnostics();
 
-    private async ValueTask<SemanticCatalogPartition> PartitionAsync(TenantId tenantId, CancellationToken ct)
+    private async ValueTask<SemanticCatalogPartition> PartitionAsync(CancellationToken ct)
     {
-        if (!_tenancy.TryMapKey(tenantId, out var key))
+        if (!_tenancy.TryMapKey())
         {
             return SemanticCatalogPartition.Empty;
         }
@@ -140,7 +140,7 @@ public sealed partial class PersistentSemanticCatalog : ISemanticCatalogService,
                 return current.Partition;
             }
 
-            var row = await _store.GetAsync(key, ct).ConfigureAwait(false);
+            var row = await _store.GetAsync(ct).ConfigureAwait(false);
             if (row is not null && current is not null && string.Equals(row.ContentHash, current.ContentHash, StringComparison.Ordinal))
             {
                 entry.Current = current with { CheckedAt = _time.GetUtcNow() };
@@ -166,20 +166,20 @@ public sealed partial class PersistentSemanticCatalog : ISemanticCatalogService,
         var now = _time.GetUtcNow();
         if (row.FormatVersion != SemanticManifestJson.FormatVersion)
         {
-            LogUnreadable(row.TenantId.Value, "unknown format version");
+            LogUnreadable("unknown format version");
             return new Snapshot(SemanticCatalogPartition.Empty, row.ContentHash, now);
         }
 
         if (!string.Equals(SemanticManifestJson.ComputeHash(row.Json), row.ContentHash, StringComparison.Ordinal))
         {
-            LogUnreadable(row.TenantId.Value, "content hash mismatch");
+            LogUnreadable("content hash mismatch");
             return new Snapshot(SemanticCatalogPartition.Empty, row.ContentHash, now);
         }
 
         var manifest = SemanticManifestJson.TryDeserialize(row.Json);
         if (manifest is null)
         {
-            LogUnreadable(row.TenantId.Value, "manifest json is not readable");
+            LogUnreadable("manifest json is not readable");
             return new Snapshot(SemanticCatalogPartition.Empty, row.ContentHash, now);
         }
 
@@ -187,5 +187,5 @@ public sealed partial class PersistentSemanticCatalog : ISemanticCatalogService,
     }
 
     [LoggerMessage(EventId = 1, Level = LogLevel.Error, Message = "The persisted semantic manifest of tenant {TenantId} is unusable ({Reason}); the tenant sees no manifest until it is imported again.")]
-    private partial void LogUnreadable(string tenantId, string reason);
+    private partial void LogUnreadable(string reason);
 }

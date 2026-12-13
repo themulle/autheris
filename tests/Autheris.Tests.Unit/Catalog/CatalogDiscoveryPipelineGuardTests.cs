@@ -33,8 +33,8 @@ public sealed class CatalogDiscoveryPipelineGuardTests
             tables, global::Autheris.Tests.Unit.TestDoubles.AuditWriterTestServices.Over(Substitute.For<IAuditLogRepository>()), Microsoft.Extensions.Options.Options.Create(options), visibility);
     }
 
-    private static RequestContext Subject() => Wp0.Context(Wp0.User("S-USER", "tenant-a"));
-    private static RequestContext ClusterAdmin() => Wp0.Context(Wp0.User("S-ADMIN", null, ["ClusterAdmin"]));
+    private static RequestContext Subject() => Wp0.Context(Wp0.User("S-USER"));
+    private static RequestContext ClusterAdmin() => Wp0.Context(Wp0.User("S-ADMIN", ["ClusterAdmin"]));
 
     [Fact]
     public async Task List_Detail_Search_NonAdminRowWithoutRecognisedView_DoesNotExist()

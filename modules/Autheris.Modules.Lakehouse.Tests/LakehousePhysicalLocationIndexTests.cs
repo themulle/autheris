@@ -28,7 +28,7 @@ using Xunit;
 
 public sealed class LakehousePhysicalLocationIndexTests
 {
-    private static ClaimsPrincipal Caller(string tenant = "tenant-1") =>
+    private static ClaimsPrincipal Caller() =>
         new(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1-2-3-1001"),
@@ -38,11 +38,10 @@ public sealed class LakehousePhysicalLocationIndexTests
             Autheris.Domain.Identity.GroupResolutionClaims.CreateStatus(Autheris.Domain.Identity.GroupResolutionStatus.Complete)
         ], "Bearer"));
 
-    private static TableMetadata LakehouseTable(string tenant, string schema, string name, string location) =>
+    private static TableMetadata LakehouseTable(string schema, string name, string location) =>
         new()
         {
             Identifier = new TableIdentifier(tenant, schema, name),
-            OwnerTenantId = tenant,
             Table = new Table
             {
                 SourceName = tenant,
@@ -63,7 +62,6 @@ public sealed class LakehousePhysicalLocationIndexTests
         for (var i = 0; i < 210; i++)
         {
             tables.Add(LakehouseTable(
-                "tenant-1",
                 "raw",
                 $"tbl_{i:D3}",
                 $"s3://lake/tenant-1/raw/tbl_{i:D3}"));
@@ -103,7 +101,7 @@ public sealed class LakehousePhysicalLocationIndexTests
         repo.VersionCalls.ShouldBe(3);
 
         // When catalog version advances due to a newly added overlapping table, delta refresh detects it in O(delta).
-        var conflicting = LakehouseTable("tenant-2", "raw", "shadow_orders", "s3://lake/tenant-1/raw/tbl_005/sub");
+        var conflicting = LakehouseTable("raw", "shadow_orders", "s3://lake/tenant-1/raw/tbl_005/sub");
         repo.UpsertWithDelta(conflicting);
 
         await Should.ThrowAsync<SecurityException>(() =>
@@ -119,8 +117,8 @@ public sealed class LakehousePhysicalLocationIndexTests
     {
         var tables = new List<TableMetadata>
         {
-            LakehouseTable("tenant-1", "raw", "a_owner", "s3://lake/tenant-1/raw/a_owner"),
-            LakehouseTable("tenant-2", "raw", "b_shadow", "s3://lake/tenant-1/raw/a_owner/sub")
+            LakehouseTable("raw", "a_owner", "s3://lake/tenant-1/raw/a_owner"),
+            LakehouseTable("raw", "b_shadow", "s3://lake/tenant-1/raw/a_owner/sub")
         };
         var repo = new PagedDeltaTableRepo(tables, pageSize: 1) { ThrowOnQueryCall = 2 };
         using var locationIndex = new LakehousePhysicalLocationIndex();

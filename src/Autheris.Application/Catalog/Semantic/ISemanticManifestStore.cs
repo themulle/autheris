@@ -10,7 +10,6 @@ using Autheris.Domain.Common;
 /// <c>SemanticManifestJson</c> shape; <see cref="ContentHash"/> is the SHA-256 hex of <see cref="Json"/>.
 /// </summary>
 public sealed record StoredSemanticManifest(
-    TenantId TenantId,
     string Version,
     string ContentHash,
     int FormatVersion,
@@ -27,8 +26,8 @@ public sealed record StoredSemanticManifest(
 public interface ISemanticManifestStore
 {
     /// <summary>The stored manifest of the tenant, or <c>null</c> when none was imported.</summary>
-    Task<StoredSemanticManifest?> GetAsync(TenantId tenantId, CancellationToken cancellationToken = default);
+    Task<StoredSemanticManifest?> GetAsync(CancellationToken cancellationToken = default);
 
     /// <summary>Atomically replaces the manifest of <paramref name="tenantId"/> (single statement upsert). <paramref name="manifest"/> must carry the same tenant.</summary>
-    Task SaveAsync(TenantId tenantId, StoredSemanticManifest manifest, CancellationToken cancellationToken = default);
+    Task SaveAsync(StoredSemanticManifest manifest, CancellationToken cancellationToken = default);
 }

@@ -63,7 +63,7 @@ public static class DiscoveryCallerGate
         }
 
         settings = discoveryOptions.Discovery ?? new CatalogDiscoverySettings();
-        var (requiredRoles, requiredScopes) = ResolveRequirements(settings, caller.Tenant);
+        var (requiredRoles, requiredScopes) = ResolveRequirements(settings);
 
         if (requiredRoles.Count > 0 && !HasAnyRole(principal, requiredRoles))
         {
@@ -128,7 +128,7 @@ public static class DiscoveryCallerGate
         CancellationToken ct = default)
     {
         var sid = ValidateCaller(caller, discoveryOptions, gatewayOptions, out var settings);
-        var retryAfter = await CheckAccessRequestRateAsync(caller.Tenant, sid, settings, gatewayOptions, rateLimiter, ct).ConfigureAwait(false);
+        var retryAfter = await CheckAccessRequestRateAsync(sid, settings, gatewayOptions, rateLimiter, ct).ConfigureAwait(false);
         if (retryAfter is { } wait)
         {
             throw new DiscoveryStatusException(
@@ -146,7 +146,6 @@ public static class DiscoveryCallerGate
     /// Returns the retry-after seconds when the limit is exceeded, otherwise null.
     /// </summary>
     public static ValueTask<int?> CheckAccessRequestRateAsync(
-        TenantId tenant,
         Sid sid,
         CatalogDiscoverySettings settings,
         GatewayOptions gatewayOptions,
@@ -177,8 +176,7 @@ public static class DiscoveryCallerGate
     }
 
     private static (IReadOnlyList<string> Roles, IReadOnlyList<string> Scopes) ResolveRequirements(
-        CatalogDiscoverySettings settings,
-        TenantId tenant)
+        CatalogDiscoverySettings settings)
     {
         if (settings.TenantOverrides != null &&
             settings.TenantOverrides.TryGetValue(tenant.Value, out var tenantOverride) &&

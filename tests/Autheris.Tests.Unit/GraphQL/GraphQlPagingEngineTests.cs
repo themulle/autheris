@@ -68,7 +68,6 @@ public sealed class GraphQlPagingEngineTests
                     return new ResolvedTableAccess(
                         meta,
                         TableAccessDecision.Denied(Secrets, ["Access denied."]),
-                        new TenantId("T1"),
                         new Sid("S-1-5-21-ALICE"),
                         principal);
                 }
@@ -76,7 +75,6 @@ public sealed class GraphQlPagingEngineTests
                 return new ResolvedTableAccess(
                     meta,
                     TableAccessDecision.Allowed(tableId, new Dictionary<string, ColumnAccessLevel>(_customerColumnAccess, StringComparer.OrdinalIgnoreCase), null, hasUnconstrainedColumnAllow: true),
-                    new TenantId("T1"),
                     new Sid("S-1-5-21-ALICE"),
                     principal);
             });
@@ -535,8 +533,7 @@ public sealed class GraphQlPagingEngineTests
             [Customers] = new(
                 meta,
                 TableAccessDecision.Allowed(Customers, new Dictionary<string, ColumnAccessLevel>(), null, hasUnconstrainedColumnAllow: true),
-                "tenant_id",
-                "tenant-1")
+                "tenant_id")
         };
 
         var compiled = TreeSqlCompiler.Compile(node, access, Autheris.Domain.Common.DatabaseDialect.PostgreSql);

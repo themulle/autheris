@@ -23,11 +23,10 @@ using Xunit;
 /// <summary>The classification list and the mask rule folded into the classification detail.</summary>
 public sealed class ClassificationAdminListTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly DateTimeOffset Now = new(2026, 12, 7, 9, 0, 0, TimeSpan.Zero);
 
-    private static ClassificationAdminCaller GovernanceAdmin(string tenant = "tenant-a") => new(new TenantId(tenant), "S-1-GOV", IsClusterAdmin: false, IsGovernanceAdmin: true);
-    private static ClassificationAdminCaller Stranger() => new(TenantA, "S-1-STRANGER", IsClusterAdmin: false, IsGovernanceAdmin: false);
+    private static ClassificationAdminCaller GovernanceAdmin() => new("S-1-GOV", IsGovernanceAdmin: true);
+    private static ClassificationAdminCaller Stranger() => new("S-1-STRANGER", IsGovernanceAdmin: false);
 
     private static DataClassification Row(string scope, string code) => new()
     {
@@ -78,7 +77,7 @@ public sealed class ClassificationAdminListTests
             .Returns(Task.FromResult<IReadOnlyList<DataClassification>>([Row("tenant-b", "CUSTOM_B")]));
         var service = Service(repository);
 
-        var result = await service.ListClassificationsAsync(GovernanceAdmin("tenant-a"), ClassificationAdminScope.Tenant);
+        var result = await service.ListClassificationsAsync(GovernanceAdmin(), ClassificationAdminScope.Tenant);
 
         result.Status.ShouldBe(ClassificationAdminStatus.Ok);
         result.Value!.Select(c => c.Code).ShouldBe(["PII", "CUSTOM_A"]);
@@ -90,7 +89,7 @@ public sealed class ClassificationAdminListTests
     public async Task MaskRule_EmbeddedInDetail_NoKeyMaterialLeak()
     {
         // SEC-1626-5
-        var store = new TestInMemoryClassificationStore(TenantA.Value);
+        var store = new TestInMemoryClassificationStore();
         store.MaskRules["PII"] = new ClassificationMaskRule
         {
             Scope = "*",
@@ -125,7 +124,7 @@ public sealed class ClassificationAdminListTests
     [Fact]
     public async Task Detail_WithoutMaskRule_ReturnsNullMaskRule_AndListIsEnveloped()
     {
-        var store = new TestInMemoryClassificationStore(TenantA.Value);
+        var store = new TestInMemoryClassificationStore();
         store.Definitions["CUSTOM"] = Row("tenant-a", "CUSTOM");
         var services = new ServiceCollection().AddLogging().AddSingleton<IClassificationAdminService>(Service(store)).BuildServiceProvider();
         var routes = Routes(services);
@@ -165,7 +164,7 @@ public sealed class ClassificationAdminListTests
         List<Microsoft.AspNetCore.Routing.RouteEndpoint> routes, string pattern, IServiceProvider services, Dictionary<string, string> routeValues)
     {
         var endpoint = TenantOverrideTestSupport.Find(routes, "GET", pattern);
-        var context = TenantOverrideTestSupport.Context(services, "GovernanceAdmin", TenantA.Value);
+        var context = TenantOverrideTestSupport.Context(services, "GovernanceAdmin");
         TenantOverrideTestSupport.Resolve(context);
         foreach (var (key, value) in routeValues)
         {

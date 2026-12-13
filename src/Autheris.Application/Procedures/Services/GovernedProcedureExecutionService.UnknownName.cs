@@ -64,20 +64,19 @@ public sealed partial class GovernedProcedureExecutionService
     };
 
     /// <inheritdoc />
-    public Task EvaluateUnknownAsync(ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) =>
-        EvaluateUnknownAsync(user, tenantId, knownTables: null, ct);
+    public Task EvaluateUnknownAsync(ClaimsPrincipal user, CancellationToken ct = default) =>
+        EvaluateUnknownAsync(user, knownTables: null, ct);
 
     /// <inheritdoc />
     public async Task EvaluateUnknownAsync(
         ClaimsPrincipal user,
-        TenantId tenantId,
         IReadOnlyDictionary<TableIdentifier, TableMetadata>? knownTables,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(user);
 
         // The result is discarded: the placeholder is never visible, and every caller answers "not found" regardless.
-        _ = await EvaluateVisibilityAsync(UnknownProcedurePlaceholder, user, tenantId, traceId: null, ct, knownTables).ConfigureAwait(false);
+        _ = await EvaluateVisibilityAsync(UnknownProcedurePlaceholder, user, traceId: null, ct, knownTables).ConfigureAwait(false);
     }
 
     private static bool IsPlaceholder(TableIdentifier tableId) => tableId.Equals(PlaceholderTable);

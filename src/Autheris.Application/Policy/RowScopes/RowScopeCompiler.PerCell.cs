@@ -47,7 +47,7 @@ public sealed partial class RowScopeCompiler
              _classificationResolver.HasRepository))
         {
             (perGrantOutcomes, combinedClassWinners) = await _classificationResolver.ResolveForTableAsync(
-                metadata, contributingAllows, query.Tenant, callerScopes, columnRowPrefetch: query.ColumnRowPrefetch, unmask: query.Unmask, ct: ct).ConfigureAwait(false);
+                metadata, contributingAllows, callerScopes, columnRowPrefetch: query.ColumnRowPrefetch, unmask: query.Unmask, ct: ct).ConfigureAwait(false);
         }
 
         var (hardDenied, hardMasked) = CollectFilterlessDenyColumnCaps(
@@ -89,7 +89,6 @@ public sealed partial class RowScopeCompiler
         if (orderedKeys.Count <= 1)
         {
             var singleOutcome = await CompileGrantsOnlyAsync(new RowScopeCompileRequest(
-                query.Tenant,
                 query.UserSid,
                 query.GroupSids,
                 metadata,
@@ -127,7 +126,7 @@ public sealed partial class RowScopeCompiler
         {
             snapshot = await _snapshots.GetAsync(ct).ConfigureAwait(false);
         }
-        var tenantCtx = snapshot is not null ? await LoadTenantContextAsync(snapshot, query.Tenant, ct).ConfigureAwait(false) : null;
+        var tenantCtx = snapshot is not null ? await LoadTenantContextAsync(snapshot, ct).ConfigureAwait(false) : null;
         var renderer = new PolicyPredicateRenderer();
         int paramSeq = 0;
         Func<int> nextSeq = () => paramSeq++;
@@ -142,7 +141,6 @@ public sealed partial class RowScopeCompiler
         {
             var group = groups[key];
             var groupReq = new RowScopeCompileRequest(
-                query.Tenant,
                 query.UserSid,
                 query.GroupSids,
                 metadata,

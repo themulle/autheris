@@ -20,7 +20,7 @@ public static class TelemetryTenantContext
     /// <summary>
     /// Enters an ambient tenant scope. Disposing the returned handle restores the prior tenant context.
     /// </summary>
-    public static IDisposable Enter(string? tenantId)
+    public static IDisposable Enter()
     {
         var prior = CurrentTenant.Value;
         CurrentTenant.Value = tenantId;
@@ -30,7 +30,7 @@ public static class TelemetryTenantContext
     /// <summary>
     /// Enters an ambient tenant scope for the specified validated <see cref="TenantId"/>.
     /// </summary>
-    public static IDisposable Enter(TenantId tenantId) => Enter(tenantId.Value);
+    public static IDisposable Enter() => Enter();
 
     private sealed class Scope(string? prior) : IDisposable
     {

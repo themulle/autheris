@@ -92,7 +92,6 @@ public sealed class IntegrationGapASqlConnectorIntegrationTests
 
         var session = new ConnectorSessionContext(
             Principal: new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-GAPA")], "Test")),
-            Tenant: new TenantId("tenant-gap-a"),
             AccessDecision: decision,
             ProjectedColumns: ["id", "name", "ssn"],
             Arguments: new Dictionary<string, object?>());

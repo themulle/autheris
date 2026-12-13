@@ -88,7 +88,7 @@ public sealed class LineageModuleTests
     {
         var graphStore = Substitute.For<ILineageGraphStore>();
         graphStore.GetAllNodes().Returns([
-            new LineageNode("finance.dbo.invoices", "dbo.invoices", LineageNodeType.Table, [], TenantId: "tenant-a")
+            new LineageNode("finance.dbo.invoices", "dbo.invoices", LineageNodeType.Table, [])
         ]);
 
         var services = new ServiceCollection();
@@ -111,7 +111,7 @@ public sealed class LineageModuleTests
         await using var provider = services.BuildServiceProvider();
         using var scope = provider.CreateScope();
         var resolvedClient = scope.ServiceProvider.GetRequiredService<IOpenLineageClient>();
-        (await resolvedClient.PushLineageGraphAsync(new TenantId("tenant-a"))).ShouldBeFalse();
+        (await resolvedClient.PushLineageGraphAsync()).ShouldBeFalse();
 
         // Defense-in-depth check directly through SsrfProtectionHandler even when an endpoint passes startup URI parsing:
         var probeHandler = new RecordingHttpHandler();
@@ -162,7 +162,7 @@ public sealed class LineageModuleTests
         syncEndpoint.Metadata.GetMetadata<IngressTransportMetadata>().ShouldNotBeNull();
 
         var lineageClient = Substitute.For<IOpenLineageClient>();
-        lineageClient.PushLineageGraphAsync(Arg.Any<TenantId>(), Arg.Any<CancellationToken>()).Returns(true);
+        lineageClient.PushLineageGraphAsync(Arg.Any<CancellationToken>()).Returns(true);
         var auditRepo = Substitute.For<IAuditLogRepository>();
 
         using var host = await new HostBuilder()
@@ -202,7 +202,7 @@ public sealed class LineageModuleTests
         var ownerResponse = await client.SendAsync(ownerReq);
         ownerResponse.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
 
-        await lineageClient.DidNotReceiveWithAnyArgs().PushLineageGraphAsync(default, default);
+        await lineageClient.DidNotReceiveWithAnyArgs().PushLineageGraphAsync(default);
 
         // 3. GovernanceAdmin allowed (200) and audited (never records query secrets)
         const string querySecret = "query-api-key-secret-xyz";
@@ -212,7 +212,6 @@ public sealed class LineageModuleTests
         adminResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
 
         await lineageClient.Received(1).PushLineageGraphAsync(
-            Arg.Is<TenantId>(t => t.Value == "tenant-alpha"),
             Arg.Any<CancellationToken>());
         await auditRepo.Received(1).RecordAuditEventAsync(Arg.Any<AuditLogEntry>(), Arg.Any<CancellationToken>());
         var auditEntry = auditRepo.ReceivedCalls()

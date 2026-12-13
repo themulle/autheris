@@ -205,7 +205,7 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
             return PreconditionDenied(table, "PRODUCT_READ_ONLY", "Product", null, "Access denied: a data product is read-only.");
         }
 
-        if (isProduct && !Autheris.Application.Products.ProductSource.TryParse(table, subject.TenantId, out _, out _))
+        if (isProduct && !Autheris.Application.Products.ProductSource.TryParse(table, out _, out _))
         {
             // the identity must name a product of the caller's own tenant
             return PreconditionDenied(table, "PRODUCT_UNKNOWN", "Product", null, "Access denied: the data product is not available.");
@@ -234,13 +234,12 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
 
             // A batch-resolved protection snapshot (fresh, same tenant) spares the per-table snapshot load; otherwise the policy loads it.
             EffectiveProtection? batchProtection = request.ProtectionPrefetch is { } protectionPrefetch &&
-                protectionPrefetch.TryGet(subject.TenantId, metadata.Identifier, _timeProvider.GetUtcNow(), out var prefetchedProtection)
+                protectionPrefetch.TryGet(metadata.Identifier, _timeProvider.GetUtcNow(), out var prefetchedProtection)
                     ? prefetchedProtection
                     : null;
 
             var query = new TableAccessQuery(
                 subject.UserSid,
-                subject.TenantId,
                 subject.GroupSids,
                 roles,
                 metadata,
@@ -264,7 +263,7 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
             if (isProduct)
             {
                 // Definer semantics: the policy above only looked at grants, denies and hard row policies of the product object itself.
-                decision = await ApplyProductColumnClassesAsync(decision, subject.TenantId, ct).ConfigureAwait(false);
+                decision = await ApplyProductColumnClassesAsync(decision, ct).ConfigureAwait(false);
             }
             if (metadata.Table.ObjectKind == DiscoveryObjectKind.MetricView)
             {
@@ -274,7 +273,7 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
                 decision.IsAllowed &&
                 _typedPolicies?.MaskPolicies != null)
             {
-                decision = decision with { ColumnMasks = _typedPolicies.MaskPolicies.ForDecision(decision, metadata, subject.TenantId, decision.ColumnMasks) };
+                decision = decision with { ColumnMasks = _typedPolicies.MaskPolicies.ForDecision(decision, metadata, decision.ColumnMasks) };
             }
 
             return decision with { EvaluatedByPdp = true };
@@ -288,7 +287,6 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
             {
                 var hardQuery = new TableAccessQuery(
                     subject.UserSid,
-                    subject.TenantId,
                     subject.GroupSids,
                     roles,
                     metadata,
@@ -311,7 +309,7 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
             else
             {
                 var mandatory = await _mandatoryFilters.ResolveAsync(
-                    new MandatoryFilterQuery(subject.UserSid, subject.GroupSids, roles, subject.TenantId, metadata),
+                    new MandatoryFilterQuery(subject.UserSid, subject.GroupSids, roles, metadata),
                     ct).ConfigureAwait(false);
                 if (mandatory.IsDenied)
                 {
@@ -324,7 +322,7 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
             }
             if (isProduct)
             {
-                allowed = await ApplyProductColumnClassesAsync(allowed, subject.TenantId, ct).ConfigureAwait(false);
+                allowed = await ApplyProductColumnClassesAsync(allowed, ct).ConfigureAwait(false);
             }
             if (metadata.Table.ObjectKind == DiscoveryObjectKind.MetricView)
             {
@@ -332,7 +330,7 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
             }
             if (_typedPolicies?.MaskPolicies != null && allowed.IsAllowed)
             {
-                allowed = allowed with { ColumnMasks = _typedPolicies.MaskPolicies.ForDecision(allowed, metadata, subject.TenantId) };
+                allowed = allowed with { ColumnMasks = _typedPolicies.MaskPolicies.ForDecision(allowed, metadata) };
             }
 
             return allowed with { EvaluatedByPdp = true };
@@ -350,16 +348,16 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
     /// A <c>PiiMasked</c> product column is always masked (except under an active owner grant); a <c>PiiClearEligible</c> column is clear only with a clear rule on the product
     /// grant (the policy decision). Without a readable product the decision is denied (fail closed).
     /// </summary>
-    private async ValueTask<TableAccessDecision> ApplyProductColumnClassesAsync(TableAccessDecision decision, TenantId tenant, CancellationToken ct)
+    private async ValueTask<TableAccessDecision> ApplyProductColumnClassesAsync(TableAccessDecision decision, CancellationToken ct)
     {
         if (!decision.IsAllowed)
         {
             return decision;
         }
 
-        var product = _productRepository is null || !Autheris.Application.Products.ProductSource.TryParse(decision.Table, tenant, out var productSchema, out var productName)
+        var product = _productRepository is null || !Autheris.Application.Products.ProductSource.TryParse(decision.Table, out var productSchema, out var productName)
             ? null
-            : await _productRepository.GetProductAsync(tenant, productSchema, productName, ct).ConfigureAwait(false);
+            : await _productRepository.GetProductAsync(productSchema, productName, ct).ConfigureAwait(false);
         if (product is null)
         {
             return TableAccessDecision.Denied(decision.Table, "Access denied: the data product is not available.") with { EvaluatedByPdp = true };
@@ -574,7 +572,7 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
 
         var hasReadOperation = operations.Any(static op => op is not (AccessOperation.Insert or AccessOperation.Update or AccessOperation.Delete));
         var rowPrefetch = hasReadOperation
-            ? await _policy.PrefetchColumnRowsAsync(block, subject.TenantId, ct).ConfigureAwait(false)
+            ? await _policy.PrefetchColumnRowsAsync(block, ct).ConfigureAwait(false)
             : null;
 
         if (!subject.IsAuthenticated || string.IsNullOrWhiteSpace(subject.TenantId.Value))
@@ -586,9 +584,9 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
             ? await PrefetchConsentsAsync(subject, block, ct).ConfigureAwait(false)
             : null;
         var policyPrefetch = hasReadOperation
-            ? await PrefetchTenantPolicyAsync(subject.TenantId, ct).ConfigureAwait(false)
+            ? await PrefetchTenantPolicyAsync(ct).ConfigureAwait(false)
             : null;
-        var protectionPrefetch = await PrefetchProtectionAsync(subject.TenantId, block, ct).ConfigureAwait(false);
+        var protectionPrefetch = await PrefetchProtectionAsync(block, ct).ConfigureAwait(false);
 
         return (rowPrefetch, consentPrefetch, policyPrefetch, protectionPrefetch);
     }
@@ -641,7 +639,7 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
 
             if (gatePrefetchEnabled && (policyPrefetch is null || (sinceLoad >= PrefetchBlockSize && now - policyPrefetch.ReadAt >= maxHalfAge)))
             {
-                policyPrefetch = await PrefetchTenantPolicyAsync(subject.TenantId, ct).ConfigureAwait(false);
+                policyPrefetch = await PrefetchTenantPolicyAsync(ct).ConfigureAwait(false);
                 if (policyPrefetch is null)
                 {
                     gatePrefetchEnabled = false;
@@ -650,7 +648,7 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
 
             if (protectionPrefetchEnabled && (protectionPrefetch is null || (sinceLoad >= PrefetchBlockSize && now - protectionPrefetch.ReadAt >= maxHalfAge)))
             {
-                protectionPrefetch = await PrefetchProtectionAsync(subject.TenantId, objects.Skip(allowed.Count).ToList(), ct).ConfigureAwait(false);
+                protectionPrefetch = await PrefetchProtectionAsync(objects.Skip(allowed.Count).ToList(), ct).ConfigureAwait(false);
                 if (protectionPrefetch is null)
                 {
                     protectionPrefetchEnabled = false;
@@ -674,7 +672,6 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
     }
 
     private async ValueTask<Autheris.Application.Policy.TenantPolicyPrefetch?> PrefetchTenantPolicyAsync(
-        TenantId tenantId,
         CancellationToken ct)
     {
         if (_accessPolicySettings is null || string.IsNullOrWhiteSpace(tenantId.Value))
@@ -685,7 +682,7 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
         try
         {
             return await Autheris.Application.Policy.TenantPolicyPrefetch.LoadAsync(
-                _accessPolicySettings, tenantId, _timeProvider.GetUtcNow(), ct).ConfigureAwait(false);
+                _accessPolicySettings, _timeProvider.GetUtcNow(), ct).ConfigureAwait(false);
         }
         catch (Exception) when (!ct.IsCancellationRequested)
         {
@@ -694,7 +691,6 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
     }
 
     private async ValueTask<Autheris.Application.Policy.ProtectionBatchPrefetch?> PrefetchProtectionAsync(
-        TenantId tenantId,
         IReadOnlyList<TableMetadata> block,
         CancellationToken ct)
     {
@@ -706,7 +702,7 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
         try
         {
             return await Autheris.Application.Policy.ProtectionBatchPrefetch.LoadAsync(
-                _protectionProvider, tenantId, block, _timeProvider.GetUtcNow(), ct).ConfigureAwait(false);
+                _protectionProvider, block, _timeProvider.GetUtcNow(), ct).ConfigureAwait(false);
         }
         catch (Exception) when (!ct.IsCancellationRequested)
         {
@@ -736,7 +732,6 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
             _consentRepository,
             subjects,
             objects.Select(static o => o.Identifier).ToList(),
-            subject.TenantId,
             _timeProvider.GetUtcNow(),
             _grantLimits,
             ct,

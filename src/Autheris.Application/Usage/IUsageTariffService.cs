@@ -8,7 +8,6 @@ using Autheris.Domain.Common;
 
 /// <summary>Command to append an immutable future-dated tariff version.</summary>
 public sealed record CreateUsageTariffVersionRequest(
-    string TenantId,
     string DataSource,
     DateOnly ValidFrom,
     decimal BasePerQuery,
@@ -44,13 +43,11 @@ public sealed class UsageTariffValidationException : ArgumentException
 public interface IUsageTariffService
 {
     Task<IReadOnlyList<UsageTariffVersion>> GetEffectiveTariffsAsync(
-        TenantId tenant,
         DateOnly atUtc,
         string? dataSource = null,
         CancellationToken ct = default);
 
     Task<IReadOnlyList<UsageTariffVersion>> GetVersionsAsync(
-        string tenantId,
         string dataSource,
         CancellationToken ct = default);
 

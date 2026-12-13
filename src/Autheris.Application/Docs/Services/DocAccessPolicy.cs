@@ -9,7 +9,6 @@ using Autheris.Application.Docs.Interfaces;
 public sealed record DocCaller(
     bool IsCanonicalClusterAdmin,
     bool IsGovernanceAdmin,
-    string? TenantId,
     string? AuthorSid,
     bool HasSession,
     bool IsReadOnlySession);
@@ -17,7 +16,7 @@ public sealed record DocCaller(
 /// <summary>
 /// Resolved target writer context for a documentation deposit.
 /// </summary>
-public sealed record DocWriter(string? TenantId, string? AuthorSid)
+public sealed record DocWriter(string? AuthorSid)
 {
     public bool IsOfficial => TenantId is null;
 }
@@ -49,7 +48,7 @@ public static class DocAccessPolicy
         if (caller.IsCanonicalClusterAdmin)
         {
             denial = null!;
-            return new DocWriter(TenantId: null, AuthorSid: caller.AuthorSid);
+            return new DocWriter(AuthorSid: caller.AuthorSid);
         }
 
         if (DocumentRules.IsReservedAppId(appId))
@@ -67,7 +66,7 @@ public static class DocAccessPolicy
             }
 
             denial = null!;
-            return new DocWriter(TenantId: caller.TenantId.Trim(), AuthorSid: caller.AuthorSid);
+            return new DocWriter(AuthorSid: caller.AuthorSid);
         }
 
         denial = new DocDenial("Forbidden: Depositing documentation requires GovernanceAdmin or ClusterAdmin role.", "FORBIDDEN");
@@ -82,10 +81,9 @@ public static class DocAccessPolicy
         caller is null
             ? DocAccessScope.OfficialOnly
             : DocAccessScope.ForTenant(
-                caller.TenantId,
                 hiddenOfficialVisible: caller.HasSession && !caller.IsReadOnlySession && caller.IsCanonicalClusterAdmin,
                 hiddenTenantVisible: caller.HasSession && !caller.IsReadOnlySession && caller.IsGovernanceAdmin);
 
     /// <summary>The scope of a caller that must never see documents hidden from discovery (discovery output, linked documents).</summary>
-    public static DocAccessScope ResolveDiscoveryReader(string? tenantId) => DocAccessScope.ForTenant(tenantId);
+    public static DocAccessScope ResolveDiscoveryReader() => DocAccessScope.ForTenant();
 }

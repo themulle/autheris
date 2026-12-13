@@ -32,7 +32,7 @@ public sealed class TreeRequiredFilterBeforePolicyDenialTests
         var plain = SecuredTreeHarness.Meta(SecuredTreeHarness.OrdersId);
         var meta = plain with { Table = plain.Table with { RequiredFilterColumns = ["amount"] } };
         var access = SecuredTreeHarness.Resolved(
-            meta, SecuredTreeHarness.Decision(SecuredTreeHarness.OrdersId, SecuredTreeHarness.ExistsPolicy()), "t1");
+            meta, SecuredTreeHarness.Decision(SecuredTreeHarness.OrdersId, SecuredTreeHarness.ExistsPolicy()));
         var resolver = Substitute.For<ITableAccessResolver>();
         resolver.ResolveTableAccessAsync(Arg.Any<ClaimsPrincipal?>(), Arg.Any<TableIdentifier>(), Arg.Any<IReadOnlyList<string>?>(),
                 Arg.Any<IReadOnlyDictionary<string, string[]>?>(), Arg.Any<CancellationToken>())

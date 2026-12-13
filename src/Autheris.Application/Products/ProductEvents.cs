@@ -16,7 +16,6 @@ public static class ProductEventTypes
 
 /// <summary>Thin, non-sensitive payload: names and hashes only, never the definition, column rules or owner identities.</summary>
 public sealed record ProductThinEventPayload(
-    string TenantId,
     Guid ProductId,
     string Product,
     string Kind,
@@ -36,7 +35,6 @@ public static class ProductEventPayloads
     public static string Serialize(DataProduct product, string baseObject, DateTimeOffset occurredAt) =>
         JsonSerializer.Serialize(
             new ProductThinEventPayload(
-                product.Tenant.Value,
                 product.Id,
                 $"{product.Schema}.{product.Name}",
                 product.Kind.ToString(),

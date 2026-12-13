@@ -161,10 +161,9 @@ public sealed class TrinoColumnTypeTests
         provider.GetService(typeof(IGovernedSqlExecutionService)).Returns(sql);
 
         var user = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "user-abc")], "Test"));
-        var tenant = new TenantId("tenant-123");
         var request = new GovernedSqlQueryRequest("SELECT COUNT(*), created FROM t");
         var created = new DateTimeOffset(2026, 10, 8, 10, 35, 0, TimeSpan.Zero);
-        sql.ExecuteQueryBufferedAsync(request, user, tenant, Arg.Any<CancellationToken>())
+        sql.ExecuteQueryBufferedAsync(request, user, Arg.Any<CancellationToken>())
             .Returns(new GovernedSqlResult(
                 request.Sql, ["_col0", "created"],
                 [new Dictionary<string, object?> { ["_col0"] = 7235L, ["created"] = created }],
@@ -172,7 +171,7 @@ public sealed class TrinoColumnTypeTests
                 ColumnDescriptions: [new SqlResultColumn("_col0", typeof(long)), new SqlResultColumn("created", typeof(DateTimeOffset))]));
 
         using var manager = new WebSqlStatementManager(scopeFactory, NullLogger<WebSqlStatementManager>.Instance);
-        var status = await manager.SubmitOrWaitAsync(request, user, new Sid("u"), tenant, TimeSpan.FromSeconds(5));
+        var status = await manager.SubmitOrWaitAsync(request, user, new Sid("u"), TimeSpan.FromSeconds(5));
 
         status.State.ShouldBe("FINISHED");
         status.ColumnTypes!.Select(t => t.Name).ShouldBe(["bigint", "timestamp(3) with time zone"]);

@@ -38,7 +38,6 @@ public static class ProductErrorCodes
 /// <summary>The caller of a product operation. <see cref="ViaSyncPath"/> is set only by the signed sync path, never by a REST route.</summary>
 public sealed record ProductCaller(
     Sid Sid,
-    TenantId Tenant,
     bool IsDataProductAdmin,
     bool ViaSyncPath = false,
     bool CanReadAll = false,
@@ -86,12 +85,11 @@ public sealed class ProductAuthorityService(
     /// </summary>
     public static ProductCaller? ForRestRoute(
         Sid sid,
-        TenantId tenant,
         bool isDataProductAdmin,
         bool isDataProductSync,
         bool canReadAll = false,
         SecurityPrincipalContext? principalContext = null) =>
-        isDataProductSync ? null : new ProductCaller(sid, tenant, isDataProductAdmin, false, canReadAll || isDataProductAdmin, principalContext);
+        isDataProductSync ? null : new ProductCaller(sid, isDataProductAdmin, false, canReadAll || isDataProductAdmin, principalContext);
 
     /// <summary>
     /// Decides who may create a product over <paramref name="baseObjects"/> and resolves the container's <c>OwnerGroupSid</c>.
@@ -140,7 +138,7 @@ public sealed class ProductAuthorityService(
             }
         }
 
-        if (caller.IsDataProductAdmin || IsGovernanceCaller(caller, caller.Tenant))
+        if (caller.IsDataProductAdmin || IsGovernanceCaller(caller))
         {
             return OwnerMustDiffer(caller, namedOwnerGroup, ProductCreatorAuthority.DataProductAdmin);
         }
@@ -154,7 +152,7 @@ public sealed class ProductAuthorityService(
         ArgumentNullException.ThrowIfNull(caller);
         ArgumentNullException.ThrowIfNull(product);
         if (caller.ViaSyncPath || caller.Tenant != product.Tenant ||
-            (!caller.IsDataProductAdmin && !IsGovernanceCaller(caller, product.Tenant)))
+            (!caller.IsDataProductAdmin && !IsGovernanceCaller(caller)))
         {
             return ProductAuthorityDecision.Deny(ProductErrorCodes.CreationNotAuthorized);
         }
@@ -213,10 +211,10 @@ public sealed class ProductAuthorityService(
         return IsProductOwner(caller, product);
     }
 
-    public bool IsGovernanceCaller(ProductCaller caller, TenantId tenant) =>
+    public bool IsGovernanceCaller(ProductCaller caller) =>
         _capabilities is not null &&
         caller.PrincipalContext?.Principal is not null &&
-        _capabilities.IsGovernance(caller.PrincipalContext.Principal, tenant);
+        _capabilities.IsGovernance(caller.PrincipalContext.Principal);
 
     private static ProductAuthorityDecision OwnerMustDiffer(ProductCaller caller, Sid? namedOwner, ProductCreatorAuthority authority)
     {
@@ -251,9 +249,9 @@ public sealed class ProductAuthorityService(
             foreach (var table in distinct)
             {
                 ContainerDefaults container;
-                if (ProductSource.TryParse(table, caller.Tenant, out var prodSchema, out var prodName))
+                if (ProductSource.TryParse(table, out var prodSchema, out var prodName))
                 {
-                    var baseProd = await _products.GetProductAsync(caller.Tenant, prodSchema, prodName, ct).ConfigureAwait(false);
+                    var baseProd = await _products.GetProductAsync(prodSchema, prodName, ct).ConfigureAwait(false);
                     if (baseProd is null)
                     {
                         return (false, null);
@@ -274,7 +272,7 @@ public sealed class ProductAuthorityService(
                         return (false, null);
                     }
 
-                    container = await _domains.GetContainerForTableAsync(caller.Tenant, meta.Table.Id, ct).ConfigureAwait(false);
+                    container = await _domains.GetContainerForTableAsync(meta.Table.Id, ct).ConfigureAwait(false);
                 }
 
                 if (!container.IsValid || container.OwnerGroupSid is not { } ownerGroup)

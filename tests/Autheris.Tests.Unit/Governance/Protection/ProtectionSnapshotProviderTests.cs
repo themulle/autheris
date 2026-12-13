@@ -17,8 +17,6 @@ namespace Autheris.Tests.Unit.Governance.Protection;
 [Trait("Category", "Security")]
 public sealed partial class ProtectionSnapshotProviderTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
-    private static readonly TenantId TenantB = new("tenant-b");
     private static readonly Sid Actor = new("S-1-5-21-1001");
     private static readonly DateTimeOffset T0 = new(2026, 11, 22, 12, 0, 0, TimeSpan.Zero);
 
@@ -32,13 +30,13 @@ public sealed partial class ProtectionSnapshotProviderTests
         var tableIdent = new TableIdentifier("hr", "public", "employees");
         var metaRepo = new FakeTableMetadataRepository(MakeTable(tableId, tableIdent, ["id", "salary"]));
         var domainRepo = new FakeGovernanceDomainRepository(notifier, time);
-        domainRepo.SetContainer(TenantA, tableId, new ContainerDefaults(
+        domainRepo.SetContainer(tableId, new ContainerDefaults(
             new ContainerRef(ContainerKind.Domain, domainId),
             Actor,
             ProtectionClass.Internal,
             CatalogVisibilityMode.Open,
             IsValid: true));
-        await domainRepo.SetProtectionAsync(TenantA, tableId, "", new ObjectProtection(ProtectionClass.Internal), Actor);
+        await domainRepo.SetProtectionAsync(tableId, "", new ObjectProtection(ProtectionClass.Internal), Actor);
 
         var catalogVersion = new FakeCatalogVersionProvider(new CatalogVersion(1, 1));
         using var epochProvider = new GovernanceEpochProvider(
@@ -55,21 +53,21 @@ public sealed partial class ProtectionSnapshotProviderTests
             notifier,
             time);
 
-        var first = await sut.GetAsync(TenantA, tableIdent);
+        var first = await sut.GetAsync(tableIdent);
         first.TableClass.ShouldBe(ProtectionClass.Internal);
         first.DeclaredTableClass.ShouldBe(ProtectionClass.Internal);
         first.Visibility.ShouldBe(CatalogVisibilityMode.Open);
         first.Columns["salary"].EffectiveClass.ShouldBe(ProtectionClass.Internal);
 
         // Repeated lookup within TTL stays cached.
-        var cached = await sut.GetAsync(TenantA, tableIdent);
+        var cached = await sut.GetAsync(tableIdent);
         cached.TableClass.ShouldBe(ProtectionClass.Internal);
         domainRepo.ProtectionReadCount.ShouldBe(1);
 
         // Tightening class triggers immediate invalidation via IGovernanceChangeNotifier without waiting for TTL or poll interval.
-        await domainRepo.SetProtectionAsync(TenantA, tableId, "salary", new ObjectProtection(ProtectionClass.Secret, "PII_SALARY"), Actor);
+        await domainRepo.SetProtectionAsync(tableId, "salary", new ObjectProtection(ProtectionClass.Secret, "PII_SALARY"), Actor);
 
-        var updated = await sut.GetAsync(TenantA, tableIdent);
+        var updated = await sut.GetAsync(tableIdent);
         updated.TableClass.ShouldBe(ProtectionClass.Secret);
         updated.DeclaredTableClass.ShouldBe(ProtectionClass.Internal);
         updated.Columns["salary"].ShouldBe(new ColumnProtection(ProtectionClass.Secret, "PII_SALARY"));
@@ -85,7 +83,7 @@ public sealed partial class ProtectionSnapshotProviderTests
         var tableIdent = new TableIdentifier("fin", "dbo", "ledger");
         var metaRepo = new FakeTableMetadataRepository(MakeTable(tableId, tableIdent, ["amount"]));
         var domainRepo = new FakeGovernanceDomainRepository(notifier, time);
-        domainRepo.SetContainer(TenantA, tableId, new ContainerDefaults(
+        domainRepo.SetContainer(tableId, new ContainerDefaults(
             new ContainerRef(ContainerKind.Domain, Guid.NewGuid()),
             Actor,
             ProtectionClass.Internal,
@@ -108,30 +106,30 @@ public sealed partial class ProtectionSnapshotProviderTests
             time);
 
         // Warm cache for TenantA, fail closed when epoch store errors past poll window.
-        (await sut.GetAsync(TenantA, tableIdent)).TableClass.ShouldBe(ProtectionClass.Internal);
+        (await sut.GetAsync(tableIdent)).TableClass.ShouldBe(ProtectionClass.Internal);
         time.Advance(TimeSpan.FromSeconds(3));
         domainRepo.EpochFailure = new InvalidOperationException("epoch db unreachable");
-        await Should.ThrowAsync<InvalidOperationException>(() => sut.GetAsync(TenantA, tableIdent).AsTask());
+        await Should.ThrowAsync<InvalidOperationException>(() => sut.GetAsync(tableIdent).AsTask());
         domainRepo.EpochFailure = null;
 
         // Cold read failure on domain repository propagates instead of defaulting to Open/Public.
         domainRepo.DomainFailure = new InvalidOperationException("protection db failure");
-        await Should.ThrowAsync<InvalidOperationException>(() => sut.GetAsync(TenantB, tableIdent).AsTask());
+        await Should.ThrowAsync<InvalidOperationException>(() => sut.GetAsync(tableIdent).AsTask());
         domainRepo.DomainFailure = null;
 
         // Metadata repository failure propagates cleanly.
         metaRepo.Failure = new InvalidOperationException("catalog table read failure");
-        await Should.ThrowAsync<InvalidOperationException>(() => sut.GetAsync(TenantB, tableIdent).AsTask());
+        await Should.ThrowAsync<InvalidOperationException>(() => sut.GetAsync(tableIdent).AsTask());
         metaRepo.Failure = null;
 
         // Catalog version failure propagates cleanly.
         catalogVersion.Failure = new InvalidOperationException("catalog version unreachable");
-        await Should.ThrowAsync<InvalidOperationException>(() => sut.GetAsync(TenantB, tableIdent).AsTask());
+        await Should.ThrowAsync<InvalidOperationException>(() => sut.GetAsync(tableIdent).AsTask());
 
         // Invalid TenantId and invalid TableIdentifier fail closed.
-        await Should.ThrowAsync<ArgumentException>(() => sut.GetAsync(default, tableIdent).AsTask());
-        await Should.ThrowAsync<ArgumentException>(() => sut.GetAsync(TenantId.Platform, tableIdent).AsTask());
-        await Should.ThrowAsync<ArgumentException>(() => sut.GetAsync(TenantA, new TableIdentifier("", "dbo", "ledger")).AsTask());
+        await Should.ThrowAsync<ArgumentException>(() => sut.GetAsync(tableIdent).AsTask());
+        await Should.ThrowAsync<ArgumentException>(() => sut.GetAsync(tableIdent).AsTask());
+        await Should.ThrowAsync<ArgumentException>(() => sut.GetAsync(new TableIdentifier("", "dbo", "ledger")).AsTask());
     }
 
     [Fact]
@@ -160,7 +158,7 @@ public sealed partial class ProtectionSnapshotProviderTests
             time);
 
         // Missing/inactive table produces a fail-closed Confidential negative snapshot.
-        var neg1 = await sut.GetAsync(TenantA, tableIdent);
+        var neg1 = await sut.GetAsync(tableIdent);
         neg1.Container.ShouldBe(new ContainerRef(ContainerKind.Domain, Guid.Empty));
         neg1.TableClass.ShouldBe(ProtectionClass.Confidential);
         neg1.Visibility.ShouldBe(CatalogVisibilityMode.OnRequest);
@@ -168,31 +166,31 @@ public sealed partial class ProtectionSnapshotProviderTests
 
         // Before negative TTL expires, negative entry remains cached even if table is created out-of-band.
         metaRepo.Upsert(MakeTable(tableId, tableIdent, ["id"]));
-        domainRepo.SetContainer(TenantA, tableId, new ContainerDefaults(
+        domainRepo.SetContainer(tableId, new ContainerDefaults(
             new ContainerRef(ContainerKind.Domain, Guid.NewGuid()),
             Actor,
             ProtectionClass.Internal,
             CatalogVisibilityMode.Open,
             IsValid: true));
         time.Advance(TimeSpan.FromSeconds(14));
-        var stillNeg = await sut.GetAsync(TenantA, tableIdent);
+        var stillNeg = await sut.GetAsync(tableIdent);
         stillNeg.TableClass.ShouldBe(ProtectionClass.Confidential);
         metaRepo.ReadCount.ShouldBe(1);
 
         // Once NegativeTtlSeconds (15s) has elapsed (well below MaxTtlSeconds = 300s), entry is evicted and reloaded.
         time.Advance(TimeSpan.FromSeconds(1));
-        var reloaded = await sut.GetAsync(TenantA, tableIdent);
+        var reloaded = await sut.GetAsync(tableIdent);
         reloaded.TableClass.ShouldBe(ProtectionClass.Internal);
         reloaded.Visibility.ShouldBe(CatalogVisibilityMode.Open);
         metaRepo.ReadCount.ShouldBe(2);
 
         // Positive entry stays cached beyond NegativeTtlSeconds (e.g. +120s) and expires cleanly at MaxTtlSeconds (300s).
         time.Advance(TimeSpan.FromSeconds(120));
-        (await sut.GetAsync(TenantA, tableIdent)).TableClass.ShouldBe(ProtectionClass.Internal);
+        (await sut.GetAsync(tableIdent)).TableClass.ShouldBe(ProtectionClass.Internal);
         metaRepo.ReadCount.ShouldBe(2);
 
         time.Advance(TimeSpan.FromSeconds(180));
-        (await sut.GetAsync(TenantA, tableIdent)).TableClass.ShouldBe(ProtectionClass.Internal);
+        (await sut.GetAsync(tableIdent)).TableClass.ShouldBe(ProtectionClass.Internal);
         metaRepo.ReadCount.ShouldBe(3);
     }
 
@@ -206,7 +204,7 @@ public sealed partial class ProtectionSnapshotProviderTests
         var tableIdent = new TableIdentifier("sales", "public", "orders");
         var metaRepo = new FakeTableMetadataRepository(MakeTable(tableId, tableIdent, ["id", "total"]));
         var domainRepo = new FakeGovernanceDomainRepository(notifier, time);
-        domainRepo.SetContainer(TenantA, tableId, new ContainerDefaults(
+        domainRepo.SetContainer(tableId, new ContainerDefaults(
             new ContainerRef(ContainerKind.Domain, domainId),
             Actor,
             ProtectionClass.Internal,
@@ -228,25 +226,25 @@ public sealed partial class ProtectionSnapshotProviderTests
             changeNotifier: null,
             time);
 
-        (await sut.GetAsync(TenantA, tableIdent)).TableClass.ShouldBe(ProtectionClass.Internal);
+        (await sut.GetAsync(tableIdent)).TableClass.ShouldBe(ProtectionClass.Internal);
         domainRepo.ProtectionReadCount.ShouldBe(1);
 
         // Catalog version advance forces a fresh lookup even without epoch bump.
         catalogVersion.Current = new CatalogVersion(2, 1);
-        (await sut.GetAsync(TenantA, tableIdent)).TableClass.ShouldBe(ProtectionClass.Internal);
+        (await sut.GetAsync(tableIdent)).TableClass.ShouldBe(ProtectionClass.Internal);
         domainRepo.ProtectionReadCount.ShouldBe(2);
 
         // Out-of-band DB mutation + epoch advance (no Redis/local pub-sub) is detected once EpochPollSeconds elapses.
-        domainRepo.SetContainer(TenantA, tableId, new ContainerDefaults(
+        domainRepo.SetContainer(tableId, new ContainerDefaults(
             new ContainerRef(ContainerKind.Domain, domainId),
             Actor,
             ProtectionClass.Confidential,
             CatalogVisibilityMode.OnRequest,
             IsValid: true));
-        await domainRepo.BumpEpochAsync(TenantA);
+        await domainRepo.BumpEpochAsync();
         time.Advance(TimeSpan.FromSeconds(2));
 
-        var observed = await sut.GetAsync(TenantA, tableIdent);
+        var observed = await sut.GetAsync(tableIdent);
         observed.TableClass.ShouldBe(ProtectionClass.Confidential);
         observed.Visibility.ShouldBe(CatalogVisibilityMode.OnRequest);
     }
@@ -364,19 +362,18 @@ public sealed partial class ProtectionSnapshotProviderTests
         public Exception? DomainFailure { get; set; }
         public int ProtectionReadCount { get; private set; }
 
-        public void SetContainer(TenantId tenant, Guid tableId, ContainerDefaults defaults) =>
+        public void SetContainer(Guid tableId, ContainerDefaults defaults) =>
             _containers[(tenant.Value, tableId)] = defaults;
 
-        public Task<long> GetEpochAsync(TenantId tenant, CancellationToken ct = default) =>
+        public Task<long> GetEpochAsync(CancellationToken ct = default) =>
             EpochFailure is { } ex
                 ? Task.FromException<long>(ex)
                 : Task.FromResult(_epochs.GetValueOrDefault(tenant.Value, 0L));
 
-        public Task<long> BumpEpochAsync(TenantId tenant, CancellationToken ct = default) =>
+        public Task<long> BumpEpochAsync(CancellationToken ct = default) =>
             Task.FromResult(_epochs.AddOrUpdate(tenant.Value, 1, static (_, e) => e + 1));
 
         public Task<(ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns)> GetProtectionAsync(
-            TenantId tenant,
             Guid tableId,
             CancellationToken ct = default)
         {
@@ -396,7 +393,7 @@ public sealed partial class ProtectionSnapshotProviderTests
                 (null, new Dictionary<string, ObjectProtection>(StringComparer.OrdinalIgnoreCase)));
         }
 
-        public async Task SetProtectionAsync(TenantId tenant, Guid tableId, string column, ObjectProtection protection, Sid actor, CancellationToken ct = default)
+        public async Task SetProtectionAsync(Guid tableId, string column, ObjectProtection protection, Sid actor, CancellationToken ct = default)
         {
             var entry = _protection.GetOrAdd((tenant.Value, tableId), static _ => (null, new Dictionary<string, ObjectProtection>(StringComparer.OrdinalIgnoreCase)));
             if (column.Length == 0)
@@ -408,11 +405,11 @@ public sealed partial class ProtectionSnapshotProviderTests
                 entry.Columns[column] = protection;
             }
 
-            var epoch = await BumpEpochAsync(tenant, ct).ConfigureAwait(false);
-            await notifier.NotifyAsync(new GovernanceChangeEvent(tenant.Value, epoch, tableId, time.GetUtcNow()), ct).ConfigureAwait(false);
+            var epoch = await BumpEpochAsync(ct).ConfigureAwait(false);
+            await notifier.NotifyAsync(new GovernanceChangeEvent(epoch, tableId, time.GetUtcNow()), ct).ConfigureAwait(false);
         }
 
-        public Task<ContainerDefaults> GetContainerForTableAsync(TenantId tenant, Guid tableId, CancellationToken ct = default)
+        public Task<ContainerDefaults> GetContainerForTableAsync(Guid tableId, CancellationToken ct = default)
         {
             if (DomainFailure is { } ex)
             {
@@ -422,19 +419,19 @@ public sealed partial class ProtectionSnapshotProviderTests
             return Task.FromResult(_containers.TryGetValue((tenant.Value, tableId), out var d) ? d : ContainerDefaults.Unassigned);
         }
 
-        public Task<IReadOnlyList<GovernanceDomain>> ListAsync(TenantId tenant, int limit = 100, int offset = 0, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<GovernanceDomain>> ListAsync(int limit = 100, int offset = 0, CancellationToken ct = default) =>
             throw new NotSupportedException();
-        public Task<GovernanceDomain?> GetAsync(TenantId tenant, Guid domainId, CancellationToken ct = default) =>
+        public Task<GovernanceDomain?> GetAsync(Guid domainId, CancellationToken ct = default) =>
             throw new NotSupportedException();
         public Task<GovernanceDomainUpsertResult> UpsertAsync(GovernanceDomain domain, int expectedVersion, Sid actor, CancellationToken ct = default) =>
             throw new NotSupportedException();
-        public Task<bool> DeleteAsync(TenantId tenant, Guid domainId, int expectedVersion, CancellationToken ct = default) =>
+        public Task<bool> DeleteAsync(Guid domainId, int expectedVersion, CancellationToken ct = default) =>
             throw new NotSupportedException();
-        public Task<GovernanceDomain> EnsureUnassignedAsync(TenantId tenant, CancellationToken ct = default) =>
+        public Task<GovernanceDomain> EnsureUnassignedAsync(CancellationToken ct = default) =>
             throw new NotSupportedException();
-        public Task AssignTablesAsync(TenantId tenant, Guid domainId, IReadOnlyList<Guid> tableIds, Sid actor, CancellationToken ct = default) =>
+        public Task AssignTablesAsync(Guid domainId, IReadOnlyList<Guid> tableIds, Sid actor, CancellationToken ct = default) =>
             throw new NotSupportedException();
-        public Task SetTableProtectionAsync(TenantId tenant, Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default) =>
+        public Task SetTableProtectionAsync(Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default) =>
             throw new NotSupportedException();
     }
 }

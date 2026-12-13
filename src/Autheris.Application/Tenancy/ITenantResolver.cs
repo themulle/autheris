@@ -10,15 +10,8 @@ using Autheris.Domain.Tenancy;
 /// </summary>
 public interface ITenantResolver
 {
-    /// <summary>The effective default tenant D, or <c>null</c> when none is configured or the configured value is unusable.</summary>
-    TenantId? DefaultTenant { get; }
-
-    /// <summary>
-    /// D exactly as configured by <c>Gateway:Tenancy:DefaultTenantId</c>, for the start-up audit; <c>null</c> when unset or unusable.
-    /// </summary>
-    TenantId? ConfiguredDefaultTenant { get; }
 
     TenantResolution Resolve(ClaimsPrincipal? principal);
 
-    bool IsDefaultTenant(TenantId tenantId);
+    bool IsDefaultTenant();
 }

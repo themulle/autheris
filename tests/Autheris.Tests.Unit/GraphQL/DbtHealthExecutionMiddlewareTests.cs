@@ -104,7 +104,6 @@ public class DbtHealthExecutionMiddlewareTests
             .Returns(new ResolvedTableAccess(
                 new TableMetadata { Identifier = tableId, Table = new Table { TableName = "orders", SchemaName = "dbo", SourceName = "finance" } },
                 TableAccessDecision.Denied(tableId, "Not authorized"),
-                new TenantId("tenant-1"),
                 new Sid("user-1"),
                 principal));
 
@@ -145,7 +144,6 @@ public class DbtHealthExecutionMiddlewareTests
             .Returns(new ResolvedTableAccess(
                 new TableMetadata { Identifier = tableId, Table = new Table { TableName = "orders", SchemaName = "dbo", SourceName = "finance" } },
                 TableAccessDecision.Allowed(tableId, new Dictionary<string, ColumnAccessLevel>(), null, true),
-                new TenantId("tenant-1"),
                 new Sid("user-1"),
                 principal));
 
@@ -216,7 +214,6 @@ public class DbtHealthExecutionMiddlewareTests
             .Returns(new ResolvedTableAccess(
                 meta,
                 TableAccessDecision.Allowed(tableId, new Dictionary<string, ColumnAccessLevel>(), null, true),
-                new TenantId("tenant-1"),
                 new Sid("user-1"),
                 principal));
 
@@ -351,7 +348,6 @@ public class DbtHealthExecutionMiddlewareTests
             .Returns(new ResolvedTableAccess(
                 meta,
                 TableAccessDecision.Denied(tableId, "No consent"),
-                new TenantId("tenant-1"),
                 new Sid("user-1"),
                 principal));
 
@@ -443,7 +439,6 @@ public class DbtHealthExecutionMiddlewareTests
             .Returns(new ResolvedTableAccess(
                 meta,
                 TableAccessDecision.Allowed(tableId, new Dictionary<string, ColumnAccessLevel>(), null, true),
-                new TenantId("tenant-1"),
                 new Sid("user-1"),
                 principal));
 

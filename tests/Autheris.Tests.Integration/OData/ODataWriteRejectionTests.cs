@@ -26,7 +26,6 @@ public sealed class ODataWriteRejectionTests : IClassFixture<ODataWriteRejection
 {
     private static readonly TableIdentifier ItemsTable = new("erp", "main", "items");
     private static readonly Sid WriterSid = new("S-1-5-21-ODATA-WRITER");
-    private const string Tenant = "erp";
 
     private readonly Fixture _fixture;
     private WebApplicationFactory<Program> _factory => _fixture.Factory;
@@ -121,7 +120,6 @@ public sealed class ODataWriteRejectionTests : IClassFixture<ODataWriteRejection
         var meta = (await repo.GetTableMetadataAsync(ItemsTable))!;
         await repo.CreateConsentAsync(new Consent
         {
-            TenantId = new TenantId(Tenant),
             TableId = meta.Table.Id,
             TableIdentifier = ItemsTable,
             Effect = ConsentEffect.Allow,

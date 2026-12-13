@@ -391,7 +391,7 @@ public sealed partial class DiscoveryService
             undecidedTables.Add(tables[index]);
         }
 
-        var subject = SecurityPrincipalContext.FromPrincipal(caller.Principal!, caller.Tenant);
+        var subject = SecurityPrincipalContext.FromPrincipal(caller.Principal!);
         var decisions = await _decisionPoint!.DecideManyAsync(
             subject, undecidedTables, AccessOperation.Discover, AccessTransport.Discovery, ct).ConfigureAwait(false);
         if (decisions is null || decisions.Count != undecidedTables.Count)
@@ -403,7 +403,7 @@ public sealed partial class DiscoveryService
         var views = new DiscoverySearchView[undecidedTables.Count];
         for (var i = 0; i < undecidedTables.Count; i++)
         {
-            views[i] = DiscoverySearchView.Create(undecidedTables[i], decisions[i], language, hideMaskedText, caller.Tenant, _procedureRegistry);
+            views[i] = DiscoverySearchView.Create(undecidedTables[i], decisions[i], language, hideMaskedText, _procedureRegistry);
         }
 
         lock (_memoLock)

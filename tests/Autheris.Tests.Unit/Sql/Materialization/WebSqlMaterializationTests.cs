@@ -32,10 +32,8 @@ using Xunit;
 public sealed class WebSqlMaterializationTests
 {
     private static readonly TableIdentifier OrdersTable = new("erp", "sales", "orders");
-    private static readonly TenantId TenantA = new("tenant-a");
-    private static readonly TenantId TenantB = new("tenant-b");
 
-    private static ClaimsPrincipal Caller(string sid, string tenant = "tenant-a", string role = "Analyst") =>
+    private static ClaimsPrincipal Caller(string sid, string role = "Analyst") =>
         new(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, sid),
@@ -115,7 +113,7 @@ public sealed class WebSqlMaterializationTests
 
         var created = await service.MaterializeAsync(
             new GovernedSqlQueryRequest("SELECT id, region, amount FROM sales.orders", DataSourceName: "erp"),
-            user, TenantA);
+            user);
 
         created.Handle.ShouldNotBeNullOrWhiteSpace();
         created.RowCount.ShouldBe(3);
@@ -129,7 +127,7 @@ public sealed class WebSqlMaterializationTests
             out var rewritten).ShouldBeTrue();
         handle.ShouldBe(created.Handle);
 
-        var followUp = await service.ExecuteFollowUpAsync(rewritten, handle, user, TenantA);
+        var followUp = await service.ExecuteFollowUpAsync(rewritten, handle, user);
         followUp.Columns.ShouldBe(["region", "total"]);
         followUp.Rows.Count.ShouldBe(2);
         followUp.Rows[0][0].ShouldBe("EU");
@@ -155,9 +153,9 @@ public sealed class WebSqlMaterializationTests
 
         var created = await service.MaterializeAsync(
             new GovernedSqlQueryRequest("SELECT id, region, amount FROM sales.orders", DataSourceName: "erp"),
-            user, TenantA);
+            user);
 
-        var status = await service.GetStatusAsync(created.Handle, user, TenantA);
+        var status = await service.GetStatusAsync(created.Handle, user);
         status.RowCount.ShouldBe(3);
         status.Truncated.ShouldBeFalse();
         status.NodeId.ShouldBe("node-01");
@@ -165,7 +163,7 @@ public sealed class WebSqlMaterializationTests
 
         time.Advance(TimeSpan.FromMinutes(16));
         var ex = await Should.ThrowAsync<WebSqlMaterializationExpiredException>(() =>
-            service.GetStatusAsync(created.Handle, user, TenantA));
+            service.GetStatusAsync(created.Handle, user));
         ex.Reason.ShouldBe(WebSqlMaterializationExpiredReasons.Ttl);
     }
 
@@ -177,14 +175,14 @@ public sealed class WebSqlMaterializationTests
 
         var created = await service.MaterializeAsync(
             new GovernedSqlQueryRequest("SELECT id, region, amount FROM sales.orders", DataSourceName: "erp"),
-            user, TenantA);
+            user);
 
         time.Advance(TimeSpan.FromMinutes(5));
-        (await service.GetStatusAsync(created.Handle, user, TenantA)).RowCount.ShouldBe(3);
+        (await service.GetStatusAsync(created.Handle, user)).RowCount.ShouldBe(3);
 
         time.Advance(TimeSpan.FromMinutes(6));
         var ex = await Should.ThrowAsync<WebSqlMaterializationExpiredException>(() =>
-            service.ExecuteFollowUpAsync("SELECT id FROM _mat_data", created.Handle, user, TenantA));
+            service.ExecuteFollowUpAsync("SELECT id FROM _mat_data", created.Handle, user));
         ex.Reason.ShouldBe(WebSqlMaterializationExpiredReasons.Ttl);
     }
 
@@ -196,14 +194,14 @@ public sealed class WebSqlMaterializationTests
 
         var first = await service.MaterializeAsync(
             new GovernedSqlQueryRequest("SELECT id, region, amount FROM sales.orders", DataSourceName: "erp"),
-            user, TenantA);
+            user);
         var second = await service.MaterializeAsync(
             new GovernedSqlQueryRequest("SELECT id, region, amount FROM sales.orders WHERE id > 0", DataSourceName: "erp"),
-            user, TenantA);
+            user);
 
-        (await service.GetStatusAsync(second.Handle, user, TenantA)).RowCount.ShouldBe(3);
+        (await service.GetStatusAsync(second.Handle, user)).RowCount.ShouldBe(3);
         var ex = await Should.ThrowAsync<WebSqlMaterializationExpiredException>(() =>
-            service.ExecuteFollowUpAsync("SELECT id FROM _mat_data", first.Handle, user, TenantA));
+            service.ExecuteFollowUpAsync("SELECT id FROM _mat_data", first.Handle, user));
         ex.Reason.ShouldBe(WebSqlMaterializationExpiredReasons.Evicted);
     }
 
@@ -216,13 +214,13 @@ public sealed class WebSqlMaterializationTests
 
         var created = await service.MaterializeAsync(
             new GovernedSqlQueryRequest("SELECT id, region, amount FROM sales.orders", DataSourceName: "erp"),
-            user, TenantA);
+            user);
 
-        govEpochs.Bump(TenantA);
+        govEpochs.Bump();
         time.Advance(TimeSpan.FromSeconds(10));
 
         var ex = await Should.ThrowAsync<WebSqlMaterializationExpiredException>(() =>
-            service.ExecuteFollowUpAsync("SELECT id FROM _mat_data", created.Handle, user, TenantA));
+            service.ExecuteFollowUpAsync("SELECT id FROM _mat_data", created.Handle, user));
         ex.Reason.ShouldBe(WebSqlMaterializationExpiredReasons.GovernanceChanged);
         audit.Entries.Last().EventType.ShouldBe(AuditEventTypes.WebSqlQueryDenied);
         using var auditDoc = JsonDocument.Parse(audit.Entries.Last().DetailsJson);
@@ -238,12 +236,12 @@ public sealed class WebSqlMaterializationTests
 
         var created = await service.MaterializeAsync(
             new GovernedSqlQueryRequest("SELECT id, region, amount FROM sales.orders", DataSourceName: "erp"),
-            user, TenantA);
+            user);
 
         tableEpochs.BumpTable(OrdersTable);
 
         var ex = await Should.ThrowAsync<WebSqlMaterializationExpiredException>(() =>
-            service.ExecuteFollowUpAsync("SELECT id FROM _mat_data", created.Handle, user, TenantA));
+            service.ExecuteFollowUpAsync("SELECT id FROM _mat_data", created.Handle, user));
         ex.Reason.ShouldBe(WebSqlMaterializationExpiredReasons.GovernanceChanged);
     }
 
@@ -256,12 +254,12 @@ public sealed class WebSqlMaterializationTests
 
         var created = await service.MaterializeAsync(
             new GovernedSqlQueryRequest("SELECT id, region, amount FROM sales.orders", DataSourceName: "erp"),
-            user, TenantA);
+            user);
 
         tableEpochs.Unavailable = true;
 
         var ex = await Should.ThrowAsync<WebSqlMaterializationExpiredException>(() =>
-            service.ExecuteFollowUpAsync("SELECT id FROM _mat_data", created.Handle, user, TenantA));
+            service.ExecuteFollowUpAsync("SELECT id FROM _mat_data", created.Handle, user));
         ex.Reason.ShouldBe(WebSqlMaterializationExpiredReasons.GovernanceChanged);
     }
 
@@ -275,14 +273,14 @@ public sealed class WebSqlMaterializationTests
 
         var created = await service.MaterializeAsync(
             new GovernedSqlQueryRequest("SELECT id, region, amount FROM sales.orders", DataSourceName: "erp"),
-            alice, TenantA);
+            alice);
 
         var bobFollowUp = await Should.ThrowAsync<WebSqlMaterializationExpiredException>(() =>
-            service.ExecuteFollowUpAsync("SELECT id FROM _mat_data", created.Handle, bob, TenantA));
+            service.ExecuteFollowUpAsync("SELECT id FROM _mat_data", created.Handle, bob));
         var bobUnknown = await Should.ThrowAsync<WebSqlMaterializationExpiredException>(() =>
-            service.ExecuteFollowUpAsync("SELECT id FROM _mat_data", "bogus.handle", bob, TenantA));
+            service.ExecuteFollowUpAsync("SELECT id FROM _mat_data", "bogus.handle", bob));
         var bobStatus = await Should.ThrowAsync<WebSqlMaterializationExpiredException>(() =>
-            service.GetStatusAsync(created.Handle, bob, TenantA));
+            service.GetStatusAsync(created.Handle, bob));
 
         bobFollowUp.Reason.ShouldBe(WebSqlMaterializationExpiredReasons.Unavailable);
         bobUnknown.Reason.ShouldBe(WebSqlMaterializationExpiredReasons.Unavailable);
@@ -295,15 +293,15 @@ public sealed class WebSqlMaterializationTests
     public async Task CrossTenantHandleReuse_ReturnsIndistinguishable410Unavailable()
     {
         var (service, _, _, _, _, _) = CreateHarness();
-        var userA = Caller("S-1-5-21-1001", "tenant-a");
-        var userB = Caller("S-1-5-21-1001", "tenant-b");
+        var userA = Caller("S-1-5-21-1001");
+        var userB = Caller("S-1-5-21-1001");
 
         var created = await service.MaterializeAsync(
             new GovernedSqlQueryRequest("SELECT id, region, amount FROM sales.orders", DataSourceName: "erp"),
-            userA, TenantA);
+            userA);
 
         var ex = await Should.ThrowAsync<WebSqlMaterializationExpiredException>(() =>
-            service.ExecuteFollowUpAsync("SELECT id FROM _mat_data", created.Handle, userB, TenantB));
+            service.ExecuteFollowUpAsync("SELECT id FROM _mat_data", created.Handle, userB));
         ex.Reason.ShouldBe(WebSqlMaterializationExpiredReasons.Unavailable);
     }
 
@@ -316,11 +314,11 @@ public sealed class WebSqlMaterializationTests
 
         var created = await service.MaterializeAsync(
             new GovernedSqlQueryRequest("SELECT id, region, amount FROM sales.orders", DataSourceName: "erp"),
-            user, TenantA);
+            user);
 
         var tampered = created.Handle[..^1] + (created.Handle[^1] == 'A' ? 'B' : 'A');
         var ex = await Should.ThrowAsync<WebSqlMaterializationExpiredException>(() =>
-            service.ExecuteFollowUpAsync("SELECT id FROM _mat_data", tampered, user, TenantA));
+            service.ExecuteFollowUpAsync("SELECT id FROM _mat_data", tampered, user));
         ex.Reason.ShouldBe(WebSqlMaterializationExpiredReasons.Unavailable);
     }
 
@@ -336,10 +334,10 @@ public sealed class WebSqlMaterializationTests
 
         var created = await service.MaterializeAsync(
             new GovernedSqlQueryRequest("SELECT id, region, amount FROM sales.orders", DataSourceName: "erp"),
-            user, TenantA);
+            user);
 
         await Should.ThrowAsync<Exception>(() =>
-            service.ExecuteFollowUpAsync(badSql, created.Handle, user, TenantA));
+            service.ExecuteFollowUpAsync(badSql, created.Handle, user));
     }
 
     [Fact]
@@ -350,11 +348,11 @@ public sealed class WebSqlMaterializationTests
 
         var (disabledSvc, _, _, _, _, _) = CreateHarness(EnabledOptions(sourceTtlSeconds: 0));
         await Should.ThrowAsync<WebSqlPolicyException>(() =>
-            disabledSvc.MaterializeAsync(new GovernedSqlQueryRequest("SELECT id FROM sales.orders", DataSourceName: "erp"), user, TenantA));
+            disabledSvc.MaterializeAsync(new GovernedSqlQueryRequest("SELECT id FROM sales.orders", DataSourceName: "erp"), user));
 
         var (delegatedSvc, _, _, _, _, _) = CreateHarness(EnabledOptions(enforcementMode: EnforcementMode.Delegated));
         await Should.ThrowAsync<WebSqlPolicyException>(() =>
-            delegatedSvc.MaterializeAsync(new GovernedSqlQueryRequest("SELECT id FROM sales.orders", DataSourceName: "erp"), user, TenantA));
+            delegatedSvc.MaterializeAsync(new GovernedSqlQueryRequest("SELECT id FROM sales.orders", DataSourceName: "erp"), user));
     }
 
     [Fact]
@@ -383,7 +381,6 @@ public sealed class WebSqlMaterializationTests
         public async Task ExecuteGovernedQueryAsync(
             GovernedSqlQueryRequest request,
             ClaimsPrincipal user,
-            TenantId tenantId,
             Func<System.Data.Common.DbDataReader, GovernedResultInfo, CancellationToken, Task> rowWriter,
             CancellationToken ct = default)
         {
@@ -410,12 +407,11 @@ public sealed class WebSqlMaterializationTests
         public Task ExecuteGovernedQueryAsync(
             GovernedSqlQueryRequest request,
             ClaimsPrincipal user,
-            TenantId tenantId,
             Func<System.Data.Common.DbDataReader, CancellationToken, Task> rowWriter,
             CancellationToken ct = default) =>
-            ExecuteGovernedQueryAsync(request, user, tenantId, (reader, _, token) => rowWriter(reader, token), ct);
+            ExecuteGovernedQueryAsync(request, user, (reader, _, token) => rowWriter(reader, token), ct);
 
-        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default)
+        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, CancellationToken ct = default)
         {
             request.OnDatasetFacts?.Invoke([new DatasetAccessFacts(OrdersTable, [], [])]);
             var cols = new[] { "id", "region", "amount" };
@@ -428,7 +424,7 @@ public sealed class WebSqlMaterializationTests
             return Task.FromResult(new GovernedSqlResult(request.Sql, cols, rows, rows.Count, 12, Truncated: false, ColumnDescriptions: colDescs));
         }
 
-        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) => Task.CompletedTask;
+        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, CancellationToken ct = default) => Task.CompletedTask;
     }
 
     private sealed class FakeAuditWriter : IAuditWriter
@@ -442,12 +438,12 @@ public sealed class WebSqlMaterializationTests
     private sealed class FakeGovernanceEpochStore : IGovernanceEpochStore
     {
         private readonly Dictionary<string, long> _epochs = new(StringComparer.Ordinal);
-        public void Bump(TenantId tenant) => _epochs[tenant.Value] = _epochs.GetValueOrDefault(tenant.Value, 1) + 1;
-        public Task<long> GetEpochAsync(TenantId tenantId, CancellationToken ct = default) =>
+        public void Bump() => _epochs[tenant.Value] = _epochs.GetValueOrDefault(tenant.Value, 1) + 1;
+        public Task<long> GetEpochAsync(CancellationToken ct = default) =>
             Task.FromResult(_epochs.GetValueOrDefault(tenantId.Value, 1));
-        public Task<long> BumpEpochAsync(TenantId tenantId, CancellationToken ct = default)
+        public Task<long> BumpEpochAsync(CancellationToken ct = default)
         {
-            Bump(tenantId);
+            Bump();
             return Task.FromResult(_epochs[tenantId.Value]);
         }
     }

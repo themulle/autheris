@@ -23,8 +23,6 @@ namespace Autheris.Tests.Unit.Mcp;
 /// </summary>
 public sealed class McpQuerySqlSemanticShortNameTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
-    private static readonly TenantId TenantB = new("tenant-b");
 
     private static async Task<List<TableIdentifier>> DecidedTablesAsync(string sql)
     {
@@ -42,7 +40,7 @@ public sealed class McpQuerySqlSemanticShortNameTests
             queryExecutor: new FixedExecutor(),
             decisionPoint: pdp,
             tableMetadataRepository: PdpTestDoubles.AnyTable());
-        var session = new McpSessionContext("sess-sem", "agent", TenantA.Value, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, UserSid: "S-1-5-21-A");
+        var session = new McpSessionContext("sess-sem", "agent", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, UserSid: "S-1-5-21-A");
 
         var json = System.Text.Json.JsonSerializer.Serialize(new { sql });
         await guardrail.ExecuteToolWithGuardrailAsync(new McpToolCallRequest(McpDatasetTools.QuerySql, json, session.SessionId), session);
@@ -55,8 +53,8 @@ public sealed class McpQuerySqlSemanticShortNameTests
     {
         var decided = await DecidedTablesAsync("SELECT region FROM semantic.sales");
 
-        decided.ShouldContain(SemanticVirtualTables.IdentifierFor(TenantA, "sales"));
-        decided.ShouldNotContain(SemanticVirtualTables.IdentifierFor(TenantB, "sales"));
+        decided.ShouldContain(SemanticVirtualTables.IdentifierFor("sales"));
+        decided.ShouldNotContain(SemanticVirtualTables.IdentifierFor("sales"));
         decided.ShouldNotContain(id => string.Equals(id.Schema, "semantic", StringComparison.OrdinalIgnoreCase));
     }
 
@@ -64,12 +62,12 @@ public sealed class McpQuerySqlSemanticShortNameTests
     [Trait("Category", "Security")]
     public async Task ForeignFullForm_IsNeverMappedToTheCallersModel()
     {
-        var foreign = SemanticVirtualTables.IdentifierFor(TenantB, "sales");
+        var foreign = SemanticVirtualTables.IdentifierFor("sales");
 
         var decided = await DecidedTablesAsync($"SELECT region FROM semantic.{foreign.Schema}.sales");
 
         decided.ShouldContain(foreign);
-        decided.ShouldNotContain(SemanticVirtualTables.IdentifierFor(TenantA, "sales"));
+        decided.ShouldNotContain(SemanticVirtualTables.IdentifierFor("sales"));
     }
 
     [Fact]
@@ -79,7 +77,7 @@ public sealed class McpQuerySqlSemanticShortNameTests
         var decided = await DecidedTablesAsync("SELECT id FROM pg.semantic.sales");
 
         decided.ShouldContain(new TableIdentifier("pg", "semantic", "sales"));
-        decided.ShouldNotContain(SemanticVirtualTables.IdentifierFor(TenantA, "sales"));
+        decided.ShouldNotContain(SemanticVirtualTables.IdentifierFor("sales"));
     }
 
     private sealed class FixedDemoDataSwitch(bool enabled) : IDemoDataSwitch

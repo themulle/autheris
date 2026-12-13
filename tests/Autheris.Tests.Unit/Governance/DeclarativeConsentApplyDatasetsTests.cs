@@ -83,7 +83,7 @@ public sealed class DeclarativeConsentApplyDatasetsTests
         _datasets.ApplyAsync(default, default!, default!, default!, default, default).ReturnsForAnyArgs(new DatasetCatalogResult(outcome));
 
         var ex = await Should.ThrowAsync<DeclarativeDatasetCatalogException>(() => Create(_datasets).ApplyManifestAsync(Caller,
-            Manifest(new DeclarativeDatasetCatalog("sales", "dbo", "orders", ["x"], null))));
+            Manifest(new DeclarativeDatasetCatalog("sales", "dbo", "orders", ["x"]))));
 
         ex.ErrorCode.ShouldBe(code);
         await _datasets.DidNotReceive().ApplyAsync(Arg.Any<ClaimsPrincipal?>(), Arg.Any<string>(), Arg.Any<DatasetCatalogEdit>(), Arg.Any<string>(), Arg.Any<CancellationToken>(), false);
@@ -94,7 +94,7 @@ public sealed class DeclarativeConsentApplyDatasetsTests
     {
         Returns(DatasetCatalogOutcome.NotFound);
 
-        var result = await Create(_datasets).ApplyManifestAsync(Caller, Manifest(new DeclarativeDatasetCatalog("sales", "dbo", "ghost", ["x"], null)));
+        var result = await Create(_datasets).ApplyManifestAsync(Caller, Manifest(new DeclarativeDatasetCatalog("sales", "dbo", "ghost", ["x"])));
 
         result.Applied.ShouldBe(0);
         result.Details.ShouldContain(d => d.Contains("'sales.dbo.ghost'") && d.Contains("not found"));
@@ -155,7 +155,7 @@ public sealed class DeclarativeConsentApplyDatasetsTests
     public async Task SEC_111_12_DryRun_WritesNoProbeAudit_RealApplyDoes()
     {
         Returns(DatasetCatalogOutcome.NotFound);
-        var manifest = Manifest(new DeclarativeDatasetCatalog("sales", "dbo", "ghost", ["x"], null));
+        var manifest = Manifest(new DeclarativeDatasetCatalog("sales", "dbo", "ghost", ["x"]));
 
         await Create(_datasets).ApplyManifestAsync(Caller, manifest, dryRun: true);
         await _datasets.DidNotReceiveWithAnyArgs().RecordManifestProbesAsync(default, default, default);

@@ -33,7 +33,7 @@ public sealed class TenantSelectionMiddlewareTests
 
     private static DefaultHttpContext Request(Endpoint endpoint, string role = "GovernanceAdmin", string? header = null, string query = "", string? json = null, string method = "GET")
     {
-        var ctx = TenantOverrideTestSupport.Context(Services, role, "tenant-a", header);
+        var ctx = TenantOverrideTestSupport.Context(Services, role, header);
         ctx.Request.Method = method;
         ctx.Request.QueryString = new QueryString(query);
         if (json is not null)

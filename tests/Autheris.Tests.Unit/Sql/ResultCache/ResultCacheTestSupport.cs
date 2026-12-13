@@ -74,15 +74,14 @@ internal sealed class MutableEpochStore : IGovernanceEpochStore
 
     public bool Throw { get; set; }
 
-    public Task<long> GetEpochAsync(TenantId tenant, CancellationToken ct = default) =>
+    public Task<long> GetEpochAsync(CancellationToken ct = default) =>
         Throw ? throw new InvalidOperationException("boom") : Task.FromResult(Epoch);
 
-    public Task<long> BumpEpochAsync(TenantId tenant, CancellationToken ct = default) => Task.FromResult(++Epoch);
+    public Task<long> BumpEpochAsync(CancellationToken ct = default) => Task.FromResult(++Epoch);
 }
 
 internal sealed class CacheHarness : IDisposable
 {
-    public static readonly TenantId Tenant = new("t1");
 
     public static readonly TableIdentifier Orders = new("main", "dbo", "Orders");
 
@@ -121,10 +120,10 @@ internal sealed class CacheHarness : IDisposable
     public void BumpGovernance()
     {
         Store.Epoch++;
-        Governance.InvalidateTenant(Tenant.Value);
+        Governance.InvalidateTenant();
     }
 
-    public static WebSqlResultCacheKey Key(string hash = "h1", string sid = "S-1") => new(hash, Tenant, sid, [Orders]);
+    public static WebSqlResultCacheKey Key(string hash = "h1", string sid = "S-1") => new(hash, sid, [Orders]);
 
     public void Dispose()
     {
@@ -165,7 +164,7 @@ internal static class ResultCacheFixtures
     public static ResultCacheLimits Limits(long total = 10_000, long entry = 10_000, long user = 10_000, int rows = 1000, int perUser = 100) =>
         new(total, entry, user, rows, perUser);
 
-    public static ResultCacheEntry Entry(string hash, string sid, long size, DateTimeOffset now, TimeSpan? ttl = null, string tenant = "t1") =>
-        new(hash, new TenantId(tenant), sid, [CacheHarness.Orders], Result(1, size),
+    public static ResultCacheEntry Entry(string hash, string sid, long size, DateTimeOffset now, TimeSpan? ttl = null) =>
+        new(hash, sid, [CacheHarness.Orders], Result(1, size),
             new ResultCacheEpochSnapshot(1, new Dictionary<TableIdentifier, long>(), 1, 0), now, now + (ttl ?? TimeSpan.FromMinutes(5)), "trace");
 }

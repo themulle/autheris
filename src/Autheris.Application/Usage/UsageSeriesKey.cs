@@ -5,7 +5,6 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Options.DataSources;
 
 public readonly record struct UsageSeriesKey(
-    TenantId Tenant,
     DateOnly DayUtc,
     string UserKey,
     string GroupSetId,

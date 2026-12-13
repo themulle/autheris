@@ -39,14 +39,13 @@ public sealed class AttributeValidatingConsentRepositoryForwardingTests
     {
         var inner = Substitute.For<IConsentRepository>();
         var table = new TableIdentifier("hr", "public", "employees");
-        var tenant = new TenantId("tenant_a");
         var subjects = new[] { new Sid("S-1-5-21-1001") };
         var at = DateTimeOffset.UtcNow;
-        var grant = new Consent { Id = Guid.NewGuid(), TenantId = tenant, TableIdentifier = table, GrantKind = PermissionGrantKind.Unmask };
-        inner.GetActiveUnmaskGrantsForSubjectsAsync(subjects, table, at, tenant, default).Returns([grant]);
+        var grant = new Consent { Id = Guid.NewGuid(), TableIdentifier = table, GrantKind = PermissionGrantKind.Unmask };
+        inner.GetActiveUnmaskGrantsForSubjectsAsync(subjects, table, at, default).Returns([grant]);
         IConsentRepository sut = new AttributeValidatingConsentRepository(inner, Substitute.For<IConsentMaterializationGuard>());
 
-        var grants = await sut.GetActiveUnmaskGrantsForSubjectsAsync(subjects, table, at, tenant, default);
+        var grants = await sut.GetActiveUnmaskGrantsForSubjectsAsync(subjects, table, at, default);
 
         grants.ShouldHaveSingleItem().Id.ShouldBe(grant.Id);
     }

@@ -28,7 +28,7 @@ public sealed class DataSourceAllowlistGuardTests
             }
         };
 
-        DataSourceAllowlistGuard.IsAllowed(options, new TenantId("tenant_a"), "hidden").ShouldBeFalse();
-        DataSourceAllowlistGuard.IsAllowed(options, new TenantId("tenant_b"), "hidden").ShouldBeFalse();
+        DataSourceAllowlistGuard.IsAllowed(options, "hidden").ShouldBeFalse();
+        DataSourceAllowlistGuard.IsAllowed(options, "hidden").ShouldBeFalse();
     }
 }

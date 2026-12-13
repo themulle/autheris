@@ -35,7 +35,6 @@ public static partial class SemanticCubeBuilder
 
     public static async Task<DiscoverySemanticInfo?> BuildForDbtModelAsync(
         DbtSemanticModel model,
-        TenantId tenantId,
         ISemanticCatalogService semanticCatalog,
         ITableMetadataRepository? metadataRepository,
         CancellationToken ct = default)
@@ -43,20 +42,20 @@ public static partial class SemanticCubeBuilder
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(semanticCatalog);
 
-        var allModels = await semanticCatalog.ListSemanticModelsAsync(tenantId, ct).ConfigureAwait(false);
+        var allModels = await semanticCatalog.ListSemanticModelsAsync(ct).ConfigureAwait(false);
         if (allModels.Count == 0)
         {
             allModels = [model];
         }
 
-        var allMetrics = await semanticCatalog.ListMetricsAsync(modelOrDataset: null, tenantId, ct).ConfigureAwait(false);
-        var savedQueries = await semanticCatalog.ListSavedQueriesAsync(tenantId, ct).ConfigureAwait(false);
+        var allMetrics = await semanticCatalog.ListMetricsAsync(modelOrDataset: null, ct).ConfigureAwait(false);
+        var savedQueries = await semanticCatalog.ListSavedQueriesAsync(ct).ConfigureAwait(false);
 
         var baseTableByModel = new Dictionary<string, TableMetadata>(StringComparer.OrdinalIgnoreCase);
         if (metadataRepository is not null)
         {
             var resolver = new SemanticBaseTableResolver(metadataRepository);
-            bool IsTenantAccessible(TableMetadata meta) => !Autheris.Application.Catalog.CatalogTenantOwnership.IsOwnedByAnotherTenant(meta, tenantId);
+            bool IsTenantAccessible(TableMetadata meta) => !Autheris.Application.Catalog.CatalogTenantOwnership.IsOwnedByAnotherTenant(meta);
             var primaryBase = await resolver.TryResolveAsync(model, isVisible: IsTenantAccessible, ct).ConfigureAwait(false);
             if (primaryBase is not null)
             {

@@ -193,7 +193,7 @@ public sealed class McpTokenEfficientRetrievalTests
             _metadata);
 
         var tool = new McpToolDefinition(McpDatasetTools.DescribeDataset, "Describe", "{}", TargetGraphQLOperation: McpDatasetTools.DescribeDataset);
-        var session = new McpSessionContext("s1", "agent", "tenant-a", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER");
+        var session = new McpSessionContext("s1", "agent", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER");
 
         var resultJson = await handler.ExecuteToolAsync(tool, """{"format":"compact","datasets":["sales.public.orders","sales.public.customers"]}""", session);
 
@@ -243,7 +243,7 @@ public sealed class McpTokenEfficientRetrievalTests
             _metadata);
 
         var tool = new McpToolDefinition(McpDatasetTools.SearchCatalog, "Search", "{}", TargetGraphQLOperation: McpDatasetTools.SearchCatalog);
-        var session = new McpSessionContext("s1", "agent", "tenant-a", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER");
+        var session = new McpSessionContext("s1", "agent", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER");
 
         var resultJson = await handler.ExecuteToolAsync(tool, """{"query":"Customer margin and revenue report","domain":"sales","limit":5,"includeJoins":true}""", session);
 

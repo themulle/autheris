@@ -30,7 +30,7 @@ public sealed class GovernedConnectorReaderVirtualFilterTests
             .WithMandatoryPredicate("EXISTS (SELECT 1 FROM vf)", pairs.Select(p => p.Filter.Name).Distinct().ToList(), pairs);
 
     private static ConnectorSessionContext Session(TableAccessDecision decision) =>
-        new(FederatedVfPipelineHarness.User(), FederatedVfPipelineHarness.Tenant, decision, Table.Columns.Select(c => c.ColumnName).ToList(),
+        new(FederatedVfPipelineHarness.User(), decision, Table.Columns.Select(c => c.ColumnName).ToList(),
             new Dictionary<string, object?>(), decision.CombinedRowFilterSql);
 
     private static GovernedRowPolicy Policy(VirtualFilterEnforcement? enforcement, IColumnMaskingProvider? masking = null) =>

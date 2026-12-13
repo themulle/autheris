@@ -44,7 +44,6 @@ public sealed record TenantAccessPolicyUpdate(
 
 /// <summary>Stored tenant-level access policy row with optimistic concurrency version.</summary>
 public sealed record StoredTenantAccessPolicy(
-    TenantId Tenant,
     TenantAccessPolicyUpdate Settings,
     int Version,
     string UpdatedBy,
@@ -52,7 +51,6 @@ public sealed record StoredTenantAccessPolicy(
 
 /// <summary>Effective resolved access policy for a tenant after clamping by deployment ceilings.</summary>
 public sealed record TenantAccessPolicy(
-    TenantId Tenant,
     int MaxDataOwnerDays,
     int MaxGovernanceDays,
     int MaxItAdminDays,
@@ -74,12 +72,11 @@ public sealed record TenantAccessPolicy(
     string? NotificationWebhookHost = null,
     string? NotificationWebhookUrlProtected = null)
 {
-    public static TenantAccessPolicy FromDeploymentDefaults(TenantId tenant, AccessPolicyOptions options)
+    public static TenantAccessPolicy FromDeploymentDefaults(AccessPolicyOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
         var internalCfg = options.Internal ?? new InternalAccessPolicySettings();
         return new TenantAccessPolicy(
-            Tenant: tenant,
             MaxDataOwnerDays: Math.Clamp(options.MaxDataOwnerDays, 1, 36500),
             MaxGovernanceDays: Math.Clamp(options.MaxGovernanceDays, 1, 36500),
             MaxItAdminDays: Math.Clamp(options.MaxItAdminDays, 1, 3650),

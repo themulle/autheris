@@ -23,7 +23,7 @@ internal sealed record StmtCase(Frag Frag, QueryGen.DmlKind? Dml, CaseCtx Ctx, R
         from ctx in CaseCtx.Gen()
         from isDml in FsCheck.Fluent.Gen.Elements(false, false, false, true)
         from read in QueryGen.Query()
-        from dml in QueryGen.Dml(ctx.TenantValue)
+        from dml in QueryGen.Dml()
         from s1 in StyleGen()
         from s2 in StyleGen()
         select isDml ? new StmtCase(dml.Frag, dml.Kind, ctx, s1, s2) : new StmtCase(read, null, ctx, s1, s2);

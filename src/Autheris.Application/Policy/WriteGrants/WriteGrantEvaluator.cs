@@ -71,7 +71,7 @@ public sealed class WriteGrantEvaluator : IWriteGrantEvaluator
             return WriteGrantDecision.Denied("delete_grants_disabled");
         }
 
-        if (_policyDependencyIndex != null && _policyDependencyIndex.IsPolicyDependency(query.Tenant, query.Table.Identifier))
+        if (_policyDependencyIndex != null && _policyDependencyIndex.IsPolicyDependency(query.Table.Identifier))
         {
             return WriteGrantDecision.Denied("write_grant_policy_dependency");
         }
@@ -95,9 +95,9 @@ public sealed class WriteGrantEvaluator : IWriteGrantEvaluator
         var now = _timeProvider.GetUtcNow();
 
         IReadOnlyList<Consent> loaded = query.ConsentPrefetch is { } prefetch &&
-            prefetch.TryGetActiveConsents(allSubjects, query.Table.Identifier, now, query.Tenant, out var prefetched)
+            prefetch.TryGetActiveConsents(allSubjects, query.Table.Identifier, now, out var prefetched)
                 ? prefetched
-                : await _consentRepository.GetActiveConsentsForSubjectsAsync(allSubjects, query.Table.Identifier, now, query.Tenant, ct).ConfigureAwait(false);
+                : await _consentRepository.GetActiveConsentsForSubjectsAsync(allSubjects, query.Table.Identifier, now, ct).ConfigureAwait(false);
 
         var matchingConsents = new List<Consent>();
         foreach (var consent in loaded)
@@ -140,7 +140,7 @@ public sealed class WriteGrantEvaluator : IWriteGrantEvaluator
         TableWritePolicy? tablePolicy = null;
         if (_writePolicies is not null && query.Table.Table.Id != Guid.Empty)
         {
-            tablePolicy = await _writePolicies.GetAsync(query.Tenant, query.Table.Table.Id, ct).ConfigureAwait(false);
+            tablePolicy = await _writePolicies.GetAsync(query.Table.Table.Id, ct).ConfigureAwait(false);
         }
 
         if (tablePolicy is not null)

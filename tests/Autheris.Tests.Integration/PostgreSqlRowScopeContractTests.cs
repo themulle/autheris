@@ -95,7 +95,7 @@ INSERT INTO md.client VALUES (1, 'CH'), (2, 'DE'), (1, 'AT');";
     private static TableAccessDecision Decision(string? filter) =>
         TableAccessDecision.Allowed(new TableIdentifier("erp", "md", "crane"), new Dictionary<string, ColumnAccessLevel>(), rowFilterSql: filter, hasUnconstrainedColumnAllow: true);
 
-    private static readonly ProcedureSecurityContext Caller = new("tenant-a", "S-1-5-21-1", "analytics");
+    private static readonly ProcedureSecurityContext Caller = new("S-1-5-21-1", "analytics");
 
     [Fact]
     public async Task PrimaryKey_FilterAndTenant_AreAppliedInAReadOnlyTransaction()
@@ -129,7 +129,6 @@ INSERT INTO md.client VALUES (1, 'CH'), (2, 'DE'), (1, 'AT');";
         var vf = new VirtualFilter
         {
             Name = "client_de",
-            TenantId = new TenantId("tenant-a"),
             Source = "erp",
             KeyColumns = ["c.client_id"],
             Structured = new StructuredFilterDefinition

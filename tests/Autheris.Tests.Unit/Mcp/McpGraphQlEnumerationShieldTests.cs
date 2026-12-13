@@ -47,7 +47,7 @@ public sealed class McpGraphQlEnumerationShieldTests
     private static async Task<string> RunAsync(GatewayMcpQueryExecutor executor, string query)
     {
         var tool = new McpToolRegistry(Microsoft.Extensions.Options.Options.Create(new GatewayOptions()), new FixedDemoData()).FindTool("query_graphql")!;
-        var session = new McpSessionContext("s1", "agent", "tenant-a", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER", Roles: ["Analyst"]);
+        var session = new McpSessionContext("s1", "agent", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER", Roles: ["Analyst"]);
         var args = new JsonObject { ["query"] = query };
         return await executor.ExecuteOperationAsync(tool, args.ToJsonString(), session);
     }

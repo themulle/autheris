@@ -123,7 +123,7 @@ public sealed class TypedAggregationEndToEndTests : IClassFixture<TypedAggregati
         });
     }
 
-    private static HttpClient Client(WebApplicationFactory<Program> host, string roles = "Reader", string tenant = "tenant_e2e")
+    private static HttpClient Client(WebApplicationFactory<Program> host, string roles = "Reader")
     {
         var c = host.CreateClient();
         c.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-E2E-AGG");
@@ -245,11 +245,11 @@ public sealed class TypedAggregationEndToEndTests : IClassFixture<TypedAggregati
     public async Task Metric_OfAnotherTenant_IsUnknown()
     {
         var host = await StartHostAsync();
-        (await Client(host, roles: "GovernanceAdmin,ClusterAdmin,DbtAdmin", tenant: "tenant_a")
+        (await Client(host, roles: "GovernanceAdmin,ClusterAdmin,DbtAdmin")
             .PostAsync("/api/v1/integrations/dbt/semantic-manifest", new StringContent(Manifest, Encoding.UTF8, "application/json")))
             .StatusCode.ShouldBe(HttpStatusCode.OK);
 
-        using var doc = await GraphQlAsync(Client(host, tenant: "tenant_b"), "{ queryMetrics(metrics: [\"revenue\"]) { count } }");
+        using var doc = await GraphQlAsync(Client(host), "{ queryMetrics(metrics: [\"revenue\"]) { count } }");
 
         doc.RootElement.ToString().ShouldContain("UNKNOWN_METRIC");
     }

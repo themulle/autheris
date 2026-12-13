@@ -21,7 +21,7 @@ public sealed class EnterpriseClaimsTransformationDegradedTests
     private static IdentityRealm ResolverRealm() => new(
         "resolver-realm",
         IdentityRealmKind.EntraWorkforce,
-        new TenantBindingSpecification(TenantBindingKind.Fixed, FixedTenantId: new TenantId("tenant-a")),
+        new TenantBindingSpecification(TenantBindingKind.Fixed),
         groupSource: RealmGroupSource.Resolver);
 
     private static IIdentityRealmRegistry Registry()

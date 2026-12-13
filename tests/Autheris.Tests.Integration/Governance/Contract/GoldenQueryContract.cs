@@ -47,11 +47,11 @@ public abstract class GoldenQueryContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
         var table = await SeedTableAsync("tenant_reads");
-        await Golden.ReplaceForTableAsync(Store.TenantA, table.Table.Id.ToString(), GoldenQuerySource.Dbt, [Entry("a-1")]);
-        await Golden.ReplaceForTableAsync(Store.TenantB, table.Table.Id.ToString(), GoldenQuerySource.Dbt, [Entry("b-1")]);
+        await Golden.ReplaceForTableAsync(table.Table.Id.ToString(), GoldenQuerySource.Dbt, [Entry("a-1")]);
+        await Golden.ReplaceForTableAsync(table.Table.Id.ToString(), GoldenQuerySource.Dbt, [Entry("b-1")]);
 
-        (await Golden.GetForTenantAsync(Store.TenantA)).Select(r => r.SourceKey).Should().Equal("a-1");
-        (await Golden.GetForTenantAsync(Store.TenantB)).Select(r => r.SourceKey).Should().Equal("b-1");
+        (await Golden.GetForTenantAsync()).Select(r => r.SourceKey).Should().Equal("a-1");
+        (await Golden.GetForTenantAsync()).Select(r => r.SourceKey).Should().Equal("b-1");
     }
 
     [RequiresContainerRuntimeFact]
@@ -61,14 +61,14 @@ public abstract class GoldenQueryContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
         var table = await SeedTableAsync("tenant_writes");
         var tableId = table.Table.Id.ToString();
-        await Golden.ReplaceForTableAsync(Store.TenantA, tableId, GoldenQuerySource.Dbt, [Entry("same-key", "Tenant A")]);
-        await Golden.ReplaceForTableAsync(Store.TenantB, tableId, GoldenQuerySource.Dbt, [Entry("same-key", "Tenant B")]);
+        await Golden.ReplaceForTableAsync(tableId, GoldenQuerySource.Dbt, [Entry("same-key", "Tenant A")]);
+        await Golden.ReplaceForTableAsync(tableId, GoldenQuerySource.Dbt, [Entry("same-key", "Tenant B")]);
 
-        await Golden.ReplaceForTableAsync(Store.TenantB, tableId, GoldenQuerySource.Dbt, []);
+        await Golden.ReplaceForTableAsync(tableId, GoldenQuerySource.Dbt, []);
 
-        var remaining = await Golden.GetForTenantAsync(Store.TenantA);
+        var remaining = await Golden.GetForTenantAsync();
         remaining.Should().ContainSingle().Which.Title.Should().Be("Tenant A");
-        (await Golden.GetForTenantAsync(Store.TenantB)).Should().BeEmpty();
+        (await Golden.GetForTenantAsync()).Should().BeEmpty();
     }
 
     [RequiresContainerRuntimeFact]
@@ -76,8 +76,8 @@ public abstract class GoldenQueryContract : GovernanceContractBase
     public override async Task Missing_or_unparseable_tenant_id_throws()
     {
         if (!Store.IsAvailable) return;
-        var replace = () => Golden.ReplaceForTableAsync(default, "table-1", GoldenQuerySource.Dbt, [Entry("k")]);
-        var read = () => Golden.GetForTenantAsync(default);
+        var replace = () => Golden.ReplaceForTableAsync("table-1", GoldenQuerySource.Dbt, [Entry("k")]);
+        var read = () => Golden.GetForTenantAsync();
 
         await replace.Should().ThrowAsync<ArgumentException>();
         await read.Should().ThrowAsync<ArgumentException>();
@@ -90,10 +90,10 @@ public abstract class GoldenQueryContract : GovernanceContractBase
         var table = await SeedTableAsync("idempotent");
         var tableId = table.Table.Id.ToString();
 
-        await Golden.ReplaceForTableAsync(Store.TenantA, tableId, GoldenQuerySource.Dbt, [Entry("k1"), Entry("k2")]);
-        await Golden.ReplaceForTableAsync(Store.TenantA, tableId, GoldenQuerySource.Dbt, [Entry("k1"), Entry("k2")]);
+        await Golden.ReplaceForTableAsync(tableId, GoldenQuerySource.Dbt, [Entry("k1"), Entry("k2")]);
+        await Golden.ReplaceForTableAsync(tableId, GoldenQuerySource.Dbt, [Entry("k1"), Entry("k2")]);
 
-        var rows = await Golden.GetForTenantAsync(Store.TenantA);
+        var rows = await Golden.GetForTenantAsync();
         rows.Select(r => r.SourceKey).Should().Equal("k1", "k2");
         rows.Should().OnlyContain(r => r.ContentHash.Length == 64 && r.Domain == "golden");
     }
@@ -104,10 +104,10 @@ public abstract class GoldenQueryContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
         var table = await SeedTableAsync("unique_key");
 
-        var duplicate = () => Golden.ReplaceForTableAsync(Store.TenantA, table.Table.Id.ToString(), GoldenQuerySource.Dbt, [Entry("dup"), Entry("dup")]);
+        var duplicate = () => Golden.ReplaceForTableAsync(table.Table.Id.ToString(), GoldenQuerySource.Dbt, [Entry("dup"), Entry("dup")]);
 
         await duplicate.Should().ThrowAsync<ArgumentException>();
-        (await Golden.GetForTenantAsync(Store.TenantA)).Should().BeEmpty();
+        (await Golden.GetForTenantAsync()).Should().BeEmpty();
     }
 
     [RequiresContainerRuntimeFact]
@@ -115,10 +115,10 @@ public abstract class GoldenQueryContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
         var table = await SeedTableAsync("ordered");
-        await Golden.ReplaceForTableAsync(Store.TenantA, table.Table.Id.ToString(), GoldenQuerySource.Dbt, [Entry("c"), Entry("a"), Entry("b")]);
+        await Golden.ReplaceForTableAsync(table.Table.Id.ToString(), GoldenQuerySource.Dbt, [Entry("c"), Entry("a"), Entry("b")]);
 
-        var first = (await Golden.GetForTenantAsync(Store.TenantA)).Select(r => r.SourceKey).ToArray();
-        var second = (await Golden.GetForTenantAsync(Store.TenantA)).Select(r => r.SourceKey).ToArray();
+        var first = (await Golden.GetForTenantAsync()).Select(r => r.SourceKey).ToArray();
+        var second = (await Golden.GetForTenantAsync()).Select(r => r.SourceKey).ToArray();
 
         first.Should().Equal("a", "b", "c");
         second.Should().Equal(first);
@@ -132,9 +132,9 @@ public abstract class GoldenQueryContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
         var inactive = await SeedTableAsync("inactive", active: false);
-        await Golden.ReplaceForTableAsync(Store.TenantA, inactive.Table.Id.ToString(), GoldenQuerySource.Dbt, [Entry("hidden")]);
+        await Golden.ReplaceForTableAsync(inactive.Table.Id.ToString(), GoldenQuerySource.Dbt, [Entry("hidden")]);
 
-        (await Golden.GetForTenantAsync(Store.TenantA)).Should().BeEmpty();
+        (await Golden.GetForTenantAsync()).Should().BeEmpty();
     }
 
     [RequiresContainerRuntimeFact]
@@ -145,19 +145,19 @@ public abstract class GoldenQueryContract : GovernanceContractBase
         var two = await SeedTableAsync("atomic_two");
         var oneId = one.Table.Id.ToString();
         var twoId = two.Table.Id.ToString();
-        await Golden.ReplaceForTableAsync(Store.TenantA, oneId, GoldenQuerySource.Dbt, [Entry("d1"), Entry("d2")]);
-        await Golden.ReplaceForTableAsync(Store.TenantA, oneId, GoldenQuerySource.Config, [Entry("c1")]);
-        await Golden.ReplaceForTableAsync(Store.TenantA, twoId, GoldenQuerySource.Dbt, [Entry("t1")]);
+        await Golden.ReplaceForTableAsync(oneId, GoldenQuerySource.Dbt, [Entry("d1"), Entry("d2")]);
+        await Golden.ReplaceForTableAsync(oneId, GoldenQuerySource.Config, [Entry("c1")]);
+        await Golden.ReplaceForTableAsync(twoId, GoldenQuerySource.Dbt, [Entry("t1")]);
 
-        await Golden.ReplaceForTableAsync(Store.TenantA, oneId, GoldenQuerySource.Dbt, [Entry("d3")]);
+        await Golden.ReplaceForTableAsync(oneId, GoldenQuerySource.Dbt, [Entry("d3")]);
 
-        var rows = await Golden.GetForTenantAsync(Store.TenantA);
+        var rows = await Golden.GetForTenantAsync();
         rows.Where(r => r.TableId == oneId && r.Source == GoldenQuerySource.Dbt).Select(r => r.SourceKey).Should().Equal("d3");
         rows.Where(r => r.TableId == oneId && r.Source == GoldenQuerySource.Config).Select(r => r.SourceKey).Should().Equal("c1");
         rows.Where(r => r.TableId == twoId).Select(r => r.SourceKey).Should().Equal("t1");
 
-        await Golden.ReplaceForTableAsync(Store.TenantA, oneId, GoldenQuerySource.Dbt, []);
-        (await Golden.GetForTenantAsync(Store.TenantA)).Where(r => r.TableId == oneId).Select(r => r.SourceKey).Should().Equal("c1");
+        await Golden.ReplaceForTableAsync(oneId, GoldenQuerySource.Dbt, []);
+        (await Golden.GetForTenantAsync()).Where(r => r.TableId == oneId).Select(r => r.SourceKey).Should().Equal("c1");
     }
 
     [RequiresContainerRuntimeFact]
@@ -168,7 +168,7 @@ public abstract class GoldenQueryContract : GovernanceContractBase
         var versions = (Autheris.Infrastructure.Persistence.GovernanceRepository)Store.Services.GetRequiredService<IGoldenQueryRepository>();
         var before = await versions.GetCatalogVersionAsync();
 
-        await Golden.ReplaceForTableAsync(Store.TenantA, table.Table.Id.ToString(), GoldenQuerySource.Dbt, [Entry("v1")]);
+        await Golden.ReplaceForTableAsync(table.Table.Id.ToString(), GoldenQuerySource.Dbt, [Entry("v1")]);
 
         var after = await versions.GetCatalogVersionAsync();
         after.ContentVersion.Should().BeGreaterThan(before.ContentVersion);

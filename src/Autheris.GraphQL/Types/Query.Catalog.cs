@@ -246,12 +246,8 @@ public sealed partial class Query
         }
 
         var userSid = userSidNullable.Value;
-
-        // SR-L-21: fail-closed on an invalid tenant claim (never echoes the claim value).
-        TenantId tenantId;
         try
         {
-            tenantId = principal.GetTenantId();
         }
         catch (Exception ex) when (ex is System.Security.SecurityException or Autheris.Domain.Exceptions.GatewaySecurityException)
         {
@@ -271,7 +267,6 @@ public sealed partial class Query
         {
             var caller = new Autheris.Application.Catalog.Interfaces.CatalogCaller(
                 principal,
-                tenantId,
                 Autheris.Application.Catalog.Interfaces.CatalogChannel.GraphQl);
             try
             {
@@ -295,7 +290,7 @@ public sealed partial class Query
         }
 
         var visible = await visibilityService
-            .GetVisibleAsync(new Autheris.Application.Catalog.Interfaces.CatalogCaller(principal, tenantId, Autheris.Application.Catalog.Interfaces.CatalogChannel.GraphQl), contractDef, ct)
+            .GetVisibleAsync(new Autheris.Application.Catalog.Interfaces.CatalogCaller(principal, Autheris.Application.Catalog.Interfaces.CatalogChannel.GraphQl), contractDef, ct)
             .ConfigureAwait(false);
         var isAdmin = visible.Scope is CallerScope.Global or CallerScope.CatalogOwner or CallerScope.Tenant;
 
@@ -319,12 +314,12 @@ public sealed partial class Query
         {
             var allSubjects = principal.GetGroupSids().Append(userSid).ToList();
             activeConsents = await consentRepository.GetAllActiveConsentsForSubjectsAsync(
-                allSubjects, principal.GetUserRoles(), DateTimeOffset.UtcNow, tenantId, ct);
+                allSubjects, principal.GetUserRoles(), DateTimeOffset.UtcNow, ct);
             if (approvalRepository != null)
             {
                 try
                 {
-                    pendingRequests = await approvalRepository.GetRequestsByRequesterSidAsync(userSid, tenantId, "PENDING", ct).ConfigureAwait(false);
+                    pendingRequests = await approvalRepository.GetRequestsByRequesterSidAsync(userSid, "PENDING", ct).ConfigureAwait(false);
                 }
                 catch
                 {
@@ -389,11 +384,8 @@ public sealed partial class Query
                 .SetMessage("Authentication is required for catalog queries.")
                 .Build());
         }
-
-        TenantId tenantId;
         try
         {
-            tenantId = principal.GetTenantId();
         }
         catch (Exception ex) when (ex is System.Security.SecurityException or Autheris.Domain.Exceptions.GatewaySecurityException)
         {
@@ -411,7 +403,7 @@ public sealed partial class Query
         var acceptLanguage = httpContext?.Request?.Headers.AcceptLanguage.ToString();
         var requestedLang = !string.IsNullOrWhiteSpace(language) ? language : (!string.IsNullOrWhiteSpace(acceptLanguage) ? acceptLanguage : null);
         var targetLang = languageNegotiator?.NegotiateLanguage(requestedLang, localizationOptions?.Value.SupportedLanguages, localizationOptions?.Value.DefaultLanguage);
-        var caller = new Autheris.Application.Catalog.Interfaces.CatalogCaller(principal, tenantId, Autheris.Application.Catalog.Interfaces.CatalogChannel.GraphQl);
+        var caller = new Autheris.Application.Catalog.Interfaces.CatalogCaller(principal, Autheris.Application.Catalog.Interfaces.CatalogChannel.GraphQl);
 
         try
         {
@@ -736,7 +728,7 @@ public sealed partial class Query
 
                 var allSubjects = callerContext.GroupSids.Append(callerContext.UserSid).ToList();
                 var activeConsents = await consentRepository.GetActiveConsentsForSubjectsAsync(
-                    allSubjects, tableId, DateTimeOffset.UtcNow, callerContext.Tenant, ct).ConfigureAwait(false);
+                    allSubjects, tableId, DateTimeOffset.UtcNow, ct).ConfigureAwait(false);
 
                 bool hasActiveAllow = activeConsents.Any(c => c.Effect == ConsentEffect.Allow);
                 bool hasUnconditionalDeny = activeConsents.Any(c => c.Effect == ConsentEffect.Deny && c.RowFilters.Count == 0 && c.ColumnRules.Count == 0);

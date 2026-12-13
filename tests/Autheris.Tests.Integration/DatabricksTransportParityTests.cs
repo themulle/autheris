@@ -134,7 +134,7 @@ public sealed partial class DatabricksTransportParityTests : IClassFixture<Spark
         // Consent for Acme on Orders (Readers group, EU region filter, email redacted, amount clear)
         await repo.CreateConsentAsync(new Consent
         {
-            TableId = ordersMeta.Table.Id, TableIdentifier = OrdersId, TenantId = new TenantId("acme"), Effect = ConsentEffect.Allow,
+            TableId = ordersMeta.Table.Id, TableIdentifier = OrdersId, Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.Group, GranteeSid = new Sid(ReaderGroupSid), ValidFrom = DateTimeOffset.UtcNow.AddDays(-1), ValidTo = DateTimeOffset.UtcNow.AddDays(1),
             ColumnRules = [CRule("id"), CRule("region"), CRule("status"), CRule("amount"), CRule("email", ColumnAccessLevel.Mask)],
             RowFilters = [new ConsentRowFilter { ColumnName = "region", Operator = "EQ", ValueJson = "\"EU\"" }]
@@ -154,7 +154,7 @@ public sealed partial class DatabricksTransportParityTests : IClassFixture<Spark
         {
             await repo.CreateConsentAsync(new Consent
             {
-                TableId = ordersCiMeta.Table.Id, TableIdentifier = OrdersCiId, TenantId = new TenantId(t), Effect = ConsentEffect.Allow,
+                TableId = ordersCiMeta.Table.Id, TableIdentifier = OrdersCiId, Effect = ConsentEffect.Allow,
                 GranteeType = GranteeType.Group, GranteeSid = new Sid(ReaderGroupSid), ValidFrom = DateTimeOffset.UtcNow.AddDays(-1), ValidTo = DateTimeOffset.UtcNow.AddDays(1),
                 ColumnRules = [CRule("id"), CRule("tenantid")]
             });
@@ -172,7 +172,7 @@ public sealed partial class DatabricksTransportParityTests : IClassFixture<Spark
 
         await repo.CreateConsentAsync(new Consent
         {
-            TableId = ordersNoTrinoMeta.Table.Id, TableIdentifier = OrdersNoTrinoId, TenantId = new TenantId("acme"), Effect = ConsentEffect.Allow,
+            TableId = ordersNoTrinoMeta.Table.Id, TableIdentifier = OrdersNoTrinoId, Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.Group, GranteeSid = new Sid(ReaderGroupSid), ValidFrom = DateTimeOffset.UtcNow.AddDays(-1), ValidTo = DateTimeOffset.UtcNow.AddDays(1),
             ColumnRules = [CRule("id")]
         });
@@ -371,13 +371,13 @@ public sealed partial class DatabricksTransportParityTests : IClassFixture<Spark
 
     private sealed class PassThroughTenantRegistry : ITenantRegistry
     {
-        public ValueTask<TenantRegistration> RegisterOrGetAsync(TenantId tenant, string? issuer, CancellationToken ct) =>
+        public ValueTask<TenantRegistration> RegisterOrGetAsync(string? issuer, CancellationToken ct) =>
             new(TenantRegistration.Registered);
 
-        public ValueTask<TenantRegistration?> TryGetAsync(TenantId tenant, CancellationToken ct) =>
+        public ValueTask<TenantRegistration?> TryGetAsync(CancellationToken ct) =>
             new(TenantRegistration.Existing);
 
-        public ValueTask<TenantCollisionResolution> ResolveCollisionAsync(TenantId keep, string? expectedCurrent, CancellationToken ct) =>
+        public ValueTask<TenantCollisionResolution> ResolveCollisionAsync(string? expectedCurrent, CancellationToken ct) =>
             new(new TenantCollisionResolution(TenantCollisionResolutionStatus.Resolved, null));
 
         public ValueTask PreseedAsync(IEnumerable<string> configuredTenantIds, CancellationToken ct) =>
@@ -393,7 +393,7 @@ public sealed partial class DatabricksTransportParityTests : IClassFixture<Spark
 
     private const string ReaderGroupSid = "S-1-5-21-7001-1001";
 
-    private HttpClient CreateTransportClient(string tenant = "acme", string role = "Reader")
+    private HttpClient CreateTransportClient(string role = "Reader")
     {
         var client = _factory!.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", $"S-1-5-21-PARITY-{tenant.ToUpperInvariant()}-{role.ToUpperInvariant()}");
@@ -417,7 +417,7 @@ public sealed partial class DatabricksTransportParityTests : IClassFixture<Spark
     [InlineData("mcp")]
     public async Task SameCaller_SameRowsMasksAndColumnDenials_OnAllTransports(string transport)
     {
-        using var client = CreateTransportClient("acme", "Reader");
+        using var client = CreateTransportClient("Reader");
         var (ids, emails) = await QueryOrdersAsync(client, transport);
 
         // Caller 'acme' has EU filter: rows 1 and 6 are EU. Row 2 is US (filtered out). Rows 3, 4, 5 are other tenants.
@@ -443,12 +443,12 @@ public sealed partial class DatabricksTransportParityTests : IClassFixture<Spark
         }
 
         // Tenant 'acme' queries orders_ci: should get row 1 only, never row 2 (which belongs to 'ACME')
-        using var acmeClient = CreateTransportClient("acme", "Reader");
+        using var acmeClient = CreateTransportClient("Reader");
         var acmeIds = await QueryOrdersCiAsync(acmeClient, transport);
         acmeIds.ShouldBe([1], customMessage: $"acme on transport '{transport}'");
 
         // Tenant 'ACME' queries orders_ci: should get row 2 only, never row 1 (which belongs to 'acme')
-        using var uppercaseClient = CreateTransportClient("ACME", "Reader");
+        using var uppercaseClient = CreateTransportClient("Reader");
         var upperIds = await QueryOrdersCiAsync(uppercaseClient, transport);
         upperIds.ShouldBe([2], customMessage: $"ACME on transport '{transport}'");
     }
@@ -460,7 +460,7 @@ public sealed partial class DatabricksTransportParityTests : IClassFixture<Spark
     public async Task ConsentDenied_SameDenialShape_OnAllTransports(string transport)
     {
         // Caller with no consent (e.g. UnknownRole)
-        using var client = CreateTransportClient("acme", "UnknownRole");
+        using var client = CreateTransportClient("UnknownRole");
         var denied = await QueryOrdersDeniedAsync(client, transport);
         denied.ShouldBeTrue($"transport '{transport}' should deny access when consent is missing");
     }
@@ -471,7 +471,7 @@ public sealed partial class DatabricksTransportParityTests : IClassFixture<Spark
     [InlineData("mcp")]
     public async Task RowLimit_AppliedPerTransportChannel(string transport)
     {
-        using var client = CreateTransportClient("acme", "Reader");
+        using var client = CreateTransportClient("Reader");
         var count = await QueryOrdersWithLimitAsync(client, transport, limit: 1);
         count.ShouldBeLessThanOrEqualTo(1, $"transport '{transport}' row limit");
     }
@@ -481,7 +481,7 @@ public sealed partial class DatabricksTransportParityTests : IClassFixture<Spark
     [InlineData("mcp")]
     public async Task Write_statement_rejected_on_Trino_and_Mcp(string transport)
     {
-        using var client = CreateTransportClient("acme", "Reader");
+        using var client = CreateTransportClient("Reader");
         var writeRejected = await AttemptWriteAsync(client, transport);
         writeRejected.ShouldBeTrue($"write statement must be rejected on transport '{transport}'");
     }
@@ -489,7 +489,7 @@ public sealed partial class DatabricksTransportParityTests : IClassFixture<Spark
     [Fact]
     public async Task AllowedTransports_WithoutTrino_DeniesTrinoQuery_AndAllowsWebSql()
     {
-        using var client = CreateTransportClient("acme", "Reader");
+        using var client = CreateTransportClient("Reader");
 
         // WebSQL succeeds on dbx_notrino
         var webSqlResp = await client.PostAsJsonAsync("/api/v1/sql", new { sql = "SELECT id FROM dbx_notrino.default.orders", dataSource = "dbx_notrino" });

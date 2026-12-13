@@ -54,19 +54,18 @@ public sealed class RestMcpHitlGovernanceTests
             BusinessJustification = "H-06 tenant binding",
             RequestedValidTo = DateTimeOffset.UtcNow.AddDays(1),
             Status = "PENDING_EXTERNAL_APPROVAL",
-            TenantId = new TenantId("tenant-a"),
             WorkflowMode = ConsentWorkflowMode.External,
             ExternalSystemId = extSysId,
             ExternalReference = extRef
         });
 
-        (await repo.GetConsentRequestByExternalReferenceAsync(extSysId, extRef, new TenantId("tenant-b"))).ShouldBeNull();
-        (await repo.GetConsentRequestByExternalReferenceAsync(extSysId, extRef, new TenantId("tenant-a"))).ShouldNotBeNull();
+        (await repo.GetConsentRequestByExternalReferenceAsync(extSysId, extRef)).ShouldBeNull();
+        (await repo.GetConsentRequestByExternalReferenceAsync(extSysId, extRef)).ShouldNotBeNull();
 
         await repo.ActivateConsentForAutoApproveAsync(created.Id);
         await repo.ActivateConsentForAutoApproveAsync(created.Id);
 
-        var active = await repo.GetActiveConsentsForSubjectsAsync([new Sid("S-1-5-21-H06")], tableId, DateTimeOffset.UtcNow, new TenantId("tenant-a"));
+        var active = await repo.GetActiveConsentsForSubjectsAsync([new Sid("S-1-5-21-H06")], tableId, DateTimeOffset.UtcNow);
         active.Count.ShouldBe(1);
         (await repo.GetConsentRequestAsync(created.Id))!.Status.ShouldBe("APPROVED");
     }

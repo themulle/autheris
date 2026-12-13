@@ -163,7 +163,7 @@ public sealed class GrantExpiryHostedService : BackgroundService
 
                 if (!reminderCache.TryGetValue(candidate.Consent.TenantId, out var reminderDays))
                 {
-                    reminderDays = await ResolveReminderDaysAsync(candidate.Consent.TenantId, ct).ConfigureAwait(false);
+                    reminderDays = await ResolveReminderDaysAsync(ct).ConfigureAwait(false);
                     reminderCache[candidate.Consent.TenantId] = reminderDays;
                 }
 
@@ -203,7 +203,6 @@ public sealed class GrantExpiryHostedService : BackgroundService
                 if (!timeoutCache.TryGetValue(key, out var timeoutDays))
                 {
                     var resolution = await _workflowRouter.ResolveForTableAsync(
-                        request.TenantId,
                         request.TableIdentifier,
                         ct).ConfigureAwait(false);
                     timeoutDays = resolution.RequestTimeoutDays;
@@ -238,7 +237,7 @@ public sealed class GrantExpiryHostedService : BackgroundService
 
     private static readonly int[] DefaultReminderDays = [30, 7];
 
-    private async Task<IReadOnlyList<int>> ResolveReminderDaysAsync(TenantId tenant, CancellationToken ct)
+    private async Task<IReadOnlyList<int>> ResolveReminderDaysAsync(CancellationToken ct)
     {
         if (_policyProvider is null)
         {
@@ -247,7 +246,7 @@ public sealed class GrantExpiryHostedService : BackgroundService
 
         try
         {
-            var policy = await _policyProvider.GetEffectiveAsync(tenant, ct).ConfigureAwait(false);
+            var policy = await _policyProvider.GetEffectiveAsync(ct).ConfigureAwait(false);
             return policy.ReminderDays;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

@@ -124,19 +124,15 @@ public sealed partial class Query
         {
             return sessionSecurityContext;
         }
-
-        TenantId tenantId;
         if (!Autheris.GraphQL.Security.GraphQlCallerPrincipal.HasSessionPrincipalOverride(resolverContext) &&
             httpContextAccessor?.HttpContext?.Items.TryGetValue("TenantId", out var tidObj) == true &&
             tidObj is TenantId tid)
         {
-            tenantId = tid;
         }
         else
         {
             try
             {
-                tenantId = principal.GetTenantId();
             }
             catch (Autheris.Domain.Exceptions.GatewaySecurityException)
             {
@@ -149,7 +145,6 @@ public sealed partial class Query
 
         return Autheris.GraphQL.Security.GraphQlCallerPrincipal.ResolveCallerSecurityContext(
             principal,
-            fallbackTenant: tenantId,
             fallbackUserSid: userSid);
     }
 }

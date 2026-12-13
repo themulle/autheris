@@ -53,18 +53,17 @@ internal sealed partial class CrossTransportParityGrantModelRows
     {
         var principal = GroupUser(CrossTransportParityHarness.AliceSid, GroupA, GroupB);
         var table = GrantModelTable("orders");
-        var tenant = CrossTransportParityHarness.TenantA;
         var plain = new ParityGrantModelSetup([RegionPolicy(), SegmentPolicy()], []);
 
         return
         [
             // S30: filtered grant via group A plus unfiltered grant via group B -> all rows, both grant ids.
-            new(ParityScenarioId.S30_FilteredAndUnfilteredGrantUnion, principal, tenant, table,
+            new(ParityScenarioId.S30_FilteredAndUnfilteredGrantUnion, principal, table,
                 [GroupGrant(1, GroupA, now, [RegionEntry("EU")]), GroupGrant(2, GroupB, now)], [], VirtualFilterSnapshot.Empty, false, false,
                 new(true, GrantIds: [GrantId(1), GrantId(2)], RowSet: ParityRowSet.Unfiltered, ColumnState: Cols(ColumnAccessLevel.Mask)), plain),
 
             // S31: overlapping grants with different masking -> ssn is Clear only in the rows of the clearing grant (per-cell state).
-            new(ParityScenarioId.S31_OverlappingGrantsPerCellMasking, principal, tenant, table,
+            new(ParityScenarioId.S31_OverlappingGrantsPerCellMasking, principal, table,
                 [
                     GroupGrant(1, GroupA, now, [RegionEntry("EU")], ColumnRules(ColumnAccessLevel.Clear)),
                     GroupGrant(2, GroupB, now, [RegionEntry("US")], ColumnRules(ColumnAccessLevel.Mask))
@@ -73,19 +72,19 @@ internal sealed partial class CrossTransportParityGrantModelRows
                     ColumnState: Cols(ColumnAccessLevel.RowDependent)), plain),
 
             // S32: hard policy via group A plus unfiltered grant via group B -> filtered (the hard policy is not bypassable).
-            new(ParityScenarioId.S32_HardPolicyWithUnfilteredGrant, principal, tenant, table,
+            new(ParityScenarioId.S32_HardPolicyWithUnfilteredGrant, principal, table,
                 [GroupGrant(1, GroupB, now)], [], VirtualFilterSnapshot.Empty, false, false,
                 new(true, GrantIds: [GrantId(1)], RowSet: ParityRowSet.Filtered, ColumnState: Cols(ColumnAccessLevel.Mask)),
                 new ParityGrantModelSetup([ActiveOrgPolicy()], [HardProfile(GroupA)])),
 
             // S33: pattern grant and an object created after approval -> the later object is covered.
-            new(ParityScenarioId.S33_PatternGrantObjectCreatedLater, principal, tenant, GrantModelTable("orders_2027"),
+            new(ParityScenarioId.S33_PatternGrantObjectCreatedLater, principal, GrantModelTable("orders_2027"),
                 [PatternGrant(1, "default.main.orders_*", now)], [], VirtualFilterSnapshot.Empty, false, false,
                 new(true, GrantIds: [GrantId(1)], RowSet: ParityRowSet.Unfiltered, ColumnState: Cols(ColumnAccessLevel.Mask)), plain),
 
             // S34: uncovered Deny vs Skip -> both grants are in the match set (the decision lists every matching grant), but only the Skip
             // grant shapes the row set: it becomes unfiltered, and the Deny grant's parameter never reaches the predicate.
-            new(ParityScenarioId.S34_UncoveredDenyVersusSkip, principal, tenant, table,
+            new(ParityScenarioId.S34_UncoveredDenyVersusSkip, principal, table,
                 [
                     GroupGrant(1, GroupA, now, [SegmentEntry("gold", UncoveredPolicy.Deny)]),
                     GroupGrant(2, GroupB, now, [SegmentEntry("gold", UncoveredPolicy.Skip)])
@@ -94,7 +93,7 @@ internal sealed partial class CrossTransportParityGrantModelRows
                     PredicateParameterValues: []), plain),
 
             // S34b: every matching grant has UncoveredPolicy.Deny -> no grant contributes to the object -> denied with ROW_SCOPE_NO_CONTRIBUTING_GRANT and no row set; the table is unclassified (defaults to confidential) and the caller is not internal, so the protection gate also reports PROTECTION_CLASS_GRANT_REQUIRED.
-            new(ParityScenarioId.S34b_UncoveredDenyOnly, principal, tenant, table,
+            new(ParityScenarioId.S34b_UncoveredDenyOnly, principal, table,
                 [
                     GroupGrant(1, GroupA, now, [SegmentEntry("gold", UncoveredPolicy.Deny)]),
                     GroupGrant(2, GroupB, now, [SegmentEntry("silver", UncoveredPolicy.Deny)])
@@ -104,7 +103,7 @@ internal sealed partial class CrossTransportParityGrantModelRows
                     ReasonCodes: ["PROTECTION_CLASS_GRANT_REQUIRED", RowScopeCompiler.NoContributingGrantCode]), plain),
 
             // S35: composite-key policy (both key columns are compared pair-wise).
-            new(ParityScenarioId.S35_CompositeKeyPolicy, principal, tenant, table,
+            new(ParityScenarioId.S35_CompositeKeyPolicy, principal, table,
                 [GroupGrant(1, GroupA, now, [new GrantRowScopeEntry("composite_live", new Dictionary<string, JsonElement>())])], [],
                 VirtualFilterSnapshot.Empty, false, false,
                 new(true, GrantIds: [GrantId(1)], RowSet: ParityRowSet.Filtered, ColumnState: Cols(ColumnAccessLevel.Mask),
@@ -112,7 +111,7 @@ internal sealed partial class CrossTransportParityGrantModelRows
                 new ParityGrantModelSetup([CompositeLivePolicy()], [])),
 
             // S36: cross-source KeySet policy (the key set is loaded from another data source).
-            new(ParityScenarioId.S36_CrossSourceKeySet, principal, tenant, table,
+            new(ParityScenarioId.S36_CrossSourceKeySet, principal, table,
                 [GroupGrant(1, GroupA, now, [new GrantRowScopeEntry("keyset_cross", new Dictionary<string, JsonElement>())])], [],
                 VirtualFilterSnapshot.Empty, false, false,
                 new(true, GrantIds: [GrantId(1)], RowSet: ParityRowSet.Filtered, ColumnState: Cols(ColumnAccessLevel.Mask),
@@ -121,7 +120,7 @@ internal sealed partial class CrossTransportParityGrantModelRows
                     VirtualFilterKeySet.Create([VirtualFilterKeyType.Text], new object?[][] { ["EU"], ["US"] }))),
 
             // S37: the same policy with parameters from two grants -> one merged predicate.
-            new(ParityScenarioId.S37_ParametersFromTwoGrantsMerged, principal, tenant, table,
+            new(ParityScenarioId.S37_ParametersFromTwoGrantsMerged, principal, table,
                 [GroupGrant(1, GroupA, now, [RegionEntry("EU", "UK")]), GroupGrant(2, GroupB, now, [RegionEntry("US", "UK")])], [],
                 VirtualFilterSnapshot.Empty, false, false,
                 new(true, GrantIds: [GrantId(1), GrantId(2)], RowSet: ParityRowSet.Filtered, ColumnState: Cols(ColumnAccessLevel.Mask), PredicateParameterValues: ["EU", "UK", "US"]), plain)
@@ -155,7 +154,7 @@ internal sealed partial class CrossTransportParityGrantModelRows
             cacheService: NullConsentCacheService.Instance,
             rowScopeCompiler: compiler);
 
-        var subject = SecurityPrincipalContext.FromPrincipal(scenario.Principal, scenario.EffectiveTenant);
+        var subject = SecurityPrincipalContext.FromPrincipal(scenario.Principal);
         var request = new AccessRequest(subject, scenario.Table, AccessOperation.Read, AccessTransport.GraphQl);
         var decision = await pdp.DecideAsync(request, ct);
         var explanation = await pdp.ExplainAsync(request, ct);
@@ -220,7 +219,6 @@ internal sealed partial class CrossTransportParityGrantModelRows
     {
         Id = GrantId(n),
         TableIdentifier = GrantOrdersId,
-        TenantId = CrossTransportParityHarness.TenantA,
         GranteeType = GranteeType.Group,
         GranteeSid = group,
         Effect = ConsentEffect.Allow,
@@ -239,7 +237,6 @@ internal sealed partial class CrossTransportParityGrantModelRows
         ColumnSetMode = ColumnSetMode.AllNonHidden,
         WorkflowMode = ConsentWorkflowMode.External,
         Effect = ConsentEffect.Allow,
-        TenantId = CrossTransportParityHarness.TenantA,
         GranteeType = GranteeType.User,
         GranteeSid = CrossTransportParityHarness.AliceSid,
         ValidFrom = now.AddDays(-1),
@@ -264,7 +261,6 @@ internal sealed partial class CrossTransportParityGrantModelRows
 
     private static VirtualFilter RegionPolicy() => new()
     {
-        TenantId = CrossTransportParityHarness.TenantA,
         Name = "region_policy",
         Source = "default",
         EvaluationMode = RowPolicyEvaluationMode.Live,
@@ -281,7 +277,6 @@ internal sealed partial class CrossTransportParityGrantModelRows
     // Keyed on a column the orders table does not have, so the entry is uncovered for it.
     private static VirtualFilter SegmentPolicy() => new()
     {
-        TenantId = CrossTransportParityHarness.TenantA,
         Name = "segment_policy",
         Source = "default",
         EvaluationMode = RowPolicyEvaluationMode.Live,
@@ -297,7 +292,6 @@ internal sealed partial class CrossTransportParityGrantModelRows
 
     private static VirtualFilter ActiveOrgPolicy() => new()
     {
-        TenantId = CrossTransportParityHarness.TenantA,
         Name = "hard_org_policy",
         Source = "default",
         EvaluationMode = RowPolicyEvaluationMode.Live,
@@ -312,7 +306,6 @@ internal sealed partial class CrossTransportParityGrantModelRows
 
     private static VirtualFilterAccessProfile HardProfile(Sid group) => new()
     {
-        TenantId = CrossTransportParityHarness.TenantA,
         Name = "hard-group",
         GranteeType = GranteeType.Group,
         GranteeSid = group,
@@ -323,7 +316,6 @@ internal sealed partial class CrossTransportParityGrantModelRows
 
     private static VirtualFilter CompositeLivePolicy() => new()
     {
-        TenantId = CrossTransportParityHarness.TenantA,
         Name = "composite_live",
         Source = "default",
         EvaluationMode = RowPolicyEvaluationMode.Live,
@@ -338,7 +330,6 @@ internal sealed partial class CrossTransportParityGrantModelRows
 
     private static VirtualFilter KeySetPolicy() => new()
     {
-        TenantId = CrossTransportParityHarness.TenantA,
         Name = "keyset_cross",
         Source = "ref_src",
         EvaluationMode = RowPolicyEvaluationMode.KeySet,
@@ -362,7 +353,6 @@ internal sealed partial class CrossTransportParityGrantModelRows
         public ValueTask<VirtualFilterKeySet> GetAsync(
             VirtualFilter filter,
             IReadOnlyList<VirtualFilterKeyType> keyTypes,
-            TenantId tenant,
             CancellationToken ct = default) => ValueTask.FromResult(keySet);
     }
 }
