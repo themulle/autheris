@@ -21,6 +21,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [2.9.3] - 2026-12-13
+
 ### Removed
 - `Gateway:Insecure:danger_bypass_websql_governance` (and its legacy alias `Gateway:WebSql:danger_bypass_sql_governance`): the switch had no effect since the AST compiler cutover. A configured key now fails the start in every environment (before: outside Development only); delete it.
 
