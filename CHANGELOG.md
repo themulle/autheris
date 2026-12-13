@@ -21,6 +21,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- Typed aggregation (GraphQL `_aggregate`, MCP, REST): `SUM` and `AVG` on PostgreSQL and Oracle sources cast each value to a decimal with explicit precision and scale (as on SQL Server, DuckDB and Databricks). The bare `decimal` cast they used is read as `decimal(38,0)` since the cross-dialect decimal alignment, which rounded every value to an integer before it was aggregated.
+
 ## [2.9.3] - 2026-12-13
 
 ### Removed
