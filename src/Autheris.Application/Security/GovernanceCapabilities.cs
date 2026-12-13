@@ -126,7 +126,7 @@ public sealed class GovernanceCapabilities(
     private bool HasAdminRole(ClaimsPrincipal? principal, GatewayRole targetRole) =>
         principal?.Identity?.IsAuthenticated == true &&
         IsRealmRolePermitted(principal, targetRole, requireExplicitWhenForwardAuth: true) &&
-        GatewayRoleEvaluator.HasTenantBoundRole(principal, targetRole.ToString(), _realmRegistry);
+        GatewayRoleEvaluator.HasGlobalRole(principal, targetRole.ToString(), _realmRegistry);
 
     private bool IsRealmRolePermitted(ClaimsPrincipal principal, GatewayRole targetRole, bool requireExplicitWhenForwardAuth)
     {

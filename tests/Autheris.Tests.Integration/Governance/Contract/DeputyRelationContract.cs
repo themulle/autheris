@@ -54,7 +54,7 @@ public abstract class DeputyRelationContract : GovernanceContractBase
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override async Task Reads_never_return_other_tenant_rows()
+    public override async Task Reads_never_return_rows_of_another_key()
     {
         // Single governance domain: a source-filtered read returns only the relations of that source.
         if (!Store.IsAvailable) return;
@@ -68,7 +68,7 @@ public abstract class DeputyRelationContract : GovernanceContractBase
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override async Task Writes_cannot_modify_other_tenant_rows()
+    public override async Task Writes_cannot_modify_rows_of_another_key()
     {
         // Single governance domain: a delete with a stale "before" state and a re-insert of the same key change nothing.
         if (!Store.IsAvailable) return;
@@ -84,7 +84,7 @@ public abstract class DeputyRelationContract : GovernanceContractBase
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override async Task Missing_or_unparseable_tenant_id_throws()
+    public override async Task Missing_or_invalid_input_is_refused()
     {
         // Single governance domain: there is no tenant key any more; a missing filter, change set or audit list is refused instead.
         if (!Store.IsAvailable) return;

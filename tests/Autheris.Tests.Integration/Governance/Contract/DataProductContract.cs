@@ -47,7 +47,7 @@ public abstract class DataProductContract : GovernanceContractBase
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override async Task Reads_never_return_other_tenant_rows()
+    public override async Task Reads_never_return_rows_of_another_key()
     {
         // Single governance domain: keyed reads return only the addressed product.
         if (!Store.IsAvailable) return;
@@ -68,7 +68,7 @@ public abstract class DataProductContract : GovernanceContractBase
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override async Task Writes_cannot_modify_other_tenant_rows()
+    public override async Task Writes_cannot_modify_rows_of_another_key()
     {
         // Single governance domain: a second create of the same name never replaces the stored product.
         if (!Store.IsAvailable) return;
@@ -83,7 +83,7 @@ public abstract class DataProductContract : GovernanceContractBase
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override async Task Missing_or_unparseable_tenant_id_throws()
+    public override async Task Missing_or_invalid_input_is_refused()
     {
         // Single governance domain: there is no tenant key any more; an empty product id resolves to nothing (fail closed).
         if (!Store.IsAvailable) return;

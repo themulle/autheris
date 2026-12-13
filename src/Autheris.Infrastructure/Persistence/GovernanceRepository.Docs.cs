@@ -42,8 +42,8 @@ public partial class GovernanceRepository : IDocumentRepository, IDocLinkReposit
     public Task<int> PurgeTombstonesAsync(DateTimeOffset cutoff, CancellationToken ct = default)
         => DocumentStoreOperations.PurgeTombstonesAsync(this, cutoff, ct);
 
-    public Task<DocTenantUsage> GetTenantUsageAsync(CancellationToken ct = default)
-        => DocumentStoreOperations.GetTenantUsageAsync(this, ct);
+    public Task<DocUsage> GetUsageAsync(CancellationToken ct = default)
+        => DocumentStoreOperations.GetUsageAsync(this, ct);
 
     public Task<bool?> SetDiscoveryHiddenAsync(DocKey key, bool hidden, DateTimeOffset at, CancellationToken ct = default)
         => DocumentStoreOperations.SetDiscoveryHiddenAsync(this, key ?? throw new ArgumentNullException(nameof(key)), hidden, at, ct);

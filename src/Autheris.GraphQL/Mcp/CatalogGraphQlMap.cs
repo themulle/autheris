@@ -652,7 +652,7 @@ public sealed partial class CatalogGraphQlMap : IGraphQlCatalogMap, IDisposable,
         var names = ProductGraphQlNames.For(model);
         if (names.HasProducts)
         {
-            doc = ProductGraphQlDocumentTranslator.Translate(doc, names, names.ForTenant(), schema: null).Document;
+            doc = ProductGraphQlDocumentTranslator.Translate(doc, names, names.ForDomain(), schema: null).Document;
         }
 
         var operation = doc.Definitions.OfType<OperationDefinitionNode>().First();

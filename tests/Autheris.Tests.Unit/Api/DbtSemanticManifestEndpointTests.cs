@@ -92,7 +92,7 @@ public sealed class DbtSemanticManifestEndpointTests
         repository.StubAllTables([orders]);
         repository.UpsertTableMetadataAsync(Arg.Any<TableMetadata>(), Arg.Any<CancellationToken>()).Returns(ci => Task.FromResult(ci.Arg<TableMetadata>()));
         var consents = Substitute.For<IConsentRepository>();
-        consents.GetTablesWithConsentsForTenantAsync(Arg.Any<CancellationToken>()).Returns([orders.Identifier]);
+        consents.GetTablesWithConsentsAsync(Arg.Any<CancellationToken>()).Returns([orders.Identifier]);
         return new Host
         {
             Catalog = catalog,

@@ -558,7 +558,7 @@ public sealed class DescribeDatasetDenseSourcePerformanceTests
         public Task ReplaceForTableAsync(string tableId, GoldenQuerySource source, IReadOnlyList<GoldenQueryStoreEntry> entries, CancellationToken ct = default) =>
             Task.CompletedTask;
 
-        public Task<IReadOnlyList<GoldenQueryStoreRecord>> GetForTenantAsync(CancellationToken ct = default)
+        public Task<IReadOnlyList<GoldenQueryStoreRecord>> GetAllEntriesAsync(CancellationToken ct = default)
         {
             Interlocked.Increment(ref _calls);
             return Task.FromResult(rows);

@@ -245,7 +245,7 @@ public sealed class ConsentOnlyTokenTests
         var caps = new GovernanceCapabilities(domainRepository: domains);
         var resolver = new ApproverResolver(domains);
         var approvals = NullFake.Create<IConsentApprovalRepository>((m, _) =>
-            m.Name == nameof(IConsentApprovalRepository.QueryTenantConsentRequestsAsync)
+            m.Name == nameof(IConsentApprovalRepository.QueryConsentRequestsAsync)
                 ? Task.FromResult(new ConsentRequestPage([], null))
                 : NullFake.UseDefault);
         var consents = NullFake.Create<IConsentRepository>((m, _) =>

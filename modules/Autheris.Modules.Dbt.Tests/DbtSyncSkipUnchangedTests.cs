@@ -190,7 +190,7 @@ public sealed class DbtSyncSkipUnchangedTests
                     return Task.CompletedTask;
                 });
 
-            GoldenQueryRepo.GetForTenantAsync(Arg.Any<CancellationToken>())
+            GoldenQueryRepo.GetAllEntriesAsync(Arg.Any<CancellationToken>())
                 .Returns(_ =>
                 {
                     var all = GoldenQueries.Values.SelectMany(x => x).ToList();

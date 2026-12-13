@@ -94,7 +94,7 @@ internal static class GeneratedCorpus
             string ValuesFor(int id) => string.Join(", ", columns.Select(c => c.Column switch
             {
                 "id" => id.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                "tenant_id" => $"'{tenant}'",
+                "tenant_id" => "'acme'",
                 _ => c.Kind switch { 'i' => "1", 'd' => "5.5", 's' => "TIMESTAMP '2024-05-01 10:00:00'", _ => $"'new-{id}'" }
             }));
             yield return ("insert-own", $"INSERT INTO {table} ({names}) VALUES ({ValuesFor(9001)})");

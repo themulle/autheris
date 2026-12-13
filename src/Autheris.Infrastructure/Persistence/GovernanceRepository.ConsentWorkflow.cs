@@ -149,7 +149,7 @@ public partial class GovernanceRepository : IConsentWorkflowConfigRepository, IC
         return await reader.ReadAsync(ct).ConfigureAwait(false) ? ReadExternalWorkflowSystem(reader) : null;
     }
 
-    public async Task<ConsentRequestPage> QueryTenantConsentRequestsAsync(ConsentRequestPageQuery query, CancellationToken ct = default)
+    public async Task<ConsentRequestPage> QueryConsentRequestsAsync(ConsentRequestPageQuery query, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(query);
 

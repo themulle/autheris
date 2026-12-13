@@ -57,5 +57,5 @@ public interface IGoldenQueryRepository
         CancellationToken ct = default);
 
     /// <summary>All entries that belong to active datasets.</summary>
-    Task<IReadOnlyList<GoldenQueryStoreRecord>> GetForTenantAsync(CancellationToken ct = default);
+    Task<IReadOnlyList<GoldenQueryStoreRecord>> GetAllEntriesAsync(CancellationToken ct = default);
 }

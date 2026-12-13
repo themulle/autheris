@@ -87,7 +87,7 @@ public abstract class UcProvisioningContract : GovernanceContractBase
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override async Task Reads_never_return_other_tenant_rows()
+    public override async Task Reads_never_return_rows_of_another_key()
     {
         // Single governance domain: reads are scoped to the data source and return only the addressed consent rows.
         if (!Store.IsAvailable) return;
@@ -107,7 +107,7 @@ public abstract class UcProvisioningContract : GovernanceContractBase
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override async Task Writes_cannot_modify_other_tenant_rows()
+    public override async Task Writes_cannot_modify_rows_of_another_key()
     {
         // Single governance domain: a feedback batch carrying a row of another data source is refused as a whole.
         if (!Store.IsAvailable) return;
@@ -128,7 +128,7 @@ public abstract class UcProvisioningContract : GovernanceContractBase
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override async Task Missing_or_unparseable_tenant_id_throws()
+    public override async Task Missing_or_invalid_input_is_refused()
     {
         // Single governance domain: there is no tenant key any more; a blank data source or a missing id list is refused instead.
         if (!Store.IsAvailable) return;

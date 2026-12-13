@@ -240,7 +240,7 @@ public sealed class DocStoreCutoverTests
 
         var ownedDelete = await InvokeEndpointAsync(sp, routes, "DELETE", route, rv, Principal("GovernanceAdmin"));
         ownedDelete.Status.ShouldBe(StatusCodes.Status204NoContent);
-        (await search.SearchAsync("SecretTokenA", DocAccessScope.ForTenant())).ShouldBeEmpty();
+        (await search.SearchAsync("SecretTokenA", DocAccessScope.ForUser())).ShouldBeEmpty();
     }
 
     [Fact]
@@ -261,7 +261,7 @@ public sealed class DocStoreCutoverTests
 
         var synced = await InvokeEndpointAsync(sp, routes, "POST", "/api/v1/docs/sync", new(), Principal("GatewayAdmin"));
         synced.Status.ShouldBe(StatusCodes.Status200OK);
-        (await search.SearchAsync("BetaKeep", DocAccessScope.ForTenant())).Count.ShouldBe(1);
+        (await search.SearchAsync("BetaKeep", DocAccessScope.ForUser())).Count.ShouldBe(1);
     }
 
     [Fact]
@@ -298,12 +298,12 @@ public sealed class DocStoreCutoverTests
             new DocQuota(100, 1024 * 1024));
         (await refresh.RunRefreshTickAsync()).ShouldBeTrue();
         repo.ReadWatermarks.Last().ShouldBe(clock.GetUtcNow() - TimeSpan.FromMinutes(1) - TimeSpan.FromSeconds(5));
-        (await search.SearchAsync("DeltaMarker", DocAccessScope.ForTenant())).Count.ShouldBe(1);
+        (await search.SearchAsync("DeltaMarker", DocAccessScope.ForUser())).Count.ShouldBe(1);
 
         clock.Advance(TimeSpan.FromSeconds(30));
         await repo.DeleteAsync(new DocKey(true, "payments", DocCategory.Runbook, "delta"), null, clock.GetUtcNow());
         (await refresh.RunRefreshTickAsync()).ShouldBeTrue();
-        (await search.SearchAsync("DeltaMarker", DocAccessScope.ForTenant())).ShouldBeEmpty();
+        (await search.SearchAsync("DeltaMarker", DocAccessScope.ForUser())).ShouldBeEmpty();
 
         // Hourly tombstone purge
         clock.Advance(TimeSpan.FromMinutes(60));

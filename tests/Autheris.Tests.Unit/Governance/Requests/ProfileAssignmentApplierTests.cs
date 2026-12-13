@@ -149,7 +149,7 @@ public sealed class ProfileAssignmentApplierTests
         fx.Consents.Count.ShouldBe(grantCount);
         fx.Consents.Single(c => c.Id == patternConsent.Id).ApprovingOwners.ShouldContain(ProfileAssignmentTests.OwnerC.Value);
         fx.Records.Count(r => r.ConsentId == patternConsent.Id && r.RecordType == GrantRecordType.Issued).ShouldBe(2);
-        (await new GrantChainVerifier(fx, fx.Signer).VerifyTenantChainAsync()).IsValid.ShouldBeTrue();
+        (await new GrantChainVerifier(fx, fx.Signer).VerifyChainAsync()).IsValid.ShouldBeTrue();
     }
 
     [Fact]

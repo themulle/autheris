@@ -101,7 +101,7 @@ public class AccessDecisionPointBenchmark : IDisposable
             UserSid = userSid,
             GroupSids = new HashSet<Sid>(),
             GroupResolutionStatus = GroupResolutionStatus.Complete,
-            TenantRoles = new HashSet<string>(),
+            Roles = new HashSet<string>(),
             AuthenticationScheme = "Bearer",
             IsAuthenticated = true
         };

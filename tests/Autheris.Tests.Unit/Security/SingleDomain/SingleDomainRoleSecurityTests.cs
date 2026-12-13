@@ -113,7 +113,7 @@ public sealed class SingleDomainRoleSecurityTests
             evaluator.HasRole(admin, role).ShouldBeFalse(role.ToString());
             evaluator.HasRole(admin, role.ToString()).ShouldBeFalse(role.ToString());
             evaluator.HasExactRole(admin, role.ToString()).ShouldBeFalse(role.ToString());
-            GatewayRoleEvaluator.HasTenantBoundRole(admin, role.ToString()).ShouldBeFalse(role.ToString());
+            GatewayRoleEvaluator.HasGlobalRole(admin, role.ToString()).ShouldBeFalse(role.ToString());
             context.HasRole(role).ShouldBeFalse(role.ToString());
             context.HasRole(role.ToString()).ShouldBeFalse(role.ToString());
         }
@@ -263,7 +263,7 @@ public sealed class SingleDomainRoleSecurityTests
             evaluator.HasRole(principal, role).ShouldBeFalse($"{roleValue} -> {role}");
             evaluator.HasRole(principal, role.ToString()).ShouldBeFalse($"{roleValue} -> {role}");
             evaluator.HasExactRole(principal, role.ToString()).ShouldBeFalse($"{roleValue} -> {role}");
-            GatewayRoleEvaluator.HasTenantBoundRole(principal, role.ToString()).ShouldBeFalse($"{roleValue} -> {role}");
+            GatewayRoleEvaluator.HasGlobalRole(principal, role.ToString()).ShouldBeFalse($"{roleValue} -> {role}");
             context.HasRole(role).ShouldBeFalse($"{roleValue} -> {role}");
             context.HasRole(role.ToString()).ShouldBeFalse($"{roleValue} -> {role}");
         }

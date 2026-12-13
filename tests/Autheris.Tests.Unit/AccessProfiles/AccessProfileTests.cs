@@ -363,7 +363,7 @@ public sealed class AccessProfileTests
         decisionCached.GetEffectiveColumnAccess("latitude", meta).ShouldBe(ColumnAccessLevel.Deny);
 
         // Invalidate cache
-        await cache.InvalidateTenantAsync();
+        await cache.InvalidateAllAsync();
 
         // Now policy returns updated masking mode
         var decisionUpdated = await policy.DecideAsync(query, CancellationToken.None);

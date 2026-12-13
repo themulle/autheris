@@ -85,7 +85,7 @@ public partial class GovernanceRepository
             }
         }
 
-        public Task<IReadOnlyList<GrantRecord>> ReadTenantChainAsync(CancellationToken ct = default) =>
+        public Task<IReadOnlyList<GrantRecord>> ReadChainAsync(CancellationToken ct = default) =>
             ReadRecordListAsync(SelectChainSql, static _ => { }, ct);
 
         public async Task<Autheris.Domain.Audit.LegacyChainHead?> ReadLegacyChainHeadAsync(CancellationToken ct = default)

@@ -179,7 +179,7 @@ public sealed class GrantRecordExportService(
             return VerifyContiguousRange(slice, fromSeq, anchorPrevHash);
         }
 
-        return await _chainVerifier.VerifyTenantChainAsync(ct).ConfigureAwait(false);
+        return await _chainVerifier.VerifyChainAsync(ct).ConfigureAwait(false);
     }
 
     public Task<GrantRecord?> GetRecordBySeqAsync(long seq, CancellationToken ct = default) =>
@@ -194,7 +194,7 @@ public sealed class GrantRecordExportService(
         DateTimeOffset? atTime = null,
         CancellationToken ct = default)
     {
-        var chain = await _store.ReadTenantChainAsync(ct).ConfigureAwait(false);
+        var chain = await _store.ReadChainAsync(ct).ConfigureAwait(false);
         var legacyHead = await _store.ReadLegacyChainHeadAsync(ct).ConfigureAwait(false);
         var verification = GrantRecordChain.VerifyOrderedRecords(chain, _signer, legacyHead);
 

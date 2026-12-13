@@ -77,29 +77,29 @@ public sealed class GatewayRoleEvaluatorTests
     }
 
     [Fact]
-    public void HasTenantBoundRole_MatchesOnlyUnprefixedRoles_AndFailsClosed()
+    public void HasGlobalRole_MatchesOnlyUnprefixedRoles_AndFailsClosed()
     {
         // An unprefixed role matches; a prefixed value next to it is ignored.
         var unprefixed = MakePrincipal(roles: ["GovernanceAdmin", "tenant-b:GovernanceAdmin"]);
-        GatewayRoleEvaluator.HasTenantBoundRole(unprefixed, nameof(GatewayRole.GovernanceAdmin)).ShouldBeTrue();
+        GatewayRoleEvaluator.HasGlobalRole(unprefixed, nameof(GatewayRole.GovernanceAdmin)).ShouldBeTrue();
 
         // Prefixed values grant nothing.
         var prefixedOnly = MakePrincipal(roles: "tenant-a:GovernanceAdmin");
-        GatewayRoleEvaluator.HasTenantBoundRole(prefixedOnly, nameof(GatewayRole.GovernanceAdmin)).ShouldBeFalse();
+        GatewayRoleEvaluator.HasGlobalRole(prefixedOnly, nameof(GatewayRole.GovernanceAdmin)).ShouldBeFalse();
 
         var prefixedAdmin = MakePrincipal(roles: "tenant-a:TenantAdmin");
-        GatewayRoleEvaluator.HasTenantBoundRole(prefixedAdmin, nameof(GatewayRole.GatewayAdmin)).ShouldBeFalse();
+        GatewayRoleEvaluator.HasGlobalRole(prefixedAdmin, nameof(GatewayRole.GatewayAdmin)).ShouldBeFalse();
 
-        // Wildcard *:Role never matches HasTenantBoundRole.
+        // Wildcard *:Role never matches HasGlobalRole.
         var wildcard = MakePrincipal(roles: "*:GovernanceAdmin");
-        GatewayRoleEvaluator.HasTenantBoundRole(wildcard, nameof(GatewayRole.GovernanceAdmin)).ShouldBeFalse();
+        GatewayRoleEvaluator.HasGlobalRole(wildcard, nameof(GatewayRole.GovernanceAdmin)).ShouldBeFalse();
 
         // ForwardAuth ClusterAdmin and disallowed roles fail closed.
         var forwardCluster = MakePrincipal(scheme: GatewayAdminPolicy.ForwardAuthScheme, roles: "ClusterAdmin");
-        GatewayRoleEvaluator.HasTenantBoundRole(forwardCluster, nameof(GatewayRole.GatewayAdmin)).ShouldBeFalse();
+        GatewayRoleEvaluator.HasGlobalRole(forwardCluster, nameof(GatewayRole.GatewayAdmin)).ShouldBeFalse();
 
         var disallowed = MakePrincipal(allowedGatewayRoles: [GatewayRole.Consumer], roles: "GovernanceAdmin");
-        GatewayRoleEvaluator.HasTenantBoundRole(disallowed, nameof(GatewayRole.GovernanceAdmin)).ShouldBeFalse();
+        GatewayRoleEvaluator.HasGlobalRole(disallowed, nameof(GatewayRole.GovernanceAdmin)).ShouldBeFalse();
     }
 
 #if AUTHERIS_TEST_AUTH

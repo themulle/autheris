@@ -151,7 +151,7 @@ public sealed partial class AdvisoryRegressionTests
     {
         public List<(Sid RequesterSid, string? Status)> RequesterLookups { get; } = [];
 
-        public Task<ConsentRequestPage> QueryTenantConsentRequestsAsync(ConsentRequestPageQuery query, CancellationToken ct = default)
+        public Task<ConsentRequestPage> QueryConsentRequestsAsync(ConsentRequestPageQuery query, CancellationToken ct = default)
         {
             RequesterLookups.Add((new Sid(query.RequesterSid!), query.Status));
             return Task.FromResult(new ConsentRequestPage([], null));

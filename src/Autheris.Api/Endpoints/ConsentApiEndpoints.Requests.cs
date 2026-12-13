@@ -138,7 +138,7 @@ public static partial class ConsentApiEndpoints
             effectiveRequester = userSid.Value.Value;
         }
 
-        var page = await approvalRepo.QueryTenantConsentRequestsAsync(
+        var page = await approvalRepo.QueryConsentRequestsAsync(
             new ConsentRequestPageQuery(
                 status,
                 effectiveExternalSystemId,

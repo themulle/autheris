@@ -106,7 +106,7 @@ public sealed partial class PermissionInboxService(
 
         for (var scanned = 0; ; scanned++)
         {
-            var page = await _approvals.QueryTenantConsentRequestsAsync(
+            var page = await _approvals.QueryConsentRequestsAsync(
                 new ConsentRequestPageQuery(
                     PendingStatus, Cursor: next, Limit: RepositoryPageSize, AdditionalStatus: SecretFourEyesRule.PendingSecondApproval),
                 ct).ConfigureAwait(false);

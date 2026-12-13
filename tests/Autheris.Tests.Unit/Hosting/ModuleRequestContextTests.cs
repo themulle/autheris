@@ -172,7 +172,7 @@ public sealed class ModuleRequestContextTests
 
         foreach (var principal in principals)
         {
-            _sut.IsCanonicalClusterAdmin(principal).ShouldBe(EndpointSecurity.IsGatewayAdmin(principal));
+            _sut.IsGatewayAdmin(principal).ShouldBe(EndpointSecurity.IsGatewayAdmin(principal));
             _sut.IsGlobalGovernanceAdmin(principal).ShouldBe(EndpointSecurity.IsGatewayAdmin(principal));
         }
     }

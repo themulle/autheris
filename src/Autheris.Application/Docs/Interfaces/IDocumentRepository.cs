@@ -36,7 +36,7 @@ public sealed record DocRecord(
 }
 
 /// <summary>Snapshot of the current quota usage of user-authored documents.</summary>
-public sealed record DocTenantUsage(int DocCount, long TotalBytes, DateTimeOffset UpdatedAt);
+public sealed record DocUsage(int DocCount, long TotalBytes, DateTimeOffset UpdatedAt);
 
 /// <summary>Outcome status of a document store write operation.</summary>
 public enum DocWriteStatus { Created, Replaced, Deleted, AlreadyExists, VersionMismatch, NotFound, ReservedKey, QuotaExceeded }
@@ -61,5 +61,5 @@ public interface IDocumentRepository
     Task<int> PurgeTombstonesAsync(DateTimeOffset cutoff, CancellationToken ct = default);
     /// <summary>Sets the discovery-hidden flag of an active document without bumping its version; returns the previous value, or <c>null</c> when the document does not exist.</summary>
     Task<bool?> SetDiscoveryHiddenAsync(DocKey key, bool hidden, DateTimeOffset at, CancellationToken ct = default);
-    Task<DocTenantUsage> GetTenantUsageAsync(CancellationToken ct = default);
+    Task<DocUsage> GetUsageAsync(CancellationToken ct = default);
 }

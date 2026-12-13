@@ -52,7 +52,7 @@ public sealed class GoldenQueryStoreReadTests
         await fixture.Service.GetGoldenQueriesAsync(context, null, null, CancellationToken.None);
         await fixture.Service.GetGoldenQueriesAsync(context, "warehouse", "orders", CancellationToken.None);
 
-        await fixture.Repository.Received(1).GetForTenantAsync(Arg.Any<CancellationToken>());
+        await fixture.Repository.Received(1).GetAllEntriesAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -186,7 +186,7 @@ public sealed class GoldenQueryStoreReadTests
         first.Select(q => q.Id).ShouldBe(["dbt-2"]);
         second.Select(q => q.Id).ShouldBe(["dbt-1", "dbt-2"]);
         third.Select(q => q.Id).ShouldBe(["dbt-2"]);
-        await fixture.Repository.Received(1).GetForTenantAsync(Arg.Any<CancellationToken>());
+        await fixture.Repository.Received(1).GetAllEntriesAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -194,7 +194,7 @@ public sealed class GoldenQueryStoreReadTests
     public async Task Store_failure_serves_configured_entries_only()
     {
         var fixture = new Fixture(configured: [new GoldenQueryDefinition("cfg-1", "warehouse", "orders", "Configured", "d", "orders { id }", null, [])]);
-        fixture.Repository.GetForTenantAsync(Arg.Any<CancellationToken>())
+        fixture.Repository.GetAllEntriesAsync(Arg.Any<CancellationToken>())
             .Returns<Task<IReadOnlyList<GoldenQueryStoreRecord>>>(_ => throw new InvalidOperationException("store down"));
 
         var served = await fixture.Service.GetGoldenQueriesAsync(GoldenQueryReadContext.AllVisible(), null, null, CancellationToken.None);
@@ -233,7 +233,7 @@ public sealed class GoldenQueryStoreReadTests
         public Fixture(IReadOnlyList<GoldenQueryDefinition>? configured = null, int maxResults = 20)
         {
             Repository = Substitute.For<IGoldenQueryRepository>();
-            Repository.GetForTenantAsync(Arg.Any<CancellationToken>())
+            Repository.GetAllEntriesAsync(Arg.Any<CancellationToken>())
                 .Returns(_ => Task.FromResult(Rows));
             var versions = Substitute.For<ICatalogVersionProvider>();
             versions.GetCatalogVersionAsync(Arg.Any<CancellationToken>()).Returns(_ => ValueTask.FromResult(Version));

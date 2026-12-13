@@ -8,7 +8,7 @@ using HotChocolate.Language;
 
 /// <summary>
 /// Rewrites a client document from the neutral data product names to the schema names of the governance domain's products
-/// (<see cref="ProductGraphQlTenantNames"/>). Root fields, fragment type conditions and variable types are rewritten; a rewritten root
+/// (<see cref="ProductGraphQlDomainNames"/>). Root fields, fragment type conditions and variable types are rewritten; a rewritten root
 /// field keeps the neutral name as its response name. Fields below the root (columns, relations) are never touched.
 /// <para>
 /// A schema name of a data product (exposed or not) in the client document is replaced with a per-request placeholder
@@ -25,7 +25,7 @@ public static class ProductGraphQlDocumentTranslator
 
     private static readonly IReadOnlyDictionary<string, string> NoPlaceholders = new Dictionary<string, string>(StringComparer.Ordinal);
 
-    public static Result Translate(DocumentNode document, ProductGraphQlNames names, ProductGraphQlTenantNames domainNames, ISchemaDefinition? schema)
+    public static Result Translate(DocumentNode document, ProductGraphQlNames names, ProductGraphQlDomainNames domainNames, ISchemaDefinition? schema)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(names);
@@ -55,7 +55,7 @@ public static class ProductGraphQlDocumentTranslator
             : new Result(document.WithDefinitions(definitions), true, state.Placeholders ?? NoPlaceholders);
     }
 
-    private sealed class State(ProductGraphQlNames names, ProductGraphQlTenantNames domainNames, ISchemaDefinition? schema)
+    private sealed class State(ProductGraphQlNames names, ProductGraphQlDomainNames domainNames, ISchemaDefinition? schema)
     {
         private string? _prefix;
 

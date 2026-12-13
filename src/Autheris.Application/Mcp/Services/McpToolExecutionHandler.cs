@@ -309,7 +309,7 @@ tool.Name, TransportNotAllowedException.Code,
         var root = argsDoc.RootElement;
         var userPrincipal = BuildUserPrincipal(sessionContext);
         var roles = sessionContext.Roles ?? [];
-        bool isGovAdmin = Autheris.Application.Security.GatewayRoleEvaluator.HasTenantBoundRole(
+        bool isGovAdmin = Autheris.Application.Security.GatewayRoleEvaluator.HasGlobalRole(
             McpProtocolHandler.BuildPrincipalFromSession(sessionContext, _timeProvider),
             nameof(GatewayRole.GovernanceAdmin));
         bool isGatewayAdmin = roles.Any(Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdminRole);

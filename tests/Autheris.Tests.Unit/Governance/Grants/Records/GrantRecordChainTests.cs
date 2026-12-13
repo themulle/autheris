@@ -76,7 +76,7 @@ public sealed class GrantRecordChainTests
         r4.PrevHash.ShouldBe(r3.RecordHash);
 
         store.ConsentGrantSeqs[consent.Id].ShouldBe(1);
-        var verification = await verifier.VerifyTenantChainAsync();
+        var verification = await verifier.VerifyChainAsync();
         verification.IsValid.ShouldBeTrue();
         verification.VerifiedCount.ShouldBe(4);
         verification.LastSeq.ShouldBe(4);
@@ -99,7 +99,7 @@ public sealed class GrantRecordChainTests
 
         store.Records[1] = store.Records[1] with { GranteeRef = "attacker" };
 
-        var result = await new GrantChainVerifier(store, signer).VerifyTenantChainAsync();
+        var result = await new GrantChainVerifier(store, signer).VerifyChainAsync();
         result.IsValid.ShouldBeFalse();
         result.BrokenAtSeq.ShouldBe(2);
     }
@@ -121,7 +121,7 @@ public sealed class GrantRecordChainTests
 
         store.Records.RemoveAt(1);
 
-        var result = await new GrantChainVerifier(store, signer).VerifyTenantChainAsync();
+        var result = await new GrantChainVerifier(store, signer).VerifyChainAsync();
         result.IsValid.ShouldBeFalse();
         result.BrokenAtSeq.ShouldBe(3);
     }
@@ -138,7 +138,7 @@ public sealed class GrantRecordChainTests
 
         await writer.GrantAsync(tx, CreateSampleConsent(), new GrantRecordInput("{}", "alice", "{}", FixedNow));
 
-        var result = await new GrantChainVerifier(store, signerB).VerifyTenantChainAsync();
+        var result = await new GrantChainVerifier(store, signerB).VerifyChainAsync();
         result.IsValid.ShouldBeFalse();
         result.BrokenAtSeq.ShouldBe(1);
     }
@@ -238,7 +238,7 @@ public sealed class GrantRecordChainTests
         store.Records[0].KeyId.ShouldBe("key-v1");
         r2.KeyId.ShouldBe("key-v2");
 
-        var result = await new GrantChainVerifier(store, signerV2).VerifyTenantChainAsync();
+        var result = await new GrantChainVerifier(store, signerV2).VerifyChainAsync();
         result.IsValid.ShouldBeTrue();
         result.VerifiedCount.ShouldBe(2);
 
@@ -253,7 +253,7 @@ public sealed class GrantRecordChainTests
             .Build();
         UnknownGatewayKeyGuard.FindUnknownKeys(rotatedConfig).ShouldBeEmpty();
         using var configSigner = GrantRecordKeyStartupCheck.CreateSigner(rotatedConfig, null, new TestHostEnvironment("Production"));
-        (await new GrantChainVerifier(store, configSigner).VerifyTenantChainAsync()).IsValid.ShouldBeTrue();
+        (await new GrantChainVerifier(store, configSigner).VerifyChainAsync()).IsValid.ShouldBeTrue();
     }
 
     [Fact]
@@ -264,7 +264,7 @@ public sealed class GrantRecordChainTests
         var store = new InMemoryGrantRecordStore();
         var verifier = new GrantChainVerifier(store, signer);
 
-        var result = await verifier.VerifyTenantChainAsync();
+        var result = await verifier.VerifyChainAsync();
         result.IsValid.ShouldBeTrue();
         result.VerifiedCount.ShouldBe(0);
         result.LastSeq.ShouldBe(0);
@@ -311,7 +311,7 @@ public sealed class GrantRecordChainTests
             return Task.CompletedTask;
         }
 
-        public Task<IReadOnlyList<GrantRecord>> ReadTenantChainAsync(CancellationToken ct = default) =>
+        public Task<IReadOnlyList<GrantRecord>> ReadChainAsync(CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<GrantRecord>>(Records.OrderBy(r => r.Seq).ToList());
     }
 

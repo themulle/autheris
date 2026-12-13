@@ -35,7 +35,7 @@ public sealed class ProductNameTranslationMiddleware(RequestDelegate next)
             return;
         }
 
-        var domainNames = names.ForTenant();
+        var domainNames = names.ForDomain();
         var translated = ProductGraphQlDocumentTranslator.Translate(document, names, domainNames, context.Schema);
         var scope = new ProductGraphQlNameScope(names, domainNames, translated.Placeholders);
         context.ContextData[ProductGraphQlNameScope.ContextKey] = scope;

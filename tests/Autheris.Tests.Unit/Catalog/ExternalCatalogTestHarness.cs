@@ -606,7 +606,7 @@ internal sealed class InMemoryExternalConsentRepository : IConsentRepository, IC
         return Task.FromResult(new ConsentPage(filtered, null));
     }
 
-    public Task<IReadOnlyList<TableIdentifier>> GetTablesWithConsentsForTenantAsync(CancellationToken ct = default)
+    public Task<IReadOnlyList<TableIdentifier>> GetTablesWithConsentsAsync(CancellationToken ct = default)
     {
         var list = Consents.Where(c => !c.IsRevoked).Select(c => c.TableIdentifier).Distinct().ToList();
         return Task.FromResult<IReadOnlyList<TableIdentifier>>(list);

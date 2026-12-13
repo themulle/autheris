@@ -47,9 +47,9 @@ public sealed class GovernanceContractCoverageTests
 
     private static readonly string[] RequiredCrossCuttingMethods =
     [
-        "Reads_never_return_other_tenant_rows",
-        "Writes_cannot_modify_other_tenant_rows",
-        "Missing_or_unparseable_tenant_id_throws",
+        "Reads_never_return_rows_of_another_key",
+        "Writes_cannot_modify_rows_of_another_key",
+        "Missing_or_invalid_input_is_refused",
         "Upsert_is_idempotent",
         "Unique_violation_maps_to_conflict_exception",
         "Paging_is_stable_and_ordered",

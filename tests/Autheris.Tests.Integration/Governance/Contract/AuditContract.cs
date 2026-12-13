@@ -40,7 +40,7 @@ public abstract class AuditContract : GovernanceContractBase
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override async Task Reads_never_return_other_tenant_rows()
+    public override async Task Reads_never_return_rows_of_another_key()
     {
         // Single governance domain: filtered reads return only the rows their filter addresses.
         if (!Store.IsAvailable) return;
@@ -71,7 +71,7 @@ public abstract class AuditContract : GovernanceContractBase
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override async Task Writes_cannot_modify_other_tenant_rows()
+    public override async Task Writes_cannot_modify_rows_of_another_key()
     {
         // Single governance domain: audit rows stay immutable, so no write can rebind or remove a stored row.
         if (!Store.IsAvailable) return;
@@ -96,7 +96,7 @@ public abstract class AuditContract : GovernanceContractBase
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override async Task Missing_or_unparseable_tenant_id_throws()
+    public override async Task Missing_or_invalid_input_is_refused()
     {
         // Single governance domain: there is no tenant key any more; a missing batch is refused instead.
         if (!Store.IsAvailable) return;

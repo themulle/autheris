@@ -173,7 +173,7 @@ public sealed partial class GovernedAggregationService : IGovernedAggregationSer
             throw new TableNotFoundException(query.Table);
         }
 
-        GovernedQueryStages.EnsureCanonicalClusterAdminClaim(principal, query.Table);
+        GovernedQueryStages.EnsureCanonicalGatewayAdminClaim(principal, query.Table);
 
         var decision = await ResolveDecisionAsync(principal, userSid, metadata, query, ct).ConfigureAwait(false);
         if (!decision.IsAllowed)

@@ -545,7 +545,7 @@ public sealed partial class SecretFourEyesApprovalTests
                     (Func<IGovernanceTransaction, ConsentRequest, Task<PermissionDecisionRecord>>)args[2]!,
                     (Func<IGovernanceTransaction, PermissionDecisionRecord, ConsentRequest, Task<IReadOnlyList<GrantRef>>>)args[3]!),
                 nameof(IConsentApprovalRepository.GetConsentRequestAsync) => Task.FromResult<ConsentRequest?>(Store.Current),
-                nameof(IConsentApprovalRepository.QueryTenantConsentRequestsAsync) => Task.FromResult(Page((ConsentRequestPageQuery)args![0]!)),
+                nameof(IConsentApprovalRepository.QueryConsentRequestsAsync) => Task.FromResult(Page((ConsentRequestPageQuery)args![0]!)),
                 _ => NullFake.UseDefault
             });
 

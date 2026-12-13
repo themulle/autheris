@@ -72,14 +72,14 @@ public sealed class DocRestScopingAndResourceGuardTests
 
         result.Success.ShouldBeTrue();
 
-        var manifest = await _store.GetManifestAsync(DocAccessScope.ForTenant(), "user-app");
+        var manifest = await _store.GetManifestAsync(DocAccessScope.ForUser(), "user-app");
         manifest.ShouldBeNull();
 
         var alpha = await _repository.GetAsync(new DocKey(true, "user-app", DocCategory.Runbook, "alpha"));
         alpha.ShouldNotBeNull();
         alpha.AuthorSid.ShouldBe("S-1-5-21-1");
 
-        var own = await _search.SearchAsync("zebraquartz", DocAccessScope.ForTenant());
+        var own = await _search.SearchAsync("zebraquartz", DocAccessScope.ForUser());
         own.Count.ShouldBeGreaterThanOrEqualTo(2);
         own.ShouldAllBe(r => r.IsUserContent);
 
@@ -138,7 +138,7 @@ public sealed class DocRestScopingAndResourceGuardTests
 
         result.Success.ShouldBeTrue();
 
-        var hits = await _search.SearchAsync("quillbarrow", DocAccessScope.ForTenant());
+        var hits = await _search.SearchAsync("quillbarrow", DocAccessScope.ForUser());
         hits.ShouldNotBeEmpty();
         hits.ShouldAllBe(r => !r.IsUserContent);
         (await _search.SearchAsync("quillbarrow", DocAccessScope.OfficialOnly)).ShouldNotBeEmpty();

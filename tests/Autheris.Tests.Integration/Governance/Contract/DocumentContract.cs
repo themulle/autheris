@@ -29,7 +29,7 @@ public abstract class DocumentContract : GovernanceContractBase
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override async Task Reads_never_return_other_tenant_rows()
+    public override async Task Reads_never_return_rows_of_another_key()
     {
         // Single governance domain: a read returns only the document of its key; user and official documents are stored apart.
         if (!Store.IsAvailable) return;
@@ -42,7 +42,7 @@ public abstract class DocumentContract : GovernanceContractBase
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override async Task Writes_cannot_modify_other_tenant_rows()
+    public override async Task Writes_cannot_modify_rows_of_another_key()
     {
         // Single governance domain: a user write addressing the key of an official document never changes the official document.
         if (!Store.IsAvailable) return;
@@ -59,7 +59,7 @@ public abstract class DocumentContract : GovernanceContractBase
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override async Task Missing_or_unparseable_tenant_id_throws()
+    public override async Task Missing_or_invalid_input_is_refused()
     {
         // Single governance domain: there is no tenant key any more; a missing record and a user document in the official bulk path are refused.
         if (!Store.IsAvailable) return;
@@ -115,7 +115,7 @@ public abstract class DocumentContract : GovernanceContractBase
         ], tightQuota);
         batch.Status.Should().Be(DocWriteStatus.QuotaExceeded);
         (await Docs.GetAsync(UserKey("app-q", "q1"))).Should().BeNull();
-        (await Docs.GetTenantUsageAsync()).DocCount.Should().Be(0);
+        (await Docs.GetUsageAsync()).DocCount.Should().Be(0);
     }
 
     [RequiresContainerRuntimeFact]
@@ -132,7 +132,7 @@ public abstract class DocumentContract : GovernanceContractBase
         (await Docs.DeleteAsync(UserKey("app-del", "d-tomb"), 1, T0.AddMinutes(1))).Status.Should().Be(DocWriteStatus.Deleted);
 
         (await Docs.GetAsync(UserKey("app-del", "d-tomb"))).Should().BeNull();
-        (await Docs.GetTenantUsageAsync()).DocCount.Should().Be(0);
+        (await Docs.GetUsageAsync()).DocCount.Should().Be(0);
         (await Docs.PurgeTombstonesAsync(T0.AddMinutes(2))).Should().BeGreaterOrEqualTo(1);
     }
 }

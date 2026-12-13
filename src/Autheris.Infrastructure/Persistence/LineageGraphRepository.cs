@@ -81,7 +81,7 @@ public sealed class LineageGraphRepository(GovernanceRepository repository, IGov
         return value is null or DBNull ? 0L : Convert.ToInt64(value, CultureInfo.InvariantCulture);
     }
 
-    public async Task ReplaceTenantGraphAsync(IReadOnlyCollection<LineageNode> nodes, CancellationToken ct = default)
+    public async Task ReplaceGraphAsync(IReadOnlyCollection<LineageNode> nodes, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(nodes);
         Validate(nodes);

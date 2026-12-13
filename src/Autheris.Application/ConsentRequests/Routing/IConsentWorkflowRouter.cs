@@ -17,7 +17,7 @@ public sealed record ConsentWorkflowRouteResolution(
     bool ConflictDetected = false);
 
 public sealed record ConsentWorkflowTableInputs(
-    IReadOnlyList<ConsentWorkflowRoute> TenantRoutes);
+    IReadOnlyList<ConsentWorkflowRoute> DomainRoutes);
 
 public sealed record ConsentRerouteResult(
     int ReroutedCount,

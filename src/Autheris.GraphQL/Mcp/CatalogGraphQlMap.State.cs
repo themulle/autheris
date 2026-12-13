@@ -53,7 +53,7 @@ public sealed partial class CatalogGraphQlMap
                 return entry;
             }
 
-            var domainNames = ProductGraphQlNames.For(Model).ForTenant();
+            var domainNames = ProductGraphQlNames.For(Model).ForDomain();
             return domainNames.IsExposed(entry.Identifier) &&
                    domainNames.TryToClient(entry.TypeName, out var typeName) &&
                    domainNames.TryToClient(entry.QueryFieldName, out var fieldName) &&
@@ -77,7 +77,7 @@ public sealed partial class CatalogGraphQlMap
                 return entry.Identifier;
             }
 
-            return names.ForTenant().TryToInternal(field, out var internalName) &&
+            return names.ForDomain().TryToInternal(field, out var internalName) &&
                    Model.TablesByQueryFieldName.TryGetValue(internalName, out var product)
                 ? product.Identifier
                 : null;

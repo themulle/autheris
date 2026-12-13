@@ -157,7 +157,7 @@ internal sealed class InMemoryConsentStore(
     public Task<ConsentRequest?> GetConsentRequestAsync(Guid requestId, CancellationToken ct = default) =>
         Task.FromResult(Requests.FirstOrDefault(r => r.Id == requestId));
 
-    public Task<ConsentRequestPage> QueryTenantConsentRequestsAsync(ConsentRequestPageQuery query, CancellationToken ct = default)
+    public Task<ConsentRequestPage> QueryConsentRequestsAsync(ConsentRequestPageQuery query, CancellationToken ct = default)
     {
         var filtered = Requests.Where(r => (!query.ExternalSystemId.HasValue || r.ExternalSystemId == query.ExternalSystemId)
             && (string.IsNullOrWhiteSpace(query.RequesterSid) || r.RequesterSid.Value == query.RequesterSid)
@@ -342,7 +342,7 @@ internal sealed class InMemoryConsentStore(
         return Task.FromResult(nextSeq);
     }
 
-    public Task<IReadOnlyList<GrantRecord>> ReadTenantChainAsync(CancellationToken ct = default) =>
+    public Task<IReadOnlyList<GrantRecord>> ReadChainAsync(CancellationToken ct = default) =>
         Task.FromResult<IReadOnlyList<GrantRecord>>(GrantRecords.OrderBy(r => r.Seq).ToList());
 
     public Task<TableMetadata?> GetTableMetadataAsync(TableIdentifier table, CancellationToken ct = default) =>

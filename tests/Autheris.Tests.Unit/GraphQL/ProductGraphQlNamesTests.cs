@@ -37,7 +37,7 @@ public sealed class ProductGraphQlNamesTests
     public async Task The_neutral_name_maps_to_the_product()
     {
         var names = ProductGraphQlNames.For(await ModelAsync(Orders, Salaries, RealTable));
-        var scope = names.ForTenant();
+        var scope = names.ForDomain();
 
         scope.TryToInternal("products_sales_orders", out var orders).ShouldBeTrue();
         orders.ShouldBe(Internal(Orders));
@@ -59,7 +59,7 @@ public sealed class ProductGraphQlNamesTests
         var ab = ProductSource.ObjectOf("sales", "a_b");
         var aB = ProductSource.ObjectOf("sales_a", "b");
         var keep = ProductSource.ObjectOf("sales", "orders");
-        var tenant = ProductGraphQlNames.For(await ModelAsync(ab, aB, keep)).ForTenant();
+        var tenant = ProductGraphQlNames.For(await ModelAsync(ab, aB, keep)).ForDomain();
 
         tenant.TryToInternal("products_sales_a_b", out _).ShouldBeFalse();
         tenant.IsExposed(ab).ShouldBeFalse();
@@ -76,7 +76,7 @@ public sealed class ProductGraphQlNamesTests
             "query Q($w: products_sales_orders_filter!) { products_sales_orders(where: $w) { products_sales_orders ...F } a: products_sales_orders_aggregate { count } } " +
             "fragment F on products_sales_orders { id }");
 
-        var result = ProductGraphQlDocumentTranslator.Translate(document, names, names.ForTenant(), schema: null);
+        var result = ProductGraphQlDocumentTranslator.Translate(document, names, names.ForDomain(), schema: null);
 
         result.Changed.ShouldBeTrue();
         result.Placeholders.ShouldBeEmpty();
@@ -96,7 +96,7 @@ public sealed class ProductGraphQlNamesTests
         var names = ProductGraphQlNames.For(await ModelAsync(Orders, RealTable));
         var document = Utf8GraphQLParser.Parse("{ crm_dbo_customers { id } }");
 
-        var result = ProductGraphQlDocumentTranslator.Translate(document, names, names.ForTenant(), schema: null);
+        var result = ProductGraphQlDocumentTranslator.Translate(document, names, names.ForDomain(), schema: null);
 
         result.Changed.ShouldBeFalse();
         result.Document.ShouldBeSameAs(document);
@@ -111,13 +111,13 @@ public sealed class ProductGraphQlNamesTests
         var own = Internal(Orders);
         var document = Utf8GraphQLParser.Parse($"{{ {foreign} {{ id }} {own} {{ id }} }}");
 
-        var result = ProductGraphQlDocumentTranslator.Translate(document, names, names.ForTenant(), schema: null);
+        var result = ProductGraphQlDocumentTranslator.Translate(document, names, names.ForDomain(), schema: null);
 
         result.Placeholders.Values.ShouldBe([foreign, own], ignoreOrder: true);
         var printed = result.Document.ToString(indented: false);
         printed.ShouldNotContain(foreign);
         printed.ShouldNotContain(own);
-        var scope = new ProductGraphQlNameScope(names, names.ForTenant(), result.Placeholders);
+        var scope = new ProductGraphQlNameScope(names, names.ForDomain(), result.Placeholders);
         foreach (var (placeholder, original) in result.Placeholders)
         {
             scope.ToClientText($"The field `{placeholder}` does not exist on the type `Query`.")

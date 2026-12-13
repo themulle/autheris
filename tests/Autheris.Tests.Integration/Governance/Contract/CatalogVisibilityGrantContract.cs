@@ -36,7 +36,7 @@ public abstract class CatalogVisibilityGrantContract : GovernanceContractBase
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override async Task Reads_never_return_other_tenant_rows()
+    public override async Task Reads_never_return_rows_of_another_key()
     {
         // Single governance domain: reads return only the grants their subject, container or id addresses.
         if (!Store.IsAvailable) return;
@@ -53,7 +53,7 @@ public abstract class CatalogVisibilityGrantContract : GovernanceContractBase
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override async Task Writes_cannot_modify_other_tenant_rows()
+    public override async Task Writes_cannot_modify_rows_of_another_key()
     {
         // Single governance domain: a revoke addressing another grant or subject leaves the stored grant active.
         if (!Store.IsAvailable) return;
@@ -68,7 +68,7 @@ public abstract class CatalogVisibilityGrantContract : GovernanceContractBase
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override async Task Missing_or_unparseable_tenant_id_throws()
+    public override async Task Missing_or_invalid_input_is_refused()
     {
         // Single governance domain: there is no tenant key any more; a missing grant, subject list or reason is refused instead.
         if (!Store.IsAvailable) return;

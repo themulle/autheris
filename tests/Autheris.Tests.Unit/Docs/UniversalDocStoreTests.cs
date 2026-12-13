@@ -106,7 +106,7 @@ public sealed class UniversalDocStoreTests
         replaced.Success.ShouldBeTrue();
         replaced.Version.ShouldBe(2);
 
-        var scope = DocAccessScope.ForTenant();
+        var scope = DocAccessScope.ForUser();
         (await _searchService.SearchAsync("LegacyStep", scope)).ShouldBeEmpty();
         (await _searchService.SearchAsync("NewStep", scope)).Count.ShouldBe(1);
 

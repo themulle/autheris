@@ -442,7 +442,7 @@ public interface IConsentRepository
     /// SR-L-21: Tables that hold at least one non-revoked consent record (Allow or Deny).
     /// The default returns nothing (fail-closed: no consent-derived visibility).
     /// </summary>
-    Task<IReadOnlyList<TableIdentifier>> GetTablesWithConsentsForTenantAsync(CancellationToken ct = default)
+    Task<IReadOnlyList<TableIdentifier>> GetTablesWithConsentsAsync(CancellationToken ct = default)
         => Task.FromResult<IReadOnlyList<TableIdentifier>>(Array.Empty<TableIdentifier>());
 
     /// <summary>
@@ -715,7 +715,7 @@ public interface IConsentApprovalRepository
     Task<bool> WithdrawConsentRequestAsync(Guid requestId, Sid requesterSid, CancellationToken ct = default)
         => Task.FromResult(false);
 
-    Task<ConsentRequestPage> QueryTenantConsentRequestsAsync(
+    Task<ConsentRequestPage> QueryConsentRequestsAsync(
         ConsentRequestPageQuery query,
         CancellationToken ct = default)
         => Task.FromResult(new ConsentRequestPage(Array.Empty<ConsentRequest>(), null));

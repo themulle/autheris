@@ -38,9 +38,9 @@ public static class CompilePathBenchmark
         var catalog = new InMemoryTableCatalog(new[]
         {
             new TableCatalogEntry(orders, ImmutableArray.Create(
-                new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("Status", "nvarchar(20)"), new CatalogColumn("Amount", "decimal(18,2)")), "TenantId", 1),
+                new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("Status", "nvarchar(20)"), new CatalogColumn("Amount", "decimal(18,2)")), 1),
             new TableCatalogEntry(entitlements, ImmutableArray.Create(
-                new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("OrderId", "int")), "TenantId", 1)
+                new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("OrderId", "int")), 1)
         }, "dbo");
 
         return new CompileRequest
@@ -51,8 +51,7 @@ public static class CompilePathBenchmark
             {
                 RowFilters = new NoPolicy(),
                 Masks = new NoMasks(),
-                Catalog = catalog,
-                Tenant = new TenantBinding("__autheris_tenant", tenant, SqlParameterType.String)
+                Catalog = catalog
             }
         };
     }

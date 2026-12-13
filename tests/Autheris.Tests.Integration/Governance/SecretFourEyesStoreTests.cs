@@ -158,9 +158,9 @@ public abstract class SecretFourEyesStoreTestsBase : IAsyncLifetime
         await engine.DecideAsync(Approve(awaiting.Id, 1, Dg("S-1-5-21-100-200-300-6001")));
         var pending = await CreateRequestAsync((await Store.TableMetadata.GetTableMetadataAsync(awaiting.TableIdentifier))!);
 
-        var page = await Store.ConsentApprovals.QueryTenantConsentRequestsAsync(
+        var page = await Store.ConsentApprovals.QueryConsentRequestsAsync(
             new ConsentRequestPageQuery("PENDING", Limit: 200, AdditionalStatus: SecretFourEyesRule.PendingSecondApproval));
-        var onlyPending = await Store.ConsentApprovals.QueryTenantConsentRequestsAsync(new ConsentRequestPageQuery("PENDING", Limit: 200));
+        var onlyPending = await Store.ConsentApprovals.QueryConsentRequestsAsync(new ConsentRequestPageQuery("PENDING", Limit: 200));
 
         page.Items.Select(r => r.Id).ShouldContain(awaiting.Id);
         page.Items.Select(r => r.Id).ShouldContain(pending.Id);

@@ -54,7 +54,7 @@ public sealed class LineageGraphStore : ILineageGraphStore
         var incoming = nodes.ToList();
         if (incoming.Count > 0)
         {
-            await _repository.ReplaceTenantGraphAsync(incoming, ct).ConfigureAwait(false);
+            await _repository.ReplaceGraphAsync(incoming, ct).ConfigureAwait(false);
         }
 
         Merge(incoming);

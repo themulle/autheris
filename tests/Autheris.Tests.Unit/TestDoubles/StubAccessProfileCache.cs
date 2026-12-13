@@ -22,7 +22,7 @@ internal sealed class StubAccessProfileCache : IAccessProfileCache
         CancellationToken ct = default)
         => ValueTask.FromResult<IReadOnlyList<AccessProfile>>([]);
 
-    public Task InvalidateTenantAsync(CancellationToken ct = default)
+    public Task InvalidateAllAsync(CancellationToken ct = default)
     {
         return OnInvalidateTenant is not null ? OnInvalidateTenant(ct) : Task.CompletedTask;
     }

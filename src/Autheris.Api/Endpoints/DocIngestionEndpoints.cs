@@ -425,7 +425,7 @@ public static class DocIngestionEndpoints
 internal static class DocEndpointAccess
 {
     public static DocCaller BuildCaller(HttpContext httpContext, string? authorSid) => new(
-        IsCanonicalClusterAdmin: EndpointSecurity.IsGatewayAdmin(httpContext.User),
+        IsGatewayAdmin: EndpointSecurity.IsGatewayAdmin(httpContext.User),
         IsGovernanceAdmin: GatewayPolicies.HasRequestRole(httpContext, GatewayRole.GovernanceAdmin),
         AuthorSid: authorSid,
         HasSession: httpContext.User.Identity?.IsAuthenticated ?? false,
@@ -477,7 +477,7 @@ internal static class DocEndpointAccess
         try
         {
             var caller = new DocCaller(
-                IsCanonicalClusterAdmin: EndpointSecurity.IsGatewayAdmin(httpContext.User),
+                IsGatewayAdmin: EndpointSecurity.IsGatewayAdmin(httpContext.User),
                 IsGovernanceAdmin: GatewayPolicies.HasRequestRole(httpContext, GatewayRole.GovernanceAdmin),
                 AuthorSid: EndpointSecurity.GetCallerIdentity(httpContext),
                 HasSession: httpContext.User.Identity?.IsAuthenticated ?? false,

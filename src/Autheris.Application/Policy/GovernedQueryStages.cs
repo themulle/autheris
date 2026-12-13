@@ -36,7 +36,7 @@ public enum AuditTier
 /// OData, MCP, connectors, procedures): the authorization stage and the audit shape.
 /// <para>
 /// Authorization: one place evaluates the unified decision point and applies the non-canonical gateway administrator fail-closed check
-/// (<see cref="EnsureCanonicalClusterAdminClaim"/>), so that no adapter can forget it.
+/// (<see cref="EnsureCanonicalGatewayAdminClaim"/>), so that no adapter can forget it.
 /// </para>
 /// <para>
 /// Audit: one place builds the <see cref="AuditLogEntry"/> (event name, trace id, JSON details) and writes it through the
@@ -52,7 +52,7 @@ public static class GovernedQueryStages
     /// governed compiler keeps every role claim. That one input difference fails closed here, before any read.
     /// </summary>
     /// <exception cref="UnauthorizedAccessException">The principal carries a GatewayAdmin role claim without being a canonical gateway administrator.</exception>
-    public static void EnsureCanonicalClusterAdminClaim(ClaimsPrincipal user, TableIdentifier table)
+    public static void EnsureCanonicalGatewayAdminClaim(ClaimsPrincipal user, TableIdentifier table)
     {
         ArgumentNullException.ThrowIfNull(user);
         if (user.GetUserRoles().Any(GatewayAdminPolicy.IsGatewayAdminRole) && !GatewayAdminPolicy.IsGatewayAdmin(user))
@@ -91,7 +91,7 @@ public static class GovernedQueryStages
             throw new UnauthorizedAccessException($"Access to table '{table.ToQualifiedName()}' is forbidden: {reasons}");
         }
 
-        EnsureCanonicalClusterAdminClaim(user, table);
+        EnsureCanonicalGatewayAdminClaim(user, table);
         return decision;
     }
 

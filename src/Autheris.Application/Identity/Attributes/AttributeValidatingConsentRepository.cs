@@ -171,8 +171,8 @@ Guid consentId, Sid revokedBySid, string reason, SystemRevocationKind kind = Sys
 IReadOnlyCollection<Sid> subjects, DateTimeOffset atTime, Guid? afterId, int maxResults, CancellationToken ct = default) =>
         _inner.GetActiveGrantsForSubjectsAfterAsync(subjects, atTime, afterId, maxResults, ct);
 
-    public Task<IReadOnlyList<TableIdentifier>> GetTablesWithConsentsForTenantAsync(CancellationToken ct = default) =>
-        _inner.GetTablesWithConsentsForTenantAsync(ct);
+    public Task<IReadOnlyList<TableIdentifier>> GetTablesWithConsentsAsync(CancellationToken ct = default) =>
+        _inner.GetTablesWithConsentsAsync(ct);
 
     public Task<ConsentPage> GetConsentPageAsync(ConsentPageQuery query, CancellationToken ct = default) => _inner.GetConsentPageAsync(query, ct);
 

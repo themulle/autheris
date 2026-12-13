@@ -214,7 +214,7 @@ public static class GraphQlCallerPrincipal
             : StripGatewayAdminRoleClaims(principal);
 
         if (GatewayRole.GovernanceAdmin.Implies(role) &&
-            GatewayRoleEvaluator.HasTenantBoundRole(effectivePrincipal, nameof(GatewayRole.GovernanceAdmin)))
+            GatewayRoleEvaluator.HasGlobalRole(effectivePrincipal, nameof(GatewayRole.GovernanceAdmin)))
         {
             return true;
         }

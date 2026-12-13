@@ -148,12 +148,12 @@ public sealed class Batch5SecurityTestsA
         var (status, _) = await ExecuteResultAsync(result, context);
 
         // Assert: Cache invalidation was still triggered idempotently
-        await profileCache.Received(1).InvalidateTenantAsync(Arg.Any<CancellationToken>());
+        await profileCache.Received(1).InvalidateAllAsync(Arg.Any<CancellationToken>());
         status.ShouldBe(StatusCodes.Status404NotFound);
 
         // Also verify: if cache invalidation fails during retry, endpoint returns 503 ServiceUnavailable
         profileCache.ClearReceivedCalls();
-        profileCache.When(c => c.InvalidateTenantAsync(Arg.Any<CancellationToken>()))
+        profileCache.When(c => c.InvalidateAllAsync(Arg.Any<CancellationToken>()))
             .Do(_ => throw new InvalidOperationException("Redis unavailable"));
 
         var retryFailResult = await GovernanceEndpoints.DeleteProfileAsync("profile-already-deleted", context, repo, CancellationToken.None);

@@ -110,7 +110,7 @@ public sealed class GoldenQueryCallerViewTests
         var demo = Substitute.For<IDemoDataSwitch>();
         demo.Enabled.Returns(false);
         var repository = Substitute.For<IGoldenQueryRepository>();
-        repository.GetForTenantAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<GoldenQueryStoreRecord>>(
+        repository.GetAllEntriesAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<GoldenQueryStoreRecord>>(
         [
             new GoldenQueryStoreRecord("a", "tbl-0", "warehouse", "dbo", "t0", GoldenQuerySource.Dbt, "k0", "In", null, "{ t0 { id } }", null, new string('a', 64), DateTimeOffset.UtcNow),
             new GoldenQueryStoreRecord("b", "tbl-1", "warehouse", "dbo", "t" + GoldenQueryCallerView.MaxDatasets, GoldenQuerySource.Dbt, "k1", "Out", null, "{ t" + GoldenQueryCallerView.MaxDatasets + " { id } }", null, new string('a', 64), DateTimeOffset.UtcNow)
@@ -255,7 +255,7 @@ public sealed class GoldenQueryCallerViewTests
     {
         public Task ReplaceForTableAsync(string tableId, GoldenQuerySource source, IReadOnlyList<GoldenQueryStoreEntry> entries, CancellationToken ct = default) =>
             Task.CompletedTask;
-        public Task<IReadOnlyList<GoldenQueryStoreRecord>> GetForTenantAsync(CancellationToken ct = default) =>
+        public Task<IReadOnlyList<GoldenQueryStoreRecord>> GetAllEntriesAsync(CancellationToken ct = default) =>
             Task.FromResult(rows);
     }
 
@@ -301,7 +301,7 @@ public sealed class GoldenQueryCallerViewTests
             }
         });
         var repository = Substitute.For<IGoldenQueryRepository>();
-        repository.GetForTenantAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<GoldenQueryStoreRecord>>(
+        repository.GetAllEntriesAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<GoldenQueryStoreRecord>>(
             [new GoldenQueryStoreRecord("id-1", "tbl-orders", "warehouse", "dbo", "orders", GoldenQuerySource.Dbt, "q-1", "Example", null, query, null, new string('a', 64), DateTimeOffset.UtcNow)]));
         return new GoldenQueryService(options, NullLogger<GoldenQueryService>.Instance, demo, repository);
     }

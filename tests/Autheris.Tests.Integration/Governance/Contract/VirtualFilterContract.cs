@@ -28,7 +28,7 @@ public abstract class VirtualFilterContract : GovernanceContractBase
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override async Task Reads_never_return_other_tenant_rows()
+    public override async Task Reads_never_return_rows_of_another_key()
     {
         // Single governance domain: the snapshot holds exactly the saved filters and profiles, once each.
         if (!Store.IsAvailable) return;
@@ -46,7 +46,7 @@ public abstract class VirtualFilterContract : GovernanceContractBase
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override async Task Writes_cannot_modify_other_tenant_rows()
+    public override async Task Writes_cannot_modify_rows_of_another_key()
     {
         // Single governance domain: deletes addressing other names leave the stored filter and profile untouched.
         if (!Store.IsAvailable) return;
@@ -66,7 +66,7 @@ public abstract class VirtualFilterContract : GovernanceContractBase
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override async Task Missing_or_unparseable_tenant_id_throws()
+    public override async Task Missing_or_invalid_input_is_refused()
     {
         // Single governance domain: there is no tenant key any more; a filter without a name is refused and nothing is written.
         if (!Store.IsAvailable) return;

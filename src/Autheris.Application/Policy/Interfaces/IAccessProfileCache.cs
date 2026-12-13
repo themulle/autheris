@@ -32,5 +32,5 @@ public interface IAccessProfileCache
     /// <summary>
     /// Bumps the epoch in the cluster store and publishes best-effort invalidation; throws on store failure.
     /// </summary>
-    Task InvalidateTenantAsync(CancellationToken ct = default);
+    Task InvalidateAllAsync(CancellationToken ct = default);
 }

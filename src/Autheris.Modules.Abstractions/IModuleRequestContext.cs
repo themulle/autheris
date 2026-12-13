@@ -19,7 +19,7 @@ public interface IModuleRequestContext
 
     string? GetCallerIdentity(HttpContext context);
 
-    bool IsCanonicalClusterAdmin(ClaimsPrincipal? principal);
+    bool IsGatewayAdmin(ClaimsPrincipal? principal);
 
     bool IsGlobalGovernanceAdmin(ClaimsPrincipal? principal);
 

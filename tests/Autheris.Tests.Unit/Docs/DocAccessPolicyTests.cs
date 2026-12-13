@@ -11,7 +11,7 @@ public sealed class DocAccessPolicyTests
     public void Null_session_cannot_deposit()
     {
         var caller = new DocCaller(
-            IsCanonicalClusterAdmin: false,
+            IsGatewayAdmin: false,
             IsGovernanceAdmin: true,
             AuthorSid: "user-1",
             HasSession: false,
@@ -29,7 +29,7 @@ public sealed class DocAccessPolicyTests
     public void Read_only_session_cannot_deposit()
     {
         var caller = new DocCaller(
-            IsCanonicalClusterAdmin: true,
+            IsGatewayAdmin: true,
             IsGovernanceAdmin: true,
             AuthorSid: "admin-1",
             HasSession: true,
@@ -47,7 +47,7 @@ public sealed class DocAccessPolicyTests
     public void Canonical_cluster_admin_writes_official()
     {
         var caller = new DocCaller(
-            IsCanonicalClusterAdmin: true,
+            IsGatewayAdmin: true,
             IsGovernanceAdmin: false,
             AuthorSid: "cluster-admin",
             HasSession: true,
@@ -72,7 +72,7 @@ public sealed class DocAccessPolicyTests
     public void Governance_admin_writes_only_own_tenant()
     {
         var caller = new DocCaller(
-            IsCanonicalClusterAdmin: false,
+            IsGatewayAdmin: false,
             IsGovernanceAdmin: true,
             AuthorSid: "gov-admin",
             HasSession: true,
@@ -96,7 +96,7 @@ public sealed class DocAccessPolicyTests
     public void Non_cluster_admin_cannot_write_reserved_apps(string reservedAppId)
     {
         var caller = new DocCaller(
-            IsCanonicalClusterAdmin: false,
+            IsGatewayAdmin: false,
             IsGovernanceAdmin: true,
             AuthorSid: "gov-admin",
             HasSession: true,
@@ -115,7 +115,7 @@ public sealed class DocAccessPolicyTests
     public void Reader_scope_never_contains_another_tenant()
     {
         var tenantCaller = new DocCaller(
-            IsCanonicalClusterAdmin: false,
+            IsGatewayAdmin: false,
             IsGovernanceAdmin: false,
             AuthorSid: "user-1",
             HasSession: true,
@@ -124,7 +124,7 @@ public sealed class DocAccessPolicyTests
         var tenantScope = DocAccessPolicy.ResolveReader(tenantCaller);
 
         var clusterAdminWithTenant = new DocCaller(
-            IsCanonicalClusterAdmin: true,
+            IsGatewayAdmin: true,
             IsGovernanceAdmin: false,
             AuthorSid: "admin-1",
             HasSession: true,
@@ -133,7 +133,7 @@ public sealed class DocAccessPolicyTests
         var clusterScope = DocAccessPolicy.ResolveReader(clusterAdminWithTenant);
 
         var clusterAdminWithoutTenant = new DocCaller(
-            IsCanonicalClusterAdmin: true,
+            IsGatewayAdmin: true,
             IsGovernanceAdmin: false,
             AuthorSid: "admin-1",
             HasSession: true,

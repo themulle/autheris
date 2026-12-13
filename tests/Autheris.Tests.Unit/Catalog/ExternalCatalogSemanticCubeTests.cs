@@ -660,7 +660,7 @@ public sealed partial class ExternalCatalogSemanticCubeTests
             return Task.FromResult<IReadOnlyList<Consent>>(_items.Where(c => c.GranteeSid is { } g && set.Contains(g) && (true) && (c.IsActive(at, IndividualGrantLimits.Unbounded) || (c.Effect == ConsentEffect.Deny && c.ValidFrom > at))).ToList());
         }
 
-        public Task<IReadOnlyList<TableIdentifier>> GetTablesWithConsentsForTenantAsync(CancellationToken ct = default) =>
+        public Task<IReadOnlyList<TableIdentifier>> GetTablesWithConsentsAsync(CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<TableIdentifier>>(_items.Where(c => c.Effect == ConsentEffect.Allow && !c.IsRevoked).Select(static c => c.TableIdentifier).Distinct().ToList());
 
         public Task<Consent?> GetConsentByIdAsync(Guid consentId, CancellationToken ct = default) => Task.FromResult(_items.FirstOrDefault(c => c.Id == consentId));

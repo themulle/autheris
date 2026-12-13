@@ -17,7 +17,7 @@ public sealed partial class ProductGraphQlNameScope
     /// <summary>The request context data key of the scope.</summary>
     public const string ContextKey = "Autheris.GraphQL.ProductNameScope";
 
-    public ProductGraphQlNameScope(ProductGraphQlNames names, ProductGraphQlTenantNames domainNames, IReadOnlyDictionary<string, string> placeholders)
+    public ProductGraphQlNameScope(ProductGraphQlNames names, ProductGraphQlDomainNames domainNames, IReadOnlyDictionary<string, string> placeholders)
     {
         Names = names ?? throw new ArgumentNullException(nameof(names));
         DomainNames = domainNames ?? throw new ArgumentNullException(nameof(domainNames));
@@ -26,7 +26,7 @@ public sealed partial class ProductGraphQlNameScope
 
     public ProductGraphQlNames Names { get; }
 
-    public ProductGraphQlTenantNames DomainNames { get; }
+    public ProductGraphQlDomainNames DomainNames { get; }
 
     public IReadOnlyDictionary<string, string> Placeholders { get; }
 

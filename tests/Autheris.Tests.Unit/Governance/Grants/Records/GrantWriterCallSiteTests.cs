@@ -249,7 +249,7 @@ public sealed class GrantWriterCallSiteTests
             return Task.CompletedTask;
         }
 
-        public Task<IReadOnlyList<GrantRecord>> ReadTenantChainAsync(CancellationToken ct = default)
+        public Task<IReadOnlyList<GrantRecord>> ReadChainAsync(CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<GrantRecord>>(_records);
     }
 

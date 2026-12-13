@@ -91,9 +91,9 @@ public abstract class LineageGraphRepositoryContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
 
-        await Repo.ReplaceTenantGraphAsync([Node("kept")]);
+        await Repo.ReplaceGraphAsync([Node("kept")]);
 
-        await Should.ThrowAsync<ArgumentException>(() => Repo.ReplaceTenantGraphAsync(
+        await Should.ThrowAsync<ArgumentException>(() => Repo.ReplaceGraphAsync(
             [Node("new"), Node(new string('x', LineageGraphRepository.MaxNodeIdLength + 1))]));
 
         (await Repo.LoadAllAsync()).ShouldHaveSingleItem().Id.ShouldBe("kept");
@@ -106,12 +106,12 @@ public abstract class LineageGraphRepositoryContract : GovernanceContractBase
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override async Task Reads_never_return_other_tenant_rows()
+    public override async Task Reads_never_return_rows_of_another_key()
     {
         // Single governance domain: a restore returns exactly the persisted nodes and links, and nothing for an unknown node id.
         if (!Store.IsAvailable) return;
 
-        await Repo.ReplaceTenantGraphAsync([Node("a.src", LineageNodeType.Table, "b.dst"), Node("b.dst")]);
+        await Repo.ReplaceGraphAsync([Node("a.src", LineageNodeType.Table, "b.dst"), Node("b.dst")]);
 
         var store = new LineageGraphStore(Repo);
         (await store.RestoreAsync()).ShouldBeTrue();
@@ -122,28 +122,28 @@ public abstract class LineageGraphRepositoryContract : GovernanceContractBase
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override async Task Writes_cannot_modify_other_tenant_rows()
+    public override async Task Writes_cannot_modify_rows_of_another_key()
     {
         // Single governance domain: a rejected replace leaves the stored graph untouched.
         if (!Store.IsAvailable) return;
 
-        await Repo.ReplaceTenantGraphAsync([Node("b1")]);
+        await Repo.ReplaceGraphAsync([Node("b1")]);
 
-        await Should.ThrowAsync<ArgumentException>(() => Repo.ReplaceTenantGraphAsync([Node("a1"), Node("a1")]));
+        await Should.ThrowAsync<ArgumentException>(() => Repo.ReplaceGraphAsync([Node("a1"), Node("a1")]));
 
         (await Repo.LoadAllAsync()).ShouldHaveSingleItem().Id.ShouldBe("b1");
     }
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override async Task Missing_or_unparseable_tenant_id_throws()
+    public override async Task Missing_or_invalid_input_is_refused()
     {
         // Single governance domain: there is no tenant group any more; a missing graph, a missing node and a node without an id are refused.
         if (!Store.IsAvailable) return;
 
-        await Should.ThrowAsync<ArgumentException>(() => Repo.ReplaceTenantGraphAsync(null!));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.ReplaceTenantGraphAsync([null!]));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.ReplaceTenantGraphAsync([Node(string.Empty)]));
+        await Should.ThrowAsync<ArgumentException>(() => Repo.ReplaceGraphAsync(null!));
+        await Should.ThrowAsync<ArgumentException>(() => Repo.ReplaceGraphAsync([null!]));
+        await Should.ThrowAsync<ArgumentException>(() => Repo.ReplaceGraphAsync([Node(string.Empty)]));
 
         (await Repo.LoadAllAsync()).ShouldBeEmpty();
     }
@@ -154,8 +154,8 @@ public abstract class LineageGraphRepositoryContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
 
         LineageNode[] graph = [Node("n1", LineageNodeType.Pipeline, "n2"), Node("n2", LineageNodeType.Column)];
-        await Repo.ReplaceTenantGraphAsync(graph);
-        await Repo.ReplaceTenantGraphAsync(graph);
+        await Repo.ReplaceGraphAsync(graph);
+        await Repo.ReplaceGraphAsync(graph);
 
         var all = await Repo.LoadAllAsync();
         all.Select(n => (n.Id, n.Type)).ShouldBe([("n1", LineageNodeType.Pipeline), ("n2", LineageNodeType.Column)]);
@@ -168,7 +168,7 @@ public abstract class LineageGraphRepositoryContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
 
         // A node id twice in one replace is refused before the database could raise a key violation; nothing is written.
-        await Should.ThrowAsync<ArgumentException>(() => Repo.ReplaceTenantGraphAsync(
+        await Should.ThrowAsync<ArgumentException>(() => Repo.ReplaceGraphAsync(
             [Node("dup"), Node("dup")]));
 
         (await Repo.LoadAllAsync()).ShouldBeEmpty();
@@ -180,7 +180,7 @@ public abstract class LineageGraphRepositoryContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
 
         // No paging: a load returns every node ordered by node id.
-        await Repo.ReplaceTenantGraphAsync([Node("z"), Node("a"), Node("m"), Node("b")]);
+        await Repo.ReplaceGraphAsync([Node("z"), Node("a"), Node("m"), Node("b")]);
 
         var first = (await Repo.LoadAllAsync()).Select(n => n.Id).ToArray();
         first.ShouldBe(["a", "b", "m", "z"]);
@@ -194,7 +194,7 @@ public abstract class LineageGraphRepositoryContract : GovernanceContractBase
 
         // No page size: a graph larger than one insert chunk (100 rows) is written and loaded completely.
         var graph = Enumerable.Range(0, 250).Select(i => Node("node." + (1000 + i))).ToArray();
-        await Repo.ReplaceTenantGraphAsync(graph);
+        await Repo.ReplaceGraphAsync(graph);
 
         (await Repo.LoadAllAsync()).Count.ShouldBe(250);
     }
@@ -205,8 +205,8 @@ public abstract class LineageGraphRepositoryContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
 
         // No soft delete: a node a replace no longer lists is gone, also after a restart.
-        await Repo.ReplaceTenantGraphAsync([Node("old"), Node("stays")]);
-        await Repo.ReplaceTenantGraphAsync([Node("stays")]);
+        await Repo.ReplaceGraphAsync([Node("old"), Node("stays")]);
+        await Repo.ReplaceGraphAsync([Node("stays")]);
 
         await using var restarted = await Store.CreateAdditionalStoreAsync();
         (await RepositoryOf(restarted).LoadAllAsync()).ShouldHaveSingleItem().Id.ShouldBe("stays");

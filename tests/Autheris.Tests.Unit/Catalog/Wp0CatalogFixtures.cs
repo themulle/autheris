@@ -136,7 +136,7 @@ internal static class Wp0
                 return Task.FromResult<IReadOnlyList<Consent>>(
                     consents.Where(c => c.GranteeSid is { } g && subjects.Contains(g)).ToList());
             });
-        repo.GetTablesWithConsentsForTenantAsync(Arg.Any<CancellationToken>())
+        repo.GetTablesWithConsentsAsync(Arg.Any<CancellationToken>())
             .Returns(ci => Task.FromResult<IReadOnlyList<TableIdentifier>>(
                 consents.Select(c => c.TableIdentifier).Distinct().ToList()));
         return repo;

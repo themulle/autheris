@@ -253,7 +253,7 @@ public sealed class GatewayMcpQueryExecutorPrincipalTests
     {
         public Sid? LastRequesterSid { get; private set; }
 
-        public Task<ConsentRequestPage> QueryTenantConsentRequestsAsync(ConsentRequestPageQuery query, CancellationToken ct = default)
+        public Task<ConsentRequestPage> QueryConsentRequestsAsync(ConsentRequestPageQuery query, CancellationToken ct = default)
         {
             LastRequesterSid = new Sid(query.RequesterSid!);
             return Task.FromResult(new ConsentRequestPage([], null));

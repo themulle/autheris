@@ -97,7 +97,7 @@ public sealed partial class Query
         }
 
         // Store-side bounded page: the requester filter is the verified caller, never an argument.
-        var page = await approvalRepository.QueryTenantConsentRequestsAsync(
+        var page = await approvalRepository.QueryConsentRequestsAsync(
             new ConsentRequestPageQuery(status, Cursor: position, Limit: limit, RequesterSid: callerId),
             ct).ConfigureAwait(false);
 

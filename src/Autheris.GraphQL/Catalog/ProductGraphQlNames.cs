@@ -24,7 +24,7 @@ public sealed class ProductGraphQlNames
     private readonly HashSet<string> _allNames = new(StringComparer.Ordinal);
     private readonly HashSet<string> _productNames = new(StringComparer.Ordinal);
     private readonly Dictionary<string, List<CatalogTableType>> _productsBySchema = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, ProductGraphQlTenantNames> _bySchema = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, ProductGraphQlDomainNames> _bySchema = new(StringComparer.Ordinal);
 
     private ProductGraphQlNames(CatalogSchemaModel model)
     {
@@ -71,15 +71,15 @@ public sealed class ProductGraphQlNames
         ProductSource.IsProductSource(id.Domain) && SemanticVirtualTables.IsDomainSchemaName(id.Schema);
 
     /// <summary>The names of the governance domain's products; empty when the domain has no products.</summary>
-    public ProductGraphQlTenantNames ForTenant() => ForTenantSchema(SemanticVirtualTables.DomainSchema());
+    public ProductGraphQlDomainNames ForDomain() => ForDomainSchema(SemanticVirtualTables.DomainSchema());
 
     /// <summary>The names of the products in domain schema <paramref name="schema"/> (<c>t_&lt;hash&gt;</c>).</summary>
-    public ProductGraphQlTenantNames ForTenantSchema(string schema)
+    public ProductGraphQlDomainNames ForDomainSchema(string schema)
     {
         // Only schemas that hold a product get an entry, so the cache is bounded by the model.
         if (!_productsBySchema.TryGetValue(schema, out var products))
         {
-            return ProductGraphQlTenantNames.Empty;
+            return ProductGraphQlDomainNames.Empty;
         }
 
         return _bySchema.GetOrAdd(schema, static (key, state) => state.Self.BuildNames(key, state.Products), (Self: this, Products: products));
@@ -101,7 +101,7 @@ public sealed class ProductGraphQlNames
         }
     }
 
-    private ProductGraphQlTenantNames BuildNames(string schema, List<CatalogTableType> products)
+    private ProductGraphQlDomainNames BuildNames(string schema, List<CatalogTableType> products)
     {
         var candidates = new List<(CatalogTableType Table, List<(string Internal, string Client)> Pairs)>(products.Count);
         var clientCounts = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -147,7 +147,7 @@ public sealed class ProductGraphQlNames
             }
         }
 
-        return new ProductGraphQlTenantNames(toInternal, toClient, exposed, schema);
+        return new ProductGraphQlDomainNames(toInternal, toClient, exposed, schema);
     }
 
     /// <summary>The (internal, client) pairs of one product; null when its identity does not split into schema and name.</summary>
@@ -188,9 +188,9 @@ public sealed class ProductGraphQlNames
 /// <summary>
 /// The neutral and internal names of the data products of one domain schema; a product of any other schema is never part of it.
 /// </summary>
-public sealed class ProductGraphQlTenantNames
+public sealed class ProductGraphQlDomainNames
 {
-    public static ProductGraphQlTenantNames Empty { get; } = new(
+    public static ProductGraphQlDomainNames Empty { get; } = new(
         new Dictionary<string, string>(StringComparer.Ordinal),
         new Dictionary<string, string>(StringComparer.Ordinal),
         [],
@@ -200,7 +200,7 @@ public sealed class ProductGraphQlTenantNames
     private readonly Dictionary<string, string> _toClient;
     private readonly HashSet<TableIdentifier> _exposed;
 
-    internal ProductGraphQlTenantNames(Dictionary<string, string> toInternal, Dictionary<string, string> toClient, HashSet<TableIdentifier> exposed, string scopeKey)
+    internal ProductGraphQlDomainNames(Dictionary<string, string> toInternal, Dictionary<string, string> toClient, HashSet<TableIdentifier> exposed, string scopeKey)
     {
         ScopeKey = scopeKey;
         _toInternal = toInternal;

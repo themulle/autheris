@@ -373,7 +373,7 @@ public static partial class GovernanceEndpoints
         {
             try
             {
-                await accessProfileCache.InvalidateTenantAsync(CancellationToken.None).ConfigureAwait(false);
+                await accessProfileCache.InvalidateAllAsync(CancellationToken.None).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -712,7 +712,7 @@ public static partial class GovernanceEndpoints
         {
             try
             {
-                await cache.InvalidateTenantAsync(CancellationToken.None).ConfigureAwait(false);
+                await cache.InvalidateAllAsync(CancellationToken.None).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -846,7 +846,7 @@ public static partial class GovernanceEndpoints
         {
             try
             {
-                await accessProfileCache.InvalidateTenantAsync(CancellationToken.None).ConfigureAwait(false);
+                await accessProfileCache.InvalidateAllAsync(CancellationToken.None).ConfigureAwait(false);
                 return true;
             }
             catch (Exception ex) when (ex is not OperationCanceledException)

@@ -23,7 +23,7 @@ public sealed class ModuleRequestContext : IModuleRequestContext
 
     public string? GetCallerIdentity(HttpContext context) => EndpointSecurity.GetCallerIdentity(context);
 
-    public bool IsCanonicalClusterAdmin(ClaimsPrincipal? principal) => EndpointSecurity.IsGatewayAdmin(principal);
+    public bool IsGatewayAdmin(ClaimsPrincipal? principal) => EndpointSecurity.IsGatewayAdmin(principal);
 
     public bool IsGlobalGovernanceAdmin(ClaimsPrincipal? principal) => EndpointSecurity.IsGatewayAdmin(principal);
 

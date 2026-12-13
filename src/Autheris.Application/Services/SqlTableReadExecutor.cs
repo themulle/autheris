@@ -85,7 +85,7 @@ public sealed class SqlTableReadExecutor : IDataSourceExecutor
 
         // The same stage the other governed adapters run: the compiler keeps every role claim, so a non-canonical
         // ClusterAdmin claim must be refused here.
-        GovernedQueryStages.EnsureCanonicalClusterAdminClaim(context.Principal, metadata.Identifier);
+        GovernedQueryStages.EnsureCanonicalGatewayAdminClaim(context.Principal, metadata.Identifier);
 
         if (context.Items.TryGetValue("SubtreePlan", out var stObj) && stObj is Autheris.Application.Sql.Federation.Subtrees.SubtreeExecutionPlan subtreePlan)
         {
@@ -194,7 +194,7 @@ public sealed class SqlTableReadExecutor : IDataSourceExecutor
             throw new SecurityException($"Zero-Trust violation: Access to table '{metadata.Identifier}' denied: {reasons}");
         }
 
-        GovernedQueryStages.EnsureCanonicalClusterAdminClaim(context.Principal, metadata.Identifier);
+        GovernedQueryStages.EnsureCanonicalGatewayAdminClaim(context.Principal, metadata.Identifier);
         var selected = ResolveSelectedColumns(context);
         RejectSpatialColumns(metadata, decision, selected);
 

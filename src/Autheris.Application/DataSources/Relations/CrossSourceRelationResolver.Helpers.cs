@@ -88,7 +88,7 @@ public sealed partial class CrossSourceRelationResolver
         IReadOnlyList<string>? requestedColumns,
         CancellationToken ct)
     {
-        GovernedQueryStages.EnsureCanonicalClusterAdminClaim(user, table);
+        GovernedQueryStages.EnsureCanonicalGatewayAdminClaim(user, table);
         var ip = !string.IsNullOrWhiteSpace(clientIp) && IPAddress.TryParse(clientIp, out var parsed) ? parsed : null;
         var securityContext = SecurityPrincipalContext.FromPrincipal(user, clientIp: ip);
         return await Autheris.Application.Policy.Pdp.ReadAccessDecisions.DecideReadAsync(

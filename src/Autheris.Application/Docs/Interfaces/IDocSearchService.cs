@@ -18,7 +18,7 @@ public readonly record struct DocAccessScope
     {
         UserContentVisible = userContentVisible;
         HiddenOfficialVisible = hiddenOfficialVisible;
-        HiddenTenantVisible = hiddenTenantVisible;
+        HiddenUserContentVisible = hiddenTenantVisible;
     }
 
     /// <summary>True when the caller sees user-authored documents besides the official documentation.</summary>
@@ -28,18 +28,18 @@ public readonly record struct DocAccessScope
     public bool HiddenOfficialVisible { get; }
 
     /// <summary>True for the user-document writer, who still sees user-authored documents hidden from discovery.</summary>
-    public bool HiddenTenantVisible { get; }
+    public bool HiddenUserContentVisible { get; }
 
     /// <summary>Official documentation only (callers without a session).</summary>
     public static DocAccessScope OfficialOnly => default;
 
     /// <summary>Official documentation plus the user-authored documents; hidden documents are excluded.</summary>
-    public static DocAccessScope ForTenant() => ForTenant(hiddenOfficialVisible: false, hiddenTenantVisible: false);
+    public static DocAccessScope ForUser() => ForUser(hiddenOfficialVisible: false, hiddenTenantVisible: false);
 
     /// <summary>
-    /// Like <see cref="ForTenant()"/>, but a document writer also sees the documents it may write that are hidden from discovery.
+    /// Like <see cref="ForUser()"/>, but a document writer also sees the documents it may write that are hidden from discovery.
     /// </summary>
-    public static DocAccessScope ForTenant(bool hiddenOfficialVisible, bool hiddenTenantVisible) =>
+    public static DocAccessScope ForUser(bool hiddenOfficialVisible, bool hiddenTenantVisible) =>
         new(userContentVisible: true, hiddenOfficialVisible, hiddenTenantVisible);
 
     public bool CanSee(DocChunk chunk)
@@ -51,7 +51,7 @@ public readonly record struct DocAccessScope
     /// <summary>Whether a document of the given kind and discovery visibility is visible to this scope.</summary>
     public bool CanSee(bool isUserContent, bool discoveryHidden) =>
         isUserContent
-            ? UserContentVisible && (!discoveryHidden || HiddenTenantVisible)
+            ? UserContentVisible && (!discoveryHidden || HiddenUserContentVisible)
             : !discoveryHidden || HiddenOfficialVisible;
 }
 

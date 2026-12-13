@@ -181,7 +181,7 @@ public abstract class CdcStreamKeysContract : GovernanceContractBase
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override async Task Reads_never_return_other_tenant_rows()
+    public override async Task Reads_never_return_rows_of_another_key()
     {
         if (!Store.IsAvailable) return;
         var a = await Store.CdcStreams.EnsureStreamAsync(Source, Orders);
@@ -194,7 +194,7 @@ public abstract class CdcStreamKeysContract : GovernanceContractBase
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override async Task Writes_cannot_modify_other_tenant_rows()
+    public override async Task Writes_cannot_modify_rows_of_another_key()
     {
         if (!Store.IsAvailable) return;
         var a = await Store.CdcStreams.EnsureStreamAsync(Source, Orders);
@@ -216,7 +216,7 @@ public abstract class CdcStreamKeysContract : GovernanceContractBase
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override async Task Missing_or_unparseable_tenant_id_throws()
+    public override async Task Missing_or_invalid_input_is_refused()
     {
         if (!Store.IsAvailable) return;
 

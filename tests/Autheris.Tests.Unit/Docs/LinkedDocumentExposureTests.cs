@@ -207,7 +207,7 @@ public sealed class LinkedDocumentExposureTests
         governanceAdmin.ShouldNotContain("official-hid");
         topicsUser.ShouldNotContain("Hidden");
         topicsAdmin.ShouldContain("Hidden");
-        (await h.Search.SearchAsync("quarterly", DocAccessScope.ForTenant(), null, 10)).Select(r => r.Id.DocId).ShouldBe(["shown"]);
+        (await h.Search.SearchAsync("quarterly", DocAccessScope.ForUser(), null, 10)).Select(r => r.Id.DocId).ShouldBe(["shown"]);
     }
 
     [Fact]
@@ -455,7 +455,7 @@ public sealed class LinkedDocumentExposureTests
         (await McpDocTools.ExecuteReadDocumentAsync(h.Store, $$"""{ "appId": "{{App}}", "category": "Runbook", "docId": "hid" }""", readOnlyAdmin)).ShouldContain("NOT_FOUND");
         (await McpDocTools.ExecuteReadDocumentAsync(h.Store, $$"""{ "appId": "{{App}}", "category": "Runbook", "docId": "official-hid" }""", readOnlyAdmin)).ShouldContain("NOT_FOUND");
 
-        DocAccessPolicy.ResolveReader(new DocCaller(false, true, "S", true, true)).HiddenTenantVisible.ShouldBeFalse();
+        DocAccessPolicy.ResolveReader(new DocCaller(false, true, "S", true, true)).HiddenUserContentVisible.ShouldBeFalse();
         DocAccessPolicy.ResolveReader(new DocCaller(true, false, "S", true, true)).HiddenOfficialVisible.ShouldBeFalse();
     }
 
@@ -466,8 +466,8 @@ public sealed class LinkedDocumentExposureTests
         var h = new Harness();
         await h.SeedAsync("shown", content: "# Shown\n\nquarterly text");
         await h.SeedAsync("hid", content: "# Hidden\n\nquarterly text", hidden: true);
-        var nonWriter = DocAccessScope.ForTenant();
-        var writer = DocAccessScope.ForTenant(hiddenOfficialVisible: false, hiddenTenantVisible: true);
+        var nonWriter = DocAccessScope.ForUser();
+        var writer = DocAccessScope.ForUser(hiddenOfficialVisible: false, hiddenTenantVisible: true);
         var hiddenId = new DocChunkIdentifier(App, "Runbook", "hid", "hidden");
 
         (await h.Search.SearchAsync("quarterly", nonWriter, null, 10)).Select(r => r.Id.DocId).ShouldBe(["shown"]);

@@ -226,7 +226,7 @@ public sealed class AccessProfileCache : IAccessProfileCache, IGovernanceCacheIn
         }
     }
 
-    public async Task InvalidateTenantAsync(CancellationToken ct = default)
+    public async Task InvalidateAllAsync(CancellationToken ct = default)
     {
         if (_clusterState == null)
         {

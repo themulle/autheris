@@ -89,7 +89,7 @@ internal static class GoldenQueryStoreOperations
         await repo.FlushGoldenScopeAsync(ct).ConfigureAwait(false);
     }
 
-    public static async Task<IReadOnlyList<GoldenQueryStoreRecord>> GetForTenantAsync(GovernanceRepository repo, CancellationToken ct)
+    public static async Task<IReadOnlyList<GoldenQueryStoreRecord>> GetAllEntriesAsync(GovernanceRepository repo, CancellationToken ct)
     {
         await using var conn = await repo.OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var cmd = CreateCommand(conn, null, GoldenSelectSql);

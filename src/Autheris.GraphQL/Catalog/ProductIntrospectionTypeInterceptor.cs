@@ -53,7 +53,7 @@ public sealed class ProductIntrospectionTypeInterceptor : TypeInterceptor
         }
     }
 
-    private static (ProductGraphQlNames? Names, ProductGraphQlTenantNames DomainNames) NamesOf(IResolverContext ctx)
+    private static (ProductGraphQlNames? Names, ProductGraphQlDomainNames DomainNames) NamesOf(IResolverContext ctx)
     {
         if (ProductGraphQlNameScope.Of(ctx) is { } scope)
         {
@@ -61,10 +61,10 @@ public sealed class ProductIntrospectionTypeInterceptor : TypeInterceptor
         }
 
         var model = ProductNameTranslationMiddleware.ModelOf(ctx.Schema);
-        return (model is null ? null : ProductGraphQlNames.For(model), ProductGraphQlTenantNames.Empty);
+        return (model is null ? null : ProductGraphQlNames.For(model), ProductGraphQlDomainNames.Empty);
     }
 
-    private static bool IsHidden(ProductGraphQlNames? names, ProductGraphQlTenantNames domainNames, string name) =>
+    private static bool IsHidden(ProductGraphQlNames? names, ProductGraphQlDomainNames domainNames, string name) =>
         names is not null && names.IsProductName(name) && !domainNames.TryToClient(name, out _);
 
     private static object FilterTypes(IResolverContext ctx, IEnumerable<ITypeDefinition> types)

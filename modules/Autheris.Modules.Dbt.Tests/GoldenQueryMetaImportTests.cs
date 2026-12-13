@@ -384,7 +384,7 @@ public sealed class GoldenQueryMetaImportTests
             return Task.CompletedTask;
         }
 
-        public Task<IReadOnlyList<GoldenQueryStoreRecord>> GetForTenantAsync(CancellationToken ct = default)
+        public Task<IReadOnlyList<GoldenQueryStoreRecord>> GetAllEntriesAsync(CancellationToken ct = default)
         {
             IReadOnlyList<GoldenQueryStoreRecord> rows = _sets
                 .SelectMany(kv => kv.Value.Select(e => new GoldenQueryStoreRecord(

@@ -383,7 +383,7 @@ public sealed class GrantRecordExportAndVerifyTests
         public Task InsertConsentRowAsync(DbTransaction transaction, Consent consent, long grantRecordSeq, CancellationToken ct = default) =>
             Task.CompletedTask;
 
-        public Task<IReadOnlyList<GrantRecord>> ReadTenantChainAsync(CancellationToken ct = default) =>
+        public Task<IReadOnlyList<GrantRecord>> ReadChainAsync(CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<GrantRecord>>([.. _chain.OrderBy(r => r.Seq)]);
     }
 

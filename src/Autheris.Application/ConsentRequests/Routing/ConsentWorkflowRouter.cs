@@ -44,7 +44,7 @@ public sealed class ConsentWorkflowRouter(
         if (_adminRepository != null)
         {
             var inputs = await _adminRepository.GetRoutingInputsForTableAsync(table, ct).ConfigureAwait(false);
-            return await EvaluateAsync(table, inputs.TenantRoutes, ct).ConfigureAwait(false);
+            return await EvaluateAsync(table, inputs.DomainRoutes, ct).ConfigureAwait(false);
         }
 
         if (_configRepository != null)

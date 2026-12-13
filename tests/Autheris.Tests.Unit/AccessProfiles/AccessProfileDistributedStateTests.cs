@@ -98,7 +98,7 @@ public sealed class AccessProfileDistributedStateTests
     public async Task ProfileChange_OnNodeA_IsVisibleOnNodeB_WithoutBusMessage()
     {
         // AR-01: Two TableAccessPolicy instances with separate IMemoryCache, shared InMemoryClusterStateProvider, NO event bus.
-        // After InvalidateTenantAsync on Node A, Node B delivers the updated profile after epoch cache expiration.
+        // After InvalidateAllAsync on Node A, Node B delivers the updated profile after epoch cache expiration.
         var sharedStore = new InMemoryClusterStateProvider();
         var repo = new InMemoryAccessProfileRepository();
         var fakeTime = new TestTimeProvider();
@@ -158,7 +158,7 @@ public sealed class AccessProfileDistributedStateTests
         await repo.UpsertProfileAsync(updatedProfile);
 
         // Node A invalidates tenant
-        await cacheA.InvalidateTenantAsync(CancellationToken.None);
+        await cacheA.InvalidateAllAsync(CancellationToken.None);
 
         // Advance TestTimeProvider past 1000ms epoch cache window
         fakeTime.Advance(TimeSpan.FromMilliseconds(1500));
@@ -220,7 +220,7 @@ public sealed class AccessProfileDistributedStateTests
 
         // Invalidation runs concurrently while Request 1 is waiting on DB
         fakeTime.Advance(TimeSpan.FromSeconds(2));
-        await cache.InvalidateTenantAsync(CancellationToken.None);
+        await cache.InvalidateAllAsync(CancellationToken.None);
 
         // Now Request 1 DB completes with stale data
         slowTcs.SetResult([staleProfile]);
@@ -277,7 +277,7 @@ public sealed class AccessProfileDistributedStateTests
     {
         // AR-01: GovernanceEndpoints.CreateBulkConsentAsync or RevokeAccessProfileAsync returns 503 and records PROFILE_INVALIDATION_FAILED audit when invalidation fails.
         var failingCache = Substitute.For<IAccessProfileCache>();
-        failingCache.InvalidateTenantAsync(Arg.Any<CancellationToken>())
+        failingCache.InvalidateAllAsync(Arg.Any<CancellationToken>())
             .Returns(Task.FromException(new InvalidOperationException("Cluster state provider connection lost")));
 
         var auditRepo = Substitute.For<IAuditLogRepository>();

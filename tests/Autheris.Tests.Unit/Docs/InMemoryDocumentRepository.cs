@@ -241,12 +241,12 @@ internal sealed class InMemoryDocumentRepository : IDocumentRepository
         }
     }
 
-    public Task<DocTenantUsage> GetTenantUsageAsync(CancellationToken ct = default)
+    public Task<DocUsage> GetUsageAsync(CancellationToken ct = default)
     {
         lock (_gate)
         {
             var (count, bytes) = ComputeUsage();
-            return Task.FromResult(new DocTenantUsage(count, bytes, _timeProvider.GetUtcNow()));
+            return Task.FromResult(new DocUsage(count, bytes, _timeProvider.GetUtcNow()));
         }
     }
 

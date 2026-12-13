@@ -192,16 +192,16 @@ public sealed class GatewayRoleEvaluator(IIdentityRealmRegistry? realmRegistry =
     }
 
     public bool HasGovernanceAdminRole(ClaimsPrincipal? principal) =>
-        HasTenantBoundRole(principal, nameof(GatewayRole.GovernanceAdmin), _realmRegistry);
+        HasGlobalRole(principal, nameof(GatewayRole.GovernanceAdmin), _realmRegistry);
 
     /// <summary>
     /// Evaluates whether the principal explicitly holds <paramref name="roleName"/> as an unprefixed role value (aliases included);
     /// prefixed values ("x:Role") never match.
     /// </summary>
-    public static bool HasTenantBoundRole(ClaimsPrincipal? principal, string roleName) =>
-        HasTenantBoundRole(principal, roleName, null);
+    public static bool HasGlobalRole(ClaimsPrincipal? principal, string roleName) =>
+        HasGlobalRole(principal, roleName, null);
 
-    public static bool HasTenantBoundRole(
+    public static bool HasGlobalRole(
         ClaimsPrincipal? principal,
         string roleName,
         IIdentityRealmRegistry? realmRegistry)

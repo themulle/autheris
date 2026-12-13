@@ -83,7 +83,7 @@ public sealed class ConsentRequestPagesGraphQlTests
     {
         public List<ConsentRequestPageQuery> Queries { get; } = [];
 
-        public Task<ConsentRequestPage> QueryTenantConsentRequestsAsync(ConsentRequestPageQuery query, CancellationToken ct = default)
+        public Task<ConsentRequestPage> QueryConsentRequestsAsync(ConsentRequestPageQuery query, CancellationToken ct = default)
         {
             Queries.Add(query);
             var start = query.Cursor is null ? 0 : int.Parse(query.Cursor, System.Globalization.CultureInfo.InvariantCulture);

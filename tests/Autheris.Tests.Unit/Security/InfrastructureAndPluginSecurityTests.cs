@@ -465,7 +465,7 @@ public sealed partial class InfrastructureAndPluginSecurityTests : IDisposable
         }));
         repo.ServeCatalogReads();
         var consents = Substitute.For<IConsentRepository>();
-        consents.GetTablesWithConsentsForTenantAsync(Arg.Any<CancellationToken>())
+        consents.GetTablesWithConsentsAsync(Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<TableIdentifier>>([table]));
         return (new SemanticMcpCompiler(repo, NullLogger<SemanticMcpCompiler>.Instance, null, consents), consents, table);
     }

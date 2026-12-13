@@ -70,8 +70,8 @@ public static partial class McpDocTools
     {
         var principal = McpProtocolHandler.BuildPrincipalFromSession(sessionContext);
         return new DocCaller(
-            IsCanonicalClusterAdmin: IsGatewayAdmin(sessionContext),
-            IsGovernanceAdmin: Autheris.Application.Security.GatewayRoleEvaluator.HasTenantBoundRole(
+            IsGatewayAdmin: IsGatewayAdmin(sessionContext),
+            IsGovernanceAdmin: Autheris.Application.Security.GatewayRoleEvaluator.HasGlobalRole(
                 principal, nameof(GatewayRole.GovernanceAdmin)),
             AuthorSid: !string.IsNullOrWhiteSpace(sessionContext.UserSid) ? sessionContext.UserSid : sessionContext.ServicePrincipalId,
             HasSession: true,
@@ -571,7 +571,7 @@ public static partial class McpDocTools
             }
 
             var preCaller = BuildCaller(sessionContext);
-            bool isAdmin = preCaller.IsCanonicalClusterAdmin || preCaller.IsGovernanceAdmin;
+            bool isAdmin = preCaller.IsGatewayAdmin || preCaller.IsGovernanceAdmin;
             if (!isAdmin)
             {
                 return McpToolError.Serialize("FORBIDDEN", "Depositing documentation requires GatewayAdmin or GovernanceAdmin role.");

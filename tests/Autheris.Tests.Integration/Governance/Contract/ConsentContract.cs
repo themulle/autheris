@@ -139,7 +139,7 @@ public abstract class ConsentContract : GovernanceContractBase
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override async Task Reads_never_return_other_tenant_rows()
+    public override async Task Reads_never_return_rows_of_another_key()
     {
         // Single governance domain: table-scoped reads return only the consents of the addressed table.
         if (!Store.IsAvailable) return;
@@ -161,7 +161,7 @@ public abstract class ConsentContract : GovernanceContractBase
         var allActive = await Store.Consents.GetAllActiveConsentsForSubjectsAsync([GranteeSid], null, now);
         allActive.Select(c => c.Id).Should().Contain(consentA.Id).And.Contain(consentB.Id);
 
-        var consentedTables = await Store.Consents.GetTablesWithConsentsForTenantAsync();
+        var consentedTables = await Store.Consents.GetTablesWithConsentsAsync();
         consentedTables.Should().Contain(tableA.Identifier).And.Contain(tableB.Identifier).And.NotContain(tableC.Identifier);
 
         var pageA = await Store.Consents.GetConsentPageAsync(new ConsentPageQuery(Table: tableA.Identifier));
@@ -191,7 +191,7 @@ public abstract class ConsentContract : GovernanceContractBase
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override async Task Writes_cannot_modify_other_tenant_rows()
+    public override async Task Writes_cannot_modify_rows_of_another_key()
     {
         // Single governance domain: a description update addressing another consent id leaves the stored consent untouched.
         if (!Store.IsAvailable) return;
@@ -222,7 +222,7 @@ public abstract class ConsentContract : GovernanceContractBase
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override async Task Missing_or_unparseable_tenant_id_throws()
+    public override async Task Missing_or_invalid_input_is_refused()
     {
         // Single governance domain: there is no tenant key any more; a missing consent or request is refused instead.
         if (!Store.IsAvailable) return;
@@ -589,7 +589,7 @@ public abstract class ConsentContract : GovernanceContractBase
         string? cursor = null;
         for (var i = 0; i < 5; i++)
         {
-            var page = await Store.ConsentApprovals.QueryTenantConsentRequestsAsync(new ConsentRequestPageQuery(
+            var page = await Store.ConsentApprovals.QueryConsentRequestsAsync(new ConsentRequestPageQuery(
                 Status: "PENDING",
                 Domain: table.Identifier.Domain,
                 Schema: table.Identifier.Schema,
@@ -608,7 +608,7 @@ public abstract class ConsentContract : GovernanceContractBase
         seen.Should().Equal(r3.Id, r2.Id, r1.Id);
 
         // UpdatedSince filter with DateTimeOffset parameter binding works on PostgreSQL and SQL Server
-        var sincePage = await Store.ConsentApprovals.QueryTenantConsentRequestsAsync(new ConsentRequestPageQuery(
+        var sincePage = await Store.ConsentApprovals.QueryConsentRequestsAsync(new ConsentRequestPageQuery(
             UpdatedSince: baseTime.AddSeconds(90),
             Domain: table.Identifier.Domain,
             Schema: table.Identifier.Schema,

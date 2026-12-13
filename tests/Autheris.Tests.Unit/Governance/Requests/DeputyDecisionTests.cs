@@ -104,7 +104,7 @@ public sealed class DeputyDecisionTests
         var mine = Pending("user:requester");
         var bobs = Pending(Bob.ObjectSid);
         var approvals = NullFake.Create<IConsentApprovalRepository>((m, _) =>
-            m.Name == nameof(IConsentApprovalRepository.QueryTenantConsentRequestsAsync)
+            m.Name == nameof(IConsentApprovalRepository.QueryConsentRequestsAsync)
                 ? Task.FromResult(new ConsentRequestPage([mine, bobs], null))
                 : NullFake.UseDefault);
         var inbox = new PermissionInboxService(

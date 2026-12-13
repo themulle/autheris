@@ -135,7 +135,7 @@ public sealed partial class PermissionInboxServiceTests
 
             var approvals = NullFake.Create<IConsentApprovalRepository>((m, args) =>
             {
-                if (m.Name != nameof(IConsentApprovalRepository.QueryTenantConsentRequestsAsync))
+                if (m.Name != nameof(IConsentApprovalRepository.QueryConsentRequestsAsync))
                 {
                     return NullFake.UseDefault;
                 }

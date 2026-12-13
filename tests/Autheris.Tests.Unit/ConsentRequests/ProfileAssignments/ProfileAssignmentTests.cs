@@ -446,7 +446,7 @@ public sealed class ProfileAssignmentTests
         public Task<ExternalWorkflowSystem?> GetExternalWorkflowSystemAsync(Guid systemId, CancellationToken ct = default) =>
             Task.FromResult<ExternalWorkflowSystem?>(new ExternalWorkflowSystem(ExternalSystemId, "servicenow", "ServiceNow", "https://sn.invalid", "sec", true, "admin", FixedNow, null));
         public Task<ExternalWorkflowSystem?> GetExternalWorkflowSystemByClientIdAsync(string clientId, CancellationToken ct = default) => Task.FromResult<ExternalWorkflowSystem?>(null);
-        public Task<ConsentRequestPage> QueryTenantConsentRequestsAsync(ConsentRequestPageQuery query, CancellationToken ct = default) => Task.FromResult(new ConsentRequestPage([], null));
+        public Task<ConsentRequestPage> QueryConsentRequestsAsync(ConsentRequestPageQuery query, CancellationToken ct = default) => Task.FromResult(new ConsentRequestPage([], null));
 
         public Task<(long LastSeq, string LastHash)> LockAndReadHeadAsync(DbTransaction transaction, CancellationToken ct = default) => Task.FromResult((_seq, _hash));
         public Task AppendRecordAndAdvanceHeadAsync(DbTransaction transaction, GrantRecord record, CancellationToken ct = default) { CallLog.Add("ledger"); Records.Add(record); _seq = record.Seq; _hash = record.RecordHash; return Task.CompletedTask; }
@@ -467,7 +467,7 @@ public sealed class ProfileAssignmentTests
             ObjectPattern = c.ObjectPattern, DataSource = c.DataSource, ColumnSetMode = c.ColumnSetMode,
             WorkflowMode = c.WorkflowMode, ProfileItemNo = c.ProfileItemNo, ApprovingOwners = approvingOwners ?? c.ApprovingOwners
         };
-        public Task<IReadOnlyList<GrantRecord>> ReadTenantChainAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<GrantRecord>>(Records.OrderBy(r => r.Seq).ToList());
+        public Task<IReadOnlyList<GrantRecord>> ReadChainAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<GrantRecord>>(Records.OrderBy(r => r.Seq).ToList());
         public Task<IReadOnlyList<GrantRecord>> ReadConsentChainAsync(Guid consentId, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<GrantRecord>>(Records.Where(r => r.ConsentId == consentId).OrderBy(r => r.Seq).ToList());
         public Task<GrantRecord?> ReadRecordBySeqAsync(long seq, CancellationToken ct = default) => Task.FromResult(Records.FirstOrDefault(r => r.Seq == seq));
         public Task<IReadOnlyList<GrantRecord>> ReadRecordRangeAsync(long fromSeq, long? toSeq, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<GrantRecord>>(Records);

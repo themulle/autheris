@@ -159,12 +159,12 @@ internal static class DocumentStoreOperations
         }, ct);
     }
 
-    public static async Task<DocTenantUsage> GetTenantUsageAsync(GovernanceRepository repo, CancellationToken ct)
+    public static async Task<DocUsage> GetUsageAsync(GovernanceRepository repo, CancellationToken ct)
     {
         await using var conn = await repo.OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var cmd = repo.CreateDocCommand(conn, null, DocumentStoreSql.GetUsageSql);
         await using var r = await repo.ExecuteReaderAsync(cmd, "Governance.Docs.GetUsage", ct).ConfigureAwait(false);
-        return await r.ReadAsync(ct).ConfigureAwait(false) ? new DocTenantUsage(r.GetInt32(0), r.GetInt64(1), r.GetFieldValue<DateTimeOffset>(2)) : new DocTenantUsage(0, 0, DateTimeOffset.UnixEpoch);
+        return await r.ReadAsync(ct).ConfigureAwait(false) ? new DocUsage(r.GetInt32(0), r.GetInt64(1), r.GetFieldValue<DateTimeOffset>(2)) : new DocUsage(0, 0, DateTimeOffset.UnixEpoch);
     }
 
     internal static async Task<T> RunInTxAsync<T>(GovernanceRepository repo, Func<DbConnection, DbTransaction, Task<(bool Commit, T Result)>> work, CancellationToken ct)

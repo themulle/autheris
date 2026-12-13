@@ -7,7 +7,7 @@ using Autheris.Application.Docs.Interfaces;
 /// Execution context of a caller invoking document deposit or query operations.
 /// </summary>
 public sealed record DocCaller(
-    bool IsCanonicalClusterAdmin,
+    bool IsGatewayAdmin,
     bool IsGovernanceAdmin,
     string? AuthorSid,
     bool HasSession,
@@ -43,7 +43,7 @@ public static class DocAccessPolicy
             return null;
         }
 
-        if (caller.IsCanonicalClusterAdmin)
+        if (caller.IsGatewayAdmin)
         {
             denial = null!;
             return new DocWriter(IsOfficial: true, AuthorSid: caller.AuthorSid);
@@ -72,10 +72,10 @@ public static class DocAccessPolicy
     public static DocAccessScope ResolveReader(DocCaller caller) =>
         caller is null || !caller.HasSession
             ? DocAccessScope.OfficialOnly
-            : DocAccessScope.ForTenant(
-                hiddenOfficialVisible: !caller.IsReadOnlySession && caller.IsCanonicalClusterAdmin,
+            : DocAccessScope.ForUser(
+                hiddenOfficialVisible: !caller.IsReadOnlySession && caller.IsGatewayAdmin,
                 hiddenTenantVisible: !caller.IsReadOnlySession && caller.IsGovernanceAdmin);
 
     /// <summary>The scope of a caller that must never see documents hidden from discovery (discovery output, linked documents).</summary>
-    public static DocAccessScope ResolveDiscoveryReader() => DocAccessScope.ForTenant();
+    public static DocAccessScope ResolveDiscoveryReader() => DocAccessScope.ForUser();
 }

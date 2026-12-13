@@ -43,7 +43,7 @@ public sealed partial class DbtMetadataIngestionService
                 var entries = BuildGoldenQueryEntries(metadata, tableId, meta, dataset, warnings);
                 if (existing is null)
                 {
-                    var rows = await _goldenQueryRepository.GetForTenantAsync(ct).ConfigureAwait(false);
+                    var rows = await _goldenQueryRepository.GetAllEntriesAsync(ct).ConfigureAwait(false);
                     existing = rows.Where(r => r.Source == GoldenQuerySource.Dbt).ToLookup(r => r.TableId, StringComparer.Ordinal);
                 }
 

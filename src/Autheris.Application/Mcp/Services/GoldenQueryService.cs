@@ -250,7 +250,7 @@ public sealed class GoldenQueryService : IGoldenQueryService
                 return hit;
             }
 
-            var rows = await _repository.GetForTenantAsync(ct).ConfigureAwait(false);
+            var rows = await _repository.GetAllEntriesAsync(ct).ConfigureAwait(false);
             var entries = rows
                 .Select(r => new GoldenQuery(r.SourceKey, r.Domain, r.TableName, r.Title, r.Description ?? string.Empty, r.QueryText, r.VariablesJson, [r.Source.ToString().ToLowerInvariant()], r.UpdatedAt) { FromStore = true })
                 .ToList();
