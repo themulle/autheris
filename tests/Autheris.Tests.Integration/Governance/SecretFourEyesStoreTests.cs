@@ -184,7 +184,7 @@ public abstract class SecretFourEyesStoreTestsBase : IAsyncLifetime
 
     private SecurityPrincipalContext Dg(string sid, params Claim[] extra)
     {
-        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid), new("tenant_id"), new(ClaimTypes.Role, "GovernanceAdmin") };
+        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid), new(ClaimTypes.Role, "GovernanceAdmin") };
         claims.AddRange(extra);
         return new SecurityPrincipalContext
         {
@@ -244,7 +244,8 @@ public abstract class SecretFourEyesStoreTestsBase : IAsyncLifetime
             Status = "PENDING",
             RequestedAt = Now.AddMinutes(-5),
             RequestedValidFrom = Now,
-            RequestedValidTo = Now.AddDays(30)        });
+            RequestedValidTo = Now.AddDays(30)
+        });
 }
 
 internal sealed class FixedProtectionProvider(EffectiveProtection protection) : IProtectionSnapshotProvider

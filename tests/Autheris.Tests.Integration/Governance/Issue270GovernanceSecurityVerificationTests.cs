@@ -3,10 +3,7 @@ namespace Autheris.Tests.Integration.Governance;
 using System;
 using System.Collections.Generic;
 using System.Security.Claims;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Catalog;
@@ -145,34 +142,6 @@ public sealed class Issue270GovernanceSecurityVerificationTests : IDisposable
         sdl.ShouldNotContain("vault://");
         sdl.ShouldNotContain("prod-corp-ssn-hmac-salt-987");
         sdl.ShouldContain("Enterprise user identifier.");
-    }
-
-    [Fact]
-    public void SEC_TEST_GOV270_03_StrictCrossTenantPseudonymizationIsolation()
-    {
-        var options = Options.Create(new GatewayOptions
-        {
-            DataMasking = new DataMaskingOptions
-            {
-                HmacSecretKeyVaultRef = "prod-root-enterprise-salt-32byteslong!!"
-            }
-        });
-        var maskingProvider = new ColumnMaskingProvider(options);
-
-        var baseRule = new MaskingRule { RuleType = "HMAC_SHA256", HmacKeyId = "master-salt" };
-
-        const long rawValue = 9876543210L;
-        var hashA = (string)maskingProvider.MaskValue("account_number", rawValue, ruleA)!;
-        var hashB = (string)maskingProvider.MaskValue("account_number", rawValue, ruleB)!;
-
-        // 1. Valid 64-char hex strings
-        Regex.IsMatch(hashA, "^[a-fA-F0-9]{64}$").ShouldBeTrue();
-        Regex.IsMatch(hashB, "^[a-fA-F0-9]{64}$").ShouldBeTrue();
-
-        // 2. Strict cross-tenant isolation
-        var bytesA = Encoding.UTF8.GetBytes(hashA);
-        var bytesB = Encoding.UTF8.GetBytes(hashB);
-        CryptographicOperations.FixedTimeEquals(bytesA, bytesB).ShouldBeFalse();
     }
 
     [Fact]

@@ -73,11 +73,13 @@ public sealed class WebhookDeliveryHostedServiceTests : IDisposable
             CircuitCooldownSeconds = cooldown,
             Subscriptions =
             [
+                new WebhookSubscription { Id = subId, TargetUrl = "https://hooks.example.com/in", Secret = secret ?? string.Empty, MaxAttempts = maxAttempts, IsActive = active }
             ]
         };
 
-    private WebhookOutboxMessage Msg(string eventId, string subId = "sub-1", int maxAttempts = 5, WebhookSubscriptionSource source = WebhookSubscriptionSource.Configured, string? owner = null) => new(
-        Id: Guid.NewGuid().ToString("N"), Source: source, SubscriptionId: subId,         EventId: eventId, EventType: "autheris.test", EventSource: "https://autheris.gateway/events", EventTime: _clock.GetUtcNow(),
+    private WebhookOutboxMessage Msg(string eventId, string subId = "sub-1", int maxAttempts = 5, WebhookSubscriptionSource source = WebhookSubscriptionSource.Configured) => new(
+        Id: Guid.NewGuid().ToString("N"), Source: source, SubscriptionId: subId,
+        EventId: eventId, EventType: "autheris.test", EventSource: "https://autheris.gateway/events", EventTime: _clock.GetUtcNow(),
         PayloadJson: "{}", Attempt: 0, MaxAttempts: maxAttempts, State: WebhookOutboxState.Pending, NextAttemptAt: _clock.GetUtcNow(),
         LeaseUntil: null, LeaseOwner: null, LastStatusCode: null, LastErrorCode: null, CreatedAt: _clock.GetUtcNow());
 
@@ -125,7 +127,7 @@ public sealed class WebhookDeliveryHostedServiceTests : IDisposable
     {
         Build(Config());
         _handler.Respond = _ => new HttpResponseMessage(HttpStatusCode.NotFound);
-        await Outbox.EnqueueAsync(Msg("e1", owner: null));
+        await Outbox.EnqueueAsync(Msg("e1"));
 
         await _service.RunOnceAsync("w1", CancellationToken.None);
 
@@ -236,21 +238,20 @@ public sealed class WebhookDeliveryHostedServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task CloudEventSubscription_IsResolvedFromStore_ScopedToOwnerTenant()
+    public async Task CloudEventSubscription_IsResolvedFromStore()
     {
         Build(new WebhooksOptions());
         await _ceStore.RegisterSubscriptionAsync(new CloudEventWebhookSubscription(
             "ce-1", "https://hooks.example.com/ce", "*", [CdcOperation.Insert], "ce-secret",
             CustomHeaders: new Dictionary<string, string> { ["X-Api-Key"] = "k" }));
-        await Outbox.EnqueueAsync(Msg("e1", "ce-1", source: WebhookSubscriptionSource.CloudEvent, owner: "tenant-A"));
-        await Outbox.EnqueueAsync(Msg("e2", "ce-1", source: WebhookSubscriptionSource.CloudEvent, owner: "tenant-B"));
+        await Outbox.EnqueueAsync(Msg("e1", "ce-1", source: WebhookSubscriptionSource.CloudEvent));
 
         await _service.RunOnceAsync("w1", CancellationToken.None);
 
         var (req, body) = _handler.Calls.Single();
         req.Headers.GetValues("X-Api-Key").Single().ShouldBe("k");
         WebhookSignature.TryVerify("ce-secret", req.Headers.GetValues("X-Autheris-Timestamp").Single(), body, req.Headers.GetValues("X-Autheris-Signature-256").Single(), _clock.GetUtcNow()).ShouldBeTrue();
-        (await DeadLettersAsync()).ShouldHaveSingleItem().LastErrorCode.ShouldBe(WebhookDeliveryErrorCodes.SubscriptionNotFound);
+        (await DeadLettersAsync()).ShouldBeEmpty();
     }
 
     [Fact]
@@ -285,35 +286,6 @@ public sealed class WebhookDeliveryHostedServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task Resolver_SubscriptionRebound_ToAnotherTenant_DeadLettersWithoutSending()
-    {
-        Build(Config());
-        await Outbox.EnqueueAsync(Msg("e1", owner: "tenant-A"));
-
-        Build(Config()); // admin re-binds the subscription before the retry
-        await _service.RunOnceAsync("w1", CancellationToken.None);
-
-        _handler.Calls.ShouldBeEmpty();
-        (await DeadLettersAsync()).ShouldHaveSingleItem().LastErrorCode.ShouldBe(WebhookDeliveryErrorCodes.SubscriptionNotFound);
-    }
-
-    [Fact]
-    public async Task Resolver_SubscriptionNoLongerClusterWide_DeadLettersWithoutSending()
-    {
-        Build(Config());
-        await Outbox.EnqueueAsync(Msg("e1", owner: null));
-
-        Build(new WebhooksOptions
-        {
-            Subscriptions = [new WebhookSubscription { Id = "sub-1", TargetUrl = "https://hooks.example.com/in", Secret = "s", IsClusterWide = false }]
-        });
-        await _service.RunOnceAsync("w1", CancellationToken.None);
-
-        _handler.Calls.ShouldBeEmpty();
-        (await DeadLettersAsync()).ShouldHaveSingleItem().LastErrorCode.ShouldBe(WebhookDeliveryErrorCodes.SubscriptionNotFound);
-    }
-
-    [Fact]
     public async Task Resolver_EventFilterNoLongerMatches_DeadLettersWithoutSending()
     {
         Build(Config());
@@ -321,7 +293,7 @@ public sealed class WebhookDeliveryHostedServiceTests : IDisposable
 
         Build(new WebhooksOptions
         {
-            Subscriptions = [new WebhookSubscription { Id = "sub-1", TargetUrl = "https://hooks.example.com/in", Secret = "s", IsClusterWide = true, EventFilters = ["other.*"] }]
+            Subscriptions = [new WebhookSubscription { Id = "sub-1", TargetUrl = "https://hooks.example.com/in", Secret = "s", EventFilters = ["other.*"] }]
         });
         await _service.RunOnceAsync("w1", CancellationToken.None);
 
@@ -357,7 +329,7 @@ public sealed class WebhookDeliveryHostedServiceTests : IDisposable
         var client = WebhookDeliveryHostedServiceTestExtensions.NewClient(new HttpClient(_handler), options, policy, new WebhookCapturingLogger<WebhookDeliveryClient>(), env, _clock, (_, _, _) => Task.CompletedTask);
         var services = new ServiceCollection().AddSingleton(throwing).BuildServiceProvider();
         var service = new WebhookDeliveryHostedService(Outbox, client, new WebhookSubscriptionResolver(options, services), policy, options, _logger, _clock);
-        await Outbox.EnqueueAsync(Msg("bad", "ce-1", source: WebhookSubscriptionSource.CloudEvent, owner: "tenant-A"));
+        await Outbox.EnqueueAsync(Msg("bad", "ce-1", source: WebhookSubscriptionSource.CloudEvent));
         await Outbox.EnqueueAsync(Msg("good"));
 
         (await service.RunOnceAsync("w1", CancellationToken.None)).ShouldBe(2);

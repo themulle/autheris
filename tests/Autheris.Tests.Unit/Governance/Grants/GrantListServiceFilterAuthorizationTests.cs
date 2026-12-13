@@ -245,17 +245,6 @@ public sealed class GrantListServiceFilterAuthorizationTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task Store_query_tenant_is_request_tenant()
-    {
-        var h = new GrantListHarness();
-        var caller = Caller(Context(role: "GovernanceAdmin"));
-
-        var scope = await h.AuthorizeAsync(caller, new GrantListFilter(GranteeId: new Sid("user:bob")));
-        scope.Query.Grantee.ShouldBe("user:bob");
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
     public async Task Authorize_makes_no_consent_repository_call_on_denial()
     {
         var h = new GrantListHarness();

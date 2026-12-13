@@ -12,7 +12,7 @@ using Xunit;
 namespace Autheris.Tests.Integration.Governance.Contract;
 
 /// <summary>
-/// Contract suite for <c>IFunctionalRightRepository</c> across PostgreSQL and SQL Server engines. Mappings are keyed by (tenant, realm, group or role,
+/// Contract suite for <c>IFunctionalRightRepository</c> across PostgreSQL and SQL Server engines. Mappings are keyed by (realm, group or role,
 /// right); the approved read is the store-side defence behind the single mapping authority: a mapping without an approver never comes back.
 /// A saved mapping is approved (single approval): what a mapping may confer is decided by the mapper.
 /// </summary>

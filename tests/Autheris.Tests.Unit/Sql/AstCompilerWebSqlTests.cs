@@ -180,7 +180,6 @@ public sealed class AstCompilerWebSqlTests(ITestOutputHelper output)
         compiled.Sql.ShouldContain("[dept] =");
         compiled.CountOfValue(TrinoSqlEngine.Ast.Emit.ParameterOrigin.Policy, "Sales").ShouldBe(1);
         compiled.Sql.ShouldNotContain("Sales");
-        compiled.ShouldBindTenant();
     }
 
     [Theory]

@@ -100,8 +100,6 @@ public sealed class WebSqlCaseCollisionSql2Tests
         var service = CreateService(CreateTable("dbo", "Orders", "SqlServer"));
 
         var compiled = await service.CompileAsync("SELECT a.id FROM dbo.Orders a JOIN dbo.Orders b ON a.id = b.id", CreateUser());
-
-        compiled.ShouldBindTenant();
     }
     // SQL-5: the catalog part of a 3-part name was only checked against the logical data source name but emitted
     // SQ-09 / SQL-5 / Trino Compatibility: In Trino queries, 3-part names (catalog.schema.table) are allowed
@@ -113,8 +111,6 @@ public sealed class WebSqlCaseCollisionSql2Tests
         var service = CreateService(CreateTable("dbo", "Orders", "SqlServer"));
 
         var compiled = await service.CompileAsync("SELECT id FROM default.dbo.Orders", CreateUser());
-
-        compiled.ShouldBindTenant();
         compiled.Sql.ShouldNotContain("default.dbo.Orders");
         compiled.Sql.ShouldContain("[dbo].[Orders]");
     }

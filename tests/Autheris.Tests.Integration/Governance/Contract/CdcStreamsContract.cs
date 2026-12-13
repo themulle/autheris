@@ -15,7 +15,7 @@ namespace Autheris.Tests.Integration.Governance.Contract;
 
 /// <summary>
 /// Contract suite for <c>ICdcStreamStore</c> (durable, ordered, per-table CDC streams) across PostgreSQL and SQL Server engines.
-/// Streams are keyed by source and table, not by tenant: the isolation cases separate rows by stream id. Offsets are dense and immutable;
+/// Streams are keyed by source and table: the isolation cases separate rows by stream id. Offsets are dense and immutable;
 /// safety rests on the fenced watermark upsert and the head-offset compare-and-swap, which the append and purge cases pin.
 /// </summary>
 public abstract partial class CdcStreamsContract : GovernanceContractBase

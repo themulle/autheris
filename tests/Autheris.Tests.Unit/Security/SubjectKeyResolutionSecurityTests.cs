@@ -324,7 +324,7 @@ public sealed class SubjectKeyResolutionSecurityTests
             _locks = [.. locks];
             Repository = NullFake.Create<IIdentityStoreRepository>((method, args) => method.Name switch
             {
-                nameof(IIdentityStoreRepository.IsSubjectLockedAsync) => IsLocked((string)args[0]!, (string)args[1]!),
+                nameof(IIdentityStoreRepository.IsSubjectLockedAsync) => IsLocked((string)args![0]!, (string)args[1]!),
                 nameof(IIdentityStoreRepository.AddLockAsync) => AddLock((ScimLock)args![0]!),
                 _ => NullFake.UseDefault
             });

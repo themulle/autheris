@@ -13,7 +13,7 @@ namespace Autheris.Tests.Integration.Governance.Contract;
 
 /// <summary>
 /// Contract suite for <c>ICdcStreamKeyStore</c> (wrapped per-stream data-encryption keys) across PostgreSQL and SQL Server engines.
-/// Only wrapped keys are stored. Keys are scoped to a stream, not to a tenant: the isolation cases separate rows by stream id.
+/// Only wrapped keys are stored. Keys are scoped to a stream: the isolation cases separate rows by stream id.
 /// A concurrent add of the same key has exactly one winner and a retirement is set once.
 /// </summary>
 public abstract class CdcStreamKeysContract : GovernanceContractBase
@@ -220,7 +220,7 @@ public abstract class CdcStreamKeysContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
 
-        // No tenant concept: the stream id is the fail-closed key; a key without a stream is never stored.
+        // The stream id is the fail-closed key; a key without a stream is never stored.
         Should.Throw<ArgumentException>(() => { _ = new CdcStreamId("not-a-stream-id"); });
         await Should.ThrowAsync<Exception>(() => Store.CdcStreamKeys.TryAddKeyAsync(Key(default, "dek1")));
         (await Store.CdcStreamKeys.CountByKekAsync()).ShouldBeEmpty();

@@ -1020,30 +1020,6 @@ public sealed class DbtTests
         await Should.ThrowAsync<ArgumentException>(() => service.IngestGovernanceStreamAsync(stream, syncCaller));
     }
 
-    [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, true)]
-    public async Task DbtMetadataIngestionService_GovernanceImport_AcceptsAForeignPayloadTenantOnlyForClusterAdmin(bool isClusterAdmin, bool expectedSuccess)
-    {
-        var (service, _) = GovernanceService();
-        var caller = Caller with { };
-
-        const string json = """
-            {"access_profiles":{"david":{"tenant":"tenant_other","scope":"lwetem_prod.*.*","uncovered":"deny",
-              "grantee":{"type":"user","sid":"S-1-5-21-LWE-DAVID"},
-              "bindings":[{"filter":"nicht_ausgelieferte_krane","target":"lwetem_prod.*.*.client_id"}]}}}
-            """;
-
-        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(json));
-        var result = await service.IngestGovernanceStreamAsync(stream, caller, dryRun: true);
-
-        result.Success.ShouldBe(expectedSuccess);
-        if (!expectedSuccess)
-        {
-            result.ErrorMessage!.ShouldContain("tenant_other");
-        }
-    }
-
     [Fact]
     public void DbtArtifactStreamingParser_B04_ExtractModelName_ResolvesSourceExpressions()
     {

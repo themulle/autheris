@@ -95,7 +95,7 @@ public sealed class CallerAttributeAdminEndpointTests : IDisposable
 
     [Theory]
     [InlineData("Consumer")]
-    [InlineData("ClusterAdmin")]
+    [InlineData("GatewayAdmin")]
     [InlineData("FilterAdmin")]
     [InlineData("SecurityAuditor")]
     [InlineData("ItAdmin")]

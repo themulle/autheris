@@ -48,7 +48,6 @@ public sealed class ProtectionFailClosedIntegrationTests(GovernancePostgresFixtu
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, callerSid.Value),
-            new("tenant_id"),
             new("tid", "11111111-1111-1111-1111-111111111111"),
             new("acct", "0"),
             new("autheris:realm_kind", nameof(IdentityRealmKind.EntraWorkforce))

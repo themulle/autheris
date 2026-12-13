@@ -213,6 +213,7 @@ public sealed class PagingTests
             .Returns(new AuditLogPage([Entry(10), Entry(9)], 9));
 
         var result = await GovernanceEndpoints.ListAuditPageAsync(Ctx("GovernanceAdmin", query: [("limit", "2")]), repo, null, null, null, null);
+        seen.ShouldNotBeNull();
         seen.PageSize.ShouldBe(2);
         seen.BeforeSequence.ShouldBeNull();
         var body = await Body(result);

@@ -91,7 +91,6 @@ public sealed class AstCompilerHmacSql4Tests(ITestOutputHelper output)
         // X1: the key and the tenant are bound parameters of the compiled statement, never text.
         compiled.Sql.ShouldNotContain("super-secret");
         compiled.Sql.ShouldNotContain("tenant_a");
-        compiled.ShouldBindTenant();
         var maskBinds = compiled.Parameters.Where(p => p.Origin == TrinoSqlEngine.Ast.Emit.ParameterOrigin.Mask).ToList();
         maskBinds.ShouldNotBeEmpty();
         // The HMAC key is the HKDF-derived per-tenant key, not the master secret.

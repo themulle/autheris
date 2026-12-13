@@ -378,16 +378,14 @@ public sealed class McpHybridToolsTests
                 Sensitivity: "Internal",
                 IsActive: true));
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData("tenant-1")]
-    public async Task ToolExecution_GetDataLineage_DatasetHiddenFromTheCaller_IsNotFound(string? nodeTenant)
+    [Fact]
+    public async Task ToolExecution_GetDataLineage_DatasetHiddenFromTheCaller_IsNotFound()
     {
         var handler = new McpToolExecutionHandler(
             _sqlExecutionService, _dataQueryService, _catalogDiscoveryService, _apiDispatcherService, _lineageGraphStore, _metadataRepo);
         var tool = McpDatasetTools.Definitions().First(t => t.Name == McpDatasetTools.GetDataLineage);
 
-        // Tenant-less or same-tenant node, but the catalog does not show the dataset to the caller (GetDatasetDetailAsync is null).
+        // The node exists, but the catalog does not show the dataset to the caller (GetDatasetDetailAsync is null).
         _lineageGraphStore.GetNode("hr.public.salaries")
             .Returns(new LineageNode("hr.public.salaries", "PayrollNodeName", LineageNodeType.Table, ["hr.public.bonus"], "HR"));
 

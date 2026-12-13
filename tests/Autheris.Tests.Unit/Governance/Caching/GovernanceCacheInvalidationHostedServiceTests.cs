@@ -14,23 +14,6 @@ public sealed class GovernanceCacheInvalidationHostedServiceTests
     private static readonly DateTimeOffset T0 = new(2026, 12, 9, 12, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public async Task Target_failing_also_its_full_invalidation_does_not_stop_later_targets_on_a_tenant_event()
-    {
-        var notifier = new LocalNotifier();
-        var broken = new RecordingTarget(throwOnTenant: true, throwOnAll: true);
-        var consent = new RecordingTarget();
-        var epoch = new RecordingTarget();
-        using var hosted = new GovernanceCacheInvalidationHostedService(notifier, [broken, consent, epoch]);
-        await hosted.StartAsync(CancellationToken.None);
-
-        await notifier.NotifyAsync(new GovernanceChangeEvent(2, null, T0));
-
-        broken.AllCalls.ShouldBe(1);
-        consent.Tenants.ShouldBe(["tenant-a"]);
-        epoch.Tenants.ShouldBe(["tenant-a"]);
-    }
-
-    [Fact]
     public async Task Target_failing_its_full_invalidation_does_not_stop_later_targets_on_a_full_event()
     {
         var notifier = new LocalNotifier();
@@ -48,26 +31,8 @@ public sealed class GovernanceCacheInvalidationHostedServiceTests
         protection.AllCalls.ShouldBe(1);
     }
 
-    [Fact]
-    public async Task Tenant_handler_error_falls_back_to_full_invalidation_of_that_target_only()
+    private sealed class RecordingTarget(bool throwOnAll = false) : IGovernanceCacheInvalidator
     {
-        var notifier = new LocalNotifier();
-        var flaky = new RecordingTarget(throwOnTenant: true);
-        var healthy = new RecordingTarget();
-        using var hosted = new GovernanceCacheInvalidationHostedService(notifier, [flaky, healthy]);
-        await hosted.StartAsync(CancellationToken.None);
-
-        await notifier.NotifyAsync(new GovernanceChangeEvent(1, null, T0));
-
-        flaky.AllCalls.ShouldBe(1);
-        healthy.AllCalls.ShouldBe(0);
-        healthy.Tenants.ShouldBe(["tenant-b"]);
-    }
-
-    private sealed class RecordingTarget(bool throwOnTenant = false, bool throwOnAll = false) : IGovernanceCacheInvalidator
-    {
-        public List<string> Tenants { get; } = [];
-
         public int AllCalls { get; private set; }
 
         public void InvalidateAll()

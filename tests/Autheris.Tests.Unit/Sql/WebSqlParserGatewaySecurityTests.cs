@@ -178,8 +178,6 @@ public sealed class WebSqlParserGatewaySecurityTests
         var compiled = await service.CompileAsync(
             "SELECT region, count(*), max(id), round(avg(id), 2), lower(name), coalesce(region, 'n/a'), " +
             "row_number() OVER (ORDER BY id) FROM employees GROUP BY region, name, id", CreateUser());
-
-        compiled.ShouldBindTenant();
         compiled.Sql.ShouldContain("count(*)", Case.Insensitive);
     }
 

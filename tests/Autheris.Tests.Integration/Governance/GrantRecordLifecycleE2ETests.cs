@@ -59,7 +59,7 @@ public sealed class GrantRecordLifecycleE2ETests(GovernancePostgresFixture fixtu
 
         var tableId = await SeedTableAndOwnerGroupAsync(store, ownerGroupSid);
 
-        // 1. Register External Workflow System + Tenant External Route
+        // 1. Register External Workflow System + Global External Route
         var externalSystemId = Guid.NewGuid();
         await store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(new ExternalWorkflowSystem(
             externalSystemId,
@@ -73,6 +73,7 @@ public sealed class GrantRecordLifecycleE2ETests(GovernancePostgresFixture fixtu
             DisabledAt: null), null);
 
         await store.ConsentWorkflowAdmin.UpsertWorkflowRouteAsync(new ConsentWorkflowRoute(
+            WorkflowRouteScopeKind.Global,
             "*",
             ConsentWorkflowMode.External,
             externalSystemId,
@@ -202,11 +203,11 @@ public sealed class GrantRecordLifecycleE2ETests(GovernancePostgresFixture fixtu
         var sweepSummary = await expiryService.RunSweepAsync(CancellationToken.None);
         sweepSummary.GrantsExpired.Should().BeGreaterOrEqualTo(1);
 
-        // 7. Re-verify full tenant chain, export revoked + expired bundles, and confirm audit event feed
-        var tenantChainResult = await exportService.VerifyAsync(new GrantRecordVerifyRequest());
-        tenantChainResult.Should().NotBeNull();
-        tenantChainResult!.IsValid.Should().BeTrue();
-        tenantChainResult.VerifiedCount.Should().Be(4);
+        // 7. Re-verify the full chain, export revoked + expired bundles, and confirm audit event feed
+        var chainResult = await exportService.VerifyAsync(new GrantRecordVerifyRequest());
+        chainResult.Should().NotBeNull();
+        chainResult!.IsValid.Should().BeTrue();
+        chainResult.VerifiedCount.Should().Be(4);
 
         var revokedExport = await exportService.ExportForGrantAsync(grantId);
         revokedExport!.Records.Select(r => r.RecordType).Should().Equal(
@@ -316,20 +317,6 @@ public sealed class GrantRecordLifecycleE2ETests(GovernancePostgresFixture fixtu
             allowPlaintextSecret: true);
     }
 
-    [Fact]
-    [Trait("Category", "Security")]
-    public async Task TenantFromHeader_Only()
-    {
-        // The export takes its tenant from the request tenant (the ClusterAdmin header), never from a query or body value.
-        var service = new TenantRecordingExportService();
-        var ctx = BuildHttpContext("ClusterAdmin");
-        ctx.Request.Headers["X-Tenant-ID"] = "tenant-b";
-        ctx.Request.QueryString = new QueryString("?tenantId=tenant-c");
-        ctx.Items[SecurityPrincipalContext.ItemKey] = Autheris.Api.Security.SecurityContextFactory.CreateFromHttpContext(ctx);
-
-        await ConsentWorkflowAdminEndpoints.ExportGrantRecordAsync(Guid.NewGuid(), ctx, service);
-    }
-
     private static ClaimsPrincipal BuildPrincipal(string sid, string role) =>
         new(new ClaimsIdentity(
         [
@@ -346,22 +333,6 @@ public sealed class GrantRecordLifecycleE2ETests(GovernancePostgresFixture fixtu
         };
         ctx.Response.Body = new MemoryStream();
         return ctx;
-    }
-
-    private sealed class TenantRecordingExportService : Autheris.Application.Governance.Grants.Records.IGrantRecordExportService
-    {
-
-        public Task<Autheris.Application.Governance.Grants.Records.GrantRecordExportBundle?> ExportForGrantAsync(Guid grantId, System.Threading.CancellationToken ct = default)
-        {
-            return Task.FromResult<Autheris.Application.Governance.Grants.Records.GrantRecordExportBundle?>(null);
-        }
-
-        public Task<Autheris.Application.Governance.Grants.Records.GrantChainVerificationResult?> VerifyAsync(Autheris.Application.Governance.Grants.Records.GrantRecordVerifyRequest request, System.Threading.CancellationToken ct = default) =>
-            Task.FromResult<Autheris.Application.Governance.Grants.Records.GrantChainVerificationResult?>(null);
-
-        public Task<Autheris.Application.Governance.Grants.Records.GrantProofEvaluationResult> EvaluateProofAsync(
-            string? granteeRef = null, string? tableRef = null, string? scopeHash = null, DateTimeOffset? atTime = null, System.Threading.CancellationToken ct = default) =>
-            throw new NotSupportedException();
     }
 
     private sealed class RecordingWebhookHandler : HttpMessageHandler

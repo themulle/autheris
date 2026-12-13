@@ -63,8 +63,7 @@ public sealed class SelfGrantIntegrationTests : IClassFixture<SelfGrantIntegrati
 
         using var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-IT");
-        client.DefaultRequestHeaders.Add("X-Test-Roles", "TenantAdmin");
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", Tenant.Value);
+        client.DefaultRequestHeaders.Add("X-Test-Roles", "GatewayAdmin");
         var body = "{\"domain\":\"sales\",\"schema\":\"dbo\",\"tableName\":\"" + name + "\",\"kind\":\"data\"," +
                    "\"validTo\":\"" + DateTimeOffset.UtcNow.AddDays(30).ToString("O") + "\",\"justification\":\"Incident 4711 needs access.\"}";
 

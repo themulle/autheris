@@ -128,7 +128,7 @@ public sealed class ProfileAssignmentRevocationEventTests
     [Fact]
     public async Task Revocation_skips_a_consent_of_another_tenant()
     {
-        var fx = new ProfileAssignmentTests.Fixture { IgnoreTenantFilter = true };
+        var fx = new ProfileAssignmentTests.Fixture { };
         var assignment = fx.SeedApprovedAssignment();
         var own = SeedConsent(fx, assignment.Id, "orders");
         var foreign = SeedConsent(fx, assignment.Id, "items");

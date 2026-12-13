@@ -209,57 +209,6 @@ Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, 
         (await sut.IsAuthorizedApproverForTableAsync(Orders, Member)).ShouldBeTrue();
     }
 
-    [Theory]
-    [InlineData()]
-    [InlineData()]
-    [InlineData()]
-    public async Task Table_without_an_owner_tenant_has_no_owner_when_no_catalog_owner_is_configured()
-    {
-        var domains = new StubDomains { Container = Assigned(OwnerGroup) };
-        var sut = Create(domains, Meta(), GroupsOf(OwnerGroup.Value));
-
-        (await sut.IsAuthorizedApproverForTableAsync(Orders, Member)).ShouldBeFalse();
-        (await sut.IsAuthorizedApproverForTableAsync(Orders, OwnerGroup)).ShouldBeFalse();
-        (await sut.GetDataOwnersForTableAsync(Orders)).ShouldBeEmpty();
-    }
-
-    [Theory]
-    [InlineData()]
-    [InlineData()]
-    [InlineData()]
-    public async Task Table_without_an_owner_tenant_belongs_to_the_configured_catalog_owner_tenant()
-    {
-        var domains = new StubDomains { Container = Assigned(OwnerGroup) };
-        var sut = new ContainerOwnership(
-            new InMemoryTableMetadataRepository(Meta()), domains, GroupsOf(OwnerGroup.Value), Realms("realm-1"));
-
-        (await sut.IsAuthorizedApproverForTableAsync(Orders, Member)).ShouldBeTrue();
-    }
-
-    [Fact]
-    public async Task Table_with_an_owner_tenant_never_uses_the_catalog_owner_tenant()
-    {
-        var domains = new StubDomains { Container = Assigned(OwnerGroup) };
-        var sut = new ContainerOwnership(
-            new InMemoryTableMetadataRepository(Meta()), domains, GroupsOf(OwnerGroup.Value), Realms("realm-1"));
-
-        (await sut.IsAuthorizedApproverForTableAsync(Orders, Member)).ShouldBeTrue();
-    }
-
-    [Theory]
-    [InlineData()]
-    [InlineData()]
-    public async Task Table_with_an_invalid_owner_tenant_has_no_owner_and_never_falls_back()
-    {
-        var domains = new StubDomains { Container = Assigned(OwnerGroup) };
-        var sut = new ContainerOwnership(
-            new InMemoryTableMetadataRepository(Meta()), domains, GroupsOf(OwnerGroup.Value), Realms("realm-1"));
-
-        (await sut.IsAuthorizedApproverForTableAsync(Orders, Member)).ShouldBeFalse();
-        (await sut.IsAuthorizedApproverForTableAsync(Orders, OwnerGroup)).ShouldBeFalse();
-        (await sut.GetDataOwnersForTableAsync(Orders)).ShouldBeEmpty();
-    }
-
     [Fact]
     public async Task Unqualified_identifier_resolves_groups_only_in_the_single_configured_realm()
     {

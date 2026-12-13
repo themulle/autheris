@@ -593,18 +593,6 @@ public sealed class EnvoyExtAuthzSecurityTests
     }
 
     [Trait("Category", "Security")]
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Unresolved_tenant_is_denied(bool claimInvalid)
-    {
-        var response = await CheckAsync(_service, CompleteSubject() with { });
-
-        Assert.Equal(403, response.HttpResponse.DeniedResponse!.Status.Code);
-        await _policyService.DidNotReceive().DecideAsync(Arg.Any<AccessRequest>(), Arg.Any<CancellationToken>());
-    }
-
-    [Trait("Category", "Security")]
     [Fact]
     public async Task Null_subject_is_401()
     {

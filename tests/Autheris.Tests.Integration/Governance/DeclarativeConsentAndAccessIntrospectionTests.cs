@@ -207,7 +207,8 @@ public sealed class DeclarativeConsentAndAccessIntrospectionTests
             traceBuilder: new Autheris.Application.Policy.Explain.DecisionTraceBuilder());
 
         var user = new ClaimsPrincipal(new ClaimsIdentity(
-            [                new Claim(ClaimTypes.PrimarySid, "S-1-5-21-USER"),
+            [
+                new Claim(ClaimTypes.PrimarySid, "S-1-5-21-USER"),
                 new Claim("scp", "Agent.Read")
             ],
             "test"));
@@ -264,7 +265,7 @@ public sealed class DeclarativeConsentAndAccessIntrospectionTests
             visibilityService: new Autheris.Application.Catalog.Services.CatalogVisibilityService(
                 tableRepo,
                 consentRepo,
-                Microsoft.Extensions.Options.Options.Create(new Autheris.Domain.Options.GatewayOptions { }),
+                Microsoft.Extensions.Options.Options.Create(new Autheris.Domain.Options.GatewayOptions()),
                 Microsoft.Extensions.Logging.Abstractions.NullLogger<Autheris.Application.Catalog.Services.CatalogVisibilityService>.Instance));
 
         var user = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1")], "test"));
@@ -308,7 +309,8 @@ public sealed class DeclarativeConsentAndAccessIntrospectionTests
             RequestedGranteeType = GranteeType.User,
             RequestedGranteeRef = requesterSid.Value,
             BusinessJustification = "Audit invoices",
-            Status = "PENDING"        };
+            Status = "PENDING"
+        };
 
         var req2 = new ConsentRequest
         {
@@ -318,7 +320,8 @@ public sealed class DeclarativeConsentAndAccessIntrospectionTests
             RequestedGranteeType = GranteeType.User,
             RequestedGranteeRef = requesterSid.Value,
             BusinessJustification = "Old request",
-            Status = "APPROVED"        };
+            Status = "APPROVED"
+        };
 
         await repo.CreateConsentRequestAsync(req1);
         await repo.CreateConsentRequestAsync(req2);
@@ -409,22 +412,18 @@ public sealed class DeclarativeConsentAndAccessIntrospectionTests
         using var legacyClient = host.CreateClient();
         legacyClient.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-ADMIN-1");
         legacyClient.DefaultRequestHeaders.Add("X-Test-Roles", "GOVERNANCE_ADMIN");
-        legacyClient.DefaultRequestHeaders.Add("X-Test-Tenant", DefaultTenantCaller.Claim.Value);
         var legacyResponse = await legacyClient.PostAsync(
             "/api/v1/governance/consent-manifests/apply",
             new StringContent(manifestJson, Encoding.UTF8, "application/json"));
         legacyResponse.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
 
-        // IT administration (ClusterAdmin, TenantAdmin) never applies a manifest directly (Amendment 6): an explicit direct apply is refused,
+        // IT administration (GatewayAdmin) never applies a manifest directly (Amendment 6): an explicit direct apply is refused,
         // and without a mode the manifest is stored as a proposal that has no effect until one Data Governance confirmation.
-        foreach (var itRole in new[] { "ClusterAdmin", "TenantAdmin" })
+        foreach (var itRole in new[] { "GatewayAdmin" })
         {
             using var itClient = host.CreateClient();
             itClient.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-IT-1");
             itClient.DefaultRequestHeaders.Add("X-Test-Roles", itRole);
-            itClient.DefaultRequestHeaders.Add("X-Test-Tenant", DefaultTenantCaller.Claim.Value);
-            // A ClusterAdmin names the tenant of an administration route with the tenant header (#1781); for a TenantAdmin it is its own tenant.
-            itClient.DefaultRequestHeaders.Add("X-Tenant-ID", DefaultTenantCaller.Claim.Value);
             var itResponse = await itClient.PostAsync(
                 "/api/v1/governance/consent-manifests/apply?mode=apply",
                 new StringContent(manifestJson, Encoding.UTF8, "application/json"));
@@ -439,7 +438,6 @@ public sealed class DeclarativeConsentAndAccessIntrospectionTests
         using var adminClient = host.CreateClient();
         adminClient.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-ADMIN-1");
         adminClient.DefaultRequestHeaders.Add("X-Test-Roles", "GovernanceAdmin");
-        adminClient.DefaultRequestHeaders.Add("X-Test-Tenant", DefaultTenantCaller.Claim.Value);
         var adminResponse = await adminClient.PostAsync(
             "/api/v1/governance/consent-manifests/apply",
             new StringContent(manifestJson, Encoding.UTF8, "application/json"));

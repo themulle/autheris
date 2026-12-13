@@ -41,7 +41,6 @@ public sealed class GovernanceDomainEndpointsTests(GovernancePostgresFixture fix
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, sid.Value),
-            new("tenant_id"),
             new(ClaimTypes.Role, role)
         };
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"));
@@ -114,7 +113,7 @@ public sealed class GovernanceDomainEndpointsTests(GovernancePostgresFixture fix
             domainService,
             CancellationToken.None);
 
-        var itHttp = BuildHttp(ItSid, "TenantAdmin");
+        var itHttp = BuildHttp(ItSid, "GatewayAdmin");
         (await GovernanceDomainEndpoints.AssignOwnerGroupAsync(
             itHttp,
             created.Id,

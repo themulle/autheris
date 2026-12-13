@@ -180,36 +180,6 @@ public class SecurityCoverageVerifierDmlMutationTests
         Verify(Update(new[] { Set("amount", Int(1)) }), dml: Strict with { RejectPolicyColumnAssignment = false });
     }
 
-    [Theory]
-    [InlineData(true, true, false)]    // modification disallowed: even the bound tenant is rejected
-    [InlineData(true, false, false)]
-    [InlineData(false, true, true)]    // allowed, and the value is the bound tenant
-    [InlineData(false, false, false)]  // allowed, but the value is not the bound tenant
-    public void Update_TenantColumnAssignment_OnlyTheBoundTenantAndOnlyWhenAllowed(bool disallow, bool boundTenant, bool accepted)
-    {
-        var dml = Strict with { };
-        var stmt = Update(new[] { Set("tenant", boundTenant ? Tenant() : Str("other")) });
-
-        if (accepted)
-        {
-            Verify(stmt, dml: dml);
-        }
-        else
-        {
-            AssertRejected(stmt, "The tenant column is assigned by the statement.", dml: dml);
-        }
-    }
-
-    [Fact]
-    public void Update_TenantParameterOfAnotherNameOrOrigin_IsNotTheBoundTenant()
-    {
-        var dml = Strict with { };
-        var otherName = new PolicyParameterExpression("__other", SqlParameterType.String);
-        var otherOrigin = new PolicyParameterExpression(TenantName, SqlParameterType.String);
-        AssertRejected(Update(new[] { Set("tenant", otherName) }), "The tenant column is assigned by the statement.", dml: dml);
-        AssertRejected(Update(new[] { Set("tenant", otherOrigin) }), "The tenant column is assigned by the statement.", dml: dml);
-    }
-
     [Fact]
     public void Update_ReadingAMaskedColumn_InAnAssignmentOrTheWhere_IsRejected()
     {

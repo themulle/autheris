@@ -22,8 +22,8 @@ using Xunit;
 
 /// <summary>
 /// Grant revoke authority over HTTP with the real stores (W3-11): owner group members of the grant's container, Data
-/// Governance and the grantee revoke; IT only where it may decide; a grant of another tenant is never revoked (ClusterAdmin
-/// included); catalog grants are revocable by owner members, governance and IT (SEC-1009-36); the capacity is audited.
+/// Governance and the grantee revoke; IT only where it may decide; catalog grants are revocable by owner members, governance and IT
+/// (SEC-1009-36); the capacity is audited.
 /// </summary>
 [Trait("Category", "Security")]
 public sealed class GrantRevokeAuthorityApiIntegrationTests : IClassFixture<GrantRevokeAuthorityApiIntegrationTests.HostFixture>
@@ -111,7 +111,6 @@ public sealed class GrantRevokeAuthorityApiIntegrationTests : IClassFixture<Gran
     {
         var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", sid);
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", tenant);
         if (groups is not null)
         {
             client.DefaultRequestHeaders.Add("X-Test-Group-Sids", groups);
@@ -165,7 +164,7 @@ public sealed class GrantRevokeAuthorityApiIntegrationTests : IClassFixture<Gran
     {
         var seeded = await SeedAsync();
         using var stranger = Client("S-1-5-21-9101-MALLORY", "S-1-5-21-9101-5999");
-        using var it = Client("S-1-5-21-9101-IT", roles: "TenantAdmin");
+        using var it = Client("S-1-5-21-9101-IT", roles: "GatewayAdmin");
 
         (await RevokeAsync(stranger, $"/api/v1/consents/grants/{seeded.Grant.Id:D}/revoke")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await RevokeAsync(it, $"/api/v1/consents/grants/{seeded.Grant.Id:D}/revoke")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
@@ -182,18 +181,6 @@ public sealed class GrantRevokeAuthorityApiIntegrationTests : IClassFixture<Gran
 
         (await RevokeAsync(grantee, $"/api/v1/consents/grants/{first.Grant.Id:D}/revoke")).StatusCode.ShouldBe(HttpStatusCode.OK);
         (await RevokeAsync(governance, $"/api/v1/consents/grants/{second.Grant.Id:D}/revoke")).StatusCode.ShouldBe(HttpStatusCode.OK);
-    }
-
-    [Fact]
-    public async Task Cluster_admin_cannot_revoke_a_grant_of_another_tenant()
-    {
-        var seeded = await SeedAsync();
-        using var root = Client("S-1-5-21-9101-ROOT", roles: "ClusterAdmin");
-
-        // The handler answers 404 (DecisionEndpointTests); a tenant gate in front of it may refuse earlier. Never 200.
-        (await RevokeAsync(root, $"/api/v1/consents/grants/{seeded.Grant.Id:D}/revoke")).StatusCode
-            .ShouldBeOneOf(HttpStatusCode.NotFound, HttpStatusCode.Forbidden);
-        (await ReloadAsync(seeded.Grant.Id)).ShouldNotBeNull().IsRevoked.ShouldBeFalse();
     }
 
     [Fact]

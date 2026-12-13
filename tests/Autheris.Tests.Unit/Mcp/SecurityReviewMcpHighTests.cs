@@ -110,8 +110,8 @@ public sealed class SecurityReviewMcpHighTests
     // W0-C2: the administrator role never bypasses the inactive-table gate.
     [Theory]
     [InlineData("GovernanceAdmin", "SQL_POLICY_DENIED")]
-    [InlineData("GovernanceAdmin", "SQL_POLICY_DENIED")]
-    [InlineData("tenant:ClusterAdmin", "SQL_POLICY_DENIED")]
+    [InlineData("x:GatewayAdmin", "SQL_POLICY_DENIED")]
+    [InlineData("GatewayAdmin", "SQL_POLICY_DENIED")]
     [InlineData("ClusterAdmin", "SQL_POLICY_DENIED")]
     public async Task QuerySql_CatalogVisibilityShortcut_FollowsTheCanonicalCallerClass(string role, string expectedDenial)
     {

@@ -34,7 +34,6 @@ public sealed class AuditChainCompatibilityTests
         var decision1 = "PERMIT";
         var traceId1 = "trace-compat-001";
         var detailsJson1 = "{\"reason\":\"clinical_care\"}";
-        var tenantId1 = "tenant-alpha";
 
         var hash1 = AuditSqlCore.ComputeAuditEntryHash(
             TestHmacKey,

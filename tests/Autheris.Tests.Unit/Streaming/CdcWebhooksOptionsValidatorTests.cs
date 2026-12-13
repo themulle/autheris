@@ -30,7 +30,7 @@ public sealed class CdcWebhooksOptionsValidatorTests
     public void OutOfRange_Fails(int max, int age, int groups, int audit) =>
         _validator.Validate(null, new CdcWebhooksOptions
         {
-CreatorSnapshotMaxAgeDays = age, MaxSnapshotGroups = groups, AuditBatchSeconds = audit
+            MaxSubscriptions = max, CreatorSnapshotMaxAgeDays = age, MaxSnapshotGroups = groups, AuditBatchSeconds = audit
         }).Failed.ShouldBeTrue();
 
     [Fact]
