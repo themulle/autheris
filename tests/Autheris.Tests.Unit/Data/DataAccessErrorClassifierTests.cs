@@ -56,6 +56,10 @@ public sealed class DataAccessErrorClassifierTests
     [InlineData(18488)]  // password must change
     [InlineData(40615)]  // client IP not allowed
     [InlineData(-1)]     // connection error
+    [InlineData(6005)]   // SHUTDOWN is in progress
+    [InlineData(6006)]   // server shut down by request
+    [InlineData(18451)]  // only administrators may connect (startup, shutdown, single-user)
+    [InlineData(121)]    // semaphore timeout (transport)
     public void SqlServerTransientErrors_AreUnavailable(int number)
     {
         DataAccessErrorClassifier.Classify(new FakeSqlException(number)).ShouldBe(DataAccessErrorKind.Unavailable);

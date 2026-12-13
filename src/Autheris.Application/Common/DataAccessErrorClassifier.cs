@@ -34,9 +34,10 @@ public static class SourceDriftErrors
 /// </summary>
 public static class DataAccessErrorClassifier
 {
-    // SQL Server: deadlock, login/database unavailable, Azure SQL throttling and failover, broken connections.
+    // SQL Server: deadlock, server shutting down or starting (6005, 6006, 18451), login/database unavailable, Azure SQL throttling and
+    // failover, broken connections.
     private static readonly HashSet<int> SqlServerUnavailableNumbers =
-        [1205, 4060, 40613, 40501, 40197, 40540, 40143, 49918, 49919, 49920, 10928, 10929, 10053, 10054, 10060, 10061, 10051, 10065, 11001, 233, 64, 53, 2, -1, 18456, 18452, 18487, 18488, 40615];
+        [1205, 6005, 6006, 18451, 121, 4060, 40613, 40501, 40197, 40540, 40143, 49918, 49919, 49920, 10928, 10929, 10053, 10054, 10060, 10061, 10051, 10065, 11001, 233, 64, 53, 2, -1, 18456, 18452, 18487, 18488, 40615];
 
     private static readonly HashSet<int> SqlServerMismatchNumbers = [207, 208, 2812, 201, 8144];
     private static readonly HashSet<int> SqlServerPermissionNumbers = [229, 230, 262];

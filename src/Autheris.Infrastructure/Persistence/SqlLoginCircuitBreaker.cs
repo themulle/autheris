@@ -9,12 +9,12 @@ using Microsoft.Extensions.Logging;
 namespace Autheris.Infrastructure.Persistence;
 
 /// <summary>
-/// Lockout protection for SQL Server data sources. A login failure (error 18456/18452/18451, a rejected login or a credential-type managed NTLM
+/// Lockout protection for SQL Server data sources. A credential failure (error 18456/18452, a rejected login or a credential-type managed NTLM
 /// failure) opens the breaker for <see cref="DataSourceConnectionOptions.LoginFailureCooldownSeconds"/>; while it is open the factory fails
 /// closed with <see cref="SqlSourceLoginBlockedException"/> without contacting the server, so neither the catalog build, query execution nor the
 /// connectivity probe can drive the Active Directory bad-password counter. The breaker is keyed by a fingerprint of the credential identity
-/// (connection string and WindowsAuth settings, never a resolved secret), so a corrected configuration lifts it. Network and timeout failures
-/// never open it. State is per process: every replica has its own breaker.
+/// (connection string and WindowsAuth settings, never a resolved secret), so a corrected configuration lifts it. Network, timeout and server
+/// state failures (shutdown, startup, failover, database unavailable, severity 20+; <see cref="SqlServerLoginErrorClassifier"/>) never open it. State is per process: every replica has its own breaker.
 /// </summary>
 internal sealed class SqlLoginCircuitBreaker
 {
@@ -104,9 +104,30 @@ internal sealed class SqlLoginCircuitBreaker
         return true;
     }
 
-    /// <summary>True for 18456/18452/18451, <see cref="SqlServerWindowsAuthFailureCategory.LoginRejected"/> and credential-type NTLM statuses.</summary>
+    /// <summary>
+    /// True for credential errors only: a credential-type NTLM status, 18456/18452 and <see cref="SqlServerWindowsAuthFailureCategory.LoginRejected"/>.
+    /// Server, database and transport states (<see cref="SqlServerLoginErrorClassifier.IsNonCredential(Exception?)"/>: shutdown, failover,
+    /// severity 20+, network) never count, even when wrapped in a rejected login.
+    /// </summary>
     internal static bool IsLoginFailure(Exception failure, out string reason)
     {
+        // the client itself found the credentials invalid: no server state can make that a transient error
+        for (var current = failure; current is not null; current = current.InnerException)
+        {
+            if (current is SqlServerWindowsAuthException { Category: SqlServerWindowsAuthFailureCategory.NtlmNegotiation, NtlmStatus: { } status }
+                && CredentialStatuses.Contains(status))
+            {
+                reason = $"NtlmNegotiation, NtlmStatus={status}";
+                return true;
+            }
+        }
+
+        if (SqlServerLoginErrorClassifier.IsNonCredential(failure))
+        {
+            reason = string.Empty;
+            return false;
+        }
+
         for (var current = failure; current is not null; current = current.InnerException)
         {
             switch (current)
@@ -114,10 +135,7 @@ internal sealed class SqlLoginCircuitBreaker
                 case SqlServerWindowsAuthException { Category: SqlServerWindowsAuthFailureCategory.LoginRejected } auth:
                     reason = auth.SqlNumber is { } n ? $"LoginRejected, SqlNumber={n}" : "LoginRejected";
                     return true;
-                case SqlServerWindowsAuthException { Category: SqlServerWindowsAuthFailureCategory.NtlmNegotiation, NtlmStatus: { } status } when CredentialStatuses.Contains(status):
-                    reason = $"NtlmNegotiation, NtlmStatus={status}";
-                    return true;
-                case SqlException { Number: 18456 or 18452 or 18451 } sql:
+                case SqlException sql when SqlServerLoginErrorClassifier.CredentialNumbers.Contains(sql.Number):
                     reason = $"SqlNumber={sql.Number}";
                     return true;
             }

@@ -29,7 +29,7 @@ public sealed class SqlSourceNotConfiguredException : InvalidOperationException,
 }
 
 /// <summary>
-/// The login circuit breaker of a data source is open: after a login failure (18456, 18452, 18451, rejected or credential-type NTLM failure)
+/// The login circuit breaker of a data source is open: after a credential failure (18456, 18452, rejected or credential-type NTLM failure)
 /// the server is not contacted again until the block expires, so repeated attempts cannot drive the Active Directory bad-password counter.
 /// </summary>
 public sealed class SqlSourceLoginBlockedException : InvalidOperationException, ISqlSourceDiagnosticException

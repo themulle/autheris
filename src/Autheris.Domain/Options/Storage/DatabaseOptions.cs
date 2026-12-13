@@ -103,10 +103,11 @@ public sealed class DataSourceConnectionOptions
     public bool ReadUncommitted { get; init; }
 
     /// <summary>
-    /// SQL Server only: circuit breaker against Active Directory / SQL login lockout. After a login failure (error 18456, 18452, 18451, a rejected
+    /// SQL Server only: circuit breaker against Active Directory / SQL login lockout. After a credential failure (error 18456, 18452, a rejected
     /// login or a credential-type NTLM failure) the factory refuses further connections of this data source, without contacting the server, for
     /// this many seconds (fail closed). The block is per credential identity (connection string + WindowsAuth settings): a changed configuration
-    /// lifts it. Network and timeout failures never open it. Each replica has its own breaker. <c>0</c> disables the breaker. Default 300.
+    /// lifts it. Network, timeout and server state failures (shutdown, startup, failover, database unavailable, severity 20+) never open it.
+    /// Each replica has its own breaker. <c>0</c> disables the breaker. Default 300.
     /// </summary>
     [Range(0, 86400)] public int LoginFailureCooldownSeconds { get; init; } = 300;
 

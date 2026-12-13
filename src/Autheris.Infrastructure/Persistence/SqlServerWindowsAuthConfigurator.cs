@@ -554,7 +554,7 @@ public static class SqlServerWindowsAuthConfigurator
 
         var getEnvironmentVariable = getEnvVar ?? Environment.GetEnvironmentVariable;
         string msg = FullExceptionText(exception);
-        var sqlDiag = ExtractSqlErrorDiagnostics(exception);
+        var sqlDiag = SqlServerLoginErrorClassifier.FirstError(exception);
         int? sqlNumber = sqlDiag?.Number;
         int? sqlState = sqlDiag?.State;
         int? sqlClass = sqlDiag?.Class;
@@ -614,6 +614,12 @@ public static class SqlServerWindowsAuthConfigurator
                 sqlNumber, sqlState, sqlClass);
         }
 
+        // Shutdown, failover or transport errors often add "Login failed for user": no verdict on the credentials, never a rejected login.
+        if (SqlServerLoginErrorClassifier.IsNonCredential(exception))
+        {
+            return exception;
+        }
+
         // 3. SQL Server Login failed (Error 18452 / untrusted domain) - EPA Channel-Binding Token (CBT) / untrusted domain mismatch
         if (sqlNumber == 18452 ||
             (sqlNumber is null or not 18456 && msg.Contains("untrusted domain", StringComparison.OrdinalIgnoreCase)))
@@ -656,42 +662,6 @@ public static class SqlServerWindowsAuthConfigurator
         }
 
         return exception;
-    }
-
-    private static (int? Number, int? State, int? Class, string Message)? ExtractSqlErrorDiagnostics(Exception ex)
-    {
-        for (var current = ex; current is not null; current = current.InnerException)
-        {
-            if (current is SqlException sql)
-            {
-                int num = sql.Number;
-                int state = sql.State;
-                int cls = sql.Class;
-                if (sql.Errors.Count > 0 && sql.Errors[0] != null)
-                {
-                    num = sql.Errors[0].Number;
-                    state = sql.Errors[0].State;
-                    cls = sql.Errors[0].Class;
-                }
-
-                return (num, state, cls, sql.Message);
-            }
-
-            // Duck typing for test doubles and provider exceptions
-            var type = current.GetType();
-            var numProp = type.GetProperty("Number");
-            if (numProp != null && numProp.PropertyType == typeof(int))
-            {
-                int num = (int)numProp.GetValue(current)!;
-                int? state = type.GetProperty("State")?.GetValue(current) as int?
-                    ?? (type.GetProperty("State")?.GetValue(current) is byte b ? (int)b : null);
-                int? cls = type.GetProperty("Class")?.GetValue(current) as int?
-                    ?? (type.GetProperty("Class")?.GetValue(current) is byte cb ? (int)cb : null);
-                return (num, state, cls, current.Message);
-            }
-        }
-
-        return null;
     }
 
     public static SqlServerWindowsAuthMode ResolveEffectiveMode(
