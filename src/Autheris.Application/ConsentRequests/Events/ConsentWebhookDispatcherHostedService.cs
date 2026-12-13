@@ -233,6 +233,19 @@ public sealed class ConsentWebhookDispatcherHostedService : BackgroundService
             return;
         }
 
+        if (_secretProtector is not null)
+        {
+            var storedSecret = system.WebhookSecretProtected;
+            await WebhookSecretRewrap.TryRewrapAsync(
+                _secretProtector,
+                system.Id.ToString("D"),
+                storedSecret,
+                secret,
+                async (rewrapped, token) => await _workflowConfig.ReplaceExternalWorkflowSecretAsync(system.Id, storedSecret, rewrapped, token).ConfigureAwait(false),
+                _logger,
+                ct).ConfigureAwait(false);
+        }
+
         var message = new WebhookOutboxMessage(
             Id: item.EventId.ToString("D"),
             Source: WebhookSubscriptionSource.CloudEvent,

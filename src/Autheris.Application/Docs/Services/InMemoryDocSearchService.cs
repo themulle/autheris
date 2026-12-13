@@ -60,7 +60,8 @@ public sealed class InMemoryDocSearchService : IDocSearchService
             var index = _chunks;
             foreach (var existingKey in index.Keys)
             {
-                if (string.Equals(existingKey.ChunkId.AppId, key.AppId, StringComparison.OrdinalIgnoreCase) &&
+                if (existingKey.IsUserContent == key.IsUserContent &&
+                    string.Equals(existingKey.ChunkId.AppId, key.AppId, StringComparison.OrdinalIgnoreCase) &&
                     string.Equals(existingKey.ChunkId.Category, categoryName, StringComparison.OrdinalIgnoreCase) &&
                     string.Equals(existingKey.ChunkId.DocId, key.DocId, StringComparison.OrdinalIgnoreCase))
                 {
@@ -82,7 +83,8 @@ public sealed class InMemoryDocSearchService : IDocSearchService
             var index = _chunks;
             foreach (var (existingKey, chunk) in index)
             {
-                if (string.Equals(existingKey.ChunkId.AppId, key.AppId, StringComparison.OrdinalIgnoreCase) &&
+                if (existingKey.IsUserContent == key.IsUserContent &&
+                    string.Equals(existingKey.ChunkId.AppId, key.AppId, StringComparison.OrdinalIgnoreCase) &&
                     string.Equals(existingKey.ChunkId.Category, categoryName, StringComparison.OrdinalIgnoreCase) &&
                     string.Equals(existingKey.ChunkId.DocId, key.DocId, StringComparison.OrdinalIgnoreCase))
                 {
@@ -93,9 +95,6 @@ public sealed class InMemoryDocSearchService : IDocSearchService
 
         return Task.CompletedTask;
     }
-
-    /// <summary>Every indexed document belongs to the one documentation domain; there is no separate document set to remove.</summary>
-    public Task RemoveTenantAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 
     public Task ReplaceAllAsync(IEnumerable<DocChunk> chunks, CancellationToken cancellationToken = default)
     {
@@ -248,8 +247,14 @@ public sealed class InMemoryDocSearchService : IDocSearchService
         ArgumentNullException.ThrowIfNull(id);
         var snapshot = _chunks;
 
-        return Task.FromResult<DocChunk?>(snapshot.TryGetValue(new DocIndexKey(id), out var chunk) && scope.CanSee(chunk)
-            ? chunk with { SourceFile = DocSourcePath.ToSafe(chunk.SourceFile) }
+        // Official documentation always takes precedence over user-authored documentation for identical identifiers.
+        if (snapshot.TryGetValue(new DocIndexKey(false, id), out var official) && scope.CanSee(official))
+        {
+            return Task.FromResult<DocChunk?>(official with { SourceFile = DocSourcePath.ToSafe(official.SourceFile) });
+        }
+
+        return Task.FromResult<DocChunk?>(snapshot.TryGetValue(new DocIndexKey(true, id), out var userChunk) && scope.CanSee(userChunk)
+            ? userChunk with { SourceFile = DocSourcePath.ToSafe(userChunk.SourceFile) }
             : null);
     }
 
@@ -313,7 +318,7 @@ public sealed class InMemoryDocSearchService : IDocSearchService
     }
 
     private static DocIndexKey KeyOf(DocChunk chunk) =>
-        new(chunk.Id);
+        new(chunk.IsUserContent, chunk.Id);
 
     /// <summary>The best documentation section for a code that the caller may read, or null.</summary>
     private DocChunk? FindErrorCodeChunk(string cleanCode, DocAccessScope scope) =>
@@ -377,13 +382,14 @@ public sealed class InMemoryDocSearchService : IDocSearchService
         return chunk.Title.Contains(cleanCode, StringComparison.OrdinalIgnoreCase) ? 1 : -1;
     }
 
-    private readonly record struct DocIndexKey(DocChunkIdentifier ChunkId);
+    private readonly record struct DocIndexKey(bool IsUserContent, DocChunkIdentifier ChunkId);
 
     private sealed class DocIndexKeyComparer : IEqualityComparer<DocIndexKey>
     {
         public static readonly DocIndexKeyComparer Instance = new();
 
         public bool Equals(DocIndexKey x, DocIndexKey y) =>
+            x.IsUserContent == y.IsUserContent &&
             string.Equals(x.ChunkId.AppId, y.ChunkId.AppId, StringComparison.OrdinalIgnoreCase) &&
             string.Equals(x.ChunkId.Category, y.ChunkId.Category, StringComparison.OrdinalIgnoreCase) &&
             string.Equals(x.ChunkId.DocId, y.ChunkId.DocId, StringComparison.OrdinalIgnoreCase) &&
@@ -392,6 +398,7 @@ public sealed class InMemoryDocSearchService : IDocSearchService
         public int GetHashCode(DocIndexKey obj)
         {
             var hash = new HashCode();
+            hash.Add(obj.IsUserContent);
             hash.Add(obj.ChunkId.AppId, StringComparer.OrdinalIgnoreCase);
             hash.Add(obj.ChunkId.Category, StringComparer.OrdinalIgnoreCase);
             hash.Add(obj.ChunkId.DocId, StringComparer.OrdinalIgnoreCase);

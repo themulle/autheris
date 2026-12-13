@@ -33,9 +33,6 @@ public partial class GovernanceRepository : IDocumentRepository, IDocLinkReposit
     public Task<DocWriteOutcome> DeleteAsync(DocKey key, long? expectedVersion, DateTimeOffset deletedAt, CancellationToken ct = default)
         => DocumentStoreOperations.DeleteAsync(this, key ?? throw new ArgumentNullException(nameof(key)), expectedVersion, deletedAt, ct);
 
-    public Task<int> PurgeTenantAsync(CancellationToken ct = default)
-        => DocumentStoreOperations.PurgeTenantAsync(this, ct);
-
     public Task<DocRecord?> GetAsync(DocKey key, CancellationToken ct = default)
         => DocumentStoreOperations.GetAsync(this, key ?? throw new ArgumentNullException(nameof(key)), ct);
 

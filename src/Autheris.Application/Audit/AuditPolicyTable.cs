@@ -60,6 +60,7 @@ public static class AuditPolicyTable
         [AuditEventTypes.AuditConfigChanged] = AuditFailurePolicy.FailClosed,
         [AuditEventTypes.AuditPipelineFault] = AuditFailurePolicy.FailClosed,
         [AuditEventTypes.AuditRetentionPurge] = AuditFailurePolicy.FailClosed,
+        [AuditEventTypes.AuditChainRebased] = AuditFailurePolicy.FailClosed,
         [AuditEventTypes.CatalogKeyDefinitionChanged] = AuditFailurePolicy.FailClosed,
         [AuditEventTypes.CatalogVisibilityChanged] = AuditFailurePolicy.FailClosed,
         [AuditEventTypes.CatalogTagsChanged] = AuditFailurePolicy.FailClosed,

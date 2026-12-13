@@ -220,7 +220,7 @@ public static class DocIngestionEndpoints
                 : Results.Created($"/api/v1/docs/apps/{appId}/documents/{category}/{docId}", result);
         }).RequireAuthorization(GatewayPolicies.GovernanceAdmin).WithAudit(AuditLevel.Full, AuditEventTypes.DocIngestionDocumentApplied);
 
-        // 3. Soft-delete an individual document
+        // 3. Soft-delete an individual document (a user-authored one, or an official one for GatewayAdmin)
         app.MapDelete("/api/v1/docs/apps/{appId}/documents/{category}/{docId}", async (
             string appId,
             string category,
@@ -244,8 +244,8 @@ public static class DocIngestionEndpoints
                 return denied!;
             }
 
-            var key = new DocKey(appId, parsedCategory, docId);
-            var deleted = await docStore.DeleteAsync(writer!, key, ct).ConfigureAwait(false);
+            var key = new DocKey(!writer!.IsOfficial, appId, parsedCategory, docId);
+            var deleted = await docStore.DeleteAsync(writer, key, ct).ConfigureAwait(false);
             return deleted
                 ? Results.NoContent()
                 : ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "The requested document was not found.", httpContext);

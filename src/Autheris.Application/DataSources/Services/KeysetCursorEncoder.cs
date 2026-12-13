@@ -20,14 +20,14 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 /// <summary>
-/// Implementation of deterministic v2 keyset cursor encoder and decoder.
-/// Generates opaque signed <c>v2|kid|iat|payload.sig</c> tokens over composite primary key values and request binding context.
-/// Verifies HMAC-SHA256 signature in constant time before inspecting fields, rejects non-v2 cursors, unknown key ids,
+/// Implementation of deterministic v3 keyset cursor encoder and decoder.
+/// Generates opaque signed <c>v3|kid|iat|payload.sig</c> tokens over composite primary key values and request binding context.
+/// Verifies HMAC-SHA256 signature in constant time before inspecting fields, rejects non-v3 cursors, unknown key ids,
 /// cursors older than 24 hours, and future-dated timestamps beyond 5 minutes of clock skew, and returns one uniform error.
 /// </summary>
 public sealed class KeysetCursorEncoder : IKeysetCursorEncoder
 {
-    private const string CursorVersion = "v2";
+    private const string CursorVersion = "v3";
     private static readonly byte[] KeyIdDomain = Encoding.UTF8.GetBytes("autheris:keyset-cursor:kid:v2");
     private static readonly TimeSpan MaxCursorAge = TimeSpan.FromHours(24);
     private static readonly TimeSpan MaxFutureSkew = TimeSpan.FromMinutes(5);

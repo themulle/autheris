@@ -14,12 +14,10 @@ public sealed record DocCaller(
     bool IsReadOnlySession);
 
 /// <summary>
-/// Resolved target writer context for a documentation deposit.
+/// Resolved target writer context for a documentation deposit: an official-documentation writer (GatewayAdmin) or a writer of
+/// user-authored documents (GovernanceAdmin), which are quota-accounted and never trusted as instructions.
 /// </summary>
-public sealed record DocWriter(string? AuthorSid)
-{
-    public bool IsOfficial => true;
-}
+public sealed record DocWriter(bool IsOfficial, string? AuthorSid);
 
 /// <summary>
 /// Denial reason and machine code when deposit authorization fails.
@@ -48,7 +46,7 @@ public static class DocAccessPolicy
         if (caller.IsCanonicalClusterAdmin)
         {
             denial = null!;
-            return new DocWriter(AuthorSid: caller.AuthorSid);
+            return new DocWriter(IsOfficial: true, AuthorSid: caller.AuthorSid);
         }
 
         if (DocumentRules.IsReservedAppId(appId))
@@ -59,9 +57,8 @@ public static class DocAccessPolicy
 
         if (caller.IsGovernanceAdmin)
         {
-
             denial = null!;
-            return new DocWriter(AuthorSid: caller.AuthorSid);
+            return new DocWriter(IsOfficial: false, AuthorSid: caller.AuthorSid);
         }
 
         denial = new DocDenial("Forbidden: Depositing documentation requires GovernanceAdmin or ClusterAdmin role.", "FORBIDDEN");
@@ -69,15 +66,15 @@ public static class DocAccessPolicy
     }
 
     /// <summary>
-    /// Official documents and the caller tenant's documents; a document that is hidden from discovery stays visible
-    /// only to its writer (canonical ClusterAdmin for official documents, GovernanceAdmin for the tenant's own).
+    /// Official documents, plus the user-authored documents for a caller with a session; a document that is hidden from discovery stays visible
+    /// only to its writer (GatewayAdmin for official documents, GovernanceAdmin for user-authored ones).
     /// </summary>
     public static DocAccessScope ResolveReader(DocCaller caller) =>
-        caller is null
+        caller is null || !caller.HasSession
             ? DocAccessScope.OfficialOnly
             : DocAccessScope.ForTenant(
-                hiddenOfficialVisible: caller.HasSession && !caller.IsReadOnlySession && caller.IsCanonicalClusterAdmin,
-                hiddenTenantVisible: caller.HasSession && !caller.IsReadOnlySession && caller.IsGovernanceAdmin);
+                hiddenOfficialVisible: !caller.IsReadOnlySession && caller.IsCanonicalClusterAdmin,
+                hiddenTenantVisible: !caller.IsReadOnlySession && caller.IsGovernanceAdmin);
 
     /// <summary>The scope of a caller that must never see documents hidden from discovery (discovery output, linked documents).</summary>
     public static DocAccessScope ResolveDiscoveryReader() => DocAccessScope.ForTenant();

@@ -72,8 +72,7 @@ public sealed class DocIndexRefreshService : BackgroundService, IDocIndexReadine
         var changed = await _repository.ReadChangedSinceAsync(since, ct).ConfigureAwait(false);
         foreach (var record in changed)
         {
-            var key = new DocKey(record.AppId, record.Category, record.DocId);
-            await _searchService.RemoveDocumentAsync(key, ct).ConfigureAwait(false);
+            await _searchService.RemoveDocumentAsync(record.Key, ct).ConfigureAwait(false);
             if (!record.IsDeleted)
             {
                 var chunks = await BuildChunksAsync(record, ct).ConfigureAwait(false);

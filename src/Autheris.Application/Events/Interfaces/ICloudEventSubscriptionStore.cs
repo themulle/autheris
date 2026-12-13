@@ -7,7 +7,7 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 
 /// <summary>
-/// F-EVT-01: Multi-tenant subscription store for outbound CloudEvent webhooks.
+/// F-EVT-01: Subscription store for outbound CloudEvent webhooks.
 /// </summary>
 public interface ICloudEventSubscriptionStore
 {
@@ -25,8 +25,23 @@ public interface ICloudEventSubscriptionStore
     ValueTask<bool> RemoveSubscriptionAsync(string subscriptionId, CancellationToken ct = default);
     ValueTask<IReadOnlyList<CloudEventWebhookSubscription>> GetSubscriptionsAsync(string tableName, CdcOperation operation, CancellationToken ct = default);
     ValueTask<IReadOnlyList<CloudEventWebhookSubscription>> GetSubscriptionsAsync(TableIdentifier table, CdcOperation operation, CancellationToken ct = default);
-    /// <summary>Resolves one subscription of exactly this tenant (used at delivery time to read URL, secret and headers); <c>null</c> when unknown.</summary>
+    /// <summary>Resolves one subscription (used at delivery time to read URL, secret and headers); <c>null</c> when unknown.</summary>
     ValueTask<CloudEventWebhookSubscription?> GetSubscriptionAsync(string subscriptionId, CancellationToken ct = default);
 
     ValueTask<IReadOnlyList<CloudEventWebhookSubscription>> ListSubscriptionsAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// Replaces the stored protected HMAC secret only while it still equals <paramref name="expected"/> (compare-and-set; used to re-wrap
+    /// legacy protected values). <c>false</c> when the row changed meanwhile or the store cannot persist it.
+    /// </summary>
+    ValueTask<bool> ReplaceProtectedSecretAsync(string subscriptionId, string expected, string replacement, CancellationToken ct = default) =>
+        ValueTask.FromResult(false);
+
+    /// <summary>Compare-and-set replacement of the stored (protected) custom headers; semantics as <see cref="ReplaceProtectedSecretAsync"/>.</summary>
+    ValueTask<bool> ReplaceProtectedHeadersAsync(
+        string subscriptionId,
+        IReadOnlyDictionary<string, string> expected,
+        IReadOnlyDictionary<string, string> replacement,
+        CancellationToken ct = default) =>
+        ValueTask.FromResult(false);
 }

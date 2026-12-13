@@ -204,6 +204,7 @@ public sealed class IdentityRealmRegistry : IIdentityRealmRegistry
                 )
                 {
                     SubjectRoles = hasSubjectRoles ? BuildSubjectRoles(realmId, config.SubjectRoles) : null,
+                    Admission = BuildAdmission(realmId, config.Admission),
                     AllowPrivilegedSubjectRoles = config.AllowPrivilegedSubjectRoles,
                     ScimSettings = new RealmScimSettings(
                         AllowUpnCorrelation: config.Scim?.AllowUpnCorrelation ?? false,
@@ -215,6 +216,43 @@ public sealed class IdentityRealmRegistry : IIdentityRealmRegistry
                 RegisterRealm(realm);
             }
         }
+    }
+
+    /// <summary>
+    /// Maps the admission options of a realm. No claim name and no values disable the filter; any other incomplete shape fails startup
+    /// instead of silently admitting everyone.
+    /// </summary>
+    private static RealmAdmission? BuildAdmission(string realmId, RealmAdmissionOptions? options)
+    {
+        if (options is null)
+        {
+            return null;
+        }
+
+        var values = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var value in options.AllowedValues ?? [])
+        {
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                throw new InvalidOperationException($"Realm '{realmId}': Admission:AllowedValues contains an empty value.");
+            }
+
+            values.Add(value);
+        }
+
+        if (string.IsNullOrWhiteSpace(options.ClaimName))
+        {
+            return values.Count == 0
+                ? null
+                : throw new InvalidOperationException($"Realm '{realmId}': Admission:AllowedValues is set without Admission:ClaimName.");
+        }
+
+        if (values.Count == 0)
+        {
+            throw new InvalidOperationException($"Realm '{realmId}': Admission:ClaimName is set but Admission:AllowedValues is empty.");
+        }
+
+        return new RealmAdmission(options.ClaimName.Trim(), values);
     }
 
     private static Dictionary<string, IReadOnlyList<GatewayRole>> BuildSubjectRoles(string realmId, List<SubjectRoleMapping> entries)

@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Data;
 using System.Data.Common;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Docs.Interfaces;
@@ -22,8 +23,12 @@ internal static class DocumentStoreOperations
             {
                 var updatedAt = (raw.UpdatedAt == default ? now : raw.UpdatedAt).ToUniversalTime();
                 var doc = raw with { UpdatedAt = updatedAt, DeletedAt = null };
+                if (doc.IsUserContent && await OfficialActiveExistsAsync(repo, conn, tx, doc, ct).ConfigureAwait(false))
+                    return (false, new DocWriteOutcome(DocWriteStatus.ReservedKey));
                 var version = await TryInsertOrReviveAsync(repo, conn, tx, doc, updatedAt, ct).ConfigureAwait(false);
                 if (!version.HasValue) return (false, new DocWriteOutcome(DocWriteStatus.AlreadyExists));
+                if (doc.IsUserContent && !await TryReserveQuotaAsync(repo, conn, tx, 1, doc.ByteCount, quota, updatedAt, ct).ConfigureAwait(false))
+                    return (false, new DocWriteOutcome(DocWriteStatus.QuotaExceeded));
                 last = doc with { Version = version.Value };
             }
             return (true, new DocWriteOutcome(DocWriteStatus.Created, last));
@@ -33,6 +38,7 @@ internal static class DocumentStoreOperations
     public static Task<DocWriteOutcome> UpsertOfficialManyAsync(GovernanceRepository repo, IReadOnlyList<DocRecord> records, CancellationToken ct)
     {
         if (records.Count == 0) return Task.FromResult(new DocWriteOutcome(DocWriteStatus.Created));
+        if (records.Any(r => r.IsUserContent)) throw new ArgumentException("Only official documents can be upserted in bulk.", nameof(records));
         var now = TimeProvider.System.GetUtcNow();
         return RunInTxAsync(repo, async (conn, tx) =>
         {
@@ -41,7 +47,7 @@ internal static class DocumentStoreOperations
             {
                 var updatedAt = (raw.UpdatedAt == default ? now : raw.UpdatedAt).ToUniversalTime();
                 var doc = raw with { UpdatedAt = updatedAt, DeletedAt = null };
-                var cur = await LockRowAsync(repo, conn, tx, new DocKey(doc.AppId, doc.Category, doc.DocId), ct).ConfigureAwait(false);
+                var cur = await LockRowAsync(repo, conn, tx, doc.Key, ct).ConfigureAwait(false);
                 if (cur is not null && !cur.Value.Deleted)
                 {
                     await using var cmd = repo.CreateDocCommand(conn, tx, DocumentStoreSql.UpdateOfficialSql);
@@ -65,10 +71,12 @@ internal static class DocumentStoreOperations
         var doc = record with { UpdatedAt = updatedAt, DeletedAt = null };
         return RunInTxAsync(repo, async (conn, tx) =>
         {
-            var cur = await LockRowAsync(repo, conn, tx, new DocKey(doc.AppId, doc.Category, doc.DocId), ct).ConfigureAwait(false);
+            var cur = await LockRowAsync(repo, conn, tx, doc.Key, ct).ConfigureAwait(false);
             if (cur is null || cur.Value.Deleted) return (false, new DocWriteOutcome(DocWriteStatus.NotFound));
             if (expectedVersion.HasValue && cur.Value.Version != expectedVersion.Value) return (false, new DocWriteOutcome(DocWriteStatus.VersionMismatch));
-            await using var cmd = repo.CreateDocCommand(conn, tx, DocumentStoreSql.UpdateOfficialSql);
+            if (doc.IsUserContent && !await TryReserveQuotaAsync(repo, conn, tx, 0, (long)doc.ByteCount - cur.Value.ByteCount, quota, updatedAt, ct).ConfigureAwait(false))
+                return (false, new DocWriteOutcome(DocWriteStatus.QuotaExceeded));
+            await using var cmd = repo.CreateDocCommand(conn, tx, doc.IsUserContent ? DocumentStoreSql.UpdateUserSql : DocumentStoreSql.UpdateOfficialSql);
             DocumentStoreSql.BindPayload(cmd, doc, updatedAt);
             await repo.ExecuteNonQueryAsync(cmd, "Governance.Docs.Replace", ct).ConfigureAwait(false);
             return (true, new DocWriteOutcome(DocWriteStatus.Replaced, doc with { Version = cur.Value.Version + 1 }));
@@ -83,10 +91,13 @@ internal static class DocumentStoreOperations
             var cur = await LockRowAsync(repo, conn, tx, key, ct).ConfigureAwait(false);
             if (cur is null || cur.Value.Deleted) return (false, new DocWriteOutcome(DocWriteStatus.NotFound));
             if (expectedVersion.HasValue && cur.Value.Version != expectedVersion.Value) return (false, new DocWriteOutcome(DocWriteStatus.VersionMismatch));
-            await using var cmd = repo.CreateDocCommand(conn, tx, DocumentStoreSql.SoftDeleteOfficialSql);
+            await using var cmd = repo.CreateDocCommand(conn, tx, key.IsUserContent ? DocumentStoreSql.SoftDeleteUserSql : DocumentStoreSql.SoftDeleteOfficialSql);
             DocumentStoreSql.BindKey(cmd, key.AppId, key.Category, key.DocId);
             cmd.AddBound("@updated_at", at, DbType.DateTimeOffset);
             await repo.ExecuteNonQueryAsync(cmd, "Governance.Docs.Delete", ct).ConfigureAwait(false);
+            if (key.IsUserContent)
+                await ExecBoundAsync(repo, conn, tx, DocumentStoreSql.DecrementQuotaSql, "Governance.Docs.DecrementQuota", "@old_bytes", (long)cur.Value.ByteCount, DbType.Int64, ct,
+                    ("@updated_at", at, DbType.DateTimeOffset)).ConfigureAwait(false);
             await DocLinkOperations.DeleteForDeletedDocumentAsync(repo, conn, tx, key, ct).ConfigureAwait(false);
             return (true, new DocWriteOutcome(DocWriteStatus.Deleted));
         }, ct);
@@ -99,7 +110,7 @@ internal static class DocumentStoreOperations
         {
             var cur = await LockRowAsync(repo, conn, tx, key, ct).ConfigureAwait(false);
             if (cur is null || cur.Value.Deleted) return (false, (bool?)null);
-            await using var read = repo.CreateDocCommand(conn, tx, DocumentStoreSql.GetOfficialSql);
+            await using var read = repo.CreateDocCommand(conn, tx, key.IsUserContent ? DocumentStoreSql.GetUserSql : DocumentStoreSql.GetOfficialSql);
             DocumentStoreSql.BindKey(read, key.AppId, key.Category, key.DocId);
             bool previous;
             await using (var r = await repo.ExecuteReaderAsync(read, "Governance.Docs.GetHidden", ct).ConfigureAwait(false))
@@ -108,7 +119,7 @@ internal static class DocumentStoreOperations
                 previous = r.GetBoolean(11);
             }
 
-            await using var cmd = repo.CreateDocCommand(conn, tx, DocumentStoreSql.SetHiddenOfficialSql);
+            await using var cmd = repo.CreateDocCommand(conn, tx, key.IsUserContent ? DocumentStoreSql.SetHiddenUserSql : DocumentStoreSql.SetHiddenOfficialSql);
             DocumentStoreSql.BindKey(cmd, key.AppId, key.Category, key.DocId);
             cmd.AddBound("@hidden", hidden, DbType.Boolean);
             cmd.AddBound("@updated_at", utcAt, DbType.DateTimeOffset);
@@ -117,24 +128,13 @@ internal static class DocumentStoreOperations
         }, ct);
     }
 
-    /// <summary>Purges the legacy tenant-document store and its quota usage row; official documents and their links are kept.</summary>
-    public static Task<int> PurgeTenantAsync(GovernanceRepository repo, CancellationToken ct)
-    {
-        return RunInTxAsync(repo, async (conn, tx) =>
-        {
-            var deleted = await ExecAsync(repo, conn, tx, DocumentStoreSql.PurgeTenantDocsSql, "Governance.Docs.PurgeTenantDocs", ct).ConfigureAwait(false);
-            await ExecAsync(repo, conn, tx, DocumentStoreSql.PurgeTenantUsageSql, "Governance.Docs.PurgeTenantUsage", ct).ConfigureAwait(false);
-            return (true, deleted);
-        }, ct);
-    }
-
     public static async Task<DocRecord?> GetAsync(GovernanceRepository repo, DocKey key, CancellationToken ct)
     {
         await using var conn = await repo.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using var cmd = repo.CreateDocCommand(conn, null, DocumentStoreSql.GetOfficialSql);
+        await using var cmd = repo.CreateDocCommand(conn, null, key.IsUserContent ? DocumentStoreSql.GetUserSql : DocumentStoreSql.GetOfficialSql);
         DocumentStoreSql.BindKey(cmd, key.AppId, key.Category, key.DocId);
         await using var r = await repo.ExecuteReaderAsync(cmd, "Governance.Docs.Get", ct).ConfigureAwait(false);
-        return await r.ReadAsync(ct).ConfigureAwait(false) ? DocumentStoreSql.ReadDoc(r, 0) : null;
+        return await r.ReadAsync(ct).ConfigureAwait(false) ? DocumentStoreSql.ReadDoc(r, key.IsUserContent, 0) : null;
     }
 
     public static async Task<IReadOnlyList<DocRecord>> ReadChangedSinceAsync(GovernanceRepository repo, DateTimeOffset? since, CancellationToken ct)
@@ -144,7 +144,7 @@ internal static class DocumentStoreOperations
         if (since.HasValue) cmd.AddBound("@since", since.Value.ToUniversalTime(), DbType.DateTimeOffset);
         await using var r = await repo.ExecuteReaderAsync(cmd, "Governance.Docs.ReadChanged", ct).ConfigureAwait(false);
         var items = new List<DocRecord>();
-        while (await r.ReadAsync(ct).ConfigureAwait(false)) items.Add(DocumentStoreSql.ReadDoc(r, 0));
+        while (await r.ReadAsync(ct).ConfigureAwait(false)) items.Add(DocumentStoreSql.ReadDoc(r, r.GetInt32(0) != 0, 1));
         return items;
     }
 
@@ -154,7 +154,7 @@ internal static class DocumentStoreOperations
         return RunInTxAsync(repo, async (conn, tx) =>
         {
             var n1 = await ExecBoundAsync(repo, conn, tx, DocumentStoreSql.PurgeOfficialTombstonesSql, "Governance.Docs.PurgeOfficialTombstones", "@cutoff", utcCutoff, DbType.DateTimeOffset, ct).ConfigureAwait(false);
-            var n2 = await ExecBoundAsync(repo, conn, tx, DocumentStoreSql.PurgeTenantTombstonesSql, "Governance.Docs.PurgeTenantTombstones", "@cutoff", utcCutoff, DbType.DateTimeOffset, ct).ConfigureAwait(false);
+            var n2 = await ExecBoundAsync(repo, conn, tx, DocumentStoreSql.PurgeUserTombstonesSql, "Governance.Docs.PurgeUserTombstones", "@cutoff", utcCutoff, DbType.DateTimeOffset, ct).ConfigureAwait(false);
             return (true, n1 + n2);
         }, ct);
     }
@@ -181,32 +181,46 @@ internal static class DocumentStoreOperations
         catch { await repo.RollbackTransactionAsync(tx, ct).ConfigureAwait(false); throw; }
     }
 
+    private static async Task<bool> OfficialActiveExistsAsync(GovernanceRepository repo, DbConnection conn, DbTransaction tx, DocRecord doc, CancellationToken ct)
+    {
+        await using var cmd = repo.CreateDocCommand(conn, tx, DocumentStoreSql.CheckOfficialActiveSql);
+        DocumentStoreSql.BindKey(cmd, doc.AppId, doc.Category, doc.DocId);
+        return await repo.ExecuteScalarAsync(cmd, "Governance.Docs.CheckOfficial", ct).ConfigureAwait(false) is not null;
+    }
+
     private static async Task<long?> TryInsertOrReviveAsync(GovernanceRepository repo, DbConnection conn, DbTransaction tx, DocRecord doc, DateTimeOffset updatedAt, CancellationToken ct)
     {
         var isPg = repo.Dialect is PostgreSqlGovernanceDialect;
-        await using var cmd = repo.CreateDocCommand(conn, tx, isPg ? DocumentStoreSql.CreateOfficialPgSql : DocumentStoreSql.CreateOfficialSsSql);
+        var sql = doc.IsUserContent ? (isPg ? DocumentStoreSql.CreateUserPgSql : DocumentStoreSql.CreateUserSsSql) : (isPg ? DocumentStoreSql.CreateOfficialPgSql : DocumentStoreSql.CreateOfficialSsSql);
+        await using var cmd = repo.CreateDocCommand(conn, tx, sql);
         DocumentStoreSql.BindPayload(cmd, doc, updatedAt);
         await using var r = await repo.ExecuteReaderAsync(cmd, "Governance.Docs.Create", ct).ConfigureAwait(false);
         return await r.ReadAsync(ct).ConfigureAwait(false) ? r.GetInt64(0) : null;
     }
 
-    private static async Task<int> ExecAsync(GovernanceRepository repo, DbConnection conn, DbTransaction tx, string sql, string id, CancellationToken ct)
+    /// <summary>Reserves quota for user-authored documents against the singleton usage row, creating it on first use.</summary>
+    private static async Task<bool> TryReserveQuotaAsync(GovernanceRepository repo, DbConnection conn, DbTransaction tx, int deltaDocs, long deltaBytes, DocQuota quota, DateTimeOffset updatedAt, CancellationToken ct)
     {
-        await using var cmd = repo.CreateDocCommand(conn, tx, sql);
-        return await repo.ExecuteNonQueryAsync(cmd, id, ct).ConfigureAwait(false);
+        var ensureSql = repo.Dialect is PostgreSqlGovernanceDialect ? DocumentStoreSql.EnsureUsagePgSql : DocumentStoreSql.EnsureUsageSsSql;
+        await ExecBoundAsync(repo, conn, tx, ensureSql, "Governance.Docs.EnsureUsage", "@updated_at", updatedAt, DbType.DateTimeOffset, ct).ConfigureAwait(false);
+        return await ExecBoundAsync(repo, conn, tx, DocumentStoreSql.ReserveQuotaSql, "Governance.Docs.ReserveQuota", "@updated_at", updatedAt, DbType.DateTimeOffset, ct,
+            ("@delta_docs", deltaDocs, DbType.Int32), ("@delta_bytes", deltaBytes, DbType.Int64), ("@max_docs", quota.MaxDocuments, DbType.Int32), ("@max_bytes", quota.MaxBytes, DbType.Int64)).ConfigureAwait(false) == 1;
     }
 
-    private static async Task<int> ExecBoundAsync(GovernanceRepository repo, DbConnection conn, DbTransaction tx, string sql, string id, string param, object val, DbType? dbType, CancellationToken ct)
+    private static async Task<int> ExecBoundAsync(GovernanceRepository repo, DbConnection conn, DbTransaction tx, string sql, string id, string param, object val, DbType? dbType, CancellationToken ct, params (string Name, object Val, DbType Type)[] extra)
     {
         await using var cmd = repo.CreateDocCommand(conn, tx, sql);
         cmd.AddBound(param, val, dbType);
+        foreach (var (n, v, t) in extra) cmd.AddBound(n, v, t);
         return await repo.ExecuteNonQueryAsync(cmd, id, ct).ConfigureAwait(false);
     }
 
     private static async Task<(int ByteCount, long Version, bool Deleted)?> LockRowAsync(GovernanceRepository repo, DbConnection conn, DbTransaction tx, DocKey key, CancellationToken ct)
     {
         var isPg = repo.Dialect is PostgreSqlGovernanceDialect;
-        await using var cmd = repo.CreateDocCommand(conn, tx, isPg ? DocumentStoreSql.LockOfficialPgSql : DocumentStoreSql.LockOfficialSsSql);
+        await using var cmd = repo.CreateDocCommand(conn, tx, key.IsUserContent
+            ? (isPg ? DocumentStoreSql.LockUserPgSql : DocumentStoreSql.LockUserSsSql)
+            : (isPg ? DocumentStoreSql.LockOfficialPgSql : DocumentStoreSql.LockOfficialSsSql));
         DocumentStoreSql.BindKey(cmd, key.AppId, key.Category, key.DocId);
         await using var r = await repo.ExecuteReaderAsync(cmd, "Governance.Docs.Lock", ct).ConfigureAwait(false);
         return await r.ReadAsync(ct).ConfigureAwait(false) ? (r.GetInt32(0), r.GetInt64(1), !r.IsDBNull(2)) : null;

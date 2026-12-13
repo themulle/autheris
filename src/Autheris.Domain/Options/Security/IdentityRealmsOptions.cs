@@ -19,8 +19,9 @@ public sealed class IdentityRealmsOptions
     public ScimOptions Scim { get; set; } = new();
 
     /// <summary>
-    /// Explicit opt-in to configure a workforce realm and a customer realm (EntraExternalId, AzureAdB2C, Customer) together. Both then share
-    /// the single governance domain; without the opt-in such a configuration fails startup. Default false.
+    /// Explicit opt-in to configure a workforce realm (EntraWorkforce, Adfs, Kerberos, or the realm id workforce-entra) and a customer
+    /// realm (EntraExternalId, AzureAdB2C, Customer) together. Both then share the single governance domain; without the opt-in such a
+    /// configuration fails startup. Default false.
     /// </summary>
     public bool AllowMixedAudiences { get; set; }
 }
@@ -187,6 +188,6 @@ public sealed class RealmAdmissionOptions
     /// <summary>Claim whose value decides admission; empty disables the filter.</summary>
     public string? ClaimName { get; set; }
 
-    /// <summary>Admitted claim values (exact, ordinal). An empty list with a claim name admits nobody.</summary>
+    /// <summary>Admitted claim values (exact, ordinal). A claim name without values, or values without a claim name, fail startup.</summary>
     public List<string> AllowedValues { get; set; } = [];
 }

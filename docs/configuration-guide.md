@@ -1109,8 +1109,8 @@ A request carrying an `X-Tenant-ID` header is rejected before authentication wit
 | Key | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `Authentication:Realms:Realms:<id>:Admission:ClaimName` | `string` | unset | Claim whose value decides admission. Unset or empty disables the filter. |
-| `Authentication:Realms:Realms:<id>:Admission:AllowedValues` | `string[]` | `[]` | Admitted claim values (exact, ordinal). A principal is admitted only when it carries exactly one distinct value of the claim and that value is listed; a missing, conflicting or unlisted value is denied (fail closed, the value is never echoed). An empty list with a claim name admits nobody. |
-| `Authentication:Realms:AllowMixedAudiences` | `bool` | `false` | Explicit opt-in to configure a workforce realm and a customer realm (`EntraExternalId`, `AzureAdB2C`, `Customer`) together. Both share the one governance domain; without the opt-in such a configuration fails start-up. |
+| `Authentication:Realms:Realms:<id>:Admission:AllowedValues` | `string[]` | `[]` | Admitted claim values (exact, ordinal). A principal is admitted only when it carries exactly one distinct value of the claim and that value is listed; a missing, conflicting or unlisted value is denied (fail closed, the value is never echoed). A claim name without values, values without a claim name, or an empty value fail start-up. |
+| `Authentication:Realms:AllowMixedAudiences` | `bool` | `false` | Explicit opt-in to configure a workforce realm (`EntraWorkforce`, `Adfs`, `Kerberos`, or the realm id `workforce-entra`) and a customer realm (`EntraExternalId`, `AzureAdB2C`, `Customer`) together. Both share the one governance domain; without the opt-in such a configuration fails start-up. |
 
 **Roles.** `GatewayAdmin` is the platform administrator role; `TenantAdmin`, `PlatformAdmin` and `ClusterAdmin` are accepted as aliases. It does not imply `GovernanceAdmin`, the filter, caller-attribute, data-product, deputy-sync or consent-reviewer roles. Role values are matched unprefixed: a prefixed value (`x:Role`) grants nothing.
 

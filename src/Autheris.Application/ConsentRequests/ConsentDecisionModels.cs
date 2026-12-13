@@ -51,7 +51,7 @@ public sealed class ConsentDecisionException(string errorCode, string message, i
 }
 
 /// <summary>
-/// Reads tenant-scoped workflow routes and registered external workflow systems.
+/// Reads workflow routes and registered external workflow systems.
 /// </summary>
 public interface IConsentWorkflowConfigRepository
 {
@@ -67,4 +67,15 @@ public interface IConsentWorkflowConfigRepository
         string clientId,
         CancellationToken ct = default)
         => Task.FromResult<ExternalWorkflowSystem?>(null);
+
+    /// <summary>
+    /// Replaces the stored protected webhook secret only while it still equals <paramref name="expected"/> (compare-and-set; used to
+    /// re-wrap legacy protected values, the row version is left unchanged). <c>false</c> when the row changed or the store cannot persist it.
+    /// </summary>
+    Task<bool> ReplaceExternalWorkflowSecretAsync(
+        Guid systemId,
+        string expected,
+        string replacement,
+        CancellationToken ct = default)
+        => Task.FromResult(false);
 }

@@ -19,6 +19,12 @@ using Autheris.Domain.Model;
 
 public sealed partial class GovernedChangeDetectionService
 {
+    /// <summary>
+    /// Format marker of the signed cursor, covered by the signature. A cursor without it was issued by an earlier format and
+    /// answers expired, so the client performs a full re-read.
+    /// </summary>
+    private const string CursorPrefix = "c2.";
+
     public string IssueCursor(
         TableIdentifier table,
         ClaimsPrincipal user,
@@ -36,9 +42,9 @@ public sealed partial class GovernedChangeDetectionService
 
         var jsonBytes = JsonSerializer.SerializeToUtf8Bytes(payload);
         var payloadB64 = Base64UrlEncode(jsonBytes);
-        var sigB64 = ComputeHmacBase64Url(payloadB64);
+        var sigB64 = ComputeHmacBase64Url(CursorPrefix + payloadB64);
 
-        return $"{payloadB64}.{sigB64}";
+        return $"{CursorPrefix}{payloadB64}.{sigB64}";
     }
 
     public ChangesSinceCursorPayload ValidateCursor(
@@ -54,6 +60,14 @@ public sealed partial class GovernedChangeDetectionService
             throw new GatewaySecurityException("Cursor must not be empty.", ChangeDetectionErrorCodes.CursorInvalid);
         }
 
+        if (!cursor.StartsWith(CursorPrefix, StringComparison.Ordinal))
+        {
+            throw new GatewaySecurityException(
+                "Cursor was issued in an earlier format and is no longer valid; perform a full re-read.",
+                ChangeDetectionErrorCodes.CursorExpired);
+        }
+
+        cursor = cursor[CursorPrefix.Length..];
         int dotIndex = cursor.IndexOf('.', StringComparison.Ordinal);
         if (dotIndex <= 0 || dotIndex == cursor.Length - 1 || cursor.IndexOf('.', dotIndex + 1, StringComparison.Ordinal) >= 0)
         {
@@ -62,7 +76,7 @@ public sealed partial class GovernedChangeDetectionService
 
         var payloadB64 = cursor[..dotIndex];
         var providedSigB64 = cursor[(dotIndex + 1)..];
-        var expectedSigB64 = ComputeHmacBase64Url(payloadB64);
+        var expectedSigB64 = ComputeHmacBase64Url(CursorPrefix + payloadB64);
 
         if (!TokensEqualConstantTime(providedSigB64, expectedSigB64))
         {

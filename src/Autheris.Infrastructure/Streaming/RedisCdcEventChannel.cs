@@ -39,7 +39,7 @@ using StackExchange.Redis;
 /// </summary>
 public sealed class RedisCdcEventChannel : ICdcEventChannel, IAsyncDisposable, IDisposable
 {
-    public const string PubSubChannelName = "autheris:cdc:events";
+    public const string PubSubChannelName = "autheris:v2:cdc:events";
 
     /// <summary>Received envelopes older than this are rejected (replay window).</summary>
     public static readonly TimeSpan MaxMessageAge = TimeSpan.FromSeconds(60);

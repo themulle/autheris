@@ -62,13 +62,13 @@ public sealed record DocChunk(
     [property: JsonIgnore] bool DiscoveryHidden = false
 )
 {
-    /// <summary>
-    /// Provenance marker for AI consumers: <see cref="DocTrustLevel.Official"/> for built-in/official documentation
-    /// <see cref="DocTrustLevel.UntrustedUserContent"/> for documents deposited by a user.
-    /// </summary>
     /// <summary>True for a document deposited by a user (not built-in official documentation).</summary>
     public bool IsUserContent { get; init; }
 
+    /// <summary>
+    /// Provenance marker for AI consumers: <see cref="DocTrustLevel.Official"/> for built-in/official documentation,
+    /// <see cref="DocTrustLevel.UntrustedUserContent"/> for documents deposited by a user.
+    /// </summary>
     public string Trust => DocTrustLevel.For(IsUserContent);
 }
 
@@ -82,10 +82,10 @@ public sealed record DocSearchResult(
     IReadOnlyList<string> MatchedTerms,
     string SourceFile)
 {
-    /// <inheritdoc cref="DocChunk.Trust"/>
-    /// <summary>True for a document deposited by a user (not built-in official documentation).</summary>
+    /// <inheritdoc cref="DocChunk.IsUserContent"/>
     public bool IsUserContent { get; init; }
 
+    /// <inheritdoc cref="DocChunk.Trust"/>
     public string Trust => DocTrustLevel.For(IsUserContent);
 }
 
@@ -97,10 +97,10 @@ public sealed record ErrorCodeDefinition(
     string? RunbookRef,
     string SourceFile)
 {
-    /// <inheritdoc cref="DocChunk.Trust"/>
-    /// <summary>True for a document deposited by a user (not built-in official documentation).</summary>
+    /// <inheritdoc cref="DocChunk.IsUserContent"/>
     public bool IsUserContent { get; init; }
 
+    /// <inheritdoc cref="DocChunk.Trust"/>
     public string Trust => DocTrustLevel.For(IsUserContent);
 }
 

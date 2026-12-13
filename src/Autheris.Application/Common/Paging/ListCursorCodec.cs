@@ -11,7 +11,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 /// <summary>
-/// Signed, context-bound list cursor <c>l1.&lt;base64url(kid|iat|position)&gt;.&lt;base64url(mac)&gt;</c>.
+/// Signed, context-bound list cursor <c>l2.&lt;base64url(kid|iat|position)&gt;.&lt;base64url(mac)&gt;</c>.
 /// The HMAC-SHA256 covers the version, the payload and the length-delimited binding (caller, route, filter hash).
 /// The signature is verified in constant time before any payload field is parsed. The payload is readable, so it only
 /// ever carries a position and nothing confidential.
@@ -19,7 +19,7 @@ using Microsoft.Extensions.Options;
 public sealed class ListCursorCodec : IListCursorCodec
 {
     public const int MaxCursorLength = 1024;
-    private const string Version = "l1";
+    private const string Version = "l2";
     private const string KeyPurpose = "autheris:list-cursor:v1";
     private const string KeyIdPurpose = "autheris:list-cursor:kid:v1";
     private const int MacLength = 32;

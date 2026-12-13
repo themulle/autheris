@@ -65,6 +65,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   secrets encrypted before the upgrade).
 - Replace realm tenant bindings with an admission filter where a realm must only admit some directories or customers.
 - Redis token revocations written with a tenant scope are converted at startup; do not run old and new versions against one Redis.
+- Webhook subscriptions that had neither a tenant nor `IsClusterWide` were dormant and become live after the upgrade: they receive every
+  matching governance event (each active subscription is listed in the startup log). Review or delete them before upgrading; platform
+  events need `IncludePlatformEvents=true`. Webhook secrets encrypted before the upgrade keep working and are re-encrypted on first use.
 
 ## [2.9.2] - 2026-12-12
 

@@ -24,7 +24,7 @@ internal static class ProductListScan
 
     internal const int MaxPageSize = 200;
 
-    /// <exception cref="InvalidCursorException">The cursor is malformed, tampered, or was issued to another tenant or caller.</exception>
+    /// <exception cref="InvalidCursorException">The cursor is malformed, tampered, or was issued to another caller.</exception>
     internal static async Task<ProductListPage<T>> ScanAsync<T>(
         IDataProductRepository products,
         IProductCursorProtector? cursors,
@@ -88,7 +88,7 @@ internal static class ProductListScan
         return payload[binding.Length..];
     }
 
-    // Length-prefixed so no tenant or caller id can be read as a different pair.
+    // Length-prefixed so the caller id cannot run into the position; the version marker rejects cursors of the former format.
     private static string Binding(ProductCaller caller) =>
-        string.Create(CultureInfo.InvariantCulture, $"v1|{caller.Sid.Value.Length}:{caller.Sid.Value}|");
+        string.Create(CultureInfo.InvariantCulture, $"v2|{caller.Sid.Value.Length}:{caller.Sid.Value}|");
 }

@@ -21,7 +21,7 @@ using Microsoft.Extensions.Logging;
 internal static class ExternalCatalogCursor
 {
     public const int MaxCursorLength = 512;
-    private const string CursorVersion = "v2";
+    private const string CursorVersion = "v3";
     private const string DevSentinelKeyRef = "DEV_INSECURE_TEST_KEY_ONLY";
     private const string DevSentinelSaltRef = "dev-only-hmac-salt-secure-fallback";
     private static readonly byte[] PurposeInfo = "Autheris:ExternalCatalogCursor:v2"u8.ToArray();

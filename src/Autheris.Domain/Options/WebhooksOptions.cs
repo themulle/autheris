@@ -2,6 +2,7 @@ namespace Autheris.Domain.Options;
 
 using System;
 using System.Collections.Generic;
+using Autheris.Domain.Events;
 
 /// <summary>Outbound CloudEvents webhook delivery and subscription options (<c>Gateway:Webhooks</c>).</summary>
 public sealed class WebhooksOptions
@@ -115,8 +116,8 @@ public sealed class WebhookSubscription
     {
         if (!IsActive) return false;
 
-        // Platform events reach only subscriptions that opted in (fail-closed).
-        if (isPlatformEvent && !IncludePlatformEvents)
+        // Platform events reach only subscriptions that opted in (fail-closed); a platform event type is never treated as a domain event.
+        if ((isPlatformEvent || PlatformEventTypes.IsPlatformEvent(eventType)) && !IncludePlatformEvents)
         {
             return false;
         }

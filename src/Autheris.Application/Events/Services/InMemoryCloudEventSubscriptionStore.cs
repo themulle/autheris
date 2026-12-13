@@ -82,4 +82,50 @@ public sealed class InMemoryCloudEventSubscriptionStore : ICloudEventSubscriptio
         var list = _subscriptions.Values.ToList();
         return ValueTask.FromResult<IReadOnlyList<CloudEventWebhookSubscription>>(list);
     }
+
+    public ValueTask<bool> ReplaceProtectedSecretAsync(string subscriptionId, string expected, string replacement, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(subscriptionId);
+        ArgumentNullException.ThrowIfNull(replacement);
+
+        return ValueTask.FromResult(Replace(
+            subscriptionId,
+            current => string.Equals(current.HmacSecret, expected, StringComparison.Ordinal),
+            current => current with { HmacSecret = replacement }));
+    }
+
+    public ValueTask<bool> ReplaceProtectedHeadersAsync(
+        string subscriptionId,
+        IReadOnlyDictionary<string, string> expected,
+        IReadOnlyDictionary<string, string> replacement,
+        CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(subscriptionId);
+        ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(replacement);
+
+        return ValueTask.FromResult(Replace(
+            subscriptionId,
+            current => current.CustomHeaders is { } headers
+                       && headers.Count == expected.Count
+                       && expected.All(e => headers.TryGetValue(e.Key, out var value) && string.Equals(value, e.Value, StringComparison.Ordinal)),
+            current => current with { CustomHeaders = new Dictionary<string, string>(replacement, StringComparer.Ordinal) }));
+    }
+
+    private bool Replace(
+        string subscriptionId,
+        Func<CloudEventWebhookSubscription, bool> isExpected,
+        Func<CloudEventWebhookSubscription, CloudEventWebhookSubscription> update)
+    {
+        lock (_subscriptions)
+        {
+            if (!_subscriptions.TryGetValue(subscriptionId, out var current) || !isExpected(current))
+            {
+                return false;
+            }
+
+            _subscriptions[subscriptionId] = update(current);
+            return true;
+        }
+    }
 }

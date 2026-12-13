@@ -21,7 +21,7 @@ public sealed class WebSqlMaterializationHandleCodec
 {
     public const int MaxHandleLength = 512;
     public const string HkdfInfo = "autheris/websql-materialization-handle/v1";
-    private static readonly byte[] MacLabel = "autheris-wsql-mat/v1"u8.ToArray();
+    private static readonly byte[] MacLabel = "autheris-wsql-mat/v2"u8.ToArray();
 
     private readonly CompiledSqlAuditDigester _auditDigester;
 

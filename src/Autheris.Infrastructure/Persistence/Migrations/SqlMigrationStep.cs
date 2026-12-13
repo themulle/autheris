@@ -292,13 +292,19 @@ internal sealed partial class SqlMigrationStep
             }
         }
 
-        if (Version == TenantRemovalStepVersion)
+        if (Version != TenantRemovalStepVersion)
         {
-            // Single governance domain (#1851): refuse before any statement when the data does not fit one domain (fail closed).
-            await TenantRemovalPrecondition.CheckAsync(ctx, string.Equals(Engine, "postgresql", StringComparison.Ordinal)).ConfigureAwait(false);
+            await ExecuteBatchesAsync(ctx, Batches).ConfigureAwait(false);
+            return;
         }
 
+        // Single governance domain (#1851): refuse before any statement when the data does not fit one domain or when a legacy audit or
+        // grant-record chain does not verify (fail closed). The verified heads are stored by the same transaction after the statements.
+        var postgreSql = string.Equals(Engine, "postgresql", StringComparison.Ordinal);
+        await TenantRemovalPrecondition.CheckAsync(ctx, postgreSql).ConfigureAwait(false);
+        var legacyHeads = await LegacyChainPrecondition.VerifyAsync(ctx, postgreSql).ConfigureAwait(false);
         await ExecuteBatchesAsync(ctx, Batches).ConfigureAwait(false);
+        await LegacyChainPrecondition.PersistHeadsAsync(ctx, postgreSql, legacyHeads).ConfigureAwait(false);
     }
 
     /// <summary>The version of the step that removes the tenant dimension; its precondition runs before the statements.</summary>

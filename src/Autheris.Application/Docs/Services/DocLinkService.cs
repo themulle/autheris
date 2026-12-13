@@ -79,9 +79,9 @@ public sealed class DocLinkService : IDocLinkService
         if (Validate(targets) is { } invalid) return invalid;
         var doc = await FindDocumentAsync(appId, category, docId, ct).ConfigureAwait(false);
         if (doc is null) return Fail(DocLinkOutcome.NotFound);
-        var isWriter = IsWriter(caller, appId);
+        var isWriter = IsWriter(caller, appId, doc);
         if (doc.DiscoveryHidden && !isWriter) return Fail(DocLinkOutcome.NotFound);
-        return await ReplaceAsync(actor, caller, DocLinkSource.ForDocument(new DocKey(appId, category, docId)), isWriter, targets, ct).ConfigureAwait(false);
+        return await ReplaceAsync(actor, DocLinkSource.ForDocument(doc.Key), official: !doc.IsUserContent, isWriter, targets, ct).ConfigureAwait(false);
     }
 
     public async Task<DocLinkResult> ReplaceApplicationLinksAsync(ClaimsPrincipal? principal, DocCaller caller, string appId, IReadOnlyList<DocLinkTarget> targets, CancellationToken ct = default)
@@ -90,7 +90,7 @@ public sealed class DocLinkService : IDocLinkService
         if (actor is null) return Fail(DocLinkOutcome.Unauthenticated);
         if (!DocumentRules.IsValidAppId(appId)) return Fail(DocLinkOutcome.InvalidRequest, "Invalid application id.");
         if (Validate(targets) is { } invalid) return invalid;
-        return await ReplaceAsync(actor, caller, DocLinkSource.ForApplication(appId), DocAccessPolicy.ResolveWriter(caller, appId, out _) is not null, targets, ct).ConfigureAwait(false);
+        return await ReplaceAsync(actor, DocLinkSource.ForApplication(appId), official: false, DocAccessPolicy.ResolveWriter(caller, appId, out _) is not null, targets, ct).ConfigureAwait(false);
     }
 
     public async Task<DocLinkResult> SetDocumentHiddenAsync(ClaimsPrincipal? principal, DocCaller caller, string appId, DocCategory category, string docId, bool hidden, CancellationToken ct = default)
@@ -99,9 +99,9 @@ public sealed class DocLinkService : IDocLinkService
         if (actor is null) return Fail(DocLinkOutcome.Unauthenticated);
         var doc = await FindDocumentAsync(appId, category, docId, ct).ConfigureAwait(false);
         if (doc is null) return Fail(DocLinkOutcome.NotFound);
-        var isWriter = IsWriter(caller, appId);
+        var isWriter = IsWriter(caller, appId, doc);
         if (doc.DiscoveryHidden && !isWriter) return Fail(DocLinkOutcome.NotFound);
-        var key = new DocKey(appId, category, docId);
+        var key = doc.Key;
         if (!isWriter)
         {
             var existing = await _links.ListForSourceAsync(DocLinkSource.ForDocument(key), ct).ConfigureAwait(false);
@@ -114,7 +114,7 @@ public sealed class DocLinkService : IDocLinkService
         try
         {
             if (_search is not null) await _search.SetDocumentHiddenAsync(key, hidden, ct).ConfigureAwait(false);
-            await _audit.RecordRequiredAsync(NewEntry(actor, AuditEventTypes.DocVisibilityChanged, new { appId, category = category.ToString(), docId, official = true, before = previous.Value, after = hidden }), ct).ConfigureAwait(false);
+            await _audit.RecordRequiredAsync(NewEntry(actor, AuditEventTypes.DocVisibilityChanged, new { appId, category = category.ToString(), docId, official = !doc.IsUserContent, before = previous.Value, after = hidden }), ct).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -131,7 +131,7 @@ public sealed class DocLinkService : IDocLinkService
     /// <summary>The compensating write runs on its own bounded token so a cancelled request still undoes an unaudited change.</summary>
     private static readonly TimeSpan RollbackTimeout = TimeSpan.FromSeconds(10);
 
-    private async Task<DocLinkResult> ReplaceAsync(Actor actor, DocCaller caller, DocLinkSource source, bool isWriter, IReadOnlyList<DocLinkTarget> targets, CancellationToken ct)
+    private async Task<DocLinkResult> ReplaceAsync(Actor actor, DocLinkSource source, bool official, bool isWriter, IReadOnlyList<DocLinkTarget> targets, CancellationToken ct)
     {
         var resolved = new List<(DocLinkTarget Target, bool Manages)>(targets.Count);
         foreach (var t in targets.Distinct())
@@ -163,7 +163,7 @@ public sealed class DocLinkService : IDocLinkService
                 appId = source.AppId,
                 category = source.Category?.ToString(),
                 docId = source.DocId,
-                official = source.Kind == DocLinkSourceKind.Document,
+                official,
                 before = beforeTargets.Select(Describe).ToList(),
                 after = final.Select(Describe).ToList()
             }), ct).ConfigureAwait(false);
@@ -214,10 +214,13 @@ public sealed class DocLinkService : IDocLinkService
     private async Task<DocRecord?> FindDocumentAsync(string appId, DocCategory category, string docId, CancellationToken ct)
     {
         if (!DocumentRules.IsValidAppId(appId) || !DocumentRules.IsValidDocId(docId)) return null;
-        return await _documents.GetAsync(new DocKey(appId, category, docId), ct).ConfigureAwait(false);
+        return await _documents.GetAsync(new DocKey(true, appId, category, docId), ct).ConfigureAwait(false)
+            ?? await _documents.GetAsync(new DocKey(false, appId, category, docId), ct).ConfigureAwait(false);
     }
 
-    private static bool IsWriter(DocCaller caller, string appId) => DocAccessPolicy.ResolveWriter(caller, appId, out _) is not null;
+    /// <summary>The official-documentation writer writes official documents, a user-document writer user-authored ones.</summary>
+    private static bool IsWriter(DocCaller caller, string appId, DocRecord doc) =>
+        DocAccessPolicy.ResolveWriter(caller, appId, out _) is { } writer && writer.IsOfficial != doc.IsUserContent;
 
     private static DocLinkResult? Validate(IReadOnlyList<DocLinkTarget> targets)
     {

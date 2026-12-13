@@ -62,6 +62,8 @@ public static class AuditEventTypes
     public const string AuditConfigChanged = "AUDIT_CONFIG_CHANGED";
     public const string AuditPipelineFault = "AUDIT_PIPELINE_FAULT";
     public const string AuditRetentionPurge = "AUDIT_RETENTION_PURGE";
+    /// <summary>Genesis entry written once after the single-domain conversion; it anchors the audit and grant-record chain heads verified by the migration.</summary>
+    public const string AuditChainRebased = "AUDIT_CHAIN_REBASED";
 
     // Catalog definition changes (Tier A, issue #94 06): declared primary key / index replacement with before and after.
     public const string CatalogKeyDefinitionChanged = "CATALOG_KEY_DEFINITION_CHANGED";

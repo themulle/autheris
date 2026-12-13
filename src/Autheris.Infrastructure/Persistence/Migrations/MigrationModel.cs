@@ -51,7 +51,14 @@ public interface IGovernanceStoreInitializer
 }
 
 /// <summary>Context handed to a migration step. <see cref="Transaction"/> is set when the step runs in its own transaction.</summary>
-public sealed record MigrationContext(DbConnection Connection, DbTransaction? Transaction, ILogger? Logger, CancellationToken CancellationToken);
+public sealed record MigrationContext(DbConnection Connection, DbTransaction? Transaction, ILogger? Logger, CancellationToken CancellationToken)
+{
+    /// <summary>
+    /// The audit HMAC key of the governance store (the key the existing audit chain was written with). A step that must verify stored chains
+    /// before it changes their layout uses it; null means the chain was written unkeyed (SHA-256).
+    /// </summary>
+    public byte[]? AuditHmacKey { get; init; }
+}
 
 /// <summary>
 /// One ordered schema migration. The <see cref="Checksum"/> is a declared identity token of the step content; it is stored with the

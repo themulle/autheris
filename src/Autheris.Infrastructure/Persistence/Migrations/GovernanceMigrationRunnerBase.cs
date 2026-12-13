@@ -115,6 +115,9 @@ public abstract class GovernanceMigrationRunnerBase : IGovernanceMigrationRunner
     /// <summary>Applies the timeouts of a step transaction (PostgreSQL <c>SET LOCAL</c>, SQL Server <c>SET LOCK_TIMEOUT</c>/<c>XACT_ABORT</c>; I388-SC-08).</summary>
     protected virtual Task BeginStepBoundsAsync(DbConnection connection, DbTransaction transaction, CancellationToken ct) => Task.CompletedTask;
 
+    /// <summary>The audit HMAC key handed to the steps (<see cref="MigrationContext.AuditHmacKey"/>); the dialect runners take it from the governance store.</summary>
+    protected virtual byte[]? AuditHmacKey => null;
+
     /// <summary>Extra checks after a file-based step (for example a foreign key check).</summary>
     protected virtual Task AfterStepAsync(DbConnection connection, DbTransaction? transaction, MigrationStep step, CancellationToken ct) => Task.CompletedTask;
 
@@ -648,7 +651,7 @@ public abstract class GovernanceMigrationRunnerBase : IGovernanceMigrationRunner
 
             Trace?.Invoke("apply:" + step.Version.ToString(CultureInfo.InvariantCulture));
             phase = "apply";
-            await step.Apply(new MigrationContext(connection, tx, _logger, ct)).ConfigureAwait(false);
+            await step.Apply(new MigrationContext(connection, tx, _logger, ct) { AuditHmacKey = AuditHmacKey }).ConfigureAwait(false);
 
             // The shape of this version and the audit post-conditions are checked inside the step before its history row (I388-SC-06, plan D-5 b).
             phase = "shape-verify";

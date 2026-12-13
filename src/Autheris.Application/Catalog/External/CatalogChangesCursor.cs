@@ -8,13 +8,13 @@ using Autheris.Application.Common.Paging;
 
 /// <summary>
 /// Sealed scan position of the catalog change feed. The position can be a sequence the caller may not see, so it is
-/// encrypted and authenticated (AES-GCM) and bound to tenant, caller scope and route through the associated data.
+/// encrypted and authenticated (AES-GCM) and bound to caller scope and route through the associated data.
 /// The plaintext never leaves the server.
 /// </summary>
 internal static class CatalogChangesCursor
 {
     public const int MaxLength = 512;
-    private const string Prefix = "s1.";
+    private const string Prefix = "s2.";
     private const string KeyPurpose = "autheris:catalog-changes-cursor:v1";
     private const string RouteId = "catalog.changes";
     private const int NonceLength = 12;

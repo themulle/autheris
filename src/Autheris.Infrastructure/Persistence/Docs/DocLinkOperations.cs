@@ -20,7 +20,10 @@ internal static class DocLinkOperations
     internal const string InsertSql = "INSERT INTO DOC_LINKS (" + Columns + ", link_digest) VALUES (@link_id, @source_kind, @app_id, @category, @doc_id, @target_kind, @target_domain, @target_schema, @target_name, @target_column, @created_by, @created_at_utc, @link_digest)";
     internal const string DeleteSourceSql = "DELETE FROM DOC_LINKS WHERE " + SourceWhere;
     internal const string ListSourceSql = "SELECT " + Columns + " FROM DOC_LINKS WHERE " + SourceWhere + " ORDER BY target_domain, target_schema, target_name, target_column, link_id";
-    internal const string DeleteDeletedDocSql = "DELETE FROM DOC_LINKS WHERE source_kind = 'DOCUMENT' AND app_id = @app_id AND category = @category AND doc_id = @doc_id";
+    private const string DeleteDeletedDocWhere = "DELETE FROM DOC_LINKS WHERE source_kind = 'DOCUMENT' AND app_id = @app_id AND category = @category AND doc_id = @doc_id AND NOT EXISTS (SELECT 1 FROM ";
+    private const string ActiveCounterpartWhere = " d WHERE d.app_id = @app_id AND d.category = @category AND d.doc_id = @doc_id AND d.deleted_at IS NULL)";
+    internal const string DeleteDeletedOfficialDocSql = DeleteDeletedDocWhere + "DOC_TENANT_DOCUMENTS" + ActiveCounterpartWhere;
+    internal const string DeleteDeletedUserDocSql = DeleteDeletedDocWhere + "DOC_OFFICIAL_DOCUMENTS" + ActiveCounterpartWhere;
 
     public static async Task<IReadOnlyList<DocLinkRecord>> ListForTargetsAsync(GovernanceRepository repo, IReadOnlyList<DocLinkTarget> targets, CancellationToken ct)
     {
@@ -90,10 +93,13 @@ internal static class DocLinkOperations
         return DocumentStoreOperations.RunInTxAsync(repo, async (conn, tx) => (true, await DeleteSourceAsync(repo, conn, tx, source, ct).ConfigureAwait(false)), ct);
     }
 
-    /// <summary>Removes the links of a just-deleted document in the delete transaction.</summary>
+    /// <summary>
+    /// Removes the links of a just-deleted document in the delete transaction. A link source names a document by application,
+    /// category and id only, so the links stay while the document of the other kind (official or user-authored) with the same key is active.
+    /// </summary>
     public static async Task DeleteForDeletedDocumentAsync(GovernanceRepository repo, DbConnection conn, DbTransaction tx, DocKey key, CancellationToken ct)
     {
-        await using var cmd = repo.CreateDocCommand(conn, tx, DeleteDeletedDocSql);
+        await using var cmd = repo.CreateDocCommand(conn, tx, key.IsUserContent ? DeleteDeletedUserDocSql : DeleteDeletedOfficialDocSql);
         cmd.AddBound("@app_id", key.AppId);
         cmd.AddBound("@category", PersistedVocabularies.DocCategory.ToStored(key.Category));
         cmd.AddBound("@doc_id", key.DocId);

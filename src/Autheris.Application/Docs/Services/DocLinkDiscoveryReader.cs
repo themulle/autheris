@@ -53,7 +53,7 @@ public sealed record DocLinkView(
 
 /// <summary>
 /// Resolves the documents and applications linked to catalog objects for one caller. A link is returned only when the document
-/// is readable (official or the caller's tenant), is not hidden from discovery, and its target is discoverable for the caller.
+/// is readable (official or user-authored), is not hidden from discovery, and its target is discoverable for the caller.
 /// Everything else is omitted silently.
 /// </summary>
 public interface IDocLinkDiscoveryReader
@@ -103,7 +103,7 @@ public sealed class DocLinkDiscoveryReader : IDocLinkDiscoveryReader
         }
 
         if (records.Count == 0) return result;
-        var docCache = new Dictionary<DocKey, DocRecord?>();
+        var docCache = new Dictionary<DocLinkSource, DocRecord?>();
         IReadOnlyList<DocAppSummary>? apps = null;
         foreach (var group in records.GroupBy(static r => new TableIdentifier(r.Target.Domain, r.Target.Schema, r.Target.Name)))
         {
@@ -131,10 +131,10 @@ public sealed class DocLinkDiscoveryReader : IDocLinkDiscoveryReader
                     continue;
                 }
 
-                var key = KeyOf(link.Source);
-                if (key is null) continue;
-                var reference = await ResolveRefAsync(key, docCache, ct).ConfigureAwait(false);
-                if (reference is null) continue;
+                var record = await FindLinkedDocumentAsync(link.Source, docCache, ct).ConfigureAwait(false);
+                if (record is null) continue;
+                var key = record.Key;
+                var reference = ToRef(record);
                 if (column is null)
                 {
                     tableDocs[key] = reference;
@@ -166,21 +166,21 @@ public sealed class DocLinkDiscoveryReader : IDocLinkDiscoveryReader
     {
         var keys = new HashSet<DocKey>();
         var links = await _links.ListForTargetsAsync([new DocLinkTarget(DocLinkTargetKind.Table, table.Domain, table.Schema, table.TableName)], ct).ConfigureAwait(false);
-        var candidates = new HashSet<DocKey>();
+        var candidates = new HashSet<DocLinkSource>();
         foreach (var link in links.Take(DocLinkDiscoveryLimits.MaxLinksResolved))
         {
-            if (link.Source.Kind != DocLinkSourceKind.Document || KeyOf(link.Source) is not { } key) continue;
+            if (link.Source.Kind != DocLinkSourceKind.Document) continue;
             var matches = column is null
                 ? link.Target.Kind != DocLinkTargetKind.Column
                 : link.Target.Kind == DocLinkTargetKind.Column && string.Equals(link.Target.Column, column, StringComparison.OrdinalIgnoreCase);
-            if (matches) candidates.Add(key);
+            if (matches) candidates.Add(link.Source);
         }
 
         // The repository has no batch read, so each distinct document is read once.
-        var cache = new Dictionary<DocKey, DocRecord?>();
-        foreach (var key in candidates)
+        var cache = new Dictionary<DocLinkSource, DocRecord?>();
+        foreach (var source in candidates)
         {
-            if (await ResolveRefAsync(key, cache, ct).ConfigureAwait(false) is not null) keys.Add(key);
+            if (await FindLinkedDocumentAsync(source, cache, ct).ConfigureAwait(false) is { } record) keys.Add(record.Key);
         }
 
         return keys;
@@ -192,27 +192,32 @@ public sealed class DocLinkDiscoveryReader : IDocLinkDiscoveryReader
         return links.Take(DocLinkLimits.MaxTargetsPerSource).Select(static l => l.Target).ToList();
     }
 
-    private async Task<DiscoveryDocumentRef?> ResolveRefAsync(DocKey key, Dictionary<DocKey, DocRecord?> cache, CancellationToken ct)
+    /// <summary>
+    /// The active, discoverable document a link source names: the user-authored document when one is active, the official one
+    /// otherwise; <c>null</c> for an application source or a missing, deleted or hidden document.
+    /// </summary>
+    private async Task<DocRecord?> FindLinkedDocumentAsync(DocLinkSource source, Dictionary<DocLinkSource, DocRecord?> cache, CancellationToken ct)
     {
-        if (!cache.TryGetValue(key, out var record))
+        if (source.Kind != DocLinkSourceKind.Document || source.Category is not { } category || source.DocId is not { } docId) return null;
+        if (!cache.TryGetValue(source, out var record))
         {
-            record = await _documents.GetAsync(key, ct).ConfigureAwait(false);
-            cache[key] = record;
+            record = await _documents.GetAsync(new DocKey(true, source.AppId, category, docId), ct).ConfigureAwait(false)
+                ?? await _documents.GetAsync(new DocKey(false, source.AppId, category, docId), ct).ConfigureAwait(false);
+            cache[source] = record;
         }
 
-        if (record is null || record.IsDeleted || record.DiscoveryHidden) return null;
-        var official = true;
+        return record is null || record.IsDeleted || record.DiscoveryHidden ? null : record;
+    }
+
+    private static DiscoveryDocumentRef ToRef(DocRecord record)
+    {
+        var official = !record.IsUserContent;
         var title = DiscoveryTextSanitizer.SanitizeText(record.Title, DocLinkDiscoveryLimits.TitleRunes) ?? record.DocId;
         var summary = DiscoveryTextSanitizer.SanitizeText(record.Content, DocLinkDiscoveryLimits.SummaryRunes);
         return new DiscoveryDocumentRef(
             record.AppId, record.Category.ToString(), record.DocId, title, string.IsNullOrEmpty(summary) ? null : summary,
             official, official ? "official" : "untrusted", record.UpdatedAt);
     }
-
-    private static DocKey? KeyOf(DocLinkSource source) =>
-        source.Kind == DocLinkSourceKind.Document && source.Category is { } category && source.DocId is { } docId
-            ? new DocKey(source.AppId, category, docId)
-            : null;
 
     private static List<DiscoveryDocumentRef> Newest(IEnumerable<DiscoveryDocumentRef> refs) =>
         refs.OrderByDescending(static r => r.UpdatedAt)

@@ -24,7 +24,7 @@ internal static class ExternalCatalogRelationCursor
         ClaimsPrincipal user)
     {
         ArgumentNullException.ThrowIfNull(user);
-        var sb = new StringBuilder("ecr1");
+        var sb = new StringBuilder("ecr2");
         AppendField(sb, subject.ToString().ToLowerInvariant());
         AppendField(sb, direction);
         AppendField(sb, q?.Trim().ToLowerInvariant());

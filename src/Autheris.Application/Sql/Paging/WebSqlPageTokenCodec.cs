@@ -80,7 +80,7 @@ public sealed class WebSqlPageTokenCodec : IWebSqlPageTokenCodec
     public const int MaxPageSize = 100_000;
     public const int ShapeHashLength = 16;
     public const string HkdfInfo = "autheris/websql-page-token/v1";
-    private static readonly byte[] MacLabel = "autheris-wsql-page/v1"u8.ToArray();
+    private static readonly byte[] MacLabel = "autheris-wsql-page/v2"u8.ToArray();
 
     private readonly CompiledSqlAuditDigester _auditDigester;
     private readonly TimeProvider _timeProvider;

@@ -382,7 +382,7 @@ public static partial class McpDocTools
             node["truncated"] = true;
         }
 
-        if (results.Any(r => true))
+        if (results.Any(r => r.IsUserContent))
         {
             node["contentNotice"] = UntrustedContentNotice;
         }
@@ -427,7 +427,7 @@ public static partial class McpDocTools
 
         var cappedResolution = TruncateUtf8(def.Resolution, MaxReadContentBytes, out var truncated);
         var payload = truncated ? def with { Resolution = cappedResolution } : def;
-        return SerializeDocPayload(payload, true, truncated);
+        return SerializeDocPayload(payload, payload.IsUserContent, truncated);
     }
 
     public static async Task<string> ExecuteGetProcedureAsync(
@@ -467,7 +467,7 @@ public static partial class McpDocTools
 
         var cappedContent = TruncateUtf8(chunk.Content, MaxReadContentBytes, out var truncated);
         var payload = truncated ? chunk with { Content = cappedContent } : chunk;
-        return SerializeDocPayload(payload, true, truncated);
+        return SerializeDocPayload(payload, payload.IsUserContent, truncated);
     }
 
     public static async Task<string> ExecuteListDocTopicsAsync(

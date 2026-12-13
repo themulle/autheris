@@ -30,8 +30,8 @@ public interface IUniversalDocStore
         CancellationToken ct = default);
 
     /// <summary>
-    /// Reads one active document visible to <paramref name="scope"/>: the caller tenant's own document wins over an official one.
-    /// A document that is unknown, deleted, foreign, or hidden from discovery for this scope yields <c>null</c> in every case.
+    /// Reads one active document visible to <paramref name="scope"/>: a user-authored document wins over an official one.
+    /// A document that is unknown, deleted, or hidden from discovery for this scope yields <c>null</c> in every case.
     /// </summary>
     Task<DocRecord?> ReadDocumentAsync(
         DocAccessScope scope,
@@ -67,18 +67,13 @@ public interface IUniversalDocStore
 
     /// <summary>
     /// Validates, sanitizes, and imports a documentation ZIP bundle for <paramref name="writer"/>.
-    /// Tenant bundles are persisted atomically; official bundles create or replace each entry.
+    /// Bundles of user-authored documents are persisted atomically; official bundles create or replace each entry.
     /// </summary>
     Task<DepositDocResult> ImportBundleAsync(
         DocWriter writer,
         string appId,
         Stream zipStream,
         CancellationToken ct = default);
-
-    /// <summary>
-    /// Purges all documents and quota records belonging to <paramref name="tenantId"/>.
-    /// </summary>
-    Task<int> PurgeTenantAsync(CancellationToken ct = default);
 
     /// <summary>
     /// Reloads all persisted active documents into the search index and returns indexed section count.

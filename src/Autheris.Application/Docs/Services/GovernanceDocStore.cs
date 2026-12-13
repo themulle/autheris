@@ -58,7 +58,7 @@ public sealed class GovernanceDocStore : IUniversalDocStore
             .GroupBy(c => c.AppId, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(
                 g => g.Key,
-                g => g.Select(c => (Category: c.Category.ToString(), c.Id.DocId))
+                g => g.Select(c => (c.IsUserContent, Category: c.Category.ToString(), c.Id.DocId))
                     .Distinct()
                     .Count(),
                 StringComparer.OrdinalIgnoreCase);
@@ -122,10 +122,17 @@ public sealed class GovernanceDocStore : IUniversalDocStore
             return null;
         }
 
-        var record = await _repository.GetAsync(new DocKey(appId, category, docId), ct).ConfigureAwait(false);
-        return record is { IsDeleted: false } && (!record.DiscoveryHidden || scope.HiddenOfficialVisible || scope.HiddenTenantVisible)
-            ? record
-            : null;
+        if (scope.UserContentVisible)
+        {
+            var own = await _repository.GetAsync(new DocKey(true, appId, category, docId), ct).ConfigureAwait(false);
+            if (own is { IsDeleted: false } && scope.CanSee(isUserContent: true, own.DiscoveryHidden))
+            {
+                return own;
+            }
+        }
+
+        var official = await _repository.GetAsync(new DocKey(false, appId, category, docId), ct).ConfigureAwait(false);
+        return official is { IsDeleted: false } && scope.CanSee(isUserContent: false, official.DiscoveryHidden) ? official : null;
     }
 
     public async Task<DepositDocResult> CreateAsync(
@@ -199,7 +206,7 @@ public sealed class GovernanceDocStore : IUniversalDocStore
         }
 
         var saved = outcome.Record;
-        await _searchService.RemoveDocumentAsync(new DocKey(saved.AppId, saved.Category, saved.DocId), ct).ConfigureAwait(false);
+        await _searchService.RemoveDocumentAsync(saved.Key, ct).ConfigureAwait(false);
         var firstChunkId = await IndexSavedRecordAsync(saved, ct).ConfigureAwait(false);
 
         return new DepositDocResult(
@@ -220,6 +227,11 @@ public sealed class GovernanceDocStore : IUniversalDocStore
 
         ValidateIdentifier(key.AppId, nameof(key.AppId), DocumentRules.MaxAppIdLength);
         ValidateIdentifier(key.DocId, nameof(key.DocId), DocumentRules.MaxDocIdLength);
+
+        if (writer.IsOfficial == key.IsUserContent)
+        {
+            return false;
+        }
 
         if (!writer.IsOfficial && DocumentRules.IsReservedAppId(key.AppId))
         {
@@ -353,7 +365,7 @@ public sealed class GovernanceDocStore : IUniversalDocStore
         var officialChunks = new List<DocChunk>();
         foreach (var record in officialRecords)
         {
-            await _searchService.RemoveDocumentAsync(new DocKey(appId, record.Category, record.DocId), ct).ConfigureAwait(false);
+            await _searchService.RemoveDocumentAsync(record.Key, ct).ConfigureAwait(false);
             officialChunks.AddRange(await BuildChunksAsync(record, ct).ConfigureAwait(false));
         }
 
@@ -368,13 +380,6 @@ public sealed class GovernanceDocStore : IUniversalDocStore
             Message: $"Bundle applied successfully: {parsed.Entries.Count} files unpacked, {officialChunks.Count} sections indexed.",
             Version: lastOfficialVersion,
             Sanitized: anySanitized);
-    }
-
-    public async Task<int> PurgeTenantAsync(CancellationToken ct = default)
-    {
-        var purged = await _repository.PurgeTenantAsync(ct).ConfigureAwait(false);
-        await _searchService.RemoveTenantAsync(ct).ConfigureAwait(false);
-        return purged;
     }
 
     public async Task<int> RefreshIndexAsync(CancellationToken ct = default)
@@ -436,7 +441,10 @@ public sealed class GovernanceDocStore : IUniversalDocStore
             ErrorCode: request.ErrorCode?.Trim(),
             AuthorSid: writer.AuthorSid,
             Version: expectedVersion ?? 1,
-            UpdatedAt: _timeProvider.GetUtcNow());
+            UpdatedAt: _timeProvider.GetUtcNow())
+        {
+            IsUserContent = !writer.IsOfficial
+        };
 
         prepared = new PreparedRecord(record, sanitized.Changed);
         failure = null;
