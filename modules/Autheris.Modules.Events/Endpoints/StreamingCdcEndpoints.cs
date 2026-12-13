@@ -442,8 +442,7 @@ public static class StreamingCdcEndpoints
     // A-1: PlatformAdmin is a tenant-scoped administrator: authorized to ingest, but only into its own tenant.
     internal static bool IsAuthorizedCdcIngestion(ClaimsPrincipal user)
         => IsCdcClusterAdmin(user) ||
-           user.IsInRole("CdcIngestionService") ||
-           RoleEvaluator.HasAnyRole(user, [GatewayRole.TenantAdmin, GatewayRole.GovernanceAdmin]);
+           RoleEvaluator.HasAnyRole(user, [GatewayRole.CdcIngestionService, GatewayRole.TenantAdmin, GatewayRole.GovernanceAdmin]);
 }
 
 /// <summary>Redacted subscription representation: no secret (not even the ciphertext) and no creator group list.</summary>

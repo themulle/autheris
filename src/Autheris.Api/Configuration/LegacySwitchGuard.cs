@@ -32,7 +32,6 @@ public static class LegacySwitchGuard
             ["Dbt:danger_bypass_webhook_signature_validation"] = "Insecure:danger_bypass_webhook_signature_validation",
             ["WebSql:warn_allow_dml"] = "WebSql:AllowDml",
             ["Insecure:warn_allow_websql_dml"] = "WebSql:AllowDml",
-            ["WebSql:danger_bypass_sql_governance"] = "Insecure:danger_bypass_websql_governance",
             ["Profile"] = "Dev:Preset",
             // DT-SC-13: the tenancy mode switch and the forward-auth default tenant are replaced by the one default tenant.
             ["Tenancy:Mode"] = "Tenancy:DefaultTenantId",
@@ -50,7 +49,10 @@ public static class LegacySwitchGuard
             ["OpenSchema"] = "OpenSchema was removed (OD-19). Authenticated users discover the catalog by default; anonymous catalog access is not supported. Remove the key.",
             ["Catalog:OpenSchema"] = "OpenSchema was removed (OD-19). Authenticated users discover the catalog by default; anonymous catalog access is not supported. Remove the key.",
             ["Catalog:DefaultVisibility"] = "was removed with the Hidden/Summary/Full tier model (OD-19). Every object is discoverable unless it is explicitly hidden (PATCH /api/v1/catalog/datasets/{datasetId}/catalog-settings {\"hidden\":true}); delete the key.",
-            ["WebSql:DmlWriterRoles"] = "was removed; governed writes use explicit approved WriteRules on consents or access profiles. Delete the key."
+            ["WebSql:DmlWriterRoles"] = "was removed; governed writes use explicit approved WriteRules on consents or access profiles. Delete the key.",
+            // X1: the WebSQL governance bypass had no effect since the AST compiler cutover; every WebSQL statement is governed.
+            ["Insecure:danger_bypass_websql_governance"] = "was removed; it had no effect (every WebSQL statement is governed). Delete the key.",
+            ["WebSql:danger_bypass_sql_governance"] = "was removed; it had no effect (every WebSQL statement is governed). Delete the key."
         };
 
     /// <summary>Returns one message per removed key that is present (any value).</summary>

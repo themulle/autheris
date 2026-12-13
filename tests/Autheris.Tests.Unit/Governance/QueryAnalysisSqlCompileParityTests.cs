@@ -149,7 +149,7 @@ public sealed class QueryAnalysisSqlCompileParityTests
     public async Task Simulation_RunsCompileCheck_MatchesExecutionVerdictForTarget()
     {
         var h = new SqlCompileParityHarness(compileCheck: null, SqlCompileParityHarness.AllowConsent("S-1-TARGET"));
-        var caller = SqlCompileParityHarness.Caller(roles: "governance:simulate");
+        var caller = Autheris.Tests.Unit.TestSupport.SimulatePrivilege.Grant(SqlCompileParityHarness.Caller());
         var target = SqlCompileParityHarness.Target("S-1-TARGET");
 
         Autheris.Domain.Identity.GroupResolutionClaims.HasPipelineMarker(target).ShouldBeFalse();
@@ -174,7 +174,7 @@ public sealed class QueryAnalysisSqlCompileParityTests
     {
         // the caller sees the table, the target has no consent: both compile parity and catalog stage answer for the target
         var h = new SqlCompileParityHarness(compileCheck: null, SqlCompileParityHarness.AllowConsent());
-        var caller = SqlCompileParityHarness.Caller(roles: "governance:simulate");
+        var caller = Autheris.Tests.Unit.TestSupport.SimulatePrivilege.Grant(SqlCompileParityHarness.Caller());
 
         var result = await h.AnalyzeAsync("SELECT id FROM demo.main.t", caller, SqlCompileParityHarness.Target("S-1-OTHER"));
 
@@ -205,7 +205,7 @@ public sealed class QueryAnalysisSqlCompileParityTests
             resolver,
             registry,
             SqlCompileParityHarness.AllowConsent(groupSid, GranteeType.Group));
-        var caller = SqlCompileParityHarness.Caller(roles: "governance:simulate");
+        var caller = Autheris.Tests.Unit.TestSupport.SimulatePrivilege.Grant(SqlCompileParityHarness.Caller());
         var target = SqlCompileParityHarness.Target("S-1-GROUP-USER");
 
         var allowed = await h.AnalyzeAsync("SELECT id FROM demo.main.t", caller, target);
@@ -239,7 +239,7 @@ public sealed class QueryAnalysisSqlCompileParityTests
             resolver,
             registry,
             SqlCompileParityHarness.AllowConsent("S-1-TARGET"));
-        var caller = SqlCompileParityHarness.Caller(roles: "governance:simulate");
+        var caller = Autheris.Tests.Unit.TestSupport.SimulatePrivilege.Grant(SqlCompileParityHarness.Caller());
 
         var result = await h.AnalyzeAsync("SELECT id FROM demo.main.t", caller, SqlCompileParityHarness.Target("S-1-TARGET"));
 
@@ -276,7 +276,7 @@ public sealed class QueryAnalysisSqlCompileParityTests
     {
         var check = new FakeCompileParityCheck();
         var h = new SqlCompileParityHarness(check, SqlCompileParityHarness.AllowConsent());
-        var caller = SqlCompileParityHarness.Caller(roles: "governance:simulate");
+        var caller = Autheris.Tests.Unit.TestSupport.SimulatePrivilege.Grant(SqlCompileParityHarness.Caller());
         var target = QueryAnalysisService.CreateSimulatedTargetPrincipal("S-1-TARGET", null, "tenant-b");
 
         await Should.ThrowAsync<UnauthorizedAccessException>(() => h.AnalyzeAsync("SELECT id FROM demo.main.t", caller, target));

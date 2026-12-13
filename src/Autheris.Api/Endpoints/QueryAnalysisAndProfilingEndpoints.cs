@@ -113,7 +113,7 @@ public static class QueryAnalysisAndProfilingEndpoints
                 return SafeErrorResults.Problem(
                     StatusCodes.Status403Forbidden,
                     "FORBIDDEN",
-                    "Evaluating queries for a target principal requires the 'governance:simulate' or 'GovernanceAdmin' role.",
+                    "Evaluating queries for a target principal requires the 'Governance.Simulate' functional right or the 'GovernanceAdmin' role.",
                     httpContext);
             }
 

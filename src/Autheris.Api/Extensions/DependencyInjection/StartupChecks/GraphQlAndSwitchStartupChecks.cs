@@ -76,6 +76,17 @@ internal static class GraphQlAndSwitchStartupChecks
     {
         var options = context.Options;
 
+        // A governed subgraph type must name a valid catalog table; an unparseable mapping would deny its fields at runtime only.
+        foreach (var (typeName, mapping) in options.Federation.TypeMappings)
+        {
+            if (string.IsNullOrWhiteSpace(typeName) || mapping is null ||
+                !Autheris.Application.Federation.Services.SubgraphResultAuthorizer.TryParseTable(mapping.Table, out _))
+            {
+                throw new ValidationException(
+                    $"Gateway:Federation:TypeMappings entry '{typeName}' must name a catalog table as 'domain.schema.table'.");
+            }
+        }
+
         // SR-P2-02 / Federation context header signing key must be configured outside Development
         if (!context.IsDevelopment && options.Federation.Enabled && options.Federation.SignContextHeaders)
         {
@@ -103,21 +114,6 @@ internal static class GraphQlAndSwitchStartupChecks
         // but reported loudly at startup, regular options = no message (see GatewayOptions.GetAllActiveBypasses).
         var dangerBypasses = context.DangerBypasses;
         var warnings = context.ExtraWarnings.Count == 0 ? context.Warnings : [.. context.Warnings, .. context.ExtraWarnings];
-        if (options.IsWebSqlGovernanceBypassed)
-        {
-            // X1: there is one WebSQL code path and the former bypass no longer exists. The flag is inert but still a DANGER switch, so it
-            // fails the start outside Development (below); in Development it is reported once here, never per statement.
-            const string message = "[DANGER] danger_bypass_websql_governance has no effect since the AST compiler cutover; every WebSQL statement is governed. Remove the setting.";
-            if (logger is not null)
-            {
-                logger.LogWarning(message);
-            }
-            else
-            {
-                Console.WriteLine($"[Autheris] WARNING: {message}");
-            }
-        }
-
         if (dangerBypasses.Count > 0)
         {
             var bypasses = string.Join("\n  - ", dangerBypasses);

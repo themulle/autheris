@@ -169,7 +169,7 @@ internal static partial class DbtEndpoints
             // Review E-7: this endpoint changes global state (metadata, quarantine); a DataOwner role is not enough because
             // it carries no table ownership here. Only global governance administrators or the dedicated DbtAdmin role.
             var isPrivileged = requestContext.IsGlobalGovernanceAdmin(context.User) ||
-                               context.User.IsInRole("DbtAdmin");
+                               RoleEvaluator.HasRole(context.User, GatewayRole.DbtAdmin);
             if (!isPrivileged)
             {
                 return Results.StatusCode(StatusCodes.Status403Forbidden);
@@ -521,7 +521,7 @@ internal static partial class DbtEndpoints
         var isCanonicalClusterAdmin = requestContext.IsCanonicalClusterAdmin(context.User);
         var isPrivileged = RoleEvaluator.HasRole(context.User, GatewayRole.GovernanceAdmin) ||
                            isCanonicalClusterAdmin ||
-                           context.User.IsInRole("DbtAdmin");
+                           RoleEvaluator.HasRole(context.User, GatewayRole.DbtAdmin);
         if (!isPrivileged)
         {
             return Results.StatusCode(StatusCodes.Status403Forbidden);
@@ -691,7 +691,7 @@ internal static partial class DbtEndpoints
     {
         var isPrivileged = RoleEvaluator.HasRole(context.User, GatewayRole.GovernanceAdmin) ||
                            requestContext.IsCanonicalClusterAdmin(context.User) ||
-                           context.User.IsInRole("DbtAdmin");
+                           RoleEvaluator.HasRole(context.User, GatewayRole.DbtAdmin);
         if (!isPrivileged)
         {
             return Results.StatusCode(StatusCodes.Status403Forbidden);

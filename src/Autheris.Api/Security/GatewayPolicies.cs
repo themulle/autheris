@@ -79,7 +79,7 @@ public static class GatewayPolicies
     public static readonly string[] AuditReadRoles = ["GovernanceAdmin", "SecurityAuditor"];
     public static readonly string[] ClusterAdminRoles = [];
     public static readonly string[] SchemaPublisherRoles = ["SchemaPublisher", "GovernanceAdmin", "TenantAdmin"];
-    public static readonly string[] MetricsScrapeRoles = ["MetricsScraper"];
+    public static readonly string[] MetricsScrapeRoles = [nameof(GatewayRole.MetricsScraper)];
 
     public static readonly string[] AdminOnlyRoles = ["GovernanceAdmin", "TenantAdmin"];
     public static readonly string[] McpCallerRoles = ["Consumer", "SchemaPublisher", "SecurityAuditor", "GovernanceAdmin", "TenantAdmin"];

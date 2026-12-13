@@ -62,6 +62,7 @@ Autheris.Domain.Options.HitLStepUpOptions.PreferredItsmSystem
 Autheris.Domain.Options.IncrementalDeliveryOptions.Enabled
 Autheris.Domain.Options.IndividualGrantOptions.BreakGlassMaxHours
 Autheris.Domain.Options.IndividualGrantOptions.ServicePrincipalMaxDays
+Autheris.Domain.Options.InsecureGettingStartedOptions.danger_bypass_websql_governance
 Autheris.Domain.Options.ItsmOptions.AuthHeader
 Autheris.Domain.Options.ItsmOptions.Enabled
 Autheris.Domain.Options.ItsmOptions.EndpointUrl

@@ -17,7 +17,7 @@ public sealed class OptionsAuditTests
         @"Enforce|Require|Allowed|Allow|Deny|Mask|Pii|Tls|Auth|Redaction",
         RegexOptions.CultureInvariant);
 
-    private const int RemovedOptionsCount = 101;
+    private const int RemovedOptionsCount = 102;
 
     [Fact]
     [Trait("Category", "Security")]

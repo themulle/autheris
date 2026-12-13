@@ -249,7 +249,21 @@ GROUP BY 1, 2 HAVING COUNT(*) > 1;
 
 ### 4.ad Prometheus scrape access (SEC2-09)
 
-`/metrics` requires the `MetricsScrape` policy: the authenticated principal must carry the `MetricsScraper` (or `ClusterAdmin`) role. Any other authenticated caller gets 403, anonymous callers get 401. Grant the scrape identity (for example the service principal behind the ServiceMonitor bearer token) an app role named `MetricsScraper`; there is no configuration switch that relaxes this. The role must come from an authentication scheme that carries roles (JWT, Basic or Kerberos). A ForwardAuth-only deployment cannot be scraped by default: `ClusterAdmin` is never accepted from proxy headers and the default `ForwardAuth.AllowedRoles` does not include `MetricsScraper`; either list `MetricsScraper` in `ForwardAuth.AllowedRoles` for a trusted scrape proxy or scrape through a JWT-capable path.
+`/metrics` requires the `MetricsScrape` policy: the authenticated principal must carry the `MetricsScraper` (or `ClusterAdmin`) role. Any other authenticated caller gets 403, anonymous callers get 401. Grant the scrape identity (for example the service principal behind the ServiceMonitor bearer token) an app role named `MetricsScraper`; there is no configuration switch that relaxes this. `MetricsScraper` is a gateway role: the realm that authenticates the scrape identity must list it in `AllowedGatewayRoles`, otherwise the identity pipeline drops the claim and the scrape gets 403. The role must come from an authentication scheme that carries roles (JWT, Basic or Kerberos). A ForwardAuth-only deployment cannot be scraped by default: `ClusterAdmin` is never accepted from proxy headers and the default `ForwardAuth.AllowedRoles` does not include `MetricsScraper`; either list `MetricsScraper` in `ForwardAuth.AllowedRoles` for a trusted scrape proxy or scrape through a JWT-capable path.
+
+### 4.ad.1 Typed privileges and the realm role allowlist
+
+Every privilege is a gateway role bounded by the realm's `AllowedGatewayRoles` or a functional right conferred by an approved functional-right mapping. Role claim values and OAuth scope values outside these confer nothing, whatever the identity provider or a ForwardAuth proxy sends. Former free-string privileges map as follows:
+
+| Former claim value | Now | Operator action |
+|---|---|---|
+| role `MetricsScraper` | gateway role `MetricsScraper` | list `MetricsScraper` in `AllowedGatewayRoles` of the scrape identity's realm |
+| role `CdcIngestionService` | gateway role `CdcIngestionService` (own tenant only, as before) | list `CdcIngestionService` in `AllowedGatewayRoles` of the ingest identity's realm |
+| role `DbtAdmin` | gateway role `DbtAdmin` | list `DbtAdmin` in `AllowedGatewayRoles` of the administrators' realm |
+| role or scope `governance:simulate` | functional right `Governance.Simulate` | save a functional-right mapping from the group or role to `Governance.Simulate` (the save is the approval) |
+| role or scope `governance:admin` | gateway role `GovernanceAdmin` or functional right `Governance.Simulate` | grant `GovernanceAdmin` through the realm, or map `Governance.Simulate` as above |
+
+The three new gateway roles imply no other role and are implied by no other role (`ClusterAdmin` included; the canonical `ClusterAdmin` keeps its own access to `/metrics` and CDC ingest, `GovernanceAdmin` its access to the dbt administration).
 
 ### 4.ae Webhook outbox (WP-ARC-A-02)
 

@@ -5,16 +5,6 @@ log: Warning: Gateway:Tenancy:DefaultTenantId is not configured; a principal wit
 outcome: OK
 log: Warning: WebSQL WITH RECURSIVE is enabled (MaxRecursionDepth 100, ExecutionTimeoutSeconds 30). The timeout is the work bound; limit temp space on the gateway database roles (PostgreSQL temp_file_limit/work_mem, Oracle temp tablespace quota or profile, SQL Server tempdb limits).
 log: Warning: Gateway:Tenancy:DefaultTenantId is not configured; a principal without tenant claim is rejected (TENANT_UNRESOLVED). Single-tenant deployments must set Gateway:Tenancy:DefaultTenantId.
-## Warnings_DevelopmentWebSqlBypassFlag [Development]
-outcome: OK
-log: Warning: [DANGER] danger_bypass_websql_governance has no effect since the AST compiler cutover; every WebSQL statement is governed. Remove the setting.
-log: Warning: Gateway:Tenancy:DefaultTenantId is not configured; a principal without tenant claim is rejected (TENANT_UNRESOLVED). Single-tenant deployments must set Gateway:Tenancy:DefaultTenantId.
-console: ================================================================================
-console: ⚠️⚠️⚠️  INSECURE GETTING-STARTED CONFIGURATION DETECTED  ⚠️⚠️⚠️
-console: The following security bypasses are currently ACTIVE:
-console:   - DANGER:danger_bypass_websql_governance
-console: NEVER USE THESE INSECURE SETTINGS IN PRODUCTION ENVIRONMENTS!
-console: ================================================================================
 ## Warnings_DevelopmentDangerBypassBanner [Development]
 outcome: OK
 log: Warning: Gateway:Tenancy:DefaultTenantId is not configured; a principal without tenant claim is rejected (TENANT_UNRESOLVED). Single-tenant deployments must set Gateway:Tenancy:DefaultTenantId.

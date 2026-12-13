@@ -17,7 +17,6 @@ public sealed class LegacySwitchGuardTests
     [InlineData("Mcp:danger_bypass_mcp_auth", "Gateway:Insecure:danger_bypass_mcp_auth")]
     [InlineData("GraphQL:warn_allow_all_cors_origins", "Gateway:Insecure:warn_allow_all_cors_origins")]
     [InlineData("WebSql:warn_allow_dml", "Gateway:WebSql:AllowDml")]
-    [InlineData("WebSql:danger_bypass_sql_governance", "Gateway:Insecure:danger_bypass_websql_governance")]
     public void RemovedKeySetToTrue_FailsWithReplacement(string oldKey, string newKey)
     {
         var ex = Should.Throw<InvalidOperationException>(
