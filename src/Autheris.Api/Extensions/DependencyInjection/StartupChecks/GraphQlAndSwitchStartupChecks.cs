@@ -76,6 +76,17 @@ internal static class GraphQlAndSwitchStartupChecks
     {
         var options = context.Options;
 
+        // A governed subgraph type must name a valid catalog table; an unparseable mapping would deny its fields at runtime only.
+        foreach (var (typeName, mapping) in options.Federation.TypeMappings)
+        {
+            if (string.IsNullOrWhiteSpace(typeName) || mapping is null ||
+                !Autheris.Application.Federation.Services.SubgraphResultAuthorizer.TryParseTable(mapping.Table, out _))
+            {
+                throw new ValidationException(
+                    $"Gateway:Federation:TypeMappings entry '{typeName}' must name a catalog table as 'domain.schema.table'.");
+            }
+        }
+
         // SR-P2-02 / Federation context header signing key must be configured outside Development
         if (!context.IsDevelopment && options.Federation.Enabled && options.Federation.SignContextHeaders)
         {

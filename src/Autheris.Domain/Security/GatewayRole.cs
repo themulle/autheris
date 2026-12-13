@@ -43,7 +43,21 @@ public enum GatewayRole
     /// Narrow consent-API read role for governance overview (issue #1346). Effective only on consent-only tokens;
     /// implies no other role and is implied by no other role.
     /// </summary>
-    ConsentReviewer = 38
+    ConsentReviewer = 38,
+
+    /// <summary>Reads the Prometheus metrics endpoint. Implies no other role and is implied by no other role.</summary>
+    MetricsScraper = 39,
+
+    /// <summary>
+    /// Service identity that ingests CDC events into its own tenant. Implies no other role and is implied by no other role.
+    /// </summary>
+    CdcIngestionService = 40,
+
+    /// <summary>
+    /// Administers the dbt integration (run results, manifest and semantic manifest import, health). Implies no other role and is implied
+    /// by no other role.
+    /// </summary>
+    DbtAdmin = 41
 }
 
 public static class GatewayRoleExtensions
@@ -64,7 +78,10 @@ public static class GatewayRoleExtensions
         ["DataProductAdmin"] = GatewayRole.DataProductAdmin,
         ["DataProductSync"] = GatewayRole.DataProductSync,
         ["DeputySync"] = GatewayRole.DeputySync,
-        ["ConsentReviewer"] = GatewayRole.ConsentReviewer
+        ["ConsentReviewer"] = GatewayRole.ConsentReviewer,
+        ["MetricsScraper"] = GatewayRole.MetricsScraper,
+        ["CdcIngestionService"] = GatewayRole.CdcIngestionService,
+        ["DbtAdmin"] = GatewayRole.DbtAdmin
     };
 
     /// <summary>

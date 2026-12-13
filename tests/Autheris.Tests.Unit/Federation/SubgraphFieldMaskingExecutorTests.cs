@@ -198,7 +198,8 @@ public sealed class SubgraphFieldMaskingExecutorTests
     }
 
     [Fact]
-    public async Task Executor_AdminBypass_ReturnsClear()
+    [Trait("Category", "Security")]
+    public async Task Executor_admin_role_is_masked_like_every_other_caller()
     {
         var maskingProvider = CreateMaskingProvider();
         var gatewayOptions = new GatewayOptions
@@ -229,10 +230,10 @@ public sealed class SubgraphFieldMaskingExecutorTests
 
         using var doc = JsonDocument.Parse(executionResult.ToJson());
         var email = doc.RootElement.GetProperty("data").GetProperty("user").GetProperty("email").GetString();
-        email.ShouldBe("alice@example.com");
+        email.ShouldBe("[MASKED:email]");
 
         result.ContextData.ShouldNotBeNull();
-        result.ContextData.ContainsKey("MaskingApplied").ShouldBeFalse();
+        result.ContextData.ContainsKey("MaskingApplied").ShouldBeTrue();
     }
 
     [Fact]

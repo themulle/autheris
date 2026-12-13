@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Autheris.Application.Catalog.Semantic;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
+using Autheris.Domain.Security;
 using Autheris.Modules.Abstractions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -112,7 +113,7 @@ internal static partial class DbtEndpoints
         out bool isGlobalAdmin)
     {
         isGlobalAdmin = requestContext.IsGlobalGovernanceAdmin(context.User);
-        var isDbtAdmin = context.User?.IsInRole("DbtAdmin") == true;
+        var isDbtAdmin = RoleEvaluator.HasRole(context.User, GatewayRole.DbtAdmin);
         return isGlobalAdmin || isDbtAdmin;
     }
 

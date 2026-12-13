@@ -21,6 +21,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Security
+- GraphQL federation: leaves of governed subgraph types (new `Gateway:Federation:TypeMappings`, GraphQL type to catalog table, with optional field-to-column names) are authorized by the access decision point on the `Federation` transport for every caller. A denied table, a row-level restriction (not enforceable on subgraph rows), a failed decision or an unknown table returns no value (`FEDERATED_ACCESS_DENIED`); a denied column is null, a masked column uses the table's masking rule, a field without a column is redacted. Masking of other subgraph fields no longer has a role exemption: `ClusterAdmin` and `GovernanceAdmin` get the same masked values as every other caller. `ISubgraphResultMasker.IsAdmin` is removed.
+- Privileges are typed: `MetricsScraper`, `CdcIngestionService` and `DbtAdmin` are now gateway roles bounded by the realm's `AllowedGatewayRoles` (same claim values; list them in the realm to keep access). Query analysis simulation for another subject requires `GovernanceAdmin`, the canonical `ClusterAdmin` or the new functional right `Governance.Simulate` (approved mapping); role claim values and OAuth scope values `governance:simulate` / `governance:admin` no longer grant it. An architecture test bans role and scope literal checks (`IsInRole("...")`, `HasClaim(<role or scope>, "...")`, `HasScope("...")`) outside the security layer. Mapping table: operations runbook 4.ad.1.
+
 ## [2.9.2] - 2026-12-12
 
 Patch release with security fixes from the third full-project review, the follow-up to the managed NTLM outage (#1825, #1837) and a smaller runtime image. v2.9.1 was tagged but not published: its core image exceeded the footprint budget, so its changes ship here. No schema or configuration changes; upgrade from 2.9.0 in place. Behaviour changes for clients: `SQL_POLICY_DENIED` and the fixed WebSQL hints from 2.9.1 apply; a WebSocket `connection_init` with an agent token is refused; `GET /api/v1/data/.../{id}` uses the declared primary key.

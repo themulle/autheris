@@ -13,7 +13,7 @@ public interface ISubgraphResultMasker
 {
     /// <summary>
     /// Recursively traverses a GraphQL response object or list and applies data masking
-    /// to sensitive fields (e.g. Email, IBAN, SSN, salary) for principals without clear consent,
+    /// to sensitive fields (e.g. Email, IBAN, SSN, salary) for every principal (no role is exempt),
     /// consulting the catalog classification (tenant-scoped) without blocking.
     /// <paramref name="aliasToFieldMap"/> maps the response path of an aliased field (chain of response keys joined
     /// with '.', list indices omitted, e.g. <c>customer.contact</c>) to the real field name.
@@ -26,9 +26,9 @@ public interface ISubgraphResultMasker
     ValueTask<SubgraphResultMasker.MaskContext> CreateMaskContextAsync(ClaimsPrincipal? principal, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// GQL-15: Determines whether caller principal is an admin exempt from subgraph masking.
+    /// Masks a value (scalar, list or JSON array) with the given rule. Used for values whose rule comes from an access decision.
     /// </summary>
-    bool IsAdmin(ClaimsPrincipal? principal);
+    object? ApplyMask(string name, object? value, Autheris.Domain.Model.MaskingRule rule);
 
     /// <summary>
     /// GQL-15: Masks a single leaf output field at runtime.

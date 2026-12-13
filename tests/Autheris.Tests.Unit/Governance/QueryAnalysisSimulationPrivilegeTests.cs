@@ -109,7 +109,7 @@ public sealed class QueryAnalysisSimulationPrivilegeTests
     [Fact]
     public async Task Service_PrivilegedCaller_TargetWithAdminRoles_NeverGetsAdminSemantics()
     {
-        var simulator = CreatePrincipal("auditor-1", "governance:simulate");
+        var simulator = Autheris.Tests.Unit.TestSupport.SimulatePrivilege.Grant(CreatePrincipal("auditor-1"));
         var target = CreatePrincipal("someone", "GovernanceAdmin", "ClusterAdmin");
 
         var result = await CreateService().AnalyzeQueriesAsync(Queries, simulator, target);
@@ -201,7 +201,7 @@ public sealed class QueryAnalysisSimulationPrivilegeTests
         var request = new AnalyzeQueriesHttpRequest(Queries, TargetRoles: ["Reader"]);
 
         var result = await QueryAnalysisAndProfilingEndpoints.HandleAnalyzeQueriesAsync(
-            request, HttpContextFor(CreatePrincipal("auditor-1", "governance:simulate")), service, CancellationToken.None);
+            request, HttpContextFor(Autheris.Tests.Unit.TestSupport.SimulatePrivilege.Grant(CreatePrincipal("auditor-1"))), service, CancellationToken.None);
 
         StatusOf(result).ShouldBe(StatusCodes.Status400BadRequest);
     }
@@ -220,7 +220,7 @@ public sealed class QueryAnalysisSimulationPrivilegeTests
         var request = new AnalyzeQueriesHttpRequest(Queries, TargetSubjectId: "someone", TargetRoles: ["GovernanceAdmin", "ClusterAdmin", "Reader"]);
 
         await QueryAnalysisAndProfilingEndpoints.HandleAnalyzeQueriesAsync(
-            request, HttpContextFor(CreatePrincipal("auditor-1", "governance:simulate")), service, CancellationToken.None);
+            request, HttpContextFor(Autheris.Tests.Unit.TestSupport.SimulatePrivilege.Grant(CreatePrincipal("auditor-1"))), service, CancellationToken.None);
 
         captured.ShouldNotBeNull();
         QueryAnalysisService.IsAdminPrincipal(captured).ShouldBeFalse();

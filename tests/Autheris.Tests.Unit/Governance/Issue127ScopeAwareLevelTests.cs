@@ -34,7 +34,7 @@ public sealed class Issue127ScopeAwareLevelTests
             .AnalyzeQueriesAsync([QueryAnalysisItem.FromSql("SELECT id, grade FROM sales.public.orders", name: "q")], caller, target);
 
     private static ClaimsPrincipal Simulator() => new(new ClaimsIdentity(
-        [new Claim(ClaimTypes.PrimarySid, "S-1-AUDITOR"), new Claim("tenant_id", Tenant), new Claim(ClaimTypes.Role, "governance:simulate")], "MCP"));
+        [new Claim(ClaimTypes.PrimarySid, "S-1-AUDITOR"), new Claim("tenant_id", Tenant), Autheris.Tests.Unit.TestSupport.SimulatePrivilege.Claim()], "MCP"));
 
     // T-6 / ST-8: base Clear + scope-A Mask is Mask (and requests cleartext) for the scope holder, Clear for others.
     [Theory]
