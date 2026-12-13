@@ -32,7 +32,6 @@ public sealed class McpServerTransportMarkerTests
         {
             User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-USER")], "Bearer"))
         };
-        http.Items[Autheris.Domain.Security.SecurityPrincipalContext.TenantIdItemKey] = new TenantId();
         var during = false;
         var services = new ServiceCollection();
         services.AddSingleton<IHttpContextAccessor>(new HttpContextAccessor { HttpContext = http });

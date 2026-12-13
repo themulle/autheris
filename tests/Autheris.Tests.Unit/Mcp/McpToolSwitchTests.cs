@@ -378,9 +378,8 @@ public sealed class McpToolSwitchTests
         // Live SDK server path, complete serialised CallToolResult.
         var http = new Microsoft.AspNetCore.Http.DefaultHttpContext
         {
-            User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity([new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, "S-1-USER"), new System.Security.Claims.Claim("tenant_id", "00000000-0000-0000-0000-000000000001")], "Bearer"))
+            User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity([new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, "S-1-USER")], "Bearer"))
         };
-        http.Items[Autheris.Domain.Security.SecurityPrincipalContext.TenantIdItemKey] = new TenantId("00000000-0000-0000-0000-000000000001");
         var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
         Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<Microsoft.AspNetCore.Http.IHttpContextAccessor>(services, new Microsoft.AspNetCore.Http.HttpContextAccessor { HttpContext = http });
         Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton(services, Options.Create(o));

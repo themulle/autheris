@@ -32,7 +32,6 @@ public sealed class McpServerErrorEnvelopeTests
         {
             User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-USER")], "Bearer"))
         };
-        http.Items[Autheris.Domain.Security.SecurityPrincipalContext.TenantIdItemKey] = new TenantId();
         var services = extra ?? new ServiceCollection();
         services.AddSingleton<IHttpContextAccessor>(new HttpContextAccessor { HttpContext = http });
         services.AddSingleton(Microsoft.Extensions.Options.Options.Create(new GatewayOptions()));

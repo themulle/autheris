@@ -2,7 +2,6 @@ namespace Autheris.Tests.Unit.Dbt;
 
 using Autheris.Tests.Common;
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -40,7 +39,7 @@ internal static class SemanticCatalogTestKit
 /// <summary>Counting in-memory <see cref="ISemanticManifestStore"/>.</summary>
 internal sealed class FakeSemanticManifestStore : ISemanticManifestStore
 {
-    private readonly ConcurrentDictionary<string, StoredSemanticManifest> _rows = new();
+    private volatile StoredSemanticManifest? _row;
     private int _getCount;
 
     public int GetCount => _getCount;
@@ -55,18 +54,18 @@ internal sealed class FakeSemanticManifestStore : ISemanticManifestStore
             await gate.Task.ConfigureAwait(false);
         }
 
-        return _rows.TryGetValue(tenantId.Value, out var row) ? row : null;
+        return _row;
     }
 
     public Task SaveAsync(StoredSemanticManifest manifest, CancellationToken cancellationToken = default)
     {
-        _rows[tenantId.Value] = manifest;
+        _row = manifest;
         return Task.CompletedTask;
     }
 
-    public void Put(StoredSemanticManifest row) => _rows[row.TenantId.Value] = row;
+    public void Put(StoredSemanticManifest row) => _row = row;
 
-    public StoredSemanticManifest? Peek() => _rows.TryGetValue(tenantId.Value, out var row) ? row : null;
+    public StoredSemanticManifest? Peek() => _row;
 }
 
 /// <summary>Records the log levels of a logger.</summary>

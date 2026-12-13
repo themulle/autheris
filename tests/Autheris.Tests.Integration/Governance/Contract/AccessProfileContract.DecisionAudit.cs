@@ -70,7 +70,7 @@ public abstract partial class AccessProfileContract
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public async Task ListPending_AfterKey_ReturnsStrictlyLaterRows_AndNeverOtherTenant()
+    public async Task ListPending_AfterKey_ReturnsStrictlyLaterRows()
     {
         if (!Store.IsAvailable) return;
         var p = await NewProfileAsync(MaskingPolicyMode.Unmasked);
@@ -78,9 +78,6 @@ public abstract partial class AccessProfileContract
         {
             await Repo.AssignProfileAsync(p.ProfileId, Group(Id("grp"), "admin1"));
         }
-
-        var foreign = await NewProfileAsync(MaskingPolicyMode.Unmasked);
-        var foreignPending = await Repo.AssignProfileAsync(foreign.ProfileId, Group(Id("grp"), "admin1"));
 
         var all = (await Repo.ListPendingAssignmentsAsync(500)).Items.Select(i => i.Assignment.Id).ToList();
         var paged = new List<Guid>();
@@ -100,9 +97,6 @@ public abstract partial class AccessProfileContract
 
         paged.ShouldBe(all);
         paged.Distinct().Count().ShouldBe(paged.Count);
-        paged.ShouldNotContain(foreignPending.Id);
-        (await Repo.ListPendingAssignmentsAsync(500, new PendingAssignmentKey(DateTimeOffset.UtcNow.AddDays(1), Guid.Empty)))
-            .Items.ShouldAllBe(i => true);
     }
 
     [RequiresContainerRuntimeFact]
@@ -144,13 +138,9 @@ public abstract partial class AccessProfileContract
 
         renewedRequest.Id.ShouldNotBe(pending.Id, "a rejected assignment is history; the new request is a new assignment");
         var decisions = Convert.ToInt64(await Store.ExecuteScalarAsync(
-            "SELECT COUNT(*) FROM ACCESS_PROFILE_ASSIGNMENT_DECISIONS WHERE tenant_id = @t AND assignment_id = @a AND decision = 'REJECTED' AND decided_by = 'admin2'",
-            "@t", ("@a", pending.Id)));
+            "SELECT COUNT(*) FROM ACCESS_PROFILE_ASSIGNMENT_DECISIONS WHERE assignment_id = @a AND decision = 'REJECTED' AND decided_by = 'admin2'",
+            ("@a", pending.Id)));
         decisions.ShouldBe(1);
-        var foreign = Convert.ToInt64(await Store.ExecuteScalarAsync(
-            "SELECT COUNT(*) FROM ACCESS_PROFILE_ASSIGNMENT_DECISIONS WHERE tenant_id = @t AND assignment_id = @a",
-            "@t", ("@a", pending.Id)));
-        foreign.ShouldBe(0);
     }
 
     /// <summary>
@@ -171,13 +161,13 @@ public abstract partial class AccessProfileContract
 
         (await Repo.GetProfileAsync(p.ProfileId)).ShouldBeNull();
         Convert.ToInt64(await Store.ExecuteScalarAsync(
-            "SELECT COUNT(*) FROM ACCESS_PROFILE_ASSIGNMENT_DECISIONS WHERE tenant_id = @t AND profile_id = @p AND assignment_id = @a AND decision = 'REJECTED'",
-            "@t", ("@p", p.ProfileId), ("@a", pending.Id))).ShouldBe(1);
+            "SELECT COUNT(*) FROM ACCESS_PROFILE_ASSIGNMENT_DECISIONS WHERE profile_id = @p AND assignment_id = @a AND decision = 'REJECTED'",
+            ("@p", p.ProfileId), ("@a", pending.Id))).ShouldBe(1);
         await Should.ThrowAsync<System.Data.Common.DbException>(() => Store.ExecuteScalarAsync(
-            "UPDATE ACCESS_PROFILE_ASSIGNMENT_DECISIONS SET decision = 'APPROVED' WHERE tenant_id = @t AND profile_id = @p",
-            "@t", ("@p", p.ProfileId)));
+            "UPDATE ACCESS_PROFILE_ASSIGNMENT_DECISIONS SET decision = 'APPROVED' WHERE profile_id = @p",
+            ("@p", p.ProfileId)));
         await Should.ThrowAsync<System.Data.Common.DbException>(() => Store.ExecuteScalarAsync(
-            "DELETE FROM ACCESS_PROFILE_ASSIGNMENT_DECISIONS WHERE tenant_id = @t AND profile_id = @p",
-            "@t", ("@p", p.ProfileId)));
+            "DELETE FROM ACCESS_PROFILE_ASSIGNMENT_DECISIONS WHERE profile_id = @p",
+            ("@p", p.ProfileId)));
     }
 }

@@ -10,7 +10,6 @@ using Autheris.Application.Common.Paging;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
-using Autheris.Domain.Security;
 using Autheris.Tests.Common;
 using Autheris.Tests.Common.Fakes;
 using Microsoft.AspNetCore.Http;
@@ -34,7 +33,6 @@ public sealed class AuditPagingConventionTests
         var services = new ServiceCollection().AddLogging().AddSingleton<IListCursorCodec>(Codec).BuildServiceProvider();
         var ctx = new DefaultHttpContext { RequestServices = services };
         ctx.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, role), new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ME")], "test"));
-        ctx.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId();
         ctx.Request.Query = new QueryCollection(query.ToDictionary(static q => q.Name, static q => new StringValues(q.Value)));
         return ctx;
     }
@@ -122,8 +120,7 @@ public sealed class AuditPagingConventionTests
         {
             ["other view"] = await AuditAsync(repo, Ctx("GovernanceAdmin", ("limit", "2"), ("cursor", cursor), ("view", "decisions")), view: "decisions"),
             ["other table filter"] = await AuditAsync(repo, Ctx("GovernanceAdmin", ("limit", "2"), ("cursor", cursor), ("objectId", "default.sales.orders")), objectId: "default.sales.orders"),
-            ["other tenant"] = await AuditAsync(repo, Ctx("GovernanceAdmin", ("limit", "2"), ("cursor", cursor))),
-            ["platform bucket"] = await AuditAsync(repo, Ctx("ClusterAdmin", ("limit", "2"), ("cursor", cursor), ("scope", "platform")), scope: "platform"),
+            ["platform bucket"] = await AuditAsync(repo, Ctx("GatewayAdmin", ("limit", "2"), ("cursor", cursor), ("scope", "platform")), scope: "platform"),
             ["time filter"] = await AuditAsync(repo, Ctx("GovernanceAdmin", ("limit", "2"), ("cursor", cursor), ("updatedAfter", "2026-01-01T00:00:00Z")), updatedAfter: "2026-01-01T00:00:00Z"),
         };
 
@@ -141,7 +138,7 @@ public sealed class AuditPagingConventionTests
     {
         var repo = await RepoAsync(5);
 
-        // a cursor signed for the same caller and tenant on the grant list (GET /api/v1/grants) carries that route in its binding
+        // a cursor signed for the same caller on the grant list (GET /api/v1/grants) carries that route in its binding
         var grantsCtx = Ctx("GovernanceAdmin", ("limit", "2"));
         grantsCtx.TryCreateBinding(GrantListEndpoints.RoutePrefix + Autheris.Application.Governance.Grants.GrantListView.Admin, out var binding, out _).ShouldBeTrue();
         var grantsCursor = Codec.Encode(Guid.NewGuid().ToString("D"), binding);

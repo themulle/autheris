@@ -28,7 +28,7 @@ using Xunit;
 
 /// <summary>
 /// Workload identity end to end: a Kubernetes-style service account token (no roles claim) is validated against a static JWKS file of its
-/// GenericOidc realm and receives ClusterAdmin only through the configured subject mapping.
+/// GenericOidc realm and receives GatewayAdmin only through the configured subject mapping.
 /// </summary>
 [Trait("Category", "Security")]
 public sealed class WorkloadIdentitySubjectRoleTests : IClassFixture<WorkloadIdentitySubjectRoleTests.HostFixture>
@@ -38,8 +38,6 @@ public sealed class WorkloadIdentitySubjectRoleTests : IClassFixture<WorkloadIde
     private const string IssuerA = "https://cluster-a.example";
     private const string IssuerB = "https://cluster-b.example";
     private const string Audience = "autheris";
-    private const string TenantA = "workload-tenant-a";
-    private const string TenantB = "workload-tenant-b";
 
     private readonly HostFixture _fixture;
 
@@ -67,30 +65,27 @@ public sealed class WorkloadIdentitySubjectRoleTests : IClassFixture<WorkloadIde
                 builder.UseSetting("Gateway:RateLimiting:PreAuthIpRateLimit:PermitLimit", "1000");
                 builder.UseSetting("Gateway:Authentication:Mode", "Direct");
                 // Host settings (not ConfigureAppConfiguration): the realm schemes are registered from the configuration available at service registration.
-                builder.UseSetting("Gateway:Tenancy:DefaultTenantId", TenantA);
                 builder.UseSetting("Authentication:Realms:Realms:cluster-a:Kind", "GenericOidc");
                 builder.UseSetting("Authentication:Realms:Realms:cluster-a:Issuers:0", IssuerA);
                 builder.UseSetting("Authentication:Realms:Realms:cluster-a:Audiences:0", Audience);
                 builder.UseSetting("Authentication:Realms:Realms:cluster-a:UserKeyClaim", "sub");
-                builder.UseSetting("Authentication:Realms:Realms:cluster-a:FixedTenantId", TenantA);
                 builder.UseSetting("Authentication:Realms:Realms:cluster-a:Provisioning", "None");
                 builder.UseSetting("Authentication:Realms:Realms:cluster-a:ResolverChain:0", "subject-roles");
-                builder.UseSetting("Authentication:Realms:Realms:cluster-a:AllowedGatewayRoles:0", "ClusterAdmin");
+                builder.UseSetting("Authentication:Realms:Realms:cluster-a:AllowedGatewayRoles:0", "GatewayAdmin");
                 builder.UseSetting("Authentication:Realms:Realms:cluster-a:AllowPrivilegedSubjectRoles", "true");
                 builder.UseSetting("Authentication:Realms:Realms:cluster-a:Jwks:File", fileA);
                 builder.UseSetting("Authentication:Realms:Realms:cluster-a:SubjectRoles:0:Subject", MappedSubject);
-                builder.UseSetting("Authentication:Realms:Realms:cluster-a:SubjectRoles:0:Roles:0", "ClusterAdmin");
+                builder.UseSetting("Authentication:Realms:Realms:cluster-a:SubjectRoles:0:Roles:0", "GatewayAdmin");
                 builder.UseSetting("Authentication:Realms:Realms:cluster-b:Kind", "GenericOidc");
                 builder.UseSetting("Authentication:Realms:Realms:cluster-b:Issuers:0", IssuerB);
                 builder.UseSetting("Authentication:Realms:Realms:cluster-b:Audiences:0", Audience);
                 builder.UseSetting("Authentication:Realms:Realms:cluster-b:UserKeyClaim", "sub");
-                builder.UseSetting("Authentication:Realms:Realms:cluster-b:FixedTenantId", TenantB);
                 builder.UseSetting("Authentication:Realms:Realms:cluster-b:Provisioning", "None");
                 builder.UseSetting("Authentication:Realms:Realms:cluster-b:ResolverChain:0", "subject-roles");
-                builder.UseSetting("Authentication:Realms:Realms:cluster-b:AllowedGatewayRoles:0", "TenantAdmin");
+                builder.UseSetting("Authentication:Realms:Realms:cluster-b:AllowedGatewayRoles:0", "Consumer");
                 builder.UseSetting("Authentication:Realms:Realms:cluster-b:Jwks:File", fileB);
                 builder.UseSetting("Authentication:Realms:Realms:cluster-b:SubjectRoles:0:Subject", MappedSubject);
-                builder.UseSetting("Authentication:Realms:Realms:cluster-b:SubjectRoles:0:Roles:0", "TenantAdmin");
+                builder.UseSetting("Authentication:Realms:Realms:cluster-b:SubjectRoles:0:Roles:0", "Consumer");
             });
             return Task.CompletedTask;
         }
@@ -136,9 +131,6 @@ public sealed class WorkloadIdentitySubjectRoleTests : IClassFixture<WorkloadIde
             Content = new StringContent("{}", Encoding.UTF8, "application/json")
         };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-
-        // The governance import acts on the request tenant, so a ClusterAdmin names it (#1816); it is the realm's fixed tenant here.
-        request.Headers.Add("X-Tenant-ID", tenant);
         return (await client.SendAsync(request)).StatusCode;
     }
 
@@ -188,9 +180,9 @@ public sealed class WorkloadIdentitySubjectRoleTests : IClassFixture<WorkloadIde
     }
 
     [Fact]
-    public async Task WorkloadIdentity_TokenFromOtherTenantRealm_NoCrossTenantAccess()
+    public async Task WorkloadIdentity_TokenFromOtherRealm_WithoutAdminMapping_Forbidden()
     {
-        // The second realm maps the same subject to TenantAdmin in another tenant only: no ClusterAdmin, no access to the governance import.
+        // The second realm maps the same subject to Consumer only: no GatewayAdmin, no access to the governance import.
         var status = await PostGovernanceAsync(Token(_fixture.KeyB, "kid-b", IssuerB, MappedSubject));
 
         status.ShouldBe(HttpStatusCode.Forbidden);
@@ -211,7 +203,7 @@ public sealed class WorkloadIdentitySubjectRoleTests : IClassFixture<WorkloadIde
             builder.UseSetting("Gateway:Authentication:ForwardAuth:TrustedProxies:0", "127.0.0.1");
             builder.UseSetting("Gateway:Authentication:ForwardAuth:SharedSecret", forwardSecret);
             builder.UseSetting("Gateway:Authentication:ForwardAuth:AllowedRoles:0", "Consumer");
-            builder.UseSetting("Gateway:Authentication:ForwardAuth:AllowedRoles:1", "TenantAdmin");
+            builder.UseSetting("Gateway:Authentication:ForwardAuth:AllowedRoles:1", "GatewayAdmin");
             builder.UseSetting("Gateway:Authentication:ForwardAuth:AllowedRoles:2", "ClusterAdmin");
             builder.ConfigureServices(services => services.PostConfigure<Autheris.Domain.Options.Security.IdentityRealmsOptions>(options =>
             {
@@ -220,7 +212,7 @@ public sealed class WorkloadIdentitySubjectRoleTests : IClassFixture<WorkloadIde
                     Kind = Autheris.Domain.Identity.IdentityRealmKind.ForwardAuth,
                     GroupSource = Autheris.Domain.Identity.RealmGroupSource.None,
                     Provisioning = Autheris.Domain.Identity.RealmProvisioningMode.None,
-                    AllowedGatewayRoles = ["Consumer", "TenantAdmin", "ClusterAdmin"]
+                    AllowedGatewayRoles = ["Consumer", "GatewayAdmin", "ClusterAdmin"]
                 };
             }));
         });
@@ -228,20 +220,20 @@ public sealed class WorkloadIdentitySubjectRoleTests : IClassFixture<WorkloadIde
         using var client = forwardFactory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Forwarded-User", "forward-it-escalator");
         client.DefaultRequestHeaders.Add("X-Forwarded-Secret", forwardSecret);
-        client.DefaultRequestHeaders.Add("X-Forwarded-Roles", "Consumer,TenantAdmin,ClusterAdmin");
+        client.DefaultRequestHeaders.Add("X-Forwarded-Roles", "Consumer,GatewayAdmin,ClusterAdmin");
 
         var login = await client.GetAsync("/api/v1/auth/login");
         login.StatusCode.ShouldBe(HttpStatusCode.OK);
         var loginJson = await login.Content.ReadFromJsonAsync<JsonElement>();
         var roles = loginJson.GetProperty("roles").EnumerateArray().Select(r => r.GetString()).ToList();
         roles.ShouldContain("Consumer");
-        roles.ShouldNotContain("TenantAdmin");
+        roles.ShouldNotContain("GatewayAdmin");
         roles.ShouldNotContain("ClusterAdmin");
 
         var usageAdminResp = await client.GetAsync("/api/v1/usage/users");
         usageAdminResp.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
 
-        var clusterAdminResp = await client.GetAsync("/api/v1/admin/authz/migration-report");
-        clusterAdminResp.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        var gatewayAdminResp = await client.GetAsync("/api/v1/admin/authz/migration-report");
+        gatewayAdminResp.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
     }
 }

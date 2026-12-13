@@ -301,7 +301,6 @@ public sealed class CdcWebhookHardeningTests
         [
             new Claim(ClaimTypes.Name, "admin"),
             new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1-2-3-1000"),
-            new Claim("tenant", "tenant-a"),
             new Claim(ClaimTypes.Role, "GovernanceAdmin"),
             GroupResolutionClaims.CreateMarker(),
             GroupResolutionClaims.CreateStatus(GroupResolutionStatus.Complete)

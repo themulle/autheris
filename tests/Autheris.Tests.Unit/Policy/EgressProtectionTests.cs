@@ -288,7 +288,6 @@ public sealed partial class EgressProtectionTests
 
         keyEpoch1.ShouldNotBe(keyEpoch2);
         keyEpoch2.ShouldNotBe(keyPrincipalB);
-        keyEpoch1.ShouldNotContain();
     }
 
     [Fact]

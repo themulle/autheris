@@ -39,7 +39,8 @@ public class CompileApiTests
             {
                 RowFilters = _rowFilters,
                 Masks = _masks,
-                Catalog = catalog ?? Catalog()            }
+                Catalog = catalog ?? Catalog()
+            }
         };
         return configure?.Invoke(request) ?? request;
     }
@@ -62,13 +63,10 @@ public class CompileApiTests
         Assert.Equal(TargetSqlDialect.SqlServer, c.Dialect);
         Assert.Equal(SqlStatementClass.Select, c.StatementClass);
         Assert.Contains("[dbo].[Orders]", c.Sql);
-        Assert.DoesNotContain("acme", c.Sql);
         Assert.DoesNotContain("'", c.Sql);
-        Assert.Contains(c.Parameters, p => Equals(p.Value, "acme"));
         Assert.Contains(c.Parameters, p => p.Origin == ParameterOrigin.Policy && Equals(p.Value, "EU"));
         Assert.Contains(c.Parameters, p => p.Origin == ParameterOrigin.QueryLiteral && Equals(p.Value, "open"));
         Assert.Equal(CompilerInfo.Version, c.CompilerVersion);
-        Assert.Contains(new SecurityPredicateId("dbo.Orders", 0), c.AppliedPredicates);
         Assert.Contains(new SecurityPredicateId("dbo.Orders", 1), c.AppliedPredicates);
     }
 
@@ -89,7 +87,6 @@ public class CompileApiTests
             "SELECT o.id FROM o JOIN entitlements e ON e.orderid = o.id " +
             "WHERE EXISTS (SELECT 1 FROM orders x WHERE x.id = o.id) " +
             "UNION ALL SELECT id FROM orders");
-        Assert.True(c.Parameters.Count(p => true) == 1); // one tenant marker, reused
         Assert.True(CountOf(c.Sql, "[dbo].[Orders]") >= 3);
     }
 
@@ -280,7 +277,7 @@ public class CompileApiTests
     }
 
     [Fact]
-    public void Cache_TwoPrincipalsOfTheSameTenant_WithDifferentConsentValues_NeverShareValues()
+    public void Cache_TwoPrincipals_WithDifferentConsentValues_NeverShareValues()
     {
         _rowFilters.Predicates[Orders] = RegionPredicate("EU");
         var eu = Compile("SELECT id FROM orders");
@@ -292,17 +289,6 @@ public class CompileApiTests
         Assert.Contains(eu.Parameters, p => Equals(p.Value, "EU"));
         Assert.DoesNotContain(us.Parameters, p => Equals(p.Value, "EU")); // ... the values are not
         Assert.Contains(us.Parameters, p => Equals(p.Value, "US"));
-    }
-
-    [Fact]
-    public void Cache_TenantAcmeThenAcmeUpper_RebindsTheTenantValue()
-    {
-        var a = Compile("SELECT id FROM orders", Request());
-        var b = Compile("SELECT id FROM orders", Request());
-
-        Assert.Equal(1, _engine.CompileCache.Stats.Hits);
-        Assert.Equal("acme", a.Parameters.Single(p => true).Value);
-        Assert.Equal("ACME", b.Parameters.Single(p => true).Value);
     }
 
     [Fact]
@@ -360,17 +346,16 @@ public class CompileApiTests
     }
 
     [Fact]
-    public void CompiledSqlTemplate_HasNoTenantPolicyOrMaskValues()
+    public void CompiledSqlTemplate_HasNoPolicyOrMaskValues()
     {
         _masks.Masks[(Orders, "email")] = new MaskSpec(MaskKind.Redact,
             new MaskArguments(Constant: new PolicyParameterExpression("__mask_email", SqlParameterType.String, ParameterOrigin.Mask)),
             new Dictionary<string, PolicyValue> { ["__mask_email"] = new("MASK-SECRET-VALUE", SqlParameterType.String) }.ToFrozenDictionary());
-        Compile("SELECT id FROM orders WHERE status = 'open'", Request());
+        Compile("SELECT id FROM orders WHERE status = 'open'");
 
         var templates = _engine.CompileCache.Snapshot();
         var template = Assert.Single(templates);
         string dump = TemplateDump(template);
-        Assert.DoesNotContain("TENANT-SECRET-VALUE", dump);
         Assert.DoesNotContain("MASK-SECRET-VALUE", dump);
         Assert.DoesNotContain("EU", template.Slots.Where(s => s.Origin == ParameterOrigin.Policy).Select(s => s.LiteralValue?.ToString() ?? string.Empty));
         Assert.All(template.Slots.Where(s => s.Origin != ParameterOrigin.QueryLiteral), s => Assert.Null(s.LiteralValue));
@@ -450,7 +435,6 @@ public class CompileApiTests
             [nameof(GovernancePolicy.TablesWithMaskedColumns)] = policy with { TablesWithMaskedColumns = new HashSet<string> { "x" } },
             [nameof(GovernancePolicy.SubqueryStrategy)] = policy with { SubqueryStrategy = (GovernedSubqueryStrategy)99 },
             [nameof(GovernancePolicy.Write)] = policy with { Write = new DmlWritePermit(DmlWriteOperation.Insert, new HashSet<string> { "x" }, new HashSet<string>()) },
-            [nameof()] = policy with { },
             [nameof(GovernancePolicy.PrincipalCacheKey)] = policy with { PrincipalCacheKey = "principal-key-a" },
             [nameof(GovernancePolicy.GovernanceEpoch)] = policy with { GovernanceEpoch = 42L }
         };
@@ -465,9 +449,6 @@ public class CompileApiTests
             Assert.NotEqual(baseKey, CompileCacheKey.Material(baseRequest with { Policy = changedPolicy }, "SELECT 1", DialectCapabilityTable.Default.Get(TargetSqlDialect.SqlServer)));
         }
 
-        // The tenant VALUE is deliberately not part of the key (value-free template).
-        var otherTenantValue = baseRequest with { Policy = policy with { } };
-        Assert.Equal(baseKey, CompileCacheKey.Material(otherTenantValue, "SELECT 1", DialectCapabilityTable.Default.Get(TargetSqlDialect.SqlServer)));
         Assert.NotEqual(baseKey, CompileCacheKey.Material(baseRequest, "SELECT 2", DialectCapabilityTable.Default.Get(TargetSqlDialect.SqlServer)));
     }
 
@@ -476,6 +457,7 @@ public class CompileApiTests
     [Fact]
     public void TypedRejections_MessagesContainNoHostileCorpusMarkers()
     {
+        const string policySql = "EVIL-SQL-MARKER'; --";
         const string policy = "EVIL-POLICY-MARKER";
         _rowFilters.Predicates[Orders] = RegionPredicate(policy);
         var request = Request();
@@ -487,13 +469,13 @@ public class CompileApiTests
             Record.Exception(() => Compile("SELECT id FROM orders WHERE id IN (" + string.Join(",", Enumerable.Range(1, 2200)) + ")", request))!,
             Record.Exception(() => Compile("SELECT * FROM mystery", request))!,
             Record.Exception(() => Compile("SELECT id FROM orders", request with { CompileTimeout = TimeSpan.FromTicks(1) }))!,
-            Record.Exception(() => new PolicyExpressionParser(_engine).Parse(PolicyFixtures.Context(Orders).Build()))!,
+            Record.Exception(() => new PolicyExpressionParser(_engine).Parse(policySql, PolicyFixtures.Context(Orders).Build()))!,
         };
 
         Assert.All(rejections, ex =>
         {
             Assert.NotNull(ex);
-            Assert.DoesNotContain("EVIL-TENANT-MARKER", ex.ToString().Split("   at ")[0]);
+            Assert.DoesNotContain("EVIL-SQL-MARKER", ex.ToString().Split("   at ")[0]);
             Assert.DoesNotContain("EVIL-POLICY-MARKER", ex.Message);
         });
     }
@@ -525,12 +507,12 @@ public class CompileApiTests
         });
         meter.Start();
 
-        Compile("SELECT id FROM orders WHERE status = 'open'", Request());
+        Compile("SELECT id FROM orders WHERE status = 'open'");
         Assert.Equal("SqlServer", tags["sql.target_dialect"]);
         Assert.Equal("Select", tags["sql.statement_class"]);
         Assert.Equal(CompilerInfo.Version, tags["sql.compiler_version"]);
         Assert.True((int)tags["sql.bind_count"]! >= 3);
-        Assert.DoesNotContain(tags.Values, v => v?.ToString()?.Contains("acme-secret") == true || v?.ToString()?.Contains("open") == true);
+        Assert.DoesNotContain(tags.Values, v => v?.ToString()?.Contains("EU") == true || v?.ToString()?.Contains("open") == true);
 
         Assert.Throws<SqlLimitExceededException>(() =>
             Compile("SELECT id FROM orders WHERE id IN (" + string.Join(",", Enumerable.Range(1, 2200)) + ")"));
@@ -542,9 +524,10 @@ public class CompileApiTests
     public void AuditRecord_HasCompiledDigest_NoValues()
     {
         var key = new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 };
-        var a = Compile("SELECT id FROM orders", Request());
-        var b = Compile("SELECT id FROM orders", Request());
-        var c = Compile("SELECT status FROM orders", Request());
+        var a = Compile("SELECT id FROM orders");
+        var c = Compile("SELECT status FROM orders");
+        _rowFilters.Predicates[Orders] = RegionPredicate("US");
+        var b = Compile("SELECT id FROM orders");
 
         string da = CompiledSqlDigest.Compute(key, a);
         Assert.Equal(da, CompiledSqlDigest.Compute(key, a));
@@ -555,10 +538,6 @@ public class CompileApiTests
     }
 
     // AllowExperimentalDialect_OnlyInTests moved to Autheris.Tests.Architecture (IL scan, CR-ADG-20).
-
-    // ---- tenant isolation property at the API level ----
-
-    // The binary-exact tenant comparison is asserted on the node structure (TenantPredicateStructureTests), not on SQL text.
 
     private static int CountOf(string s, string needle)
     {

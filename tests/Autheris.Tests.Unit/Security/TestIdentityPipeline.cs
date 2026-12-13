@@ -30,13 +30,12 @@ internal static class TestIdentityPipeline
         return new IdentityPipeline(registry, groupResolver, roleResolver, mapper, gatewayOptions, logger);
     }
 
-    /// <summary>A registry whose default realm takes groups from the token and binds the fixed tenant <c>tenant-a</c>.</summary>
+    /// <summary>A registry whose default realm takes groups from the token.</summary>
     public static IIdentityRealmRegistry TokenRealm(IdentityRealmKind kind = IdentityRealmKind.EntraWorkforce, params GatewayRole[] allowedGatewayRoles)
     {
         var realm = new IdentityRealm(
             "token-realm",
             kind,
-            new TenantBindingSpecification(),
             groupSource: RealmGroupSource.Token,
             allowedGatewayRoles: allowedGatewayRoles.Length == 0 ? null : new HashSet<GatewayRole>(allowedGatewayRoles));
         return new FakeIdentityRealmRegistry(realm);

@@ -22,22 +22,14 @@ using NSubstitute;
 /// <summary>Shared fixtures of the WP-0 catalog disclosure tests (consent-based visibility, no tiers).</summary>
 internal static class Wp0
 {
-
-    /// <summary>The tenant claim of a Single-mode caller (DT-A-3: the claims transformation stamps it; the catalog services read claims only).</summary>
-    public const string SingleTenantClaim = "default-tenant";
-
-    public static GatewayOptions Options(params string[] sharedTables) => new()
+    public static GatewayOptions Options() => new()
     {
-        Catalog = new DataCatalogOptions { SharedTables = sharedTables }
+        Catalog = new DataCatalogOptions()
     };
 
     public static ClaimsPrincipal User(string sid, string[]? roles = null, string authType = "Bearer", params Claim[] extra)
     {
         var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid), new(ClaimTypes.NameIdentifier, sid) };
-        {
-            claims.Add(new Claim("tenant_id"));
-        }
-
         claims.AddRange((roles ?? []).Select(r => new Claim(ClaimTypes.Role, r)));
         claims.AddRange(extra);
         if (!extra.Any(c => c.Type is Autheris.Domain.Identity.GroupResolutionClaims.StatusClaimType or Autheris.Domain.Identity.GroupResolutionClaims.MarkerClaimType))
@@ -146,7 +138,7 @@ internal static class Wp0
             });
         repo.GetTablesWithConsentsForTenantAsync(Arg.Any<CancellationToken>())
             .Returns(ci => Task.FromResult<IReadOnlyList<TableIdentifier>>(
-                consents.Where(c => true).Select(c => c.TableIdentifier).Distinct().ToList()));
+                consents.Select(c => c.TableIdentifier).Distinct().ToList()));
         return repo;
     }
 

@@ -27,10 +27,9 @@ public sealed class EnterpriseClaimsTransformationFunctionalRightTests
         var realm = new IdentityRealm(
             "resolver-realm",
             IdentityRealmKind.EntraWorkforce,
-            new TenantBindingSpecification(),
             groupSource: RealmGroupSource.Resolver);
         registry.GetDefaultRealm().Returns(realm);
-        registry.GetRealm("resolver-realm").Returns(realm); // DT-A-3: the tenant resolver looks the stamped realm up by id
+        registry.GetRealm("resolver-realm").Returns(realm);
         return registry;
     }
 
@@ -44,7 +43,7 @@ public sealed class EnterpriseClaimsTransformationFunctionalRightTests
     }
 
     private static ClaimsPrincipal Principal() =>
-        new(new ClaimsIdentity([new Claim("oid", "user-1"), new Claim("tenant_id", "tenant-a")], "TestAuth"));
+        new(new ClaimsIdentity([new Claim("oid", "user-1")], "TestAuth"));
 
     [Fact]
     public async Task ClaimsTransformation_OnlyMapperApprovedRights_BecomeClaims()

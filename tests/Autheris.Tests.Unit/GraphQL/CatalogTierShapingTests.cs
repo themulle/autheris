@@ -14,7 +14,6 @@ using Autheris.Domain.Options;
 using Autheris.GraphQL.Types;
 using Autheris.Tests.Unit.Catalog;
 using Autheris.Tests.Unit.TestSupport;
-using HotChocolate;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Options;
 using NSubstitute;

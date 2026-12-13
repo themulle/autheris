@@ -37,8 +37,6 @@ public sealed class AttributeTableProviderIntegrationTests
             ("subjectKeyColumn", "person_oid"),
             ("valueColumn", "cost_center")
         };
-        {config.Add("tenantColumn");
-}
         if (issuer is not null) config.Add(("issuerColumn", issuer));
         return CallerAttributeTestSupport.Definition("cost_center", "attribute-table", CallerAttributeType.Text, CallerAttributeCardinality.List, max, 60, config.ToArray());
     }
@@ -81,42 +79,10 @@ public sealed class AttributeTableProviderIntegrationTests
         await conn.OpenAsync();
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            CREATE EXTENSION IF NOT EXISTS citext;
-            CREATE TABLE public.person_attributes (person_oid TEXT, cost_center TEXT, tenant_id TEXT, issuer TEXT);
-            CREATE TABLE public.nocase_attributes (person_oid TEXT, cost_center TEXT, tenant_id CITEXT, issuer TEXT);
+            CREATE TABLE public.person_attributes (person_oid TEXT, cost_center TEXT, issuer TEXT);
             """;
         await cmd.ExecuteNonQueryAsync();
-
-        // citext was created after the data source of this connection string loaded its type catalog; without a reload every other
-        // connection of the pool reads a citext column as an unknown type ("Reading as System.String is not supported").
-        await conn.ReloadTypesAsync();
         return conn;
-    }
-
-    [RequiresContainerRuntimeFact]
-    public async Task ST_129_12_OrdinalTenantMatch_RunsInTheDatabase_SoDifferentlyCasedRowsDoNotCrowdTheWindow()
-    {
-        await using var db = await PostgreSqlTestDatabase.CreateAsync();
-        if (!db.IsAvailable) return;
-
-        await using var conn = await SeedAsync(db);
-        await using (var insert = conn.CreateCommand())
-        {
-            insert.CommandText = """
-                INSERT INTO public.nocase_attributes VALUES
-                    (@oid, 'x0', 'TENANT_A', 'iss'),
-                    (@oid, 'x1', 'TENANT_A', 'iss'),
-                    (@oid, 'x2', 'TENANT_A', 'iss'),
-                    (@oid, 'real', 'tenant_a', 'iss');
-                """;
-            insert.Parameters.AddWithValue("oid", UserOid);
-            await insert.ExecuteNonQueryAsync();
-        }
-
-        var result = await Provider(db.ConnectionString, out _).ResolveAsync(UserSubject(), Definition(table: "nocase_attributes", max: 2), default);
-
-        result.Outcome.ShouldBe(CallerAttributeOutcome.Resolved);
-        Values(result).ShouldBe(["real"]);
     }
 
     [RequiresContainerRuntimeFact]
@@ -130,9 +96,9 @@ public sealed class AttributeTableProviderIntegrationTests
         {
             insert.CommandText = """
                 INSERT INTO public.person_attributes VALUES
-                    (@u, '100', 'tenant_a', 'iss'),
-                    (@u, '200', 'tenant_a', 'iss'),
-                    (@o, '999', 'tenant_a', 'iss');
+                    (@u, '100', 'iss'),
+                    (@u, '200', 'iss'),
+                    (@o, '999', 'iss');
                 """;
             insert.Parameters.AddWithValue("u", UserOid);
             insert.Parameters.AddWithValue("o", OtherOid);
@@ -146,29 +112,6 @@ public sealed class AttributeTableProviderIntegrationTests
     }
 
     [RequiresContainerRuntimeFact]
-    public async Task ST_129_12_TwoTenants_WithTheSameSubjectKey_NeverMix()
-    {
-        await using var db = await PostgreSqlTestDatabase.CreateAsync();
-        if (!db.IsAvailable) return;
-
-        await using var conn = await SeedAsync(db);
-        await using (var insert = conn.CreateCommand())
-        {
-            insert.CommandText = """
-                INSERT INTO public.person_attributes VALUES
-                    (@u, '100', 'tenant_a', 'iss'),
-                    (@u, '777', 'tenant_b', 'iss');
-                """;
-            insert.Parameters.AddWithValue("u", UserOid);
-            await insert.ExecuteNonQueryAsync();
-        }
-
-        var result = await Provider(db.ConnectionString, out _).ResolveAsync(UserSubject(), Definition(), default);
-
-        Values(result).ShouldBe(["100"]);
-    }
-
-    [RequiresContainerRuntimeFact]
     public async Task KeyValue_WithQuotes_IsBound_NotInterpolated()
     {
         await using var db = await PostgreSqlTestDatabase.CreateAsync();
@@ -179,8 +122,8 @@ public sealed class AttributeTableProviderIntegrationTests
         {
             insert.CommandText = """
                 INSERT INTO public.person_attributes VALUES
-                    ('x'' OR ''1''=''1', 'leak', 'tenant_a', 'iss'),
-                    (@u, 'mine', 'tenant_a', 'iss');
+                    ('x'' OR ''1''=''1', 'leak', 'iss'),
+                    (@u, 'mine', 'iss');
                 """;
             insert.Parameters.AddWithValue("u", UserOid);
             await insert.ExecuteNonQueryAsync();

@@ -32,7 +32,7 @@ internal sealed record SecurityProbe(string Name, string Control, Action Run)
 }
 
 /// <summary>
-/// Probes of the controls that the WP-X0v amendment listed as pending (X0a, X0b, X0c, X0j, X0k, X0p). Each passes on the real code
+/// Probes of the controls that the WP-X0v amendment listed as pending (X0a, X0b, X0c, X0k). Each passes on the real code
 /// and fails when its mutant switches the control off. They are deterministic and need no container.
 /// </summary>
 internal static class ActivationProbes
@@ -102,14 +102,6 @@ internal static class ActivationProbes
             });
         }
 
-        // ---- X0j: the Databricks tenant comparison never trusts the catalog collation (SEC-X1-10) --------------------------------
-        yield return new("TenantComparison_Databricks_IsBinaryEvenForAUtf8BinaryCatalogCollation", "tenant-compare", () =>
-        {
-            var caps = DialectCapabilityTable.Default.Get(TargetSqlDialect.Databricks);
-            Assert.True(predicate is BinaryExpression { Operator: BinaryOperator.Equal, Left: not ColumnReference },
-                "a plain column = value comparison would follow the column collation");
-        });
-
         // ---- X0a: the error mapper never returns a message of the exception (SEC-X1-12) -----------------------------------------
         yield return new("ErrorMapper_ReturnsTheFixedMessage_NeverTheExceptionMessage", "error-mapper", () =>
         {
@@ -128,13 +120,6 @@ internal static class ActivationProbes
                 Assert.DoesNotContain(exception.Message, mapping.Title);
                 Assert.Equal(mapping.Title, SqlCompilerErrorMapper.FixedMessageOrDefault(exception, "fallback"));
             }
-        });
-
-        // ---- X0p: an unavailable tenant registry is never an allow (SEC-X1-13) --------------------------------------------------
-        yield return new("TenantRegistryGate_StoreUnavailable_Throws_NeverRegistered", "tenant-registry", () =>
-        {
-            var gate = new TenantRegistryGate(new ThrowingRegistry(), new TenantRegistryGateOptions());
-            Assert.ThrowsAsync<InvalidOperationException>(async () => await gate.RegisterOrGetAsync("issuer", CancellationToken.None)).GetAwaiter().GetResult();
         });
 
         // ---- X0c: a catalog load failure denies the table (SEC-X1-09) ------------------------------------------------------------

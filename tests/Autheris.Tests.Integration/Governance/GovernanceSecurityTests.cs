@@ -57,7 +57,7 @@ public class GovernanceSecurityTests : IDisposable
             claims.Add(new Claim(ClaimTypes.Role, r));
         }
 
-        var identity = new ClaimsIdentity(claims.Append(DefaultTenantCaller.Claim), "TestAuth", ClaimTypes.Name, ClaimTypes.Role);
+        var identity = new ClaimsIdentity(claims, "TestAuth", ClaimTypes.Name, ClaimTypes.Role);
         var principal = new ClaimsPrincipal(identity);
         // WP-0: the decision resolvers resolve the guard and the grant policy from the request services (GetRequiredService).
         var context = new DefaultHttpContext { User = principal, RequestServices = DecisionServicesForTests };
@@ -66,13 +66,7 @@ public class GovernanceSecurityTests : IDisposable
 
     private static readonly IServiceProvider DecisionServicesForTests = Autheris.Tests.Unit.ConsentRequests.DecisionServices.Build();
 
-    private static IHttpContextAccessor CreateAccessorWithTenant(Sid userSid, params string[] roles)
-    {
-        var accessor = CreateAccessor(userSid, roles);
-        return accessor;
-    }
-
-    /// <summary>#1009 D13: makes <paramref name="owner"/> the owner group of the container of <paramref name="table"/> (default tenant).</summary>
+    /// <summary>#1009 D13: makes <paramref name="owner"/> the owner group of the container of <paramref name="table"/>.</summary>
     private async Task MakeOwnerAsync(TableMetadata meta, Sid owner) =>
         await ContainerOwnerSeed.SetOwnerAsync(_repository.RawConnection(), meta.Table.Id, owner.Value);
 
@@ -402,29 +396,6 @@ public class GovernanceSecurityTests : IDisposable
             NSubstitute.Arg.Any<int>(),
             NSubstitute.Arg.Any<CallerSecurityContext>(),
             NSubstitute.Arg.Any<System.Threading.CancellationToken>());
-    }
-
-    [Fact]
-    public async Task Consents_PersistAndRetrieve_TenantIdCorrectly()
-    {
-        var table = new TableIdentifier("finance", "dbo", "finance_table_1");
-        var meta = await _repository.GetTableMetadataAsync(table);
-        meta.ShouldNotBeNull();
-
-        var granteeSid = new Sid("S-1-5-21-TENANT-ISOLATED-GRANTEE");
-
-        var consent = await _repository.CreateConsentAsync(new Consent
-        {
-            TableId = meta.Table.Id,
-            TableIdentifier = table,
-            Effect = ConsentEffect.Allow,
-            GranteeType = GranteeType.User,
-            GranteeSid = granteeSid,
-            ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
-            ValidTo = DateTimeOffset.UtcNow.AddDays(30)        });
-
-        var retrieved = await _repository.GetConsentByIdAsync(consent.Id);
-        retrieved.ShouldNotBeNull();
     }
 
     // ---------- security review 2026-10-05 (recheck 3): E-9, R3-1, R2-5 ----------

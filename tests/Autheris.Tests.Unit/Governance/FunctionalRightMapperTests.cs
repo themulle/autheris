@@ -36,7 +36,6 @@ public sealed class FunctionalRightMapperTests
     private static IdentityRealm WorkforceRealm(string realmId, params GatewayRole[] allowed) => new(
         realmId,
         IdentityRealmKind.EntraWorkforce,
-        new TenantBindingSpecification(),
         RealmGroupSource.Resolver,
         RealmProvisioningMode.Scim,
         issuers: ["https://sts.windows.net/test"],
@@ -65,8 +64,7 @@ public sealed class FunctionalRightMapperTests
 
     [Theory]
     [Trait("Category", "Security")]
-    [InlineData("ClusterAdmin")]
-    [InlineData("TenantAdmin")]
+    [InlineData("GatewayAdmin")]
     [InlineData("GovernanceAdmin")]
     [InlineData("Governance.Approve")]
     [InlineData("Governance.Admin")]
@@ -181,7 +179,6 @@ public sealed class FunctionalRightMapperTests
         var realm = new IdentityRealm(
             "ext-realm",
             kind,
-            new TenantBindingSpecification(),
             RealmGroupSource.Resolver,
             RealmProvisioningMode.Scim,
             issuers: ["https://ext.example.com"]);
@@ -194,12 +191,13 @@ public sealed class FunctionalRightMapperTests
         Should.Throw<SecurityException>(() =>
             Autheris.Application.Governance.Rights.Validators.FunctionalRightMappingValidator.ValidateCreation(privilegedMapping, realm));
 
-        var tenantAdminMapping = new FunctionalRightMapping(
-"ext-realm", "external-users",             ApprovedBy: null, ApprovedAt: null, RecertClass: "Privileged",
+        var gatewayAdminMapping = new FunctionalRightMapping(
+"ext-realm", "external-users", FunctionalRight.GatewayAdmin,
+            ApprovedBy: null, ApprovedAt: null, RecertClass: "Privileged",
             CreatedBy: "admin", CreatedAt: DateTimeOffset.UtcNow);
 
         Should.Throw<SecurityException>(() =>
-            Autheris.Application.Governance.Rights.Validators.FunctionalRightMappingValidator.ValidateCreation(tenantAdminMapping, realm));
+            Autheris.Application.Governance.Rights.Validators.FunctionalRightMappingValidator.ValidateCreation(gatewayAdminMapping, realm));
 
         var govAdminMapping = new FunctionalRightMapping(
 "ext-realm", "external-users", FunctionalRight.GovernanceAdmin,
@@ -243,8 +241,8 @@ realmId, Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
         var hasExport = await _sut.HasRightAsync(principal, realmId, FunctionalRight.DataExport);
         hasExport.ShouldBeTrue();
 
-        var hasTenantAdmin = await _sut.HasRightAsync(principal, realmId);
-        hasTenantAdmin.ShouldBeFalse();
+        var hasGatewayAdmin = await _sut.HasRightAsync(principal, realmId, FunctionalRight.GatewayAdmin);
+        hasGatewayAdmin.ShouldBeFalse();
     }
 
     [Fact]
@@ -267,7 +265,8 @@ customerRealmId, "b2c-users", FunctionalRight.DataExport,
             CreatedAt: DateTimeOffset.UtcNow);
 
         var escalatedAdminMapping = new FunctionalRightMapping(
-customerRealmId, "b2c-users",             ApprovedBy: "bob", ApprovedAt: DateTimeOffset.UtcNow,
+customerRealmId, "b2c-users", FunctionalRight.GatewayAdmin,
+            ApprovedBy: "bob", ApprovedAt: DateTimeOffset.UtcNow,
             RecertClass: "Privileged", CreatedBy: "alice",
             CreatedAt: DateTimeOffset.UtcNow);
 
@@ -278,9 +277,9 @@ customerRealmId, Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationTok
         var rights = await _sut.GetRightsForGroupsAndRolesAsync(
 customerRealmId, ["b2c-users"]);
 
-        // DataExport is allowed; TenantAdmin is filtered by customer realm ceiling
+        // DataExport is allowed; GatewayAdmin is filtered by customer realm ceiling
         rights.ShouldContain(FunctionalRight.DataExport);
-        rights.ShouldNotContain();
+        rights.ShouldNotContain(FunctionalRight.GatewayAdmin);
     }
 
     [Fact]
@@ -313,9 +312,9 @@ realmId, Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
     }
 
     [Theory]
-    [InlineData("otherTenant:ClusterAdmin")]
+    [InlineData("other:GatewayAdmin")]
     [InlineData(":GovernanceAdmin")]
-    public async Task FunctionalRightMapper_GetRightsForCallerAsync_TenantPrefixedLegacyRole_IsNotMapped_GOV13(string role)
+    public async Task FunctionalRightMapper_GetRightsForCallerAsync_PrefixedLegacyRole_IsNotMapped_GOV13(string role)
     {
         var claims = new[] { new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, role) };
         var principal = new System.Security.Claims.ClaimsPrincipal(
@@ -358,7 +357,7 @@ realmId, Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
 "workforce-entra", Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
             .Returns([mapping]);
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.Role, "DataSteward"), new Claim(ClaimTypes.Role, "ClusterAdmin")], "TestAuth"));
+            [new Claim(ClaimTypes.Role, "DataSteward"), new Claim(ClaimTypes.Role, "GatewayAdmin")], "TestAuth"));
 
         var rights = await _sut.GetRightsForCallerAsync(principal, "workforce-entra");
 

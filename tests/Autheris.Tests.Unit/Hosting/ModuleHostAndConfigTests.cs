@@ -352,10 +352,6 @@ public sealed class ModuleEndpointTests
             claims.Add(new Claim(ClaimTypes.Role, role));
         }
 
-        {
-            claims.Add(new Claim("tenant_id"));
-        }
-
         return new ClaimsPrincipal(new ClaimsIdentity(claims, authenticationType: "TestAuth"));
     }
 
@@ -410,22 +406,6 @@ public sealed class ModuleEndpointTests
             var user = CreateAuthenticatedPrincipal();
             var statusCode = await InvokeEndpointAsync(app, pingEndpoint, user, "/modules/sample/ping");
             statusCode.ShouldBe(StatusCodes.Status429TooManyRequests);
-        }
-    }
-
-    [Fact]
-    public async Task Tenant_context_is_enforced()
-    {
-        var (app, pingEndpoint, _) = BuildSampleModuleApp();
-        await using (app)
-        {
-            var userWithoutTenant = CreateAuthenticatedPrincipal();
-            var deniedStatus = await InvokeEndpointAsync(app, pingEndpoint, userWithoutTenant, "/modules/sample/ping");
-            deniedStatus.ShouldBe(StatusCodes.Status403Forbidden);
-
-            var userWithTenant = CreateAuthenticatedPrincipal();
-            var allowedStatus = await InvokeEndpointAsync(app, pingEndpoint, userWithTenant, "/modules/sample/ping");
-            allowedStatus.ShouldBe(StatusCodes.Status200OK);
         }
     }
 }

@@ -323,9 +323,8 @@ public sealed class McpOpenFindingsSecurityTests
     {
         var http = new DefaultHttpContext
         {
-            User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-USER"), new Claim("tenant_id", "tenant-a")], "Bearer"))
+            User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-USER")], "Bearer"))
         };
-        http.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId("tenant-a");
         IHttpContextAccessor accessor = new HttpContextAccessor { HttpContext = http };
 
         var services = new ServiceCollection();
@@ -409,10 +408,9 @@ public sealed class McpOpenFindingsSecurityTests
         var http = new DefaultHttpContext
         {
             User = new ClaimsPrincipal(new ClaimsIdentity(
-                [new Claim("client_id", "shared-app"), new Claim("appid", "shared-app"), new Claim("idtyp", "app"), new Claim("oid", "app-oid"), Autheris.Domain.Common.IdentityClaimIssuers.CreateGroupSidClaim("S-1-5-21-1-2-3-4001"), new Claim("tenant_id", "tenant-a")],
+                [new Claim("client_id", "shared-app"), new Claim("appid", "shared-app"), new Claim("idtyp", "app"), new Claim("oid", "app-oid"), Autheris.Domain.Common.IdentityClaimIssuers.CreateGroupSidClaim("S-1-5-21-1-2-3-4001")],
                 "Bearer"))
         };
-        http.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId("tenant-a");
 
         var caller = McpEndpoints.ResolveCaller(http, allowOpenMcp: false);
 
@@ -426,10 +424,9 @@ public sealed class McpOpenFindingsSecurityTests
         var http = new DefaultHttpContext
         {
             User = new ClaimsPrincipal(new ClaimsIdentity(
-                [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-CAROL"), new Claim("client_id", "shared-spa"), Autheris.Domain.Common.IdentityClaimIssuers.CreateGroupSidClaim("S-1-5-21-1-2-3-4001"), new Claim("tenant_id", "tenant-a"), Autheris.Domain.Identity.GroupResolutionClaims.CreateMarker(), Autheris.Domain.Identity.GroupResolutionClaims.CreateStatus(Autheris.Domain.Identity.GroupResolutionStatus.Complete)],
+                [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-CAROL"), new Claim("client_id", "shared-spa"), Autheris.Domain.Common.IdentityClaimIssuers.CreateGroupSidClaim("S-1-5-21-1-2-3-4001"), Autheris.Domain.Identity.GroupResolutionClaims.CreateMarker(), Autheris.Domain.Identity.GroupResolutionClaims.CreateStatus(Autheris.Domain.Identity.GroupResolutionStatus.Complete)],
                 "Bearer"))
         };
-        http.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId("tenant-a");
 
         var caller = McpEndpoints.ResolveCaller(http, allowOpenMcp: false);
 
@@ -486,7 +483,7 @@ public sealed class McpOpenFindingsSecurityTests
     // ---- 4. Mutating admin tools: two-phase confirmation, audit row, fixed errors ----------------------------------------------
 
     private static McpSessionContext AdminSession => new(
-        "s1", "sp1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: AdminSid, Roles: ["ClusterAdmin"]);
+        "s1", "sp1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: AdminSid, Roles: ["GatewayAdmin"]);
 
     [Theory]
     [InlineData(McpAdminTools.SetDatasetCatalog, """{"dataset":"sales.public.orders","state":"quarantined"}""")]
@@ -669,7 +666,7 @@ public sealed class McpOpenFindingsSecurityTests
     public async Task InvalidParams_AreAuditedAsDeny_AndReturnedAsToolErrors()
     {
         var audit = new InMemoryAuditLogRepository();
-        var executor = new global::Autheris.Tests.Common.Fakes.StubMcpQueryExecutor("""{"tenantId":"tenant-a","tool":"query_dataset","isError":true,"error":{"code":"INVALID_PARAMS","message":"Missing or invalid required argument 'dataset'."}}""");
+        var executor = new global::Autheris.Tests.Common.Fakes.StubMcpQueryExecutor("""{"tool":"query_dataset","isError":true,"error":{"code":"INVALID_PARAMS","message":"Missing or invalid required argument 'dataset'."}}""");
 
         var result = await Guardrail(audit: audit, executor: executor).ExecuteToolWithGuardrailAsync(
             new McpToolCallRequest(McpDatasetTools.DescribeDataset, """{"format":"compact"}"""), UserSession());

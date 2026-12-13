@@ -92,7 +92,7 @@ public class DatasetFactsCollectorTests
             Fact(Customers, "items", "buyer"),
             Fact(Orders, "parent"));
 
-        await DatasetFactsCollector.RecordTreeRootAsync(ctx, tree, null!, "op-1", truncated: false);
+        await DatasetFactsCollector.RecordTreeRootAsync(ctx, tree, new ClaimsPrincipal(new ClaimsIdentity()), null!, "op-1", truncated: false);
 
         visibility.Calls.Count.ShouldBe(1);
         visibility.Calls[0].ShouldBe([Orders, Customers, Products], ignoreOrder: true);
@@ -107,9 +107,9 @@ public class DatasetFactsCollectorTests
         var (ctx, collector) = CreateContext(visibility, "a");
         var tree = Tree(Fact(Orders), Fact(Customers, "customer"));
 
-        await DatasetFactsCollector.RecordTreeRootAsync(ctx, tree, null!, "op-1", truncated: false);
+        await DatasetFactsCollector.RecordTreeRootAsync(ctx, tree, new ClaimsPrincipal(new ClaimsIdentity()), null!, "op-1", truncated: false);
         ctx.ResponseName.Returns("b");
-        await DatasetFactsCollector.RecordTreeRootAsync(ctx, tree, null!, "op-1", truncated: false);
+        await DatasetFactsCollector.RecordTreeRootAsync(ctx, tree, new ClaimsPrincipal(new ClaimsIdentity()), null!, "op-1", truncated: false);
 
         visibility.Calls.Count.ShouldBe(1);
         collector.Roots.Keys.ShouldBe(["a", "b"], ignoreOrder: true);
@@ -121,6 +121,7 @@ public class DatasetFactsCollectorTests
     {
         var visibility = new CountingVisibility(Orders, Customers);
         var (ctx, collector) = CreateContext(visibility, "orders");
+        var principal = new ClaimsPrincipal(new ClaimsIdentity());
         var tree = Tree(Fact(Orders), Fact(Secret, "salary"), Fact(Customers, "customer"));
 
         await DatasetFactsCollector.RecordTreeRootAsync(ctx, tree, principal, null!, "op-1", truncated: false);
@@ -141,7 +142,7 @@ public class DatasetFactsCollectorTests
         var (ctx, collector) = CreateContext(visibility, "orders");
         var tree = Tree(Fact(Orders), Fact(Customers, "customer"));
 
-        await DatasetFactsCollector.RecordTreeRootAsync(ctx, tree, null!, "op-1", truncated: false);
+        await DatasetFactsCollector.RecordTreeRootAsync(ctx, tree, new ClaimsPrincipal(new ClaimsIdentity()), null!, "op-1", truncated: false);
 
         collector.Roots.ShouldBeEmpty();
         visibility.Calls.Count.ShouldBe(1);

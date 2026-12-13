@@ -12,7 +12,7 @@ namespace Autheris.Tests.Integration.Governance.Contract;
 /// <summary>
 /// Contract suite for the terminal consent and consent request purge of <c>IGovernanceRetentionStore</c> across PostgreSQL and SQL Server
 /// (issue #1814). Only consents and requests past the cutoff in a terminal state and no longer referenced are deleted; their children cascade,
-/// the grant ledger and the consent event feed keep every row, and no row of another tenant is touched. The purge has no paging and no soft
+/// the grant ledger and the consent event feed keep every row. The purge has no paging and no soft
 /// delete: a batch deletes at most its size, a deleted row is gone.
 /// </summary>
 public abstract class ConsentRetentionContract : GovernanceContractBase
@@ -57,10 +57,10 @@ public abstract class ConsentRetentionContract : GovernanceContractBase
         var id = Guid.NewGuid().ToString();
         string? tableId = pattern ? null : (await Store.SeedCatalogTableAsync()).ToString();
         await Store.ExecuteNonQueryAsync(
-            "INSERT INTO CONSENTS (id, table_id, consent_request_id, effect, grantee_type, grantee_sid, valid_from, valid_to, is_revoked, revoked_at, tenant_id, object_pattern, data_source) " +
-            "VALUES (@id, @table, @request, 'ALLOW', 'USER', 'S-1-5-21-1814', @from, @to, @revoked, @revokedAt, @tenant, @pattern, @source)",
+            "INSERT INTO CONSENTS (id, table_id, consent_request_id, effect, grantee_type, grantee_sid, valid_from, valid_to, is_revoked, revoked_at, object_pattern, data_source) " +
+            "VALUES (@id, @table, @request, 'ALLOW', 'USER', 'S-1-5-21-1814', @from, @to, @revoked, @revokedAt, @pattern, @source)",
             ("@id", id), ("@table", tableId), ("@request", requestId), ("@from", LongAgo.AddDays(-100)), ("@to", validTo),
-            ("@revoked", revoked ? 1 : 0), ("@revokedAt", revokedAt), "@tenant",
+            ("@revoked", revoked ? 1 : 0), ("@revokedAt", revokedAt),
             ("@pattern", pattern ? "sales.*" : null), ("@source", pattern ? "contract" : null));
         await Store.ExecuteNonQueryAsync(
             "INSERT INTO CONSENT_COLUMN_RULES (id, consent_id, table_column_id, column_name, access_level) VALUES (@id, @consent, @col, 'amount', 1)",
@@ -72,10 +72,10 @@ public abstract class ConsentRetentionContract : GovernanceContractBase
     {
         var seq = ++_seq;
         await Store.ExecuteNonQueryAsync(
-            "INSERT INTO GRANT_RECORDS (tenant_id, seq, id, record_type, consent_id, grant_source, grantee_type, grantee_ref, object_id, scope_json, " +
+            "INSERT INTO GRANT_RECORDS (seq, id, record_type, consent_id, grant_source, grantee_type, grantee_ref, object_id, scope_json, " +
             "requested_by, decision_json, decided_at, recorded_at, prev_hash, record_hash, signature, key_id) " +
-            "VALUES (@tenant, @seq, @id, @type, @consent, 'CONSENT_REQUEST', 'USER', 'S-1-5-21-1814', 'contract.dbo.t', '{}', 'system', '{}', @at, @at, @hash, @hash, 'sig', 'k1')",
-            "@tenant", ("@seq", seq), ("@id", Guid.NewGuid().ToString()), ("@type", recordType), ("@consent", consentId),
+            "VALUES (@seq, @id, @type, @consent, 'CONSENT_REQUEST', 'USER', 'S-1-5-21-1814', 'contract.dbo.t', '{}', 'system', '{}', @at, @at, @hash, @hash, 'sig', 'k1')",
+            ("@seq", seq), ("@id", Guid.NewGuid().ToString()), ("@type", recordType), ("@consent", consentId),
             ("@at", LongAgo), ("@hash", new string('0', 64)));
     }
 
@@ -83,14 +83,14 @@ public abstract class ConsentRetentionContract : GovernanceContractBase
     {
         var seq = ++_seq;
         await Store.ExecuteNonQueryAsync(
-            "INSERT INTO CONSENT_EVENTS (tenant_id, seq, id, type, subject_id, payload_json, created_at) VALUES (@tenant, @seq, @id, 'grant.revoked', @subject, '{}', @at)",
-            "@tenant", ("@seq", seq), ("@id", Guid.NewGuid().ToString()), ("@subject", consentId), ("@at", LongAgo));
+            "INSERT INTO CONSENT_EVENTS (seq, id, type, subject_id, payload_json, created_at) VALUES (@seq, @id, 'grant.revoked', @subject, '{}', @at)",
+            ("@seq", seq), ("@id", Guid.NewGuid().ToString()), ("@subject", consentId), ("@at", LongAgo));
     }
 
     private async Task ProvisioningAsync(string consentId, string state) =>
         await Store.ExecuteNonQueryAsync(
-            "INSERT INTO UC_GRANT_PROVISIONING (tenant_id, consent_id, data_source, state, updated_at) VALUES (@tenant, @consent, 'uc', @state, @at)",
-            "@tenant", ("@consent", consentId), ("@state", state), ("@at", LongAgo));
+            "INSERT INTO UC_GRANT_PROVISIONING (consent_id, data_source, state, updated_at) VALUES (@consent, 'uc', @state, @at)",
+            ("@consent", consentId), ("@state", state), ("@at", LongAgo));
 
     private async Task<string> RequestAsync(string status, DateTimeOffset updatedAt, string? bundle = null)
     {
@@ -98,16 +98,16 @@ public abstract class ConsentRetentionContract : GovernanceContractBase
         var tableId = (await Store.SeedCatalogTableAsync()).ToString();
         await Store.ExecuteNonQueryAsync(
             "INSERT INTO CONSENT_REQUESTS (id, table_id, requester_sid, requested_grantee_type, requested_grantee_ref, business_justification, status, " +
-            "requested_at, requested_valid_to, tenant_id, requested_valid_from, updated_at, bundle_id) " +
-            "VALUES (@id, @table, 'S-1-5-21-1814', 'USER', 'S-1-5-21-1814', 'contract', @status, @at, @at, @tenant, @at, @updated, @bundle)",
-            ("@id", id), ("@table", tableId), ("@status", status), ("@at", LongAgo.AddDays(-100)), "@tenant",
+            "requested_at, requested_valid_to, requested_valid_from, updated_at, bundle_id) " +
+            "VALUES (@id, @table, 'S-1-5-21-1814', 'USER', 'S-1-5-21-1814', 'contract', @status, @at, @at, @at, @updated, @bundle)",
+            ("@id", id), ("@table", tableId), ("@status", status), ("@at", LongAgo.AddDays(-100)),
             ("@updated", updatedAt), ("@bundle", bundle));
         await Store.ExecuteNonQueryAsync(
             "INSERT INTO APPROVAL_STEPS (id, consent_request_id, step_number, approver_sid, decision) VALUES (@id, @request, 1, 'S-1-5-21-OWNER', @decision)",
             ("@id", Guid.NewGuid().ToString()), ("@request", id), ("@decision", status == "REJECTED" ? "REJECTED" : "APPROVED")); // a stored step is a decision (APPROVED or REJECTED)
         await Store.ExecuteNonQueryAsync(
-            "INSERT INTO PROFILE_ASSIGNMENT_ITEMS (tenant_id, request_id, item_no, object_ref, owner_sid, owner_decision) VALUES (@tenant, @request, 1, 'contract.dbo.t', 'S-1-5-21-OWNER', 'APPROVED')",
-            "@tenant", ("@request", id));
+            "INSERT INTO PROFILE_ASSIGNMENT_ITEMS (request_id, item_no, object_ref, owner_sid, owner_decision) VALUES (@request, 1, 'contract.dbo.t', 'S-1-5-21-OWNER', 'APPROVED')",
+            ("@request", id));
         return id;
     }
 
@@ -195,9 +195,9 @@ public abstract class ConsentRetentionContract : GovernanceContractBase
         await ConsentAsync(Future, revoked: true, revokedAt: LongAgo, requestId: approvedDone);
         var visibility = await RequestAsync("APPROVED", LongAgo);
         await Store.ExecuteNonQueryAsync(
-            "INSERT INTO CATALOG_VISIBILITY_GRANTS (id, tenant_id, container_kind, container_id, grantee_type, grantee_sid, grantee_sid_norm, valid_from, " +
-            "granted_by_sid, approver_capacity, request_id, created_at) VALUES (@id, @tenant, 'DOMAIN', @container, 'USER', 'S-1', 'S-1', @at, 'S-2', 'DATA_OWNER', @request, @at)",
-            ("@id", Guid.NewGuid().ToString()), "@tenant", ("@container", Guid.NewGuid().ToString()), ("@at", LongAgo), ("@request", visibility));
+            "INSERT INTO CATALOG_VISIBILITY_GRANTS (id, container_kind, container_id, grantee_type, grantee_sid, grantee_sid_norm, valid_from, " +
+            "granted_by_sid, approver_capacity, request_id, created_at) VALUES (@id, 'DOMAIN', @container, 'USER', 'S-1', 'S-1', @at, 'S-2', 'DATA_OWNER', @request, @at)",
+            ("@id", Guid.NewGuid().ToString()), ("@container", Guid.NewGuid().ToString()), ("@at", LongAgo), ("@request", visibility));
         var bundle = Guid.NewGuid().ToString();
         var bundled = await RequestAsync("REJECTED", LongAgo, bundle);
         var openSibling = await RequestAsync("PENDING", LongAgo, bundle);
@@ -221,44 +221,18 @@ public abstract class ConsentRetentionContract : GovernanceContractBase
     }
 
     [RequiresContainerRuntimeFact]
-    [Trait("Category", "Security")]
-    public async Task Purge_has_no_cross_tenant_effect()
-    {
-        if (!Store.IsAvailable) return;
-        var revokedA = await ConsentAsync(Future, revoked: true, revokedAt: LongAgo);
-        await ProvisioningAsync(revokedA, "REVOKED");
-        var activeB = await ConsentAsync(Future);
-
-        // Tenant B holds provisioning feedback and profile items under tenant A's ids: they are not A's children.
-        await ProvisioningAsync(revokedA, "REVOKED");
-        var rejectedA = await RequestAsync("REJECTED", LongAgo);
-        await Store.ExecuteNonQueryAsync(
-            "INSERT INTO PROFILE_ASSIGNMENT_ITEMS (tenant_id, request_id, item_no, object_ref, owner_sid, owner_decision) VALUES (@tenant, @request, 1, 'x', 'S-1', 'APPROVED')",
-            ("@tenant", b), ("@request", rejectedA));
-
-        (await PurgeAllAsync()).ShouldBe(2);
-
-        (await ConsentExistsAsync(revokedA)).ShouldBeFalse();
-        (await RequestExistsAsync(rejectedA)).ShouldBeFalse();
-        (await ConsentExistsAsync(activeB)).ShouldBeTrue();
-        (await CountAsync("SELECT COUNT(*) FROM UC_GRANT_PROVISIONING WHERE tenant_id = @t", ("@t", b))).ShouldBe(1);
-        (await CountAsync("SELECT COUNT(*) FROM UC_GRANT_PROVISIONING WHERE tenant_id = @t", ("@t", a))).ShouldBe(0);
-        (await CountAsync("SELECT COUNT(*) FROM PROFILE_ASSIGNMENT_ITEMS WHERE tenant_id = @t", ("@t", b))).ShouldBe(1);
-    }
-
-    [RequiresContainerRuntimeFact]
     public override async Task Reads_never_return_other_tenant_rows()
     {
         if (!Store.IsAvailable) return;
 
-        // The purge reads candidates of all tenants but matches every child by tenant and id.
-        var revokedB = await ConsentAsync(Future, revoked: true, revokedAt: LongAgo);
-        var activeA = await ConsentAsync(Future);
+        // The purge reads every terminal candidate and leaves active consents alone.
+        var revoked = await ConsentAsync(Future, revoked: true, revokedAt: LongAgo);
+        var active = await ConsentAsync(Future);
 
         (await Retention.PurgeTerminalConsentsAsync(Cutoff, 10)).ShouldBe(1);
 
-        (await ConsentExistsAsync(revokedB)).ShouldBeFalse();
-        (await ConsentExistsAsync(activeA)).ShouldBeTrue();
+        (await ConsentExistsAsync(revoked)).ShouldBeFalse();
+        (await ConsentExistsAsync(active)).ShouldBeTrue();
     }
 
     [RequiresContainerRuntimeFact]
@@ -266,12 +240,13 @@ public abstract class ConsentRetentionContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
 
-        var revokedA = await ConsentAsync(Future, revoked: true, revokedAt: LongAgo);
-        await ProvisioningAsync(revokedA, "PROVISIONED");
+        var revoked = await ConsentAsync(Future, revoked: true, revokedAt: LongAgo);
+        await ProvisioningAsync(revoked, "PROVISIONED");
 
-        // Another tenant's open provisioning row under the same consent id does not belong to tenant A's consent.
-        (await Retention.PurgeTerminalConsentsAsync(Cutoff, 10)).ShouldBe(1);
-        (await CountAsync("SELECT COUNT(*) FROM UC_GRANT_PROVISIONING WHERE consent_id = @id", ("@id", revokedA))).ShouldBe(1);
+        // An open provisioning row keeps its consent: the purge deletes neither of them.
+        (await Retention.PurgeTerminalConsentsAsync(Cutoff, 10)).ShouldBe(0);
+        (await ConsentExistsAsync(revoked)).ShouldBeTrue();
+        (await CountAsync("SELECT COUNT(*) FROM UC_GRANT_PROVISIONING WHERE consent_id = @id", ("@id", revoked))).ShouldBe(1);
     }
 
     [RequiresContainerRuntimeFact]
@@ -279,7 +254,7 @@ public abstract class ConsentRetentionContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
 
-        // The purge takes no tenant; an invalid batch size is rejected before any statement runs.
+        // An invalid batch size is rejected before any statement runs.
         await Should.ThrowAsync<ArgumentOutOfRangeException>(() => Retention.PurgeTerminalConsentsAsync(Cutoff, 0));
         await Should.ThrowAsync<ArgumentOutOfRangeException>(() => Retention.PurgeTerminalConsentRequestsAsync(Cutoff, 0));
     }
