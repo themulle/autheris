@@ -601,7 +601,6 @@ public sealed class EffectiveAccessReportTests
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, userSid.Value),
-            new("tid")
         };
         if (groupSids is not null)
         {

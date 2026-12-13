@@ -192,7 +192,7 @@ public class ClientListMutationTests
         var with = _h.Compile(TargetSqlDialect.PostgreSql, "SELECT id FROM orders WHERE id IN (__param_pol_region)", Shapes(("pol_region", 3)));
 
         static List<(ParameterOrigin, string?, object?)> Security(CompiledSql c) =>
-            c.Parameters.Where(p => p.Origin is ParameterOrigin.Tenant or ParameterOrigin.Policy)
+            c.Parameters.Where(p => p.Origin is ParameterOrigin.Policy)
                 .Select(p => (p.Origin, p.SourceName, p.Value)).OrderBy(x => x.Item2, StringComparer.Ordinal).ToList();
 
         Assert.Equal(Security(without), Security(with));
@@ -202,7 +202,6 @@ public class ClientListMutationTests
 
     [Theory]
     [InlineData("__pol_region")]
-    [InlineData("__autheris_tenant")]
     [InlineData("__rls_ks1")]
     public void AListWithAReservedGatewayName_IsRefused(string name)
     {

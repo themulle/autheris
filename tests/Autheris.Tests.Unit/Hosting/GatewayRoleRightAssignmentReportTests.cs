@@ -74,12 +74,12 @@ public sealed class GatewayRoleRightAssignmentReportTests
         await new GatewayRoleRightAssignmentReport(repository, registry, logger).StartAsync(CancellationToken.None);
 
         var entry = logger.Entries.ShouldHaveSingleItem();
-        entry.Message.ShouldContain("ClusterAdmin");
+        entry.Message.ShouldContain("GatewayAdmin");
         entry.Message.ShouldNotContain("DataSteward");
     }
 
     private static IdentityRealm Realm(string id)
     {
-        return new IdentityRealm(id, IdentityRealmKind.EntraWorkforce, new TenantBindingSpecification());
+        return new IdentityRealm(id, IdentityRealmKind.EntraWorkforce);
     }
 }

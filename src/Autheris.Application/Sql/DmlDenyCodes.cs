@@ -41,9 +41,6 @@ public static class DmlDenyCodes
     /// <summary>A table the statement reads (not the target) is denied; <c>policyReason</c> holds the decision code.</summary>
     public const string ReadDenied = "READ_DENIED";
 
-    /// <summary>The target has no tenant column and is not listed in <c>DataSources:TenantColumnExemptTables</c> (exact <c>schema.table</c>).</summary>
-    public const string TenantColumnMissing = "TENANT_COLUMN_MISSING";
-
     /// <summary>A row policy reads the target table.</summary>
     public const string TargetReadByRowPolicy = "TARGET_READ_BY_ROW_POLICY";
 

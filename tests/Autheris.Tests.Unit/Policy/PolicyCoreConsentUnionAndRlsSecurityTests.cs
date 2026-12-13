@@ -207,7 +207,6 @@ public sealed class PolicyCoreConsentUnionAndRlsSecurityTests
     {
         var claims = new List<Claim>
         {
-            new("tenant_id"),
             new(ClaimTypes.PrimarySid, UserSid.Value)
         };
         claims.AddRange(extra);

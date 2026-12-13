@@ -213,7 +213,6 @@ public sealed class RlsDeepDiveSecurityTests
         var subscriber = new ClaimsPrincipal(new ClaimsIdentity(new[]
         {
             new Claim(ClaimTypes.PrimarySid, _userSid.Value),
-            new Claim("tenant_id")
         }, "Test"));
 
         var result = await enforcer.EvaluateAndMaskAsync(cdcEvent, subscriber);

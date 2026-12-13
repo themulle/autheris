@@ -9,7 +9,6 @@ public static class BoundedRowWriteErrorCodes
     public const string Unauthorized = "UNAUTHORIZED";
     public const string ReadOnlyToken = "READ_ONLY_TOKEN";
     public const string AccessDenied = "ACCESS_DENIED";
-    public const string InvalidTenant = "INVALID_TENANT";
     public const string TargetNotFound = "TARGET_NOT_FOUND";
     public const string TargetNotWritable = "TARGET_NOT_WRITABLE";
     public const string WritePolicyInvalid = "WRITE_POLICY_INVALID";

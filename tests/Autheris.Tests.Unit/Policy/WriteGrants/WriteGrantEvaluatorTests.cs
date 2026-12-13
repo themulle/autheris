@@ -32,7 +32,6 @@ public sealed class WriteGrantEvaluatorTests
         var claims = new List<Claim>();
         var sid = userSid ?? UserSid;
         claims.Add(new Claim(ClaimTypes.PrimarySid, sid.Value));
-        claims.Add(new Claim("tenant_id"));
 
         if (groupResolution.HasValue)
         {

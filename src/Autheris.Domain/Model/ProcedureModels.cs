@@ -25,7 +25,7 @@ public enum ProcedureRlsMode
 /// <summary>Security context values the gateway may bind to a procedure parameter.</summary>
 public enum ProcedureContextKey
 {
-    TenantId = 0,
+    // 0 is retired (the former tenant binding) and never reused.
     UserSid = 1,
     Purpose = 2
 }

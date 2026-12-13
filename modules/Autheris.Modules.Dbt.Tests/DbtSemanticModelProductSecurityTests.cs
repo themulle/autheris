@@ -175,8 +175,7 @@ public sealed class DbtSemanticModelProductSecurityTests
         var claims = new List<Claim>
         {
             new(ClaimTypes.Name, "user"),
-            new(ClaimTypes.PrimarySid, sid),
-            new("tenant_id")
+            new(ClaimTypes.PrimarySid, sid)
         };
         foreach (var r in roles)
         {
@@ -298,15 +297,15 @@ public sealed class DbtSemanticModelProductSecurityTests
 
     private sealed class InMemoryProductRepo : IDataProductRepository
     {
-        private readonly Dictionary<(string Tenant, string Schema, string Name), DataProduct> _byKey = [];
-        private readonly Dictionary<(string Tenant, Guid Id), DataProduct> _byId = [];
+        private readonly Dictionary<(string Schema, string Name), DataProduct> _byKey = [];
+        private readonly Dictionary<Guid, DataProduct> _byId = [];
 
         public Task<DataProduct?> GetProductAsync(string schema, string name, CancellationToken ct = default) =>
             Task.FromResult(_byKey.GetValueOrDefault((schema.ToLowerInvariant(), name.ToLowerInvariant())));
         public Task<DataProduct?> GetProductByIdAsync(Guid productId, CancellationToken ct = default) =>
             Task.FromResult(_byId.GetValueOrDefault(productId));
         public Task<IReadOnlyList<DataProduct>> ListProductsAsync(string? afterKey, int limit, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<DataProduct>>(_byId.Values.Where(p => true).Take(limit).ToList());
+            Task.FromResult<IReadOnlyList<DataProduct>>(_byId.Values.Take(limit).ToList());
         public Task<IReadOnlyList<DataProduct>> ListScheduledProductsAsync(DataProduct? after, int limit, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<DataProduct>>([]);
         public Task<ProductWriteOutcome> CreateProductAsync(DataProduct product, DataProductVersion initialVersion, CancellationToken ct = default)

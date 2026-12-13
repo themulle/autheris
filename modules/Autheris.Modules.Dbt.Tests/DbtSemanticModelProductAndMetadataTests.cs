@@ -402,8 +402,8 @@ public sealed class DbtSemanticModelProductAndMetadataTests
 
     private sealed class FakeProductRepo : IDataProductRepository
     {
-        private readonly Dictionary<(string Tenant, string Schema, string Name), DataProduct> _byKey = [];
-        private readonly Dictionary<(string Tenant, Guid Id), DataProduct> _byId = [];
+        private readonly Dictionary<(string Schema, string Name), DataProduct> _byKey = [];
+        private readonly Dictionary<Guid, DataProduct> _byId = [];
 
         public Task<DataProduct?> GetProductAsync(string schema, string name, CancellationToken ct = default) =>
             Task.FromResult(_byKey.GetValueOrDefault((schema.ToLowerInvariant(), name.ToLowerInvariant())));
@@ -412,7 +412,7 @@ public sealed class DbtSemanticModelProductAndMetadataTests
             Task.FromResult(_byId.GetValueOrDefault(productId));
 
         public Task<IReadOnlyList<DataProduct>> ListProductsAsync(string? afterKey, int limit, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<DataProduct>>(_byId.Values.Where(p => true).Take(limit).ToList());
+            Task.FromResult<IReadOnlyList<DataProduct>>(_byId.Values.Take(limit).ToList());
 
         public Task<IReadOnlyList<DataProduct>> ListScheduledProductsAsync(DataProduct? after, int limit, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<DataProduct>>([]);

@@ -42,7 +42,7 @@ public sealed class QueryAnalysisSimulationPrivilegeTests
             claims.Add(new Claim("role", role));
         }
 
-        return new ClaimsPrincipal(new ClaimsIdentity(claims.Append(DefaultTenantCaller.Claim), "TestAuth"));
+        return new ClaimsPrincipal(new ClaimsIdentity(claims, "TestAuth"));
     }
 
     private static QueryAnalysisService CreateService()

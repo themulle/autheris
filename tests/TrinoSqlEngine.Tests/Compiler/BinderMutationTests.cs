@@ -214,9 +214,9 @@ public class BinderMutationTests
     [InlineData("varchar(max)", 3, 8000)]
     [InlineData("varchar(max)", 0, 8000)]
     [InlineData("varchar(10)", 0, 10)]
-    public void SqlServer_AnsiTenantBind_NeverTruncates(string columnType, int length, int expectedSize)
+    public void SqlServer_AnsiPolicyBind_NeverTruncates(string columnType, int length, int expectedSize)
     {
-        var p = SqlServer(Bp(new string('a', length), SqlParameterType.String, columnType, "t"));
+        var p = SqlServer(Bp(new string('a', length), SqlParameterType.String, ParameterOrigin.Policy, columnType, "t"));
         Assert.Equal(DbType.AnsiString, p.DbType);
         Assert.Equal(expectedSize, p.Size);
         Assert.Equal(new string('a', length), p.Value);
@@ -226,7 +226,7 @@ public class BinderMutationTests
     public void AnsiBind_OnABinderWithoutSizing_KeepsTheProviderSize()
     {
         // Oracle never produces AnsiString; the SQL Server style is the only producer, so use a SQL Server column style value on DuckDb: unchanged.
-        var p = Bind(new DuckDbCompiledSqlBinder(), TargetSqlDialect.DuckDb, Bp("abc", SqlParameterType.String, "varchar(10)", "t"));
+        var p = Bind(new DuckDbCompiledSqlBinder(), TargetSqlDialect.DuckDb, Bp("abc", SqlParameterType.String, ParameterOrigin.Policy, "varchar(10)", "t"));
         Assert.Equal(DbType.String, p.DbType);
         Assert.Equal(0, p.Size);
     }
@@ -305,7 +305,7 @@ public class BinderMutationTests
     // ---- server-inferred type (PostgreSQL) ----
 
     [Fact]
-    public void PostgreSql_LiteralAgainstNonTextColumn_IsSentUntyped_ButTenantAndTextColumnsKeepTheTextBind()
+    public void PostgreSql_LiteralAgainstNonTextColumn_IsSentUntyped_ButPolicyAndTextColumnsKeepTheTextBind()
     {
         var pg = new PostgreSqlCompiledSqlBinder();
         RecParameter Run(BoundParameter p)
@@ -320,7 +320,6 @@ public class BinderMutationTests
         Assert.Equal(string.Empty, inferred.ParameterName);
 
         Assert.Equal(FakeNpgsqlDbType.Text, ((NpgsqlParameter)Run(Bp("5", SqlParameterType.String, ParameterOrigin.QueryLiteral, "varchar(10)"))).NpgsqlDbType);
-        Assert.Equal(FakeNpgsqlDbType.Text, ((NpgsqlParameter)Run(Bp("5", SqlParameterType.String, "integer", "t"))).NpgsqlDbType);
         Assert.Equal(FakeNpgsqlDbType.Text, ((NpgsqlParameter)Run(Bp("5", SqlParameterType.String, ParameterOrigin.Policy, "integer", "t"))).NpgsqlDbType);
         Assert.Equal(FakeNpgsqlDbType.Text, ((NpgsqlParameter)Run(Bp("5", SqlParameterType.String, ParameterOrigin.QueryLiteral, null))).NpgsqlDbType);
     }
@@ -474,14 +473,13 @@ public class BinderMutationTests
             Assert.Throws<SecurityException>(() => oracle.Bind(new StuckBindByNameCommand(), compiled, NoClient)).Message);
     }
 
-    [Theory]
-    [InlineData(ParameterOrigin.Policy)]
-    public void Oracle_EmptyTenantOrPolicyString_MessageIsStable(ParameterOrigin origin)
+    [Fact]
+    public void Oracle_EmptyPolicyString_MessageIsStable()
     {
         using var cmd = new OracleCommandStub();
         var ex = Assert.Throws<SecurityException>(() =>
-            new OracleCompiledSqlBinder().Bind(cmd, Sql(TargetSqlDialect.Oracle, Bp("", SqlParameterType.String, origin, null, "t")), NoClient));
-        Assert.Equal("An empty tenant or policy string is rejected on Oracle (it would be NULL).", ex.Message);
+            new OracleCompiledSqlBinder().Bind(cmd, Sql(TargetSqlDialect.Oracle, Bp("", SqlParameterType.String, ParameterOrigin.Policy, null, "t")), NoClient));
+        Assert.Equal("An empty policy string is rejected on Oracle (it would be NULL).", ex.Message);
     }
 
     [Theory]

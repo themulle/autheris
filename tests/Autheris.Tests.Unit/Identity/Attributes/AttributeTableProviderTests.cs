@@ -26,14 +26,14 @@ using static CallerAttributeTestSupport;
 [Trait("Category", "Security")]
 public sealed class AttributeTableProviderTests
 {
-    private readonly List<(string Table, string Oid, object? Value, string? Tenant, string? Issuer)> _rows = [];
+    private readonly List<(string Table, string Oid, object? Value, string? Issuer)> _rows = [];
     private readonly List<string> _logs = [];
 
     private void Row(string oid, object value) =>
         _rows.Add(("person_attributes", oid, value, "iss"));
 
     private void GlobalRow(string oid, object value, string issuer) =>
-        _rows.Add(("global_attributes", oid, value, null, issuer));
+        _rows.Add(("global_attributes", oid, value, issuer));
 
     private DbDataReader ExecuteInMemoryQuery(string sql, IReadOnlyDictionary<string, object?> parameters)
     {
@@ -47,23 +47,19 @@ public sealed class AttributeTableProviderTests
 
         var table = sql.Contains("global_attributes", StringComparison.Ordinal) ? "global_attributes" : "person_attributes";
         TryParam(parameters, AttributeTableQuery.SubjectParameter, out var subjectObj);
-        var hasTenant = TryParam(parameters, out var tenantObj);
         var hasIssuer = TryParam(parameters, AttributeTableQuery.IssuerParameter, out var issuerObj);
 
         var matched = _rows
             .Where(r => r.Table == table
                 && string.Equals(r.Oid, subjectObj as string, StringComparison.Ordinal)
-                && (!hasTenant || string.Equals(r.Tenant, tenantObj as string, StringComparison.Ordinal))
                 && (!hasIssuer || string.Equals(r.Issuer, issuerObj as string, StringComparison.Ordinal)));
 
         var cols = new List<string> { "cost_center" };
-        if (hasTenant) cols.Add("tenant_id");
         if (hasIssuer) cols.Add("issuer");
 
         var projected = matched.Select(r =>
         {
             var row = new List<object?> { r.Value };
-            if (hasTenant) row.Add(r.Tenant);
             if (hasIssuer) row.Add(r.Issuer);
             return row.ToArray();
         }).ToList();
@@ -73,7 +69,7 @@ public sealed class AttributeTableProviderTests
 
     private AttributeTableProvider Provider(
         bool lookupAllowed = true, bool dedicated = true, bool acknowledged = false, string environment = "Production",
-        IEnumerable<string>? exempt = null, IDbSessionContextInitializer? session = null, string provider = "PostgreSql")
+        IDbSessionContextInitializer? session = null, string provider = "PostgreSql")
     {
         var options = Microsoft.Extensions.Options.Options.Create(new GatewayOptions
         {
@@ -100,8 +96,6 @@ public sealed class AttributeTableProviderTests
             ("dataSource", "hr_db"), ("table", table), ("subjectKeyKind", "EntraObjectId"), ("subjectKeyColumn", "person_oid"), ("valueColumn", "cost_center")
         };
         if (schema.Length > 0) config.Add(("schema", schema));
-        {config.Add("tenantColumn");
-}
         if (issuer is not null) config.Add(("issuerColumn", issuer));
         return CallerAttributeTestSupport.Definition("cost_center", "attribute-table", CallerAttributeType.Text, cardinality, max, 60, config.ToArray());
     }
@@ -122,30 +116,9 @@ public sealed class AttributeTableProviderTests
     }
 
     [Fact]
-    public async Task ST_129_12_TwoTenants_WithTheSameSubjectKey_NeverMix()
+    public async Task ST_129_12b_RowWithAnIssuerDifferingByCase_ReturnedDespiteTheWhere_FailsClosedAsOverCardinality_BC_129_11()
     {
-        Row(UserOid, "100");
-        Row(UserOid, "777");
-
-        var result = await Provider().ResolveAsync(UserSubject(), Definition(), default);
-
-        Values(result).ShouldBe(["100"]);
-    }
-
-    [Fact]
-    public async Task ST_129_12_TenantIdsDifferingOnlyByCase_ProduceNoMatch_WhateverTheCollation()
-    {
-        Row(UserOid, "100");   // SQLite = is case sensitive, SQL Server default collation is not: the provider compares ordinally too
-
-        var result = await Provider().ResolveAsync(UserSubject(), Definition(), default);
-
-        result.Outcome.ShouldBe(CallerAttributeOutcome.Missing);
-    }
-
-    [Fact]
-    public async Task ST_129_12b_RowOfAnotherTenantCase_ReturnedDespiteTheWhere_FailsClosedAsOverCardinality_BC_129_11()
-    {
-        // Defence in depth: a source that ignores the WHERE clause (collation quirk) returns a differently-cased tenant row.
+        // Defence in depth: a source that ignores the WHERE clause (collation quirk) returns a row with a differently-cased issuer.
         var options = Microsoft.Extensions.Options.Options.Create(new GatewayOptions
         {
             CallerAttributes = Options(),
@@ -158,10 +131,10 @@ public sealed class AttributeTableProviderTests
             }
         });
         IHostEnvironment env = new TestHostEnvironment("Production");
-        var factory = new CallbackFactory((_, _) => new StubDbDataReader(["cost_center", "tenant_id"], [["leak", "TENANT_A"]]));
+        var factory = new CallbackFactory((_, _) => new StubDbDataReader(["cost_center", "issuer"], [["leak", TrustedIssuer.ToUpperInvariant()]]));
         var provider = new AttributeTableProvider(factory, options, env, NullLogger<AttributeTableProvider>.Instance, null);
 
-        var result = await provider.ResolveAsync(UserSubject(), Definition(), default);
+        var result = await provider.ResolveAsync(UserSubject(), Definition(issuer: "issuer"), default);
 
         result.Outcome.ShouldBe(CallerAttributeOutcome.OverCardinality);
         result.Value.ShouldBeNull();
@@ -225,29 +198,12 @@ public sealed class AttributeTableProviderTests
     }
 
     [Fact]
-    public async Task ST_129_12_TenantExemptTable_WithoutIssuerColumn_IsRefused()
-    {
-        GlobalRow(UserOid, "100", TrustedIssuer);
-        var withoutIssuer = await Provider(exempt: ["global_attributes"]).ResolveAsync(UserSubject(), Definition("global_attributes"), default);
-        withoutIssuer.Outcome.ShouldBe(CallerAttributeOutcome.Failed);
-        withoutIssuer.ReasonCode.ShouldBe("TenantColumnRequired");
-    }
-
-    [Fact]
-    public async Task TenantExemptTable_WithAnIssuerColumn_IsReadByIssuer()
+    public async Task TableWithAnIssuerColumn_IsReadByIssuer()
     {
         GlobalRow(UserOid, "100", TrustedIssuer);
         GlobalRow(UserOid, "555", "https://other.example/");
-        var result = await Provider(exempt: ["global_attributes"]).ResolveAsync(UserSubject(), Definition("global_attributes", issuer: "issuer"), default);
-        Values(result).ShouldBe(["100"]);
-    }
-
-    [Fact]
-    public async Task TableWithoutTenantColumn_ThatIsNotExempt_IsRefused()
-    {
-        GlobalRow(UserOid, "100", TrustedIssuer);
         var result = await Provider().ResolveAsync(UserSubject(), Definition("global_attributes", issuer: "issuer"), default);
-        result.ReasonCode.ShouldBe("TenantColumnRequired");
+        Values(result).ShouldBe(["100"]);
     }
 
     [Fact]
@@ -262,7 +218,7 @@ public sealed class AttributeTableProviderTests
     }
 
     [Fact]
-    public async Task ST_129_12_TheSessionCarriesTheTenantOnly()
+    public async Task ST_129_12_TheSessionCarriesNoUserContext()
     {
         Row(UserOid, "100");
         var session = Substitute.For<IDbSessionContextInitializer>();
@@ -301,7 +257,7 @@ public sealed class AttributeTableProviderTests
 /// <summary>Save-time validation of attribute-table definitions (BC-129-03, BC-129-11, F-9).</summary>
 public sealed class AttributeTableDefinitionValidatorTests
 {
-    private static AttributeTableDefinitionValidator Validator(bool lookup = true, string[]? exempt = null) => new(Microsoft.Extensions.Options.Options.Create(new GatewayOptions
+    private static AttributeTableDefinitionValidator Validator(bool lookup = true) => new(Microsoft.Extensions.Options.Options.Create(new GatewayOptions
     {
         DataSources = new SqlDataSourceOptions
         {
@@ -317,7 +273,7 @@ public sealed class AttributeTableDefinitionValidatorTests
 
     private static readonly (string, string)[] Valid =
     [
-        ("dataSource", "hr_db"), ("table", "person_attributes"), ("subjectKeyKind", "EntraObjectId"), ("subjectKeyColumn", "person_oid"), ("valueColumn", "cost_center"), ("tenantColumn", "tenant_id")
+        ("dataSource", "hr_db"), ("table", "person_attributes"), ("subjectKeyKind", "EntraObjectId"), ("subjectKeyColumn", "person_oid"), ("valueColumn", "cost_center")
     ];
 
     [Fact]
@@ -330,15 +286,6 @@ public sealed class AttributeTableDefinitionValidatorTests
     [Fact]
     public void UnknownDataSource_IsRefused() =>
         Should.Throw<CallerAttributeAdminException>(() => Validator().Validate(Def(Valid.Select(c => c.Item1 == "dataSource" ? ("dataSource", "nope") : c).ToArray())));
-
-    [Fact]
-    public void NoTenantColumn_IsRefused_ExemptNeedsAnIssuerColumn()
-    {
-        var withoutTenant = Valid.Where(c => c.Item1 != "tenantColumn").ToArray();
-        Should.Throw<CallerAttributeAdminException>(() => Validator().Validate(Def(withoutTenant)));
-        Should.Throw<CallerAttributeAdminException>(() => Validator(exempt: ["person_attributes"]).Validate(Def(withoutTenant)));
-        Validator(exempt: ["person_attributes"]).Validate(Def([.. withoutTenant, ("issuerColumn", "issuer")]));
-    }
 
     [Fact]
     public void UnsafeIdentifier_IsRefused() =>

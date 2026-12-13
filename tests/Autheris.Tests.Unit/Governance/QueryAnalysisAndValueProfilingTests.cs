@@ -45,7 +45,7 @@ public sealed class QueryAnalysisAndValueProfilingTests
             claims.Add(new Claim("role", role));
         }
 
-        return new ClaimsPrincipal(new ClaimsIdentity(claims.Append(DefaultTenantCaller.Claim), "TestAuth"));
+        return new ClaimsPrincipal(new ClaimsIdentity(claims, "TestAuth"));
     }
 
     private static TableMetadata CreateCatalogTable(

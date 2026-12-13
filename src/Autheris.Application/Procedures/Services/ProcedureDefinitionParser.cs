@@ -653,10 +653,9 @@ public static partial class ProcedureDefinitionParser
     /// <summary>Review P-5: unknown context keys are rejected instead of silently binding the purpose value.</summary>
     private static ProcedureContextKey MapContextKey(string? key) => key?.Trim().ToLowerInvariant() switch
     {
-        "tenant_id" or "tenant" => ProcedureContextKey.TenantId,
         "user_sid" or "sid" or "user" => ProcedureContextKey.UserSid,
         "purpose" => ProcedureContextKey.Purpose,
-        _ => throw new FormatException($"Unknown context value '{key}'. Allowed: tenant_id, user_sid, purpose.")
+        _ => throw new FormatException($"Unknown context value '{key}'. Allowed: user_sid, purpose.")
     };
 
     /// <summary>Review P-4: identifiers end up in SQL text (TVF/CALL); only [A-Za-z_][A-Za-z0-9_]* is accepted.</summary>

@@ -379,8 +379,8 @@ public sealed class CdcWebhookHardeningTests
 
     private sealed class FakeIdentityStore : IIdentityStoreRepository
     {
-        private readonly Dictionary<(string Tenant, string Realm, string UserKey), ScimUser> _users = new();
-        private readonly Dictionary<(string Tenant, string Realm, string UserKey), IReadOnlySet<string>> _groups = new();
+        private readonly Dictionary<(string Realm, string UserKey), ScimUser> _users = new();
+        private readonly Dictionary<(string Realm, string UserKey), IReadOnlySet<string>> _groups = new();
 
         public int EffectiveGroupCalls { get; private set; }
 

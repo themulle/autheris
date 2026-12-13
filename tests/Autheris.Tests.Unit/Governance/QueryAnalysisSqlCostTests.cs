@@ -49,7 +49,7 @@ public sealed class QueryAnalysisSqlCostTests
             claims.Add(new Claim("role", role));
         }
 
-        return new ClaimsPrincipal(new ClaimsIdentity(claims.Append(DefaultTenantCaller.Claim), "TestAuth"));
+        return new ClaimsPrincipal(new ClaimsIdentity(claims, "TestAuth"));
     }
 
     private sealed class PolicyResolver(Func<ClaimsPrincipal?, ClientQuotaContext?> resolve) : IClientTierResolver

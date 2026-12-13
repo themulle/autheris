@@ -10,7 +10,6 @@ using Autheris.Domain.Security;
 public static class UcReasonCodes
 {
     public const string DataSourceNotProvisioned = "DATA_SOURCE_NOT_PROVISIONED";
-    public const string TenantNotProvisioned = "TENANT_NOT_PROVISIONED";
     public const string GrantKindNotSupported = "GRANT_KIND_NOT_SUPPORTED";
     public const string EffectNotSupported = "EFFECT_NOT_SUPPORTED";
     public const string GranteeNotSupported = "GRANTEE_NOT_SUPPORTED";

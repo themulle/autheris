@@ -49,7 +49,7 @@ public sealed class CdcReviewFindingsTests
         return new DefaultHttpContext
         {
             User = new ClaimsPrincipal(new ClaimsIdentity(
-                [new Claim(ClaimTypes.Role, "GovernanceAdmin"), new Claim("tenant_id", "t")], "Test", ClaimTypes.Name, ClaimTypes.Role)),
+                [new Claim(ClaimTypes.Role, "GovernanceAdmin")], "Test", ClaimTypes.Name, ClaimTypes.Role)),
             RequestServices = services.BuildServiceProvider()
         };
     }
@@ -69,33 +69,23 @@ public sealed class CdcReviewFindingsTests
         StreamingCdcEndpoints.GuardCdcWebhooksDisabled(GuardCtx(flag: null, optionsEnabled: false)).ShouldNotBeNull();
     }
 
-    // ---------- M2: tenant-bound, canonical event ids ----------
+    // ---------- M2: canonical event ids ----------
 
     private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
 
     private const string Body = """{"op":"c","source":{"schema":"public","table":"orders","name":"srv","ts_ms":1760000000000,"lsn":4242},"after":{"id":1,"v":"x"}}""";
 
     [Fact]
-    public void IdenticalBodies_FromTwoTenants_YieldTwoDistinctEventIds()
-    {
-        var a = DebeziumCdcParser.Parse(Body, null);
-        var b = DebeziumCdcParser.Parse(Body, null);
-
-        a.EventId.ShouldNotBe(b.EventId);
-        a.EventId.ShouldStartWith("dbz-");
-    }
-
-    [Fact]
     public void ReformattedJson_OfTheSameEvent_YieldsTheSameId()
     {
         var pretty = JsonSerializer.Serialize(JsonDocument.Parse(Body).RootElement, Indented);
 
-        DebeziumCdcParser.Parse(pretty, null).EventId.ShouldBe(DebeziumCdcParser.Parse(Body, null).EventId);
+        DebeziumCdcParser.Parse(pretty).EventId.ShouldBe(DebeziumCdcParser.Parse(Body).EventId);
     }
 
     [Fact]
     public void DifferentLsn_YieldsDifferentId() =>
-        DebeziumCdcParser.Parse(Body.Replace("4242", "4243"), null).EventId.ShouldNotBe(DebeziumCdcParser.Parse(Body, null).EventId);
+        DebeziumCdcParser.Parse(Body.Replace("4242", "4243")).EventId.ShouldNotBe(DebeziumCdcParser.Parse(Body).EventId);
 
     [Fact]
     public void WithoutSourcePosition_ReformattedJsonStillYieldsTheSameId()
@@ -103,16 +93,7 @@ public sealed class CdcReviewFindingsTests
         const string noPos = """{"op":"c","source":{"schema":"public","table":"orders","name":"srv"},"after":{"id":1}}""";
         var spaced = """{ "op" : "c", "source" : {"schema":"public","table":"orders","name":"srv"}, "after":{ "id":1 } }""";
 
-        DebeziumCdcParser.Parse(spaced, null).EventId.ShouldBe(DebeziumCdcParser.Parse(noPos, null).EventId);
-    }
-
-    [Fact]
-    public void WebhookEventId_IsTenantBound()
-    {
-        var ev = new CdcEvent("same", new TableIdentifier("d", "s", "t"), CdcOperation.Insert, null, new Dictionary<string, object?> { ["a"] = 1 }, DateTimeOffset.UtcNow);
-
-        CdcWebhookEventId.From(ev).ShouldNotBe(CdcWebhookEventId.From(ev with { }));
-        CdcWebhookEventId.From(ev).ShouldBe(CdcWebhookEventId.From(ev));
+        DebeziumCdcParser.Parse(spaced).EventId.ShouldBe(DebeziumCdcParser.Parse(noPos).EventId);
     }
 
     // ---------- Minor 4/5: resolver fail-closed and custom header protection ----------

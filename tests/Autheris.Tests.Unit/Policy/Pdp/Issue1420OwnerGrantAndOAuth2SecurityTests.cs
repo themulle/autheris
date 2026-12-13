@@ -552,7 +552,7 @@ public sealed class Issue1420OwnerGrantAndOAuth2SecurityTests
 
     private static SecurityPrincipalContext BuildSecurityContext(Sid sid, IEnumerable<Sid> groups)
     {
-        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid.Value), new("tenant_id") };
+        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid.Value) };
         foreach (var g in groups)
         {
             claims.Add(IdentityClaimIssuers.CreateGroupSidClaim(g.Value));
@@ -568,7 +568,7 @@ public sealed class Issue1420OwnerGrantAndOAuth2SecurityTests
 
     private static TableAccessQuery CreateAccessQuery(Sid userSid, IEnumerable<Sid> groups, TableMetadata meta, EffectiveProtection protection)
     {
-        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, userSid.Value), new("tenant_id") };
+        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, userSid.Value) };
         foreach (var g in groups)
         {
             claims.Add(IdentityClaimIssuers.CreateGroupSidClaim(g.Value));

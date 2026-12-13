@@ -389,7 +389,6 @@ public sealed class BypassSemanticsAndDmlGuardrailTests
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, "S-1-5-21-DML-WRITER"),
-            new("tenant_id"),
             new(ClaimTypes.Role, WriterRole)
         };
         if (withWriteScope)

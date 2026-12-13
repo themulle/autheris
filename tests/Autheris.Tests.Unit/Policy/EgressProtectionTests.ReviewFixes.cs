@@ -58,7 +58,6 @@ public sealed partial class EgressProtectionTests
             var claims = new List<Claim>
             {
                 new(ClaimTypes.PrimarySid, sid),
-                new("tenant_id"),
                 new("autheris:realm", realmId),
                 new("autheris:realm_kind", realmKind, ClaimValueTypes.String, IdentityClaimIssuers.Pipeline)
             };
