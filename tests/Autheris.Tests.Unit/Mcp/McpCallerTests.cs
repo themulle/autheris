@@ -98,4 +98,31 @@ public sealed class McpCallerTests
         caller.AdditionalClaims.ShouldNotContainKey("department");
         caller.AdditionalClaims.ShouldContainKey("scp");
     }
+
+    [Fact]
+    public void McpHttp_Authenticated_Caller_Carries_Resolved_Identity()
+    {
+        var ctx = new DefaultHttpContext
+        {
+            User = new ClaimsPrincipal(new ClaimsIdentity(
+            [
+                new Claim(ClaimTypes.NameIdentifier, "S-1-5-21-ALICE"),
+                new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ALICE"),
+                new Claim("client_id", "mcp-client")
+            ], "Bearer"))
+        };
+        ctx.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext
+        {
+            UserSid = new Autheris.Domain.Common.Sid("S-1-5-21-ALICE"),
+            GroupSids = new HashSet<Autheris.Domain.Common.Sid>(),
+            Roles = new HashSet<string>(["Developer"]),
+            AuthenticationScheme = "Bearer"
+        };
+
+        var caller = McpEndpoints.ResolveCaller(ctx, allowOpenMcp: false);
+
+        caller.UserSid.ShouldBe("S-1-5-21-ALICE");
+        caller.PrincipalId.ShouldBe("mcp-client");
+        caller.Roles.ShouldContain("Developer");
+    }
 }

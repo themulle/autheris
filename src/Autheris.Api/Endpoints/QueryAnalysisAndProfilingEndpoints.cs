@@ -121,14 +121,6 @@ public static class QueryAnalysisAndProfilingEndpoints
             {
                 return SafeErrorResults.BadRequest("INVALID_ANALYSIS_REQUEST", "TargetRoles requires TargetSubjectId.", httpContext);
             }
-            try
-            {
-            }
-            catch (System.Security.SecurityException)
-            {
-                return SafeErrorResults.Problem(StatusCodes.Status403Forbidden, "FORBIDDEN", "Access denied by governance policy.", httpContext);
-            }
-
             targetPrincipal = QueryAnalysisService.CreateSimulatedTargetPrincipal(request.TargetSubjectId!, request.TargetRoles);
         }
 

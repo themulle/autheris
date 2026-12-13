@@ -288,15 +288,6 @@ public sealed class GovernancePolicyFactory(
                         usable = false;
                         break;
                     }
-
-                    try
-                    {
-                    }
-                    catch (SecurityException)
-                    {
-                        usable = false;
-                        break;
-                    }
                 }
 
                 if (!usable || admittable == 0)

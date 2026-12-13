@@ -174,6 +174,17 @@ public sealed class SubjectKeyResolutionSecurityTests
     }
 
     [Fact]
+    public async Task Subject_deprovisioning_revokes_tokens_issued_before_it()
+    {
+        var revocation = new InMemoryTokenRevocationService();
+        var user = await EntraBearerPrincipalAsync(DateTimeOffset.UtcNow.AddMinutes(-5));
+
+        await Service(revocation).DeprovisionAndLockSubjectAsync(EntraRealm, ObjectId, "left", "scim-client");
+
+        (await revocation.IsRevokedAsync(user)).ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task Subject_revocation_matches_the_realm_qualified_pipeline_sid()
     {
         var revocation = new InMemoryTokenRevocationService();

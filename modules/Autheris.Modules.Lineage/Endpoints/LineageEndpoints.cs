@@ -41,22 +41,6 @@ internal static class LineageEndpoints
         HttpContext context,
         CancellationToken ct)
     {
-        try
-        {
-        }
-        catch (SecurityException)
-        {
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
-        }
-        catch (UnauthorizedAccessException)
-        {
-            return Results.StatusCode(StatusCodes.Status401Unauthorized);
-        }
-        catch (ArgumentException)
-        {
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
-        }
-
         var hasRole = RoleEvaluator is GatewayRoleEvaluator gre
             ? gre.HasRole(context.User, GatewayRole.GatewayAdmin) || gre.HasGovernanceAdminRole(context.User)
             : RoleEvaluator.HasRole(context.User, GatewayRole.GovernanceAdmin);

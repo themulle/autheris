@@ -147,6 +147,28 @@ public sealed class ConsentRevocationAuthorityTests
     }
 
     [Fact]
+    public async Task Revoke_TokenGovernanceAdmin_UnknownConsent_ReturnsNotFound_AndDoesNotCheckApprover()
+    {
+        using var conn = DialectKit.PostgreSql.NewConnection();
+        await using var repo = CreateRepo(conn);
+        var consentId = Guid.NewGuid();
+        conn.EnqueueReader(RevokeTargetRows());
+
+        var principal = PrincipalWith(claims:
+        [
+            new Claim(ClaimTypes.PrimarySid, Actor.Value),
+            new Claim(ClaimTypes.Role, "GovernanceAdmin")
+        ]);
+
+        var ex = await Should.ThrowAsync<KeyNotFoundException>(() =>
+            repo.RevokeConsentAsync(consentId, Actor, "revoke", ConsentRevocationAuthority.FromPrincipal(principal), CancellationToken.None));
+
+        ex.Message.ShouldBe($"Consent with ID '{consentId}' does not exist.");
+        conn.Commands.ShouldNotContain(c => c.CommandText.Contains("ROLE_MEMBERS", StringComparison.OrdinalIgnoreCase));
+        conn.Commands.ShouldNotContain(c => c.CommandText.Contains("UPDATE CONSENTS", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
     public async Task Replace_PartialDenial_RollsBackWholeManifest()
     {
         using var conn = DialectKit.PostgreSql.NewConnection();

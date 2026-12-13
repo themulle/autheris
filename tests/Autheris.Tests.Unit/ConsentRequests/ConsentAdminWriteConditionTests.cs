@@ -200,6 +200,19 @@ public sealed class ConsentAdminWriteConditionTests
     }
 
     [Fact]
+    public async Task Star_on_unknown_external_system_returns_412_and_writes_nothing()
+    {
+        var calls = new List<string>();
+        var context = AdminContext(ifMatch: "*");
+
+        var (status, _, _, body) = await ExecuteAsync(context, await UpsertSystemAsync(context, calls, UnknownSystemId));
+
+        status.ShouldBe(StatusCodes.Status412PreconditionFailed);
+        body.ShouldNotContain(UnknownSystemId.ToString());
+        calls.ShouldNotContain(nameof(IConsentWorkflowAdminRepository.UpsertExternalWorkflowSystemAsync));
+    }
+
+    [Fact]
     public void External_system_etag_holds_no_secret_in_clear()
     {
         var system = new ExternalWorkflowSystem(UnknownSystemId, "Cockpit", "cockpit-client", "https://cockpit.example.com/e", "protected-secret-value",

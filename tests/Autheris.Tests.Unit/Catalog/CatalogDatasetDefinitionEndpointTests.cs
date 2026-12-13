@@ -517,4 +517,40 @@ public sealed class CatalogDatasetDefinitionEndpointTests
         repo.UpsertCalls.ShouldBe(0);
         audit.WriteCalls.ShouldBe(0);
     }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task PutDatasetDefinition_NotAllowedAndNotConfigured_AreIndistinguishable()
+    {
+        // "sales" has a connection but is not on the allowlist; "ghost" is on the allowlist but has no connection.
+        static IOptions<GatewayOptions> OptionsWith(params string[] allowlist) => Options.Create(new GatewayOptions
+        {
+            DataSources = new SqlDataSourceOptions
+            {
+                Connections = new Dictionary<string, DataSourceConnectionOptions>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["sales"] = new DataSourceConnectionOptions { Provider = "PostgreSql" }
+                },
+                Allowlist = [.. allowlist]
+            },
+            WebSql = new WebSqlOptions()
+        });
+
+        var notAllowed = await CatalogApiEndpoints.PutDatasetDefinitionHandler(
+            "sales.public.orders",
+            new CatalogDatasetDefinitionRequest(1, "sales", "table", [new CatalogDatasetDefinitionColumn("id", "int")]),
+            new FakeTableMetadataRepository(), new NullAuditWriter(),
+            OptionsWith("erp"), CreateContext(), CancellationToken.None);
+        var notConfigured = await CatalogApiEndpoints.PutDatasetDefinitionHandler(
+            "ghost.public.orders",
+            new CatalogDatasetDefinitionRequest(1, "ghost", "table", [new CatalogDatasetDefinitionColumn("id", "int")]),
+            new FakeTableMetadataRepository(), new NullAuditWriter(),
+            OptionsWith("ghost"), CreateContext(), CancellationToken.None);
+
+        var a = notAllowed.ShouldBeOfType<ProblemHttpResult>();
+        var b = notConfigured.ShouldBeOfType<ProblemHttpResult>();
+        a.StatusCode.ShouldBe(b.StatusCode);
+        a.ProblemDetails.Extensions["code"]?.ToString().ShouldBe(b.ProblemDetails.Extensions["code"]?.ToString());
+        a.ProblemDetails.Detail.ShouldBe(b.ProblemDetails.Detail);
+    }
 }

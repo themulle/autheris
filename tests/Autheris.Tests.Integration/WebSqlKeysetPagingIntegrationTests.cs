@@ -53,6 +53,12 @@ public sealed class WebSqlKeysetPagingIntegrationTests : IClassFixture<WebSqlKey
                 CREATE TABLE ks_ts (ts TIMESTAMP PRIMARY KEY, n INTEGER, label TEXT);
                 INSERT INTO ks_ts SELECT TIMESTAMP '2024-01-01 00:00:00' + (g * INTERVAL '1 second'), g, 'ks' FROM generate_series(1, 75) g;
 
+                CREATE TABLE ks_mixed (id INTEGER PRIMARY KEY, label TEXT);
+                INSERT INTO ks_mixed SELECT g, CASE WHEN g % 3 = 0 THEN 'ks_other' ELSE 'ks' END FROM generate_series(1, 90) g;
+
+                CREATE TABLE ks_mixed_members (label TEXT, member TEXT);
+                INSERT INTO ks_mixed_members VALUES ('ks', 'S-1-5-21-KS-MIXED'), ('ks_other', 'someone-else');
+
                 CREATE TABLE ks_masked (id TEXT PRIMARY KEY, label TEXT);
                 INSERT INTO ks_masked SELECT lpad(g::text, 3, '0'), 'ks' FROM generate_series(1, 75) g;
 
@@ -294,6 +300,54 @@ public sealed class WebSqlKeysetPagingIntegrationTests : IClassFixture<WebSqlKey
         ids.Distinct().Count().ShouldBe(ids.Count, "no duplicates");
         ids.ShouldBe(ids.Order().ToList());
         Enumerable.Range(1, 75).Select(g => g * 2).Where(v => v > ids[PageSize * 3 - 1]).ShouldBeSubsetOf(ids);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task RowFilterAppliesOnEveryPage()
+    {
+        await RegisterIdTableAsync("ks_mixed");
+        await RegisterAsync("ks_mixed_members", ["label", "member"], [new("label", "varchar"), new("member", "varchar")]);
+        await SeedMixedRowPolicyAsync();
+
+        var pages = await ReadAllPagesAsync("S-1-5-21-KS-MIXED", "SELECT id FROM ks_mixed ORDER BY id");
+
+        var ids = pages.SelectMany(p => p.FirstColumn()).Select(int.Parse).ToList();
+        ids.Count.ShouldBe(60);
+        ids.ShouldBe(Enumerable.Range(1, 90).Where(g => g % 3 != 0).ToList());
+        pages.Count.ShouldBeGreaterThan(4, "the read crosses the offset limit");
+    }
+
+    /// <summary>
+    /// The row policy of the ks_mixed caller: a virtual filter yields the <c>label</c> values the caller is a member of (only <c>ks</c>),
+    /// and an access profile binds it to <c>ks_mixed.label</c>. Virtual filters apply with the consent bypass of this host as well.
+    /// </summary>
+    private async Task SeedMixedRowPolicyAsync()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var admin = scope.ServiceProvider.GetRequiredService<Autheris.Application.VirtualFilters.VirtualFilterAdministrationService>();
+        var actor = new Autheris.Application.VirtualFilters.VirtualFilterActor(new Sid("S-1-5-21-KS-FILTER-ADMIN"), IsSync: false, IsDataGovernance: true);
+        await admin.SaveFilterAsync(new VirtualFilter
+        {
+            Name = "ks_mixed_members_of_caller",
+            Source = "default",
+            KeyColumns = ["m.label"],
+            Structured = new StructuredFilterDefinition
+            {
+                From = new TableIdentifier("default", "public", "ks_mixed_members"),
+                FromAlias = "m",
+                Where = [new FilterCondition("m.member", FilterConditionOperator.Eq, "S-1-5-21-KS-MIXED")]
+            }
+        }, actor);
+        await admin.SaveProfileAsync(new VirtualFilterAccessProfile
+        {
+            Name = "ks_mixed_caller",
+            GranteeType = GranteeType.User,
+            GranteeSid = new Sid("S-1-5-21-KS-MIXED"),
+            Scope = "default.public.ks_mixed",
+            Uncovered = UncoveredPolicy.Skip,
+            Bindings = [new FilterBinding { FilterName = "ks_mixed_members_of_caller", TargetPattern = "default.public.ks_mixed.label" }]
+        }, actor);
     }
 
     [Fact]

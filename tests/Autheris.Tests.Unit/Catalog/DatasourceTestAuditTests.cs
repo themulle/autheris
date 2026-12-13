@@ -85,6 +85,15 @@ public sealed class DatasourceTestAuditTests
     }
 
     [Fact]
+    public async Task Probe_unknown_datasource_writes_no_audit_row()
+    {
+        await Should.ThrowAsync<KeyNotFoundException>(() =>
+            CreateService().TestDatasourceAsync("unknown_source", new DatasourceTestRequest(), User()));
+
+        _events.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task Probe_intent_audit_precedes_outbound_connection()
     {
         await CreateService().TestDatasourceAsync(Source, new DatasourceTestRequest(), User());

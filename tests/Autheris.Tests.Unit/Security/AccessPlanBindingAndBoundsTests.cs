@@ -60,6 +60,43 @@ public sealed class AccessPlanBindingAndBoundsTests
     }
 
     [Fact]
+    public async Task GovernancePlanGet_OtherAdmin_NotFound()
+    {
+        var planningService = Substitute.For<IAccessPlanningService>();
+        var planResult = new AdminPlanAccessResult(
+            PlanId: "plan-123",
+            DatasetId: "sales.public.orders",
+            Diffs: [],
+            Warnings: [],
+            ExpiresAt: DateTimeOffset.UtcNow.AddMinutes(15),
+            AdminSid: "S-1-5-21-CREATOR");
+        planningService.GetPlanAsync("plan-123", Arg.Any<CancellationToken>()).Returns(planResult);
+
+        static async Task<int?> GetAsync(IAccessPlanningService service, string sid, string role)
+        {
+            var context = new Microsoft.AspNetCore.Http.DefaultHttpContext
+            {
+                User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+                [
+                    new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, sid),
+                    new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, role)
+                ], "TestAuth"))
+            };
+            var result = await Autheris.Api.Endpoints.GovernancePlanEndpoints.HandleGetAsync("plan-123", context, service, CancellationToken.None);
+            return (result as Microsoft.AspNetCore.Http.IStatusCodeHttpResult)?.StatusCode;
+        }
+
+        // Another admin never sees the plan, answered like a missing one.
+        (await GetAsync(planningService, "S-1-5-21-OTHER", "GovernanceAdmin")).ShouldBe(Microsoft.AspNetCore.Http.StatusCodes.Status404NotFound);
+
+        // The creating admin sees the plan.
+        (await GetAsync(planningService, "S-1-5-21-CREATOR", "GovernanceAdmin")).ShouldBe(Microsoft.AspNetCore.Http.StatusCodes.Status200OK);
+
+        // A canonical GatewayAdmin sees every plan.
+        (await GetAsync(planningService, "S-1-5-21-GATEWAY-ADMIN", "GatewayAdmin")).ShouldBe(Microsoft.AspNetCore.Http.StatusCodes.Status200OK);
+    }
+
+    [Fact]
     public async Task ApplyAccess_TokenFromDifferentAdmin_Throws()
     {
         var service = CreateService();

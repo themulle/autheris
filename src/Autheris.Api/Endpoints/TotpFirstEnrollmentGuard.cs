@@ -261,13 +261,6 @@ internal static class TotpFirstEnrollmentGuard
 
             return;
         }
-        try
-        {
-        }
-        catch (Autheris.Domain.Exceptions.GatewaySecurityException)
-        {
-        }
-
         var authenticatedAt = GetAuthenticationTime(context.User);
         var entry = new AuditLogEntry
         {

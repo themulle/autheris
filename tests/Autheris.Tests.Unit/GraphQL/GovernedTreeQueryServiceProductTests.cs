@@ -307,6 +307,31 @@ public sealed class GovernedTreeQueryServiceProductTests
     }
 
     [Fact]
+    public async Task Null_principal_is_denied()
+    {
+        var f = Create();
+
+        var ex = await Should.ThrowAsync<GatewayForbiddenException>(() => f.ExecuteAsync(null, ProductRoot()));
+
+        ex.Message.ShouldBe("Access denied.");
+        f.Sql.Requests.ShouldBeEmpty();
+        f.Factory.Opened.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Ungranted_product_answers_access_denied()
+    {
+        var ungranted = Create(a => a[Orders] = a[Orders] with { Decision = TableAccessDecision.Denied(Orders, "no consent") });
+
+        var ex = await Should.ThrowAsync<GatewayForbiddenException>(() => ungranted.ExecuteAsync(Caller(), ProductRoot()));
+
+        ex.Message.ShouldBe("Access denied.");
+        ex.ErrorCode.ShouldBe("FORBIDDEN");
+        ungranted.Sql.Requests.ShouldBeEmpty();
+        ungranted.Factory.Opened.ShouldBe(0);
+    }
+
+    [Fact]
     public async Task Inactive_product_is_denied_identically_without_schema_timing()
     {
         var f = Create(a => a[Orders] = Allowed(Meta(Orders, "products", active: false)));

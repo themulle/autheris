@@ -307,6 +307,28 @@ public sealed class MaskFunctionTests
     }
 
     [Fact]
+    public void Hash_and_tokenize_with_a_derived_key_are_stable()
+    {
+        var sqlProvider = CreateSqlProvider(DefaultSecrets());
+        var hash = sqlProvider.ResolveClassificationMask("HASH", $$"""{"key_ref":"{{PrimaryKeyRef}}"}""", "ssn", "varchar(50)", TargetSqlDialect.PostgreSql);
+        var tokenize = sqlProvider.ResolveClassificationMask("TOKENIZE", $$"""{"key_ref":"{{PrimaryKeyRef}}","domain":"SSN"}""", "ssn", "varchar(50)", TargetSqlDialect.PostgreSql);
+
+        var colMask = new ColumnMaskingProvider();
+        var hash1 = colMask.EvaluateClassificationMask(hash.Spec!, "123-45-6789", PrimaryKeyRef, MasterSecretA) as string;
+        var hash2 = colMask.EvaluateClassificationMask(hash.Spec!, "123-45-6789", PrimaryKeyRef, MasterSecretA) as string;
+
+        hash1.ShouldNotBeNullOrWhiteSpace();
+        hash1.ShouldBe(hash2);
+        hash1.ShouldNotContain("123-45-6789");
+
+        var token1 = colMask.EvaluateClassificationMask(tokenize.Spec!, "123-45-6789", PrimaryKeyRef, MasterSecretA) as string;
+        var token2 = colMask.EvaluateClassificationMask(tokenize.Spec!, "123-45-6789", PrimaryKeyRef, MasterSecretA) as string;
+        token1.ShouldStartWith("TOK_SSN_");
+        token1.ShouldBe(token2);
+        token1.ShouldNotContain("123-45-6789");
+    }
+
+    [Fact]
     public void In_memory_and_sql_mask_agree()
     {
         var sqlProvider = CreateSqlProvider(DefaultSecrets());

@@ -35,7 +35,6 @@ public readonly record struct CatalogVisibilityCacheKey(
     {
         ArgumentNullException.ThrowIfNull(principal);
         var sid = principal.GetUserSid()?.Value ?? principal.Identity?.Name ?? "anonymous";
-        try { } catch { }
         var groups = string.Join(',', principal.GetGroupSids().Select(g => g.Value).OrderBy(x => x, StringComparer.Ordinal));
         var roles = string.Join(',', principal.GetUserRoles().OrderBy(x => x, StringComparer.Ordinal));
         var scopes = string.Join(',', Autheris.Domain.Security.TokenAccessScope.GetScopeSet(principal.Claims).OrderBy(x => x, StringComparer.Ordinal));

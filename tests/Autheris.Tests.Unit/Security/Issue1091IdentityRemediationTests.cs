@@ -62,6 +62,34 @@ public sealed class Issue1091IdentityRemediationTests
         (await cache.GetAsync(SharedRealmId, literalCacheKey)).ShouldBeNull();
     }
 
+    [Fact]
+    public async Task RoleResolverCache_GovernanceEvents_Evict_The_Changed_Subject_And_Group_Entries()
+    {
+        var notifier = new TestGovernanceChangeNotifier();
+        using var cache = new RoleResolverCache(changeNotifier: notifier);
+
+        var resolution = ResolutionWith("realm:r:a");
+
+        await cache.SetAsync(SharedRealmId, "role:e3:alice", resolution);
+        await cache.SetAsync(SharedRealmId, "role:e3:bob", resolution);
+        await cache.SetAsync(SharedRealmId, "scim:e1:scim-alice", resolution);
+
+        // A subject change evicts only that subject's entries.
+        await notifier.EmitAsync(new GovernanceChangeEvent(1, null, DateTimeOffset.UtcNow, SubjectKey: "alice", RealmId: SharedRealmId));
+        (await cache.GetAsync(SharedRealmId, "role:e3:alice")).ShouldBeNull();
+        (await cache.GetAsync(SharedRealmId, "role:e3:bob")).ShouldNotBeNull();
+        (await cache.GetAsync(SharedRealmId, "scim:e1:scim-alice")).ShouldNotBeNull();
+
+        // A group change evicts every entry, since group membership feeds every resolution.
+        await notifier.EmitAsync(new GovernanceChangeEvent(2, null, DateTimeOffset.UtcNow, GroupId: "grp-1"));
+        (await cache.GetAsync(SharedRealmId, "role:e3:bob")).ShouldBeNull();
+        (await cache.GetAsync(SharedRealmId, "scim:e1:scim-alice")).ShouldBeNull();
+
+        await cache.SetAsync(SharedRealmId, "role:alice", resolution);
+        cache.InvalidateAll();
+        (await cache.GetAsync(SharedRealmId, "role:alice")).ShouldBeNull();
+    }
+
     [Theory]
     [InlineData(IdentityRealmKind.Customer)]
     [InlineData(IdentityRealmKind.GenericOidc)]
@@ -321,5 +349,33 @@ public sealed class Issue1091IdentityRemediationTests
         public Task CreateMappingAsync(FunctionalRightMapping mapping, CancellationToken ct = default) => throw new NotSupportedException();
         public Task ApproveMappingAsync(string realmId, string groupOrRole, FunctionalRight functionalRight, string approvedBy, CancellationToken ct = default) => throw new NotSupportedException();
         public Task DeleteMappingAsync(string realmId, string groupOrRole, FunctionalRight functionalRight, CancellationToken ct = default) => throw new NotSupportedException();
+    }
+
+    private sealed class TestGovernanceChangeNotifier : IGovernanceChangeNotifier
+    {
+        private readonly List<Action<GovernanceChangeEvent>> _handlers = [];
+
+        public Task NotifyAsync(GovernanceChangeEvent change, CancellationToken ct = default) => EmitAsync(change);
+
+        public Task EmitAsync(GovernanceChangeEvent change)
+        {
+            foreach (var h in _handlers)
+            {
+                h(change);
+            }
+
+            return Task.CompletedTask;
+        }
+
+        public IDisposable Subscribe(Action<GovernanceChangeEvent> handler)
+        {
+            _handlers.Add(handler);
+            return new Subscription(_handlers, handler);
+        }
+
+        private sealed class Subscription(List<Action<GovernanceChangeEvent>> handlers, Action<GovernanceChangeEvent> handler) : IDisposable
+        {
+            public void Dispose() => handlers.Remove(handler);
+        }
     }
 }

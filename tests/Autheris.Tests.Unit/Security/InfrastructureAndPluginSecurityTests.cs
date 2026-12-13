@@ -431,6 +431,31 @@ public sealed partial class InfrastructureAndPluginSecurityTests : IDisposable
     }
 
     [Fact]
+    public void M26_CallerCannotSetReservedQueryParameters()
+    {
+        var (executor, _) = CreateHttpExecutor(_ => new HttpResponseMessage(HttpStatusCode.OK));
+        var descriptor = new HttpEndpointDescriptor
+        {
+            BaseUrl = "https://api.example.com",
+            PathTemplate = "/v1/customers"
+        };
+        var args = new Dictionary<string, object?>
+        {
+            ["tenant_id"] = "victim-tenant",
+            ["TENANTID"] = "victim-tenant",
+            ["tid"] = "victim-tenant",
+            ["roles"] = "victim-role",
+            ["name"] = "Smith"
+        };
+
+        var url = executor.BuildUrl(descriptor, args);
+
+        url.ShouldContain("name=Smith");
+        url.ShouldNotContain("victim-tenant");
+        url.ShouldNotContain("victim-role");
+    }
+
+    [Fact]
     public void M26_ReservedNameInPathPlaceholder_IsRejected()
     {
         var (executor, _) = CreateHttpExecutor(_ => new HttpResponseMessage(HttpStatusCode.OK));

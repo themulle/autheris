@@ -14,6 +14,39 @@ public sealed class GovernanceCacheInvalidationHostedServiceTests
     private static readonly DateTimeOffset T0 = new(2026, 12, 9, 12, 0, 0, TimeSpan.Zero);
 
     [Fact]
+    public async Task Target_failing_also_its_full_invalidation_does_not_stop_later_targets_on_a_change_event()
+    {
+        var notifier = new LocalNotifier();
+        var broken = new RecordingTarget(throwOnAll: true);
+        var consent = new RecordingTarget();
+        var epoch = new RecordingTarget();
+        using var hosted = new GovernanceCacheInvalidationHostedService(notifier, [broken, consent, epoch]);
+        await hosted.StartAsync(CancellationToken.None);
+
+        await notifier.NotifyAsync(new GovernanceChangeEvent(2, null, T0));
+
+        broken.AllCalls.ShouldBe(2);
+        consent.AllCalls.ShouldBe(1);
+        epoch.AllCalls.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Handler_error_falls_back_to_full_invalidation_of_that_target_only()
+    {
+        var notifier = new LocalNotifier();
+        var flaky = new RecordingTarget(throwOnFirstCall: true);
+        var healthy = new RecordingTarget();
+        using var hosted = new GovernanceCacheInvalidationHostedService(notifier, [flaky, healthy]);
+        await hosted.StartAsync(CancellationToken.None);
+
+        await notifier.NotifyAsync(new GovernanceChangeEvent(1, null, T0));
+
+        // The first call fails, the fallback full invalidation succeeds; the healthy target is invalidated exactly once.
+        flaky.AllCalls.ShouldBe(2);
+        healthy.AllCalls.ShouldBe(1);
+    }
+
+    [Fact]
     public async Task Target_failing_its_full_invalidation_does_not_stop_later_targets_on_a_full_event()
     {
         var notifier = new LocalNotifier();
@@ -31,14 +64,14 @@ public sealed class GovernanceCacheInvalidationHostedServiceTests
         protection.AllCalls.ShouldBe(1);
     }
 
-    private sealed class RecordingTarget(bool throwOnAll = false) : IGovernanceCacheInvalidator
+    private sealed class RecordingTarget(bool throwOnAll = false, bool throwOnFirstCall = false) : IGovernanceCacheInvalidator
     {
         public int AllCalls { get; private set; }
 
         public void InvalidateAll()
         {
             AllCalls++;
-            if (throwOnAll)
+            if (throwOnAll || (throwOnFirstCall && AllCalls == 1))
             {
                 throw new InvalidOperationException("simulated full invalidation fault");
             }
