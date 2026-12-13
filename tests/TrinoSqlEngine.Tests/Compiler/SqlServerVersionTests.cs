@@ -30,9 +30,7 @@ public class SqlServerVersionTests
         {
             RowFilters = filters ?? new DictPolicyProvider(),
             Masks = new DictMaskProvider(),
-            Catalog = Catalog(),
-            Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String)
-        }
+            Catalog = Catalog()        }
     };
 
     private static string Compile(string sql, SqlServerVersion version) =>

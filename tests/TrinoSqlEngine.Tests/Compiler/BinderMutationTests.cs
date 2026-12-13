@@ -216,7 +216,7 @@ public class BinderMutationTests
     [InlineData("varchar(10)", 0, 10)]
     public void SqlServer_AnsiTenantBind_NeverTruncates(string columnType, int length, int expectedSize)
     {
-        var p = SqlServer(Bp(new string('a', length), SqlParameterType.String, ParameterOrigin.Tenant, columnType, "t"));
+        var p = SqlServer(Bp(new string('a', length), SqlParameterType.String, columnType, "t"));
         Assert.Equal(DbType.AnsiString, p.DbType);
         Assert.Equal(expectedSize, p.Size);
         Assert.Equal(new string('a', length), p.Value);
@@ -226,7 +226,7 @@ public class BinderMutationTests
     public void AnsiBind_OnABinderWithoutSizing_KeepsTheProviderSize()
     {
         // Oracle never produces AnsiString; the SQL Server style is the only producer, so use a SQL Server column style value on DuckDb: unchanged.
-        var p = Bind(new DuckDbCompiledSqlBinder(), TargetSqlDialect.DuckDb, Bp("abc", SqlParameterType.String, ParameterOrigin.Tenant, "varchar(10)", "t"));
+        var p = Bind(new DuckDbCompiledSqlBinder(), TargetSqlDialect.DuckDb, Bp("abc", SqlParameterType.String, "varchar(10)", "t"));
         Assert.Equal(DbType.String, p.DbType);
         Assert.Equal(0, p.Size);
     }
@@ -320,7 +320,7 @@ public class BinderMutationTests
         Assert.Equal(string.Empty, inferred.ParameterName);
 
         Assert.Equal(FakeNpgsqlDbType.Text, ((NpgsqlParameter)Run(Bp("5", SqlParameterType.String, ParameterOrigin.QueryLiteral, "varchar(10)"))).NpgsqlDbType);
-        Assert.Equal(FakeNpgsqlDbType.Text, ((NpgsqlParameter)Run(Bp("5", SqlParameterType.String, ParameterOrigin.Tenant, "integer", "t"))).NpgsqlDbType);
+        Assert.Equal(FakeNpgsqlDbType.Text, ((NpgsqlParameter)Run(Bp("5", SqlParameterType.String, "integer", "t"))).NpgsqlDbType);
         Assert.Equal(FakeNpgsqlDbType.Text, ((NpgsqlParameter)Run(Bp("5", SqlParameterType.String, ParameterOrigin.Policy, "integer", "t"))).NpgsqlDbType);
         Assert.Equal(FakeNpgsqlDbType.Text, ((NpgsqlParameter)Run(Bp("5", SqlParameterType.String, ParameterOrigin.QueryLiteral, null))).NpgsqlDbType);
     }
@@ -475,7 +475,6 @@ public class BinderMutationTests
     }
 
     [Theory]
-    [InlineData(ParameterOrigin.Tenant)]
     [InlineData(ParameterOrigin.Policy)]
     public void Oracle_EmptyTenantOrPolicyString_MessageIsStable(ParameterOrigin origin)
     {

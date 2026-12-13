@@ -55,9 +55,7 @@ public sealed class SqlServerVarcharBindSecurityTests
                 {
                     RowFilters = rowFilters,
                     Masks = new DictMaskProvider(),
-                    Catalog = Catalog(departmentType),
-                    Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String)
-                }
+                    Catalog = Catalog(departmentType)                }
             },
             CancellationToken.None);
     }
@@ -118,9 +116,7 @@ public sealed class SqlServerVarcharBindSecurityTests
                 {
                     RowFilters = rowFilters,
                     Masks = new DictMaskProvider(),
-                    Catalog = Catalog("varchar(20)"),
-                    Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String)
-                }
+                    Catalog = Catalog("varchar(20)")                }
             },
             CancellationToken.None);
 

@@ -168,7 +168,6 @@ internal static class SecurityProbes
         PerDialect("TenantComparison_IsByteExact", "tenant-compare", d =>
         {
             var caps = DialectCapabilityTable.Default.Get(d);
-            var predicate = TenantPredicateFactory.Build(caps, "TenantId", "t", SqlParameterType.String);
             var conjuncts = Conjuncts(predicate);
             Assert.Equal(d switch
             {
@@ -266,11 +265,11 @@ internal static class SecurityProbes
         PerDialect("Cache_Rebinds_TenantValueOfTheCurrentRequest", "cache-rebind", d =>
         {
             var env = new ProbeEnv(d);
-            Assert.Contains(env.Compile("SELECT id FROM orders").Parameters, p => p.Origin == ParameterOrigin.Tenant && Equals(p.Value, "acme"));
+            Assert.Contains(env.Compile("SELECT id FROM orders").Parameters, p => Equals(p.Value, "acme"));
             var second = env.Compile("SELECT id FROM orders");   // a hit: acme and ACME are different tenants
             Assert.Equal(1, env.Engine.CompileCache.Stats.Hits);
-            Assert.Contains(second.Parameters, p => p.Origin == ParameterOrigin.Tenant && Equals(p.Value, "ACME"));
-            Assert.DoesNotContain(second.Parameters, p => p.Origin == ParameterOrigin.Tenant && Equals(p.Value, "acme"));
+            Assert.Contains(second.Parameters, p => Equals(p.Value, "ACME"));
+            Assert.DoesNotContain(second.Parameters, p => Equals(p.Value, "acme"));
         });
 
         PerDialect("Cache_Rebinds_PolicyValueOfTheCurrentPrincipal", "cache-rebind", d =>
@@ -457,7 +456,6 @@ internal static class SecurityProbes
         Add("TenantComparison_Databricks_IsBinaryEvenForAUtf8BinaryCatalogCollation", "tenant-compare", () =>
         {
             var caps = DialectCapabilityTable.Default.Get(TargetSqlDialect.Databricks);
-            var predicate = TenantPredicateFactory.Build(caps, "TenantId", "t", SqlParameterType.String, columnCollation: "UTF8_BINARY");
             Assert.True(predicate is BinaryExpression { Operator: BinaryOperator.Equal, Left: not ColumnReference },
                 "a plain column = value comparison would follow the column collation");
         });

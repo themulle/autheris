@@ -72,7 +72,6 @@ public sealed class GatePolicies(GateDialect dialect, string defaultSchema, Poli
             RowFilters = typed,
             Masks = typed,
             Catalog = catalog,
-            Tenant = new TenantBinding("__autheris_tenant", GateModel.TenantA, SqlParameterType.String),
             TablesWithConsentRowFilter = (Consent ? new HashSet<string>(["orders"], StringComparer.OrdinalIgnoreCase) : new HashSet<string>(StringComparer.OrdinalIgnoreCase)).ToFrozenSet(StringComparer.OrdinalIgnoreCase),
             TablesWithMaskedColumns = (Masks ? masked : new HashSet<string>(StringComparer.OrdinalIgnoreCase)).ToFrozenSet(StringComparer.OrdinalIgnoreCase)
         };

@@ -11,11 +11,11 @@ namespace Autheris.Tests.Common.Fakes;
 public sealed class RecordingGovernanceWriteInvalidator : IGovernanceWriteInvalidator
 {
     private readonly object _gate = new();
-    private readonly List<(TenantId? Tenant, bool InvalidateAccessProfiles)> _wideCalls = [];
+    private readonly List<bool> _wideCalls = [];
 
     public bool ThrowOnInvalidate { get; set; }
 
-    public IReadOnlyList<(TenantId? Tenant, bool InvalidateAccessProfiles)> WideCalls
+    public IReadOnlyList<bool> WideCalls
     {
         get
         {
@@ -33,7 +33,7 @@ public sealed class RecordingGovernanceWriteInvalidator : IGovernanceWriteInvali
     {
         lock (_gate)
         {
-            _wideCalls.Add((tenant, invalidateAccessProfiles));
+            _wideCalls.Add(invalidateAccessProfiles);
         }
 
         return ThrowOnInvalidate ? throw new InvalidOperationException("invalidation down") : Task.CompletedTask;

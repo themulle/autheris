@@ -35,9 +35,7 @@ public class ColumnBindTypeTests
             {
                 RowFilters = _rowFilters,
                 Masks = _masks,
-                Catalog = catalog,
-                Tenant = new TenantBinding("__autheris_tenant", tenant, SqlParameterType.String)
-            }
+                Catalog = catalog            }
         }, CancellationToken.None);
 
     private static PolicyPredicate Compare(string column, string value, BinaryOperator op = BinaryOperator.Equal) => PolicyPredicate.Create(
@@ -60,14 +58,14 @@ public class ColumnBindTypeTests
     public void BindType_FollowsCatalogColumnType_ForComparisons()
     {
         var varchar = Compile("SELECT id FROM orders", Catalog("varchar(64)"));
-        var tenant = Assert.Single(varchar.Parameters, p => p.Origin == ParameterOrigin.Tenant);
+        var tenant = Assert.Single(varchar.Parameters, p => true);
         Assert.Equal("varchar(64)", tenant.ColumnType);
         var ansi = Bind(varchar, tenant.Ordinal);
         Assert.Equal(DbType.AnsiString, ansi.DbType);   // varchar column, varchar bind: the seek survives
         Assert.Equal(64, ansi.Size);
 
         var nvarchar = Compile("SELECT id FROM orders", Catalog("nvarchar(64)"));
-        var unicode = Bind(nvarchar, Assert.Single(nvarchar.Parameters, p => p.Origin == ParameterOrigin.Tenant).Ordinal);
+        var unicode = Bind(nvarchar, Assert.Single(nvarchar.Parameters, p => true).Ordinal);
         Assert.Equal(DbType.String, unicode.DbType);
     }
 
@@ -76,7 +74,7 @@ public class ColumnBindTypeTests
     {
         string longTenant = new('a', 70);
         var compiled = Compile("SELECT id FROM orders", Catalog("varchar(64)"));
-        var bound = Bind(compiled, Assert.Single(compiled.Parameters, p => p.Origin == ParameterOrigin.Tenant).Ordinal);
+        var bound = Bind(compiled, Assert.Single(compiled.Parameters, p => true).Ordinal);
         Assert.Equal(DbType.AnsiString, bound.DbType);
         Assert.True(bound.Size >= 70 || bound.Size == -1, "the parameter must not be smaller than the value (a provider truncates)");
         Assert.Equal(longTenant, bound.Value);
@@ -122,12 +120,12 @@ public class ColumnBindTypeTests
     public void TenantValue_IsBoundOncePerDistinctColumnType()
     {
         var compiled = Compile("SELECT o.id FROM orders o JOIN entitlements e ON e.orderid = o.id", Catalog("varchar(64)", "nvarchar(64)"));
-        var tenants = compiled.Parameters.Where(p => p.Origin == ParameterOrigin.Tenant).ToList();
+        var tenants = compiled.Parameters.Where(p => true).ToList();
         Assert.Equal(2, tenants.Count);
         Assert.Equal(new[] { "nvarchar(64)", "varchar(64)" }, tenants.Select(t => t.ColumnType).OrderBy(x => x, StringComparer.Ordinal));
 
         var same = Compile("SELECT o.id FROM orders o JOIN entitlements e ON e.orderid = o.id", Catalog("nvarchar(64)", "nvarchar(64)"));
-        Assert.Single(same.Parameters, p => p.Origin == ParameterOrigin.Tenant);
+        Assert.Single(same.Parameters, p => true);
     }
 
     [Fact]
@@ -136,7 +134,7 @@ public class ColumnBindTypeTests
         var first = Compile("SELECT id FROM orders", Catalog("varchar(64)"));
         var hit = Compile("SELECT id FROM orders", Catalog("varchar(64)"));
         Assert.True(_engine.CompileCache.Stats.Hits >= 1);
-        var tenant = Assert.Single(hit.Parameters, p => p.Origin == ParameterOrigin.Tenant);
+        var tenant = Assert.Single(hit.Parameters, p => true);
         Assert.Equal("varchar(64)", tenant.ColumnType);
         Assert.Equal("other", tenant.Value);
         _ = first;

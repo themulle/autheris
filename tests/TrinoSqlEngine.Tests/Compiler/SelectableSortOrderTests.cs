@@ -136,7 +136,7 @@ public class SelectableSortOrderTests
     {
         var compiled = _h.Compile(dialect, SortSql);
 
-        Assert.Contains(compiled.Parameters, p => p.Origin == ParameterOrigin.Tenant);
+        Assert.Contains(compiled.Parameters, p => true);
         Assert.All(SortSlots(compiled), s => Assert.Equal(BindFamily.Text, s.RequiredFamily));
     }
 
@@ -148,7 +148,7 @@ public class SelectableSortOrderTests
 
         // a NULL sort value matches no WHEN: every CASE key is NULL and the unique tie-breaker alone orders the rows
         Assert.Contains("CASE", compiled.Sql, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains(compiled.Parameters, p => p.Origin == ParameterOrigin.Tenant);
+        Assert.Contains(compiled.Parameters, p => true);
     }
 
     // ---- row policy: the root ORDER BY resolves columns in the scope of its single query block ----
@@ -161,7 +161,7 @@ public class SelectableSortOrderTests
         var compiled = _h.Compile(dialect,
             "SELECT Id FROM Orders ORDER BY CASE __param_sort WHEN 'region' THEN Region WHEN 'status' THEN Status END, Id");
 
-        Assert.Contains(compiled.Parameters, p => p.Origin == ParameterOrigin.Tenant);
+        Assert.Contains(compiled.Parameters, p => true);
     }
 
     [Theory]

@@ -60,7 +60,6 @@ public sealed class ExtensionsSecurityAuditRemediationTests
             new TestHostEnvironment(Environments.Production),
             memoryCache,
             StaticCatalogVersionProvider.Instance,
-            new TenantResolver(() => new TenancyOptions(), null, NullLogger<TenantResolver>.Instance),
             PermissiveDataSourceOptionsResolver.Instance,
             new IngressTransportContext(),
             policyEnforcer);

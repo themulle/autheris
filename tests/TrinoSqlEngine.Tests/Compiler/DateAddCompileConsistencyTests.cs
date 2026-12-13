@@ -38,9 +38,7 @@ public class DateAddCompileConsistencyTests
             {
                 RowFilters = new DictPolicyProvider(),
                 Masks = new DictMaskProvider(),
-                Catalog = Catalog,
-                Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String)
-            }
+                Catalog = Catalog            }
         }, CancellationToken.None);
         Assert.NotNull(compiled.Sql);
     }

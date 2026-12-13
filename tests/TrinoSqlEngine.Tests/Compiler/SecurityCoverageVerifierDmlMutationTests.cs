@@ -35,7 +35,7 @@ public class SecurityCoverageVerifierDmlMutationTests
 
     private static LiteralExpression Str(string v) => new(v, LiteralType.String);
 
-    private static Expression Tenant() => new PolicyParameterExpression(TenantName, SqlParameterType.String, ParameterOrigin.Tenant);
+    private static Expression Tenant() => new PolicyParameterExpression(TenantName, SqlParameterType.String);
 
     private static SqlQualifiedName Canonical(string table = "t") => new(new[] { Q("dbo"), Q(table) });
 
@@ -52,7 +52,6 @@ public class SecurityCoverageVerifierDmlMutationTests
         ImmutableArray.Create(Root),
         MaskedColumns: masked ?? ImmutableHashSet.Create("secret"),
         CatalogColumns: Columns,
-        TenantColumn: "tenant",
         PolicyColumns: ImmutableHashSet.Create("amount"),
         ColumnTypes: ImmutableDictionary<string, string>.Empty.Add("id", "int").Add("name", "nvarchar(20)").Add("tenant", "nvarchar(64)"));
 
@@ -66,7 +65,7 @@ public class SecurityCoverageVerifierDmlMutationTests
             "u" => new TableCoverageRequirement("dbo.u", "dbo", "u", ImmutableArray.Create(UTenant), ImmutableArray.Create(UPolicySubquery), CatalogColumns: ImmutableHashSet.Create("id")),
             _ => null
         };
-    }, dialect, maxSecured, dml: dml, tenantParameterName: TenantName);
+    }, dialect, maxSecured, dml: dml);
 
     private static void AssertRejected(SqlStatement s, string message, bool withPolicy = false, DmlGuardOptions? dml = null) =>
         Assert.Equal(message, Assert.Throws<SecurityCoverageException>(() => Verifier(withPolicy, dml).Verify(s, CancellationToken.None)).Message);
@@ -104,13 +103,12 @@ public class SecurityCoverageVerifierDmlMutationTests
     {
         var verifier = new SecurityCoverageVerifier(
             _ => new TableCoverageRequirement("dbo.t", "dbo", "t", ImmutableArray<SecurityPredicateId>.Empty, ImmutableArray<SecurityPredicateId>.Empty, CatalogColumns: Columns),
-            dml: Strict with { RejectUnfilteredDml = false }, tenantParameterName: TenantName);
+            dml: Strict with { RejectUnfilteredDml = false });
 
         verifier.Verify(Delete(null), CancellationToken.None);
 
         var strict = new SecurityCoverageVerifier(
-            _ => new TableCoverageRequirement("dbo.t", "dbo", "t", ImmutableArray<SecurityPredicateId>.Empty, ImmutableArray<SecurityPredicateId>.Empty, CatalogColumns: Columns),
-            tenantParameterName: TenantName);
+            _ => new TableCoverageRequirement("dbo.t", "dbo", "t", ImmutableArray<SecurityPredicateId>.Empty, ImmutableArray<SecurityPredicateId>.Empty, CatalogColumns: Columns));
         Assert.Equal("An UPDATE or DELETE without a WHERE clause is not permitted.", Assert.Throws<SecurityCoverageException>(() => strict.Verify(Delete(null), CancellationToken.None)).Message);
     }
 
@@ -189,7 +187,7 @@ public class SecurityCoverageVerifierDmlMutationTests
     [InlineData(false, false, false)]  // allowed, but the value is not the bound tenant
     public void Update_TenantColumnAssignment_OnlyTheBoundTenantAndOnlyWhenAllowed(bool disallow, bool boundTenant, bool accepted)
     {
-        var dml = Strict with { DisallowTenantColumnModificationInUpdate = disallow };
+        var dml = Strict with { };
         var stmt = Update(new[] { Set("tenant", boundTenant ? Tenant() : Str("other")) });
 
         if (accepted)
@@ -205,8 +203,8 @@ public class SecurityCoverageVerifierDmlMutationTests
     [Fact]
     public void Update_TenantParameterOfAnotherNameOrOrigin_IsNotTheBoundTenant()
     {
-        var dml = Strict with { DisallowTenantColumnModificationInUpdate = false };
-        var otherName = new PolicyParameterExpression("__other", SqlParameterType.String, ParameterOrigin.Tenant);
+        var dml = Strict with { };
+        var otherName = new PolicyParameterExpression("__other", SqlParameterType.String);
         var otherOrigin = new PolicyParameterExpression(TenantName, SqlParameterType.String);
         AssertRejected(Update(new[] { Set("tenant", otherName) }), "The tenant column is assigned by the statement.", dml: dml);
         AssertRejected(Update(new[] { Set("tenant", otherOrigin) }), "The tenant column is assigned by the statement.", dml: dml);
@@ -414,12 +412,12 @@ public class SecurityCoverageVerifierDmlMutationTests
     public void CheckOptionInsert_ColumnWithoutACatalogType_IsRejected()
     {
         var requirementWithoutTypes = TRequirement(withPolicy: true) with { ColumnTypes = ImmutableDictionary<string, string>.Empty.Add("id", "int") };
-        var verifier = new SecurityCoverageVerifier(_ => requirementWithoutTypes, tenantParameterName: TenantName);
+        var verifier = new SecurityCoverageVerifier(_ => requirementWithoutTypes);
         Assert.Equal("An INSERT check-option column has no known catalog type to cast to.",
             Assert.Throws<SecurityCoverageException>(() => verifier.Verify(CheckInsert(), CancellationToken.None)).Message);
 
         var unknownType = TRequirement(withPolicy: true) with { ColumnTypes = TRequirement().ColumnTypes!.SetItem("name", "geometry-ish") };
-        var verifier2 = new SecurityCoverageVerifier(_ => unknownType, tenantParameterName: TenantName);
+        var verifier2 = new SecurityCoverageVerifier(_ => unknownType);
         Assert.Throws<SecurityCoverageException>(() => verifier2.Verify(CheckInsert(), CancellationToken.None));
     }
 

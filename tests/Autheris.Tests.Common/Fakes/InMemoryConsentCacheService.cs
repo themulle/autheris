@@ -11,7 +11,7 @@ namespace Autheris.Tests.Common.Fakes;
 /// </summary>
 public sealed class InMemoryConsentCacheService : IConsentCacheService
 {
-    private readonly ConcurrentDictionary<(string Tenant, string User, TableIdentifier Table, string ContextHash), TableAccessDecision> _entries = new();
+    private readonly ConcurrentDictionary<(string User, TableIdentifier Table, string ContextHash), TableAccessDecision> _entries = new();
 
     public int Count => _entries.Count;
 
@@ -55,9 +55,9 @@ public sealed class InMemoryConsentCacheService : IConsentCacheService
         return Task.CompletedTask;
     }
 
-    private static (string Tenant, string User, TableIdentifier Table, string ContextHash) Key(
+    private static (string User, TableIdentifier Table, string ContextHash) Key(
         Sid userSid,
         TableIdentifier table,
         string? contextHash)
-        => (tenant.Value, userSid.Value, table, contextHash ?? string.Empty);
+        => (userSid.Value, table, contextHash ?? string.Empty);
 }

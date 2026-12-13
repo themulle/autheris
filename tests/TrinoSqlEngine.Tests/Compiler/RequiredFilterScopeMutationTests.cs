@@ -56,9 +56,7 @@ public class RequiredFilterScopeMutationTests
             {
                 RowFilters = _rowFilters,
                 Masks = new DictMaskProvider(),
-                Catalog = catalog ?? Catalog(),
-                Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String)
-            }
+                Catalog = catalog ?? Catalog()            }
         }.WithTestWritePermit(sql), CancellationToken.None);
 
     private static IEnumerable<object[]> Rows(params string[] items) => items.Select(i => new object[] { i });

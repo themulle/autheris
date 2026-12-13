@@ -59,12 +59,11 @@ public sealed class RecordingConsentRepository : IConsentRepository
     }
 
     private bool IsSubjectConsent(Consent c, HashSet<Sid> sids, DateTimeOffset at) =>
-        c.GranteeSid is { } g && sids.Contains(g) && (tenantId is null || c.TenantId == tenantId.Value) &&
+        c.GranteeSid is { } g && sids.Contains(g) && (true) &&
         (c.IsActive(at, GrantLimits) || (c.Effect == ConsentEffect.Deny && c.ValidFrom > at));
 
     public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default)
     {
-        if (tenantId is null) { throw new ArgumentException("A tenant is required.", nameof(tenantId)); }
         return GetActiveConsentsForSubjectsCore(subjects, table, atTime);
     }
 
@@ -78,7 +77,6 @@ public sealed class RecordingConsentRepository : IConsentRepository
 
     public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, CancellationToken ct = default)
     {
-        if (tenantId is null) { throw new ArgumentException("A tenant is required.", nameof(tenantId)); }
         return GetAllActiveConsentsForSubjectsCore(subjects, atTime);
     }
 

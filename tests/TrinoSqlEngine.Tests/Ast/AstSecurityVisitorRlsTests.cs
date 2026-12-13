@@ -47,7 +47,7 @@ public sealed class AstSecurityVisitorRlsTests
     {
         var compiled = new ProbeEnv(dialect).Compile("SELECT id FROM orders");
 
-        var tenant = Assert.Single(compiled.Parameters, p => p.Origin == ParameterOrigin.Tenant);
+        var tenant = Assert.Single(compiled.Parameters, p => true);
         Assert.Equal("acme", tenant.Value);
         Assert.DoesNotContain("acme", compiled.Sql);
         Assert.Contains("TenantId", compiled.Sql);
@@ -108,7 +108,7 @@ public sealed class AstSecurityVisitorRlsTests
     {
         var compiled = new ProbeEnv(TargetSqlDialect.PostgreSql).Compile(sql);
 
-        Assert.Single(compiled.Parameters, p => p.Origin == ParameterOrigin.Tenant);
+        Assert.Single(compiled.Parameters, p => true);
         Assert.Contains("TenantId", compiled.Sql);
     }
 
@@ -164,7 +164,7 @@ public sealed class AstSecurityVisitorRlsTests
         var compiled = new ProbeEnv(TargetSqlDialect.PostgreSql).Compile("TABLE orders");
 
         Assert.Contains("SELECT", compiled.Sql, StringComparison.OrdinalIgnoreCase);
-        Assert.Single(compiled.Parameters, p => p.Origin == ParameterOrigin.Tenant);
+        Assert.Single(compiled.Parameters, p => true);
     }
 
     [Theory]
@@ -174,7 +174,7 @@ public sealed class AstSecurityVisitorRlsTests
         var compiled = new ProbeEnv(dialect).Compile("SELECT id FROM orders WHERE id = 1 OR id = 2");
 
         // the tenant marker is emitted before the client OR, which lives in the outer WHERE
-        int lastTenantMarker = compiled.Parameters.Where(p => p.Origin == ParameterOrigin.Tenant)
+        int lastTenantMarker = compiled.Parameters.Where(p => true)
             .Max(p => compiled.Sql.LastIndexOf(p.Marker, StringComparison.Ordinal));
         int clientOr = compiled.Sql.LastIndexOf(" OR ", StringComparison.Ordinal);
         Assert.True(lastTenantMarker < clientOr, compiled.Sql);

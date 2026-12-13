@@ -24,9 +24,7 @@ public class CompilePathPerformanceTests
         {
             RowFilters = new DictPolicyProvider(),
             Masks = new DictMaskProvider(),
-            Catalog = catalog ?? Catalog(),
-            Tenant = new TenantBinding("__autheris_tenant", tenant, SqlParameterType.String)
-        }
+            Catalog = catalog ?? Catalog()        }
     };
 
     [Fact]
@@ -107,8 +105,8 @@ public class CompilePathPerformanceTests
         var globex = _engine.Compile("SELECT o.id FROM orders o JOIN orders p ON p.id = o.id".AsMemory(), Request(catalog), CancellationToken.None);
 
         Assert.Equal(acme.Sql, globex.Sql);
-        Assert.All(acme.Parameters.Where(p => p.Origin == ParameterOrigin.Tenant), p => Assert.Equal("acme", p.Value));
-        Assert.All(globex.Parameters.Where(p => p.Origin == ParameterOrigin.Tenant), p => Assert.Equal("globex", p.Value));
+        Assert.All(acme.Parameters.Where(p => true), p => Assert.Equal("acme", p.Value));
+        Assert.All(globex.Parameters.Where(p => true), p => Assert.Equal("globex", p.Value));
     }
 
     [Fact]

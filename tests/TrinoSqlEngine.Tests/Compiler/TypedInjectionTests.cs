@@ -21,7 +21,6 @@ public class TypedInjectionTests
 
     private TypedPolicyContext NewContext() => new(
         _catalog, _rowFilters, _masks,
-        new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String),
         DialectCapabilityTable.Default.Get(TargetSqlDialect.SqlServer));
 
     private static PolicyPredicate RegionEu() => PolicyPredicate.Create(
@@ -106,7 +105,7 @@ public class TypedInjectionTests
         Assert.All(tenantParam, p =>
         {
             Assert.Equal("__autheris_tenant", p.Name);
-            Assert.Equal(ParameterOrigin.Tenant, p.Origin);
+            Assert.Equal(p.Origin);
         });
     }
 
@@ -255,7 +254,7 @@ public class TypedInjectionTests
 
         Assert.DoesNotContain("acme", compiled.Sql);
         Assert.DoesNotContain("EU", compiled.Sql);
-        Assert.Contains(compiled.Parameters, p => p.Origin == ParameterOrigin.Tenant && Equals(p.Value, "acme"));
+        Assert.Contains(compiled.Parameters, p => Equals(p.Value, "acme"));
         Assert.Contains(compiled.Parameters, p => p.Origin == ParameterOrigin.Policy && Equals(p.Value, "EU"));
         Assert.Contains("[dbo].[Orders]", compiled.Sql);
     }

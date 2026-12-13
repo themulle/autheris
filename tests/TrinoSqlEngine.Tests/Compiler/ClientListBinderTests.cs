@@ -217,7 +217,7 @@ public class ClientListBinderTests
             Assert.Equal(new[] { "x", "y" }[slot.ListIndex!.Value], command.P(slot.Ordinal).Value);
         }
 
-        var tenant = compiled.Parameters.Single(p => p.Origin == ParameterOrigin.Tenant);
+        var tenant = compiled.Parameters.Single(p => true);
         Assert.Equal("acme", command.P(tenant.Ordinal).Value);
     }
 

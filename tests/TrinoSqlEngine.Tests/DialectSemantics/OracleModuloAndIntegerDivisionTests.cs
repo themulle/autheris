@@ -44,9 +44,7 @@ public sealed class OracleModuloAndIntegerDivisionTests
             {
                 RowFilters = new DictPolicyProvider { NoPolicy = { Items } },
                 Masks = new DictMaskProvider(),
-                Catalog = catalog ?? CatalogWithTypes(),
-                Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String)
-            }
+                Catalog = catalog ?? CatalogWithTypes()            }
         };
         return _engine.Compile(sql.AsMemory(), request, CancellationToken.None);
     }

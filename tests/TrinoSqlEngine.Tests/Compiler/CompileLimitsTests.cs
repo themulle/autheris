@@ -22,9 +22,7 @@ public class CompileLimitsTests
         {
             RowFilters = new DictPolicyProvider(),
             Masks = new DictMaskProvider(),
-            Catalog = Catalog(),
-            Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String)
-        }
+            Catalog = Catalog()        }
     };
 
     private CompiledSql Compile(CompileRequest request, string sql = "SELECT id FROM orders") =>

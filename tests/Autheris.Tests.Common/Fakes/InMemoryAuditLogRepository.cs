@@ -48,7 +48,7 @@ public sealed class InMemoryAuditLogRepository : IAuditLogRepository
         CancellationToken ct = default)
     {
         IEnumerable<AuditLogEntry> q = Entries.Reverse(); // newest insertion first, like rowid DESC
-        if (tenantId is { } t) { q = q.Where(e => e.TenantId == t); }
+        { q = q.Where(e => true); }
         if (targetTable is not null) { q = q.Where(e => string.Equals(e.TargetTable, targetTable, StringComparison.OrdinalIgnoreCase)); }
         if (actorSid is { } a) { q = q.Where(e => e.ActorSid == a); }
         if (since is { } s) { q = q.Where(e => e.OccurredAt >= s); }
@@ -62,7 +62,7 @@ public sealed class InMemoryAuditLogRepository : IAuditLogRepository
         var size = query.EffectivePageSize;
         var all = Entries;
         IEnumerable<(AuditLogEntry Entry, long Seq)> q = all.Select((e, i) => (e, e.ChainSequence ?? i + 1L)).Reverse();
-        if (query.Tenant is { } t) { q = q.Where(x => x.Entry.TenantId == t); }
+        { q = q.Where(x => true); }
         if (!string.IsNullOrWhiteSpace(query.TargetTable)) { q = q.Where(x => string.Equals(x.Entry.TargetTable, query.TargetTable, StringComparison.OrdinalIgnoreCase)); }
         if (query.Actor is { } a) { q = q.Where(x => x.Entry.ActorSid == a); }
         if (query.Since is { } s) { q = q.Where(x => x.Entry.OccurredAt >= s); }

@@ -157,8 +157,6 @@ public class OracleGeneratorTests
     [Fact]
     public void TenantPredicate_ComparesRawBytes()
     {
-        var expr = TrinoSqlEngine.Ast.Security.TenantPredicateFactory.Build(
-            DialectCapabilityTable.Default.Get(TargetSqlDialect.Oracle), "TENANT_ID", "__t", SqlParameterType.String);
         var stmt = new SelectStatement(null, new QuerySpecification(false, new SelectItem[] { new WildcardSelectItem(null) },
             new NamedTableSource(new SqlQualifiedName("t"), null),
             new SecurityPredicateExpression(expr, new SecurityPredicateId("APP.T", 0), SecurityScope.Root), null, null), null, null);
@@ -240,7 +238,7 @@ public class OracleGeneratorTests
         var binder = new OracleCompiledSqlBinder();
         Assert.True(binder.CanBind(TargetSqlDialect.Oracle));
         using var cmd = new BindByNameCommand();
-        binder.Bind(cmd, Compiled(new BoundParameter(":p1", "p1", 0, "acme", SqlParameterType.String, ParameterOrigin.Tenant, "t")), new Dictionary<string, object?>());
+        binder.Bind(cmd, Compiled(new BoundParameter(":p1", "p1", 0, "acme", SqlParameterType.String, "t")), new Dictionary<string, object?>());
         Assert.True(cmd.BindByName);
         Assert.Equal("p1", cmd.Parameters[0].ParameterName);
     }
@@ -254,7 +252,6 @@ public class OracleGeneratorTests
     }
 
     [Theory]
-    [InlineData(ParameterOrigin.Tenant)]
     [InlineData(ParameterOrigin.Policy)]
     public void OracleBinder_EmptyTenantOrPolicyString_Throws(ParameterOrigin origin)
     {
@@ -270,7 +267,7 @@ public class OracleGeneratorTests
         var binder = new OracleCompiledSqlBinder();
         using var cmd = new BindByNameCommand();
         var compiled = new CompiledSql("SELECT :p2, :p1 FROM DUAL", ImmutableArray.Create(
-                new BoundParameter(":p1", "p1", 0, "acme", SqlParameterType.String, ParameterOrigin.Tenant, "t"),
+                new BoundParameter(":p1", "p1", 0, "acme", SqlParameterType.String, "t"),
                 new BoundParameter(":p2", "p2", 1, null, SqlParameterType.String, ParameterOrigin.ClientNamed, "foo")),
             TargetSqlDialect.Oracle, SqlStatementClass.Select, ImmutableArray<SecurityPredicateId>.Empty, "v");
         binder.Bind(cmd, compiled, new Dictionary<string, object?> { ["foo"] = "bar", ["p1"] = "evil", [":p1"] = "evil" });

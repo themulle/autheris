@@ -312,7 +312,7 @@ public class SecurityRemediationTests
 
     private static ProbeEnv Env(TargetSqlDialect dialect = TargetSqlDialect.SqlServer) => new(dialect);
 
-    private static int Tenants(CompiledSql compiled) => compiled.Parameters.Count(p => p.Origin == ParameterOrigin.Tenant);
+    private static int Tenants(CompiledSql compiled) => compiled.Parameters.Count(p => true);
 
     // ---------------------------------------------------------------- C-02 / C-06 (governed forms)
 

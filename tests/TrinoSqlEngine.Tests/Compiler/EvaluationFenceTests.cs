@@ -53,9 +53,7 @@ public sealed class EvaluationFenceTests
             {
                 RowFilters = rowFilters,
                 Masks = new DictMaskProvider(),
-                Catalog = Catalog(),
-                Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String)
-            }
+                Catalog = Catalog()            }
         };
     }
 
@@ -275,9 +273,7 @@ public sealed class EvaluationFenceTests
                 RowFilters = rowFilters,
                 Masks = masks,
                 PerCellColumns = new StaticPerCellProvider(Orders, perCell),
-                Catalog = catalog,
-                Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String)
-            }
+                Catalog = catalog            }
         };
     }
 

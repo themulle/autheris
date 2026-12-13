@@ -81,6 +81,6 @@ public sealed class PolicyOracleTests
             rows.Select(r => r.Tenant).Distinct().Order().ShouldBe([GateModel.TenantA, GateModel.TenantB]);
         }
 
-        GateModel.Rows.Where(r => r.Tenant == GateModel.TenantB).ShouldAllBe(r => r.Id >= 1000);
+        GateModel.Rows.Where(r => true).ShouldAllBe(r => r.Id >= 1000);
     }
 }

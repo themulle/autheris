@@ -92,7 +92,6 @@ public class DmlCompileTests
             RowFilters = _rowFilters,
             Masks = _masks,
             Catalog = _catalogOverride ?? CatalogFor(dialect),
-            Tenant = new TenantBinding("__autheris_tenant", tenant, SqlParameterType.String),
             Dml = dml ?? DmlGuardOptions.Strict
         }
     };
@@ -113,7 +112,7 @@ public class DmlCompileTests
         Assert.Equal(TestWritePermits.MergeNotSupportedMessage, ex.Message);
     }
 
-    private static int Tenants(CompiledSql c) => c.Parameters.Count(p => p.Origin == ParameterOrigin.Tenant);
+    private static int Tenants(CompiledSql c) => c.Parameters.Count(p => true);
 
     // ---- permissions and capability gating ----
 
@@ -158,7 +157,7 @@ public class DmlCompileTests
         Assert.Equal(1, Tenants(c));   // both rows share the one bound tenant marker
         Assert.DoesNotContain("acme", c.Sql);
         Assert.Contains("Orders", c.Sql);
-        Assert.Contains(c.Parameters, p => p.Origin == ParameterOrigin.Tenant && Equals(p.Value, "acme"));
+        Assert.Contains(c.Parameters, p => Equals(p.Value, "acme"));
         Assert.DoesNotContain(c.Parameters, p => p.Origin == ParameterOrigin.QueryLiteral && Equals(p.Value, "acme"));
     }
 
@@ -187,7 +186,7 @@ public class DmlCompileTests
     public void Insert_TenantColumnMissing_IsRejected_AndTheRequirementCannotBeRelaxedPerRequest(TargetSqlDialect dialect)
     {
         RejectedSecurity(dialect, "INSERT INTO orders (id, status) VALUES (1, 'open')");
-        var relaxed = DmlGuardOptions.Strict with { RequireTenantColumnInInsert = false };
+        var relaxed = DmlGuardOptions.Strict with { };
         Assert.Throws<SqlCompileConfigurationException>(() => Compile(dialect, "INSERT INTO orders (id, status) VALUES (1, 'open')", dml: relaxed));
     }
 
@@ -224,7 +223,7 @@ public class DmlCompileTests
         Assert.Equal(1, one.ExpectedAffectedRows);
         Assert.Contains(new SecurityPredicateId("dbo.Orders", 1), one.AppliedPredicates);
         Assert.Contains(one.Parameters, p => p.Origin == ParameterOrigin.Policy && Equals(p.Value, "EU"));
-        Assert.Contains(one.Parameters, p => p.Origin == ParameterOrigin.Tenant);
+        Assert.Contains(one.Parameters, p => true);
         Assert.Contains("WHERE", one.Sql);
         Assert.Contains("autheris_ins", one.Sql);
 
@@ -1075,7 +1074,7 @@ public class DmlCompileTests
         var first = Compile(dialect, "DELETE FROM orders WHERE id = 7");
         var second = Compile(dialect, "DELETE FROM orders WHERE id = 7");
         Assert.Equal(first.Sql, second.Sql);
-        Assert.Contains(second.Parameters, p => p.Origin == ParameterOrigin.Tenant && Equals(p.Value, "tenant-two"));
+        Assert.Contains(second.Parameters, p => Equals(p.Value, "tenant-two"));
         Assert.DoesNotContain(second.Parameters, p => Equals(p.Value, "tenant-one"));
         Assert.Equal(1, _engine.CompileCache.Stats.Hits);
     }

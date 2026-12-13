@@ -90,9 +90,7 @@ public class LiteralDedupTests
                 {
                     RowFilters = new DictPolicyProvider(),
                     Masks = new DictMaskProvider(),
-                    Catalog = PolicyFixtures.Catalog(),
-                    Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String)
-                }
+                    Catalog = PolicyFixtures.Catalog()                }
             }, CancellationToken.None);
 
         var timestamps = compiled.Parameters.Where(p => p.Type == SqlParameterType.Timestamp).ToList();

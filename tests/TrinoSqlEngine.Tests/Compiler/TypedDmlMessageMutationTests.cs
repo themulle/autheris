@@ -55,7 +55,6 @@ public class TypedDmlMessageMutationTests
             RowFilters = _rowFilters,
             Masks = _masks,
             Catalog = _catalog ?? Catalog(),
-            Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String),
             Dml = dml ?? DmlGuardOptions.Strict,
             TablesWithConsentRowFilter = _consent
         }
@@ -130,7 +129,7 @@ public class TypedDmlMessageMutationTests
         Assert.Equal("The tenant column value in INSERT SELECT does not match the caller's tenant.",
             Reason("INSERT INTO orders (id, tenantid) SELECT id, 'other' FROM entitlements UNION ALL SELECT id, 'acme' FROM entitlements"));
         var union = Compile("INSERT INTO orders (id, tenantid) SELECT id, 'acme' FROM entitlements UNION ALL SELECT id, 'acme' FROM entitlements");
-        Assert.Contains(union.Parameters, p => p.Origin == ParameterOrigin.Tenant && p.SourceName == "__autheris_tenant");
+        Assert.Contains(union.Parameters, p => p.SourceName == "__autheris_tenant");
     }
 
     // ---- row policy tables ----

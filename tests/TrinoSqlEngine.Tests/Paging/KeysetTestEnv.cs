@@ -61,9 +61,7 @@ internal sealed class KeysetTestEnv
         {
             RowFilters = _policies,
             Masks = _policies,
-            Catalog = new InMemoryTableCatalog(_tables, Schema),
-            Tenant = new TenantBinding("__autheris_tenant", "t1", SqlParameterType.String)
-        }
+            Catalog = new InMemoryTableCatalog(_tables, Schema)        }
     };
 
     public CompiledSql Compile(string sql, KeysetCandidate? keyset, KeysetSeek? seek = null) =>

@@ -189,7 +189,7 @@ public abstract class ConsumerParityBase<TDatabase>(ParityFixture<TDatabase> fix
 
         // and the cases really restrict: most references are neither empty nor all tenant-A rows
         var informative = ParityCases.All.Count(c => c.Reference is not null
-            && ParityRunner.ReferenceIds(c) is { Count: > 0 } ids && ids.Count < GateModel.Rows.Count(r => r.Table == "orders" && r.Tenant == GateModel.TenantA));
+            && ParityRunner.ReferenceIds(c) is { Count: > 0 } ids && ids.Count < GateModel.Rows.Count(r => r.Table == "orders"));
         informative.ShouldBeGreaterThan(20);
     }
 

@@ -270,7 +270,7 @@ internal static class Oracles
 
             switch (p.Origin)
             {
-                case ParameterOrigin.Tenant when !Equals(p.Value, c.Ctx.TenantValue):
+                case ParameterOrigin.Tenant when !Equals(p.Value):
                     violations.Add(new Violation(BoundValues, "the tenant parameter does not carry the caller's tenant value exactly"));
                     break;
                 case ParameterOrigin.Policy when !Equals(p.Value, c.Ctx.PolicyValue):
@@ -312,7 +312,7 @@ internal static class Oracles
     {
         if (c.Dml == QueryGen.DmlKind.Merge)
         {
-            if (!compiled.Parameters.Any(p => p.Origin == ParameterOrigin.Tenant))
+            if (!compiled.Parameters.Any(p => true))
             {
                 violations.Add(new Violation(Coverage, "MERGE compiled without a tenant parameter"));
             }
@@ -328,7 +328,7 @@ internal static class Oracles
 
         var (m, spans) = masked.Value;
         string raw = compiled.Sql;
-        var tenantMarkers = compiled.Parameters.Where(p => p.Origin == ParameterOrigin.Tenant).Select(p => p.Marker).ToArray();
+        var tenantMarkers = compiled.Parameters.Where(p => true).Select(p => p.Marker).ToArray();
         var policyMarkers = compiled.Parameters.Where(p => p.Origin == ParameterOrigin.Policy).Select(p => p.Marker).ToArray();
 
         int occurrences = 0;

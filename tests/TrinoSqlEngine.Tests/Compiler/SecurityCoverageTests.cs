@@ -509,8 +509,7 @@ public class SecurityCoverageTests
         }, "dbo");
         var rowFilters = new DictPolicyProvider();
         rowFilters.NoPolicy.Add(table);
-        var typed = new TrinoSqlEngine.Governance.TypedPolicyContext(catalog, rowFilters, new DictMaskProvider(),
-            new TrinoSqlEngine.Governance.TenantBinding("__autheris_tenant", "acme", SqlParameterType.String), DialectCapabilityTable.Default.Get(TargetSqlDialect.SqlServer));
+        var typed = new TrinoSqlEngine.Governance.TypedPolicyContext(catalog, rowFilters, new DictMaskProvider(), DialectCapabilityTable.Default.Get(TargetSqlDialect.SqlServer));
         var result = (SelectStatement)TypedVisitor.Secure(Select(new SubqueryTableSource(Select(Secured("t", "x", null)), new SqlIdentifier("a", true)), injected), typed);
         Assert.Same(injected, FindSecurityPredicate(((QuerySpecification)result.Body).Where!));
     }

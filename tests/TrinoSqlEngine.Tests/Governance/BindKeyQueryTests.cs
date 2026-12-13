@@ -16,7 +16,7 @@ public sealed class BindKeyQueryTests
         [.. parameters],
         "int", "int", "fk", "v1");
 
-    private static BoundParameter Tenant() => new("$p1", "p1", 1, "acme", SqlParameterType.String, ParameterOrigin.Tenant);
+    private static BoundParameter Tenant() => new("$p1", "p1", 1, "acme", SqlParameterType.String);
 
     private static BoundParameter Policy() => new("$p2", "p2", 2, 7L, SqlParameterType.Int64, ParameterOrigin.Policy);
 

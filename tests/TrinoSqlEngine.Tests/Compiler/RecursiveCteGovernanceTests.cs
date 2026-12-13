@@ -59,7 +59,6 @@ public class RecursiveCteGovernanceTests
             RowFilters = _rowFilters,
             Masks = _masks,
             Catalog = catalog ?? Catalog(),
-            Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String),
             TablesWithMaskedColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "orders", "dbo.Orders" }
         }
     };

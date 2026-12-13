@@ -99,9 +99,7 @@ public sealed class WideTableExpansionBudgetTests
             {
                 RowFilters = rowFilters,
                 Masks = masks ?? TwoMasks(),
-                Catalog = new InMemoryTableCatalog(new[] { new TableCatalogEntry(Wide, Columns(dialect, columns), 1) }, "dbo"),
-                Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String)
-            }
+                Catalog = new InMemoryTableCatalog(new[] { new TableCatalogEntry(Wide, Columns(dialect, columns), 1) }, "dbo")            }
         };
     }
 

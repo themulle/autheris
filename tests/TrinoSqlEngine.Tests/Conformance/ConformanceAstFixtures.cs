@@ -30,14 +30,14 @@ internal static class ConformanceAstFixtures
 
     public static readonly IReadOnlyDictionary<string, Func<AstCase>> ByName = new Dictionary<string, Func<AstCase>>
     {
-        ["policy-param-where"] = () => Case(Select(Col("a"), Eq(Col("tenant_id"), P("tenant", SqlParameterType.String, ParameterOrigin.Tenant))),
+        ["policy-param-where"] = () => Case(Select(Col("a"), Eq(Col("tenant_id"), P("tenant", SqlParameterType.String))),
             new Dictionary<string, PolicyValue> { ["tenant"] = new("acme", SqlParameterType.String) }),
         ["policy-param-like"] = () => Case(Select(Col("a"), new LikeExpression(Col("b"), new PolicyParameterExpression("pat", SqlParameterType.String, ParameterOrigin.Policy, IsLikePattern: true), null, false)),
             new Dictionary<string, PolicyValue> { ["pat"] = new("x%", SqlParameterType.String) }),
         ["policy-param-int"] = () => Case(Select(Col("a"), Eq(Col("level"), P("lvl", SqlParameterType.Int32, ParameterOrigin.Policy))),
             new Dictionary<string, PolicyValue> { ["lvl"] = new(3, SqlParameterType.Int32) }),
         ["security-predicate"] = () => Case(Select(Col("a"), new SecurityPredicateExpression(
-                Eq(Col("tenant_id"), P("tenant", SqlParameterType.String, ParameterOrigin.Tenant)), new SecurityPredicateId("s.t", 0), SecurityScope.Root)),
+                Eq(Col("tenant_id"), P("tenant", SqlParameterType.String)), new SecurityPredicateId("s.t", 0), SecurityScope.Root)),
             new Dictionary<string, PolicyValue> { ["tenant"] = new("acme", SqlParameterType.String) }),
         ["parenthesized"] = () => Case(Select(Col("a"), new BinaryExpression(new ParenthesizedExpression(Eq(Col("b"), new LiteralExpression(1, LiteralType.Integer))), BinaryOperator.And,
             new ParenthesizedExpression(Eq(Col("c"), new LiteralExpression("x", LiteralType.String)))))),

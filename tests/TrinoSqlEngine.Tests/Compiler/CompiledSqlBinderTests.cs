@@ -35,7 +35,7 @@ public class CompiledSqlBinderTests
     {
         using var cmd = new TrinoSqlEngine.Tests.Compiler.BinderMutationTests.RecCommand();
         var compiled = Compiled("SELECT 1",
-            Param(0, "acme", SqlParameterType.String, ParameterOrigin.Tenant, "__t"),
+            Param(0, "acme", SqlParameterType.String, "__t"),
             Param(1, 42, SqlParameterType.Int32, ParameterOrigin.QueryLiteral),
             Param(2, 12.50m, SqlParameterType.Decimal, ParameterOrigin.QueryLiteral));
 
@@ -76,7 +76,7 @@ public class CompiledSqlBinderTests
         // SEC-ADG-19: a client key such as "@p0" or "__autheris_tenant" never reaches a tenant/policy slot.
         using var cmd = new TrinoSqlEngine.Tests.Compiler.BinderMutationTests.RecCommand();
         var compiled = Compiled("SELECT 1",
-            Param(0, "acme", SqlParameterType.String, ParameterOrigin.Tenant, "__autheris_tenant"),
+            Param(0, "acme", SqlParameterType.String, "__autheris_tenant"),
             Param(1, null, SqlParameterType.String, ParameterOrigin.ClientNamed, "foo"));
 
         _binder.Bind(cmd, compiled, new Dictionary<string, object?>
@@ -203,7 +203,7 @@ public class CompiledSqlBinderTests
     {
         using var cmd = new TrinoSqlEngine.Tests.Compiler.BinderMutationTests.RecCommand();
         var compiled = Compiled("SELECT 1",
-            Param(0, "acme", SqlParameterType.String, ParameterOrigin.Tenant, "__autheris_tenant"),
+            Param(0, "acme", SqlParameterType.String, "__autheris_tenant"),
             Param(1, "EU", SqlParameterType.String, ParameterOrigin.Policy, "__pol_region"),
             Param(2, null, SqlParameterType.String, ParameterOrigin.ClientNamed, "P0"));
 
@@ -225,7 +225,7 @@ public class CompiledSqlBinderTests
     [MemberData(nameof(InternalSlotDialects))]
     [Trait("Category", "Security")]
     public void ClientParameterNamedP0_DoesNotAlterTenantBind_PerDialect(TargetSqlDialect dialect) =>
-        AssertCallerValueOnlyInItsOwnSlot(dialect, ParameterOrigin.Tenant);
+        AssertCallerValueOnlyInItsOwnSlot(dialect);
 
     [Theory]
     [MemberData(nameof(InternalSlotDialects))]

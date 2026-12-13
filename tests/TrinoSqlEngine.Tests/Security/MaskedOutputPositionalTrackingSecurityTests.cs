@@ -38,7 +38,6 @@ public sealed class MaskedOutputPositionalTrackingSecurityTests
             catalog,
             rowFilters,
             new DictMaskProvider(),
-            new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String),
             DialectCapabilityTable.Default.Get(TargetSqlDialect.PostgreSql));
         var visitor = new AstSecurityVisitor(
             new AstSecurityVisitorOptions
@@ -99,9 +98,7 @@ public sealed class MaskedOutputPositionalTrackingSecurityTests
                 {
                     RowFilters = rowFilters,
                     Masks = masks,
-                    Catalog = catalog,
-                    Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String)
-                }
+                    Catalog = catalog                }
             },
             CancellationToken.None);
     }

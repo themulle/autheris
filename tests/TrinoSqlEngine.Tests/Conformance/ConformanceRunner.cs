@@ -42,7 +42,6 @@ internal static class ConformanceRunner
                 RowFilters = filters,
                 Masks = new DictMaskProvider(),
                 Catalog = DmlCompileTests.CatalogFor(dialect),
-                Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String),
                 Dml = DmlGuardOptions.Strict
             }
         };

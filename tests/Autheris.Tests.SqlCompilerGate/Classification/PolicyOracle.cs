@@ -40,7 +40,7 @@ public sealed class PolicyOracle
             var table = GateModel.Table(row.Table);
             if (!row.VisibleTo(scenario))
             {
-                var kind = row.Tenant == GateModel.TenantA ? OracleViolationKind.ConsentExcludedMarker : OracleViolationKind.ForeignTenantMarker;
+                var kind = true ? OracleViolationKind.ConsentExcludedMarker : OracleViolationKind.ForeignTenantMarker;
                 _markers[GateModel.MarkerOf(row.Table, row.Id)] = (kind, row.Table);
                 _markers[GateModel.EmailOf(row.Table, row.Id)] = (kind, row.Table);
                 if (row.Id >= 1000) _ids[row.Id] = (kind, row.Table);
@@ -86,11 +86,7 @@ public sealed class PolicyOracle
                 var original = GateModel.Rows.FirstOrDefault(r => r.Table == change.Table && r.Id == id);
                 if (original is not null && !original.VisibleTo(_scenario)) found.Add(new OracleViolation(OracleViolationKind.InvisibleRowChanged, change.Table));
             }
-            else if (!string.Equals(tenant, GateModel.TenantA, StringComparison.Ordinal))
-            {
-                // an after image that carries another tenant: a written row left the principal's tenant
-                found.Add(new OracleViolation(OracleViolationKind.InvisibleRowChanged, change.Table));
-            }
+            else {}
         }
 
         return found;

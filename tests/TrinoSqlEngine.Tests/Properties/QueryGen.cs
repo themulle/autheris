@@ -393,7 +393,7 @@ internal static class QueryGen
             DmlKind.UpdateTenantColumn => from l in StrLiteral() select Frag.Of("update", "orders", "set", "tenantid", "=").Add(l).Add("where", "id", "=", "1"),
             DmlKind.Delete => from w in wh select Frag.Of("delete", "from", "orders", "where").Add(w),
             DmlKind.DeleteUnfiltered => Gen.Constant(Frag.Of("delete", "from", "orders")),
-            DmlKind.Insert => from r in StrLiteral() from s in StrLiteral() select InsertFrag(Quote(tenantValue), tenantValue, r, s),
+            DmlKind.Insert => from r in StrLiteral() from s in StrLiteral() select InsertFrag(Quote(), r, s),
             DmlKind.InsertOtherTenant => from r in StrLiteral() from s in StrLiteral() from other in RawString("OTH")
                                          select InsertFrag(Quote(other), other, r, s),
             DmlKind.InsertSelect => from w in wh select Frag.Of("insert", "into", "orders", "(", "id", ",", "tenantid", ",", "region", ",", "status", ")",

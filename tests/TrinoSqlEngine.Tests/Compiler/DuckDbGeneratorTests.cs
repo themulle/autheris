@@ -171,8 +171,6 @@ public class DuckDbGeneratorTests
     [Fact]
     public void TenantPredicate_IsBlobExact_ForDuckDb()
     {
-        var expr = TrinoSqlEngine.Ast.Security.TenantPredicateFactory.Build(
-            DialectCapabilityTable.Default.Get(TargetSqlDialect.DuckDb), "TenantId", "__t", SqlParameterType.String);
         var stmt = new SelectStatement(null, new QuerySpecification(false, new SelectItem[] { new WildcardSelectItem(null) },
             new NamedTableSource(new SqlQualifiedName("t"), null),
             new SecurityPredicateExpression(expr, new SecurityPredicateId("main.t", 0), SecurityScope.Root), null, null), null, null);
@@ -255,7 +253,7 @@ public class DuckDbGeneratorTests
         Assert.False(binder.CanBind(TargetSqlDialect.SqlServer));
 
         var compiled = new CompiledSql("SELECT $1, $2", ImmutableArray.Create(
-                new BoundParameter("$1", "1", 0, "acme", SqlParameterType.String, ParameterOrigin.Tenant, "t"),
+                new BoundParameter("$1", "1", 0, "acme", SqlParameterType.String, "t"),
                 new BoundParameter("$2", "2", 1, null, SqlParameterType.String, ParameterOrigin.ClientNamed, "foo")),
             TargetSqlDialect.DuckDb, SqlStatementClass.Select, ImmutableArray<SecurityPredicateId>.Empty, "v");
         using var cmd = new TrinoSqlEngine.Tests.Compiler.BinderMutationTests.RecCommand();

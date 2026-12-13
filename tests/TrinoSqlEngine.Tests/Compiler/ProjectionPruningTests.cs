@@ -67,9 +67,7 @@ public sealed class ProjectionPruningTests
         {
             RowFilters = rowFilters,
             Masks = masks,
-            Catalog = catalog,
-            Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String)
-        };
+            Catalog = catalog        };
 
         return new CompileRequest
         {

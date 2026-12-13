@@ -217,8 +217,6 @@ public class DatabricksGeneratorTests
     [Fact]
     public void TenantPredicate_ComparesBinary_ForDatabricks()
     {
-        var expr = TrinoSqlEngine.Ast.Security.TenantPredicateFactory.Build(
-            DialectCapabilityTable.Default.Get(TargetSqlDialect.Databricks), "tenant", "__t", SqlParameterType.String);
         var stmt = new SelectStatement(null, new QuerySpecification(false, new SelectItem[] { new WildcardSelectItem(null) },
             new NamedTableSource(new SqlQualifiedName("t"), null),
             new SecurityPredicateExpression(expr, new SecurityPredicateId("main.s.t", 0), SecurityScope.Root), null, null), null, null);
@@ -292,7 +290,7 @@ public class DatabricksGeneratorTests
         var binder = new DatabricksCompiledSqlBinder();
         Assert.True(binder.CanBind(TargetSqlDialect.Databricks));
         var compiled = new CompiledSql("SELECT :p1", ImmutableArray.Create(
-                new BoundParameter(":p1", "p1", 0, "acme", SqlParameterType.String, ParameterOrigin.Tenant, "t")),
+                new BoundParameter(":p1", "p1", 0, "acme", SqlParameterType.String, "t")),
             TargetSqlDialect.Databricks, SqlStatementClass.Select, ImmutableArray<SecurityPredicateId>.Empty, "v");
         using var cmd = new TrinoSqlEngine.Tests.Compiler.BinderMutationTests.RecCommand();
         binder.Bind(cmd, compiled, new Dictionary<string, object?>());
@@ -325,9 +323,7 @@ public class DatabricksGeneratorTests
             {
                 RowFilters = filters,
                 Masks = new DictMaskProvider(),
-                Catalog = PolicyFixtures.Catalog(),
-                Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String)
-            }
+                Catalog = PolicyFixtures.Catalog()            }
         }, CancellationToken.None);
     }
 

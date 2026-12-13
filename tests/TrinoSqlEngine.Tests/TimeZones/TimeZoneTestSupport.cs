@@ -58,9 +58,7 @@ internal static class TimeZoneTestSupport
                 RowFilters = filters,
                 Masks = masks ?? new DictMaskProvider(),
                 TablesWithMaskedColumns = tablesWithMaskedColumns ?? System.Collections.Frozen.FrozenSet<string>.Empty,
-                Catalog = Catalog(dialect),
-                Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String)
-            }
+                Catalog = Catalog(dialect)            }
         };
     }
 

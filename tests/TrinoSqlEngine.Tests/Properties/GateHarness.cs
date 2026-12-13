@@ -57,9 +57,7 @@ internal sealed record CaseCtx(TargetSqlDialect Dialect, bool StrictGuards, stri
             {
                 RowFilters = rowFilters,
                 Masks = new DictMaskProvider(),
-                Catalog = Catalog(),
-                Tenant = new TenantBinding("__autheris_tenant", TenantValue, SqlParameterType.String)
-            }
+                Catalog = Catalog()            }
         };
     }
 }

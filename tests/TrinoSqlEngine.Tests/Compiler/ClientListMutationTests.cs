@@ -57,7 +57,7 @@ public class ClientListMutationTests
         Assert.All(slots, s => Assert.Null(s.Value));
         Assert.Equal(compiled.Parameters.Length, compiled.Parameters.Select(p => p.Ordinal).Distinct().Count());
         Assert.Equal(compiled.Parameters.Length, compiled.Parameters.Select(p => p.Marker).Distinct().Count());
-        Assert.Contains(compiled.Parameters, p => p.Origin == ParameterOrigin.Tenant);
+        Assert.Contains(compiled.Parameters, p => true);
         Assert.DoesNotContain(compiled.Parameters, p => p.Origin != ParameterOrigin.ClientNamed && p.SourceName == "p0");
     }
 

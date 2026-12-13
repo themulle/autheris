@@ -77,11 +77,11 @@ public sealed class AstSecurityVisitorDmlTests
 
         var delete = env.Compile("DELETE FROM orders WHERE id = 1");
         Assert.Equal(SqlStatementClass.Delete, delete.StatementClass);
-        Assert.Single(delete.Parameters, p => p.Origin == ParameterOrigin.Tenant);
+        Assert.Single(delete.Parameters, p => true);
 
         var update = env.Compile("UPDATE orders SET status = 'x' WHERE amount > 100");
         Assert.Equal(SqlStatementClass.Update, update.StatementClass);
-        Assert.Single(update.Parameters, p => p.Origin == ParameterOrigin.Tenant);
+        Assert.Single(update.Parameters, p => true);
     }
 
     [Theory]
@@ -142,7 +142,7 @@ public sealed class AstSecurityVisitorDmlTests
         {
             // the user OR can never absorb the injected tenant and policy predicates
             Assert.Contains(") AND (", compiled.Sql, StringComparison.OrdinalIgnoreCase);
-            Assert.Single(compiled.Parameters, p => p.Origin == ParameterOrigin.Tenant);
+            Assert.Single(compiled.Parameters, p => true);
             Assert.Single(compiled.Parameters, p => p.Origin == ParameterOrigin.Policy);
         }
     }

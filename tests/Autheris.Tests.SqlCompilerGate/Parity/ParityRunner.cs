@@ -26,7 +26,7 @@ public static class ParityRunner
     private static readonly PolicyOracle Oracle = new(PolicyScenario.Tenant);
 
     public static ISet<long> ReferenceIds(ParityCase parityCase) =>
-        GateModel.Rows.Where(r => r.Table == "orders" && r.Tenant == GateModel.TenantA && parityCase.Reference!(r)).Select(r => r.Id).ToHashSet();
+        GateModel.Rows.Where(r => r.Table == "orders" && parityCase.Reference!(r)).Select(r => r.Id).ToHashSet();
 
     public static ProducedPair? TryProduce(ParityCase parityCase, ParityContext context, out string? failure)
     {

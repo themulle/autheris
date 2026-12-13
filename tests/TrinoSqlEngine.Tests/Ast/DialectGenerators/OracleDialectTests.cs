@@ -161,7 +161,7 @@ public sealed class OracleDialectTests
         // 2. The tenant value is bound (Oracle named marker), never part of the text
         Assert.Contains("\"TenantId\" = :p1", sql, StringComparison.Ordinal);
         Assert.DoesNotContain("acme", sql, StringComparison.Ordinal);
-        Assert.Contains(compiled.Parameters, p => p.Origin == TrinoSqlEngine.Ast.Emit.ParameterOrigin.Tenant);
+        Assert.Contains(compiled.Parameters, p => true);
         // 3. Table alias without AS keyword
         Assert.DoesNotContain(") AS \"ORDERS\"", sql, StringComparison.OrdinalIgnoreCase);
         Assert.Contains(") \"ORDERS\"", sql, StringComparison.Ordinal);

@@ -64,8 +64,7 @@ public class MaskGuardSkipSecurityTests
                 ? new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "orders" }
                 : new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         };
-        var typed = new TypedPolicyContext(Catalog(), new DictPolicyProvider(), new DictMaskProvider(),
-            new TenantBinding("t", "a", SqlParameterType.String), DialectCapabilityTable.Default.Get(TargetSqlDialect.SqlServer));
+        var typed = new TypedPolicyContext(Catalog(), new DictPolicyProvider(), new DictMaskProvider(), DialectCapabilityTable.Default.Get(TargetSqlDialect.SqlServer));
         return new AstSecurityVisitor(options, typed);
     }
 
@@ -391,9 +390,7 @@ public class MaskGuardSkipSecurityTests
             {
                 RowFilters = _rowFilters,
                 Masks = masks,
-                Catalog = catalog,
-                Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String)
-            }
+                Catalog = catalog            }
         };
 
         Assert.NotEqual("ok", Compile(NewEngine(), "SELECT sum(email) FROM orders", request));
@@ -485,7 +482,6 @@ public class MaskGuardSkipSecurityTests
                 RowFilters = _rowFilters,
                 Masks = masks,
                 Catalog = Catalog(),
-                Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String),
                 TablesWithMaskedColumns = listSet ? new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "orders", "dbo.Orders" } : FrozenSet<string>.Empty
             }
         };
@@ -523,8 +519,7 @@ public class MaskGuardSkipSecurityTests
             MaskedColumns = new Lookup(true),
             TableColumns = columns.Get
         };
-        var typed = new TypedPolicyContext(Catalog(), new DictPolicyProvider(), new DictMaskProvider(),
-            new TenantBinding("t", "a", SqlParameterType.String), DialectCapabilityTable.Default.Get(TargetSqlDialect.SqlServer));
+        var typed = new TypedPolicyContext(Catalog(), new DictPolicyProvider(), new DictMaskProvider(), DialectCapabilityTable.Default.Get(TargetSqlDialect.SqlServer));
 
         for (int i = 0; i < 5; i++)
         {

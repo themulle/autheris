@@ -45,7 +45,6 @@ public class DmlCoverageTests
             RowFilters = _rowFilters,
             Masks = _masks,
             Catalog = DmlCompileTests.CatalogFor(dialect),
-            Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String),
             Dml = dml ?? DmlGuardOptions.Strict
         }
     }.WithTestWritePermit(sql), CancellationToken.None);

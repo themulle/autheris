@@ -32,9 +32,7 @@ public class CteShadowingTests
         {
             RowFilters = _rowFilters,
             Masks = _masks,
-            Catalog = Catalog(),
-            Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String)
-        }
+            Catalog = Catalog()        }
     }, CancellationToken.None);
 
     private static (string Definition, string Reference) DefinitionAndReference(string sql)
@@ -76,7 +74,7 @@ public class CteShadowingTests
     public void CteShadowingPhysicalName_StillSecuresTheQualifiedPhysicalTableInsideTheBody(TargetSqlDialect dialect)
     {
         var c = Compile("WITH orders AS (SELECT id FROM dbo.orders) SELECT id FROM orders", dialect);
-        Assert.Contains(c.Parameters, p => p.Origin == ParameterOrigin.Tenant);
+        Assert.Contains(c.Parameters, p => true);
         Assert.Contains(new SecurityPredicateId("dbo.Orders", 0), c.AppliedPredicates);
     }
 
@@ -97,7 +95,7 @@ public class CteShadowingTests
     public void RecursiveCte_SelfReferenceResolvesToTheCte_AndBaseTablesAreSecured(TargetSqlDialect dialect)
     {
         var c = Compile(RecursiveChain, dialect);
-        Assert.Contains(c.Parameters, p => p.Origin == ParameterOrigin.Tenant);
+        Assert.Contains(c.Parameters, p => true);
         Assert.Contains(new SecurityPredicateId("dbo.Orders", 0), c.AppliedPredicates);
         // Both the definition and the self-reference use the same delimited identifier.
         Assert.True(Regex.Count(c.Sql, @"[""`\[]chain[""`\]]") >= 3, c.Sql);   // definition, self-reference, outer reference

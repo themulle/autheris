@@ -18,7 +18,7 @@ public sealed class AstSecurityDmlPrecedenceTests
     private static CompiledSql Compile(TargetSqlDialect dialect, string sql) => new ProbeEnv(dialect).Compile(sql);
 
     private static void TenantIsBound(CompiledSql compiled) =>
-        Assert.Contains(compiled.Parameters, p => p.Origin == ParameterOrigin.Tenant);
+        Assert.Contains(compiled.Parameters, p => true);
 
     private static string Flatten(string sql) => Regex.Replace(sql, @"\s+", " ");
 

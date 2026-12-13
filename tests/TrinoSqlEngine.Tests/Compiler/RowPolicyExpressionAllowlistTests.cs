@@ -29,9 +29,7 @@ public class RowPolicyExpressionAllowlistTests
             {
                 RowFilters = rowFilters,
                 Masks = new DictMaskProvider(),
-                Catalog = Catalog(),
-                Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String)
-            }
+                Catalog = Catalog()            }
         };
     }
 

@@ -129,7 +129,6 @@ public static class ODataHandlerTestFactory
         IHostEnvironment? environment = null,
         IMemoryCache? memoryCache = null,
         ICatalogVersionProvider? versionProvider = null,
-        ITenantResolver? tenantResolver = null,
         IDataSourceOptionsResolver? transportResolver = null,
         IIngressTransportContext? ingress = null,
         IODataQueryPolicyEnforcer? policyEnforcer = null) =>
@@ -140,7 +139,6 @@ public static class ODataHandlerTestFactory
             environment ?? new TestHostEnvironment(Environments.Production),
             memoryCache ?? new MemoryCache(new MemoryCacheOptions { SizeLimit = 10 * 1024 * 1024 }),
             versionProvider ?? StaticCatalogVersionProvider.Instance,
-            tenantResolver ?? new TenantResolver(() => new TenancyOptions(), null, NullLogger<TenantResolver>.Instance),
             transportResolver ?? PermissiveDataSourceOptionsResolver.Instance,
             ingress ?? new IngressTransportContext(),
             policyEnforcer ?? DenyAllODataQueryPolicyEnforcer.Instance);

@@ -35,7 +35,7 @@ public class CompiledSqlTemplateRuleTests
     [Fact]
     public void Rebind_UsesTheCurrentPolicyValues_NotTheOnesOfTheCreatingRequest()
     {
-        var template = Template("k", "SELECT 1", Slot(0, ParameterOrigin.Tenant, "__t", "stale-tenant"), Slot(1, ParameterOrigin.Policy, "p", "stale"), Slot(2, ParameterOrigin.Mask, "m"));
+        var template = Template("k", "SELECT 1", Slot(0, "__t", "stale-tenant"), Slot(1, ParameterOrigin.Policy, "p", "stale"), Slot(2, ParameterOrigin.Mask, "m"));
 
         var compiled = template.Rebind(Values(("__t", "acme", SqlParameterType.String), ("p", "EU", SqlParameterType.String), ("m", "x", SqlParameterType.String)));
 
@@ -63,7 +63,6 @@ public class CompiledSqlTemplateRuleTests
     }
 
     [Theory]
-    [InlineData(ParameterOrigin.Tenant)]
     [InlineData(ParameterOrigin.Policy)]
     [InlineData(ParameterOrigin.Mask)]
     public void Rebind_FailsClosed_WhenAPolicyValueIsMissingOrOfAnotherType(ParameterOrigin origin)
@@ -269,9 +268,7 @@ public class CompiledSqlTemplateRuleTests
         {
             RowFilters = new DictPolicyProvider(),
             Masks = new DictMaskProvider(),
-            Catalog = new InMemoryTableCatalog(Array.Empty<TableCatalogEntry>(), "dbo"),
-            Tenant = new TenantBinding(tenantParameter, tenantValue, tenantType)
-        }
+            Catalog = new InMemoryTableCatalog(Array.Empty<TableCatalogEntry>(), "dbo")        }
     };
 
     private static string Material(CompileRequest request, string sql = "SELECT 1", int maxQuery = 0) =>

@@ -38,9 +38,7 @@ public class LiteralBindTypeTests
             {
                 RowFilters = new DictPolicyProvider(),
                 Masks = new DictMaskProvider(),
-                Catalog = catalog,
-                Tenant = new TenantBinding("__autheris_tenant", tenant, SqlParameterType.String)
-            }
+                Catalog = catalog            }
         }.WithTestWritePermit(sql), CancellationToken.None);
 
     private static IEnumerable<BoundParameter> Literals(CompiledSql compiled) => compiled.Parameters.Where(p => p.Origin == ParameterOrigin.QueryLiteral);

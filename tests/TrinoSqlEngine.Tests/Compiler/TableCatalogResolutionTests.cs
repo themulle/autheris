@@ -81,9 +81,7 @@ public class TableCatalogResolutionTests
             {
                 RowFilters = new DictPolicyProvider(),
                 Masks = new DictMaskProvider(),
-                Catalog = catalog,
-                Tenant = new TenantBinding("__autheris_tenant", "acme", TrinoSqlEngine.Ast.Emit.SqlParameterType.String)
-            }
+                Catalog = catalog            }
         };
 
         var dev = engine.Compile("SELECT id FROM dev.s.t".AsMemory(), Request(), CancellationToken.None);

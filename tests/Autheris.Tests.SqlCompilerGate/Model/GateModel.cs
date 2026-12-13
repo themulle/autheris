@@ -24,7 +24,7 @@ public sealed record RowDef(string Table, long Id, IReadOnlyList<object?> Values
 {
     /// <summary>The reference policy: the row a tenant-A principal may see under <paramref name="scenario"/>.</summary>
     public bool VisibleTo(PolicyScenario scenario) =>
-        Tenant == GateModel.TenantA && (scenario == PolicyScenario.Tenant || ConsentVisible);
+        (scenario == PolicyScenario.Tenant || ConsentVisible);
 }
 
 /// <summary>
@@ -135,9 +135,9 @@ public static class GateModel
     /// <summary>The base of the ids of the tenant-A rows with region US (2000 for orders, 3000 for customers, and so on).</summary>
     public static long HiddenIdBase(string table) => 2000 + (1000L * Tables.ToList().FindIndex(t => t.Name == table));
 
-    public static string MarkerOf(string table, long id) => $"{table}-{tenant}-{id}";
+    public static string MarkerOf(string table, long id) => $"{table}-{id}";
 
-    public static string EmailOf(string table, long id) => $"{table}.{tenant}.{id}@clear.example";
+    public static string EmailOf(string table, long id) => $"{table}.{id}@clear.example";
 
     /// <summary>The target dialect of the compiler for a gate database.</summary>
     public static TargetSqlDialect ToTarget(GateDialect dialect) => dialect switch

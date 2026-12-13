@@ -104,7 +104,7 @@ public class ParameterAccountingTests
                 new BinaryExpression(
                     new ColumnReference(new SqlQualifiedName("tenant")),
                     BinaryOperator.Equal,
-                    new PolicyParameterExpression("__autheris_tenant", SqlParameterType.String, ParameterOrigin.Tenant)),
+                    new PolicyParameterExpression("__autheris_tenant", SqlParameterType.String)),
                 null, null),
             null, null);
 
@@ -113,7 +113,7 @@ public class ParameterAccountingTests
 
         var p = Assert.Single(compiled.Parameters);
         Assert.Equal("acme", p.Value);
-        Assert.Equal(ParameterOrigin.Tenant, p.Origin);
+        Assert.Equal(p.Origin);
         Assert.Equal("__autheris_tenant", p.SourceName);
     }
 

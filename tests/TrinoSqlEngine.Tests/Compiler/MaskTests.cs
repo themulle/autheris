@@ -209,7 +209,6 @@ public class MaskTests
 
     private TypedPolicyContext Context(DialectCapabilities? caps = null) => new(
         PolicyFixtures.Catalog(), _rowFilters, _masks,
-        new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String),
         caps ?? DialectCapabilityTable.Default.Get(TargetSqlDialect.SqlServer));
 
     private static MaskSpec RedactSpec() => new(MaskKind.Redact,

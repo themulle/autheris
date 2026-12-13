@@ -30,8 +30,7 @@ public class AstSecurityVisitorGuardUnitTests
     {
         var b = new AstSecurityVisitorOptionsBuilder { Lookup = new Lookup(has ?? ((t, c) => c == "ssn")) };
         tweak?.Invoke(b);
-        var typed = new TypedPolicyContext(Catalog(), new DictPolicyProvider(), new DictMaskProvider(),
-            new TenantBinding("t", "a", SqlParameterType.String), DialectCapabilityTable.Default.Get(TargetSqlDialect.SqlServer));
+        var typed = new TypedPolicyContext(Catalog(), new DictPolicyProvider(), new DictMaskProvider(), DialectCapabilityTable.Default.Get(TargetSqlDialect.SqlServer));
         return new AstSecurityVisitor(b.Build(), typed);
     }
 

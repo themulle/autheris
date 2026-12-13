@@ -485,7 +485,6 @@ public sealed class LakehouseAndCatalogExtensionsSecurityTests
         {
             OpenMetadata = new OpenMetadataOptions
             {
-                DefaultTenantId = "default-tenant",
                 Enabled = true,
                 AutoCreateConsents = autoCreateConsents,
                 ActivateNewTables = true,
@@ -518,7 +517,7 @@ public sealed class LakehouseAndCatalogExtensionsSecurityTests
     [Fact]
     public async Task H19_AutoCreateConsentsDisabledByDefault_OnlyProposes()
     {
-        new OpenMetadataOptions { DefaultTenantId = "default-tenant" }.AutoCreateConsents.ShouldBeFalse();
+        new OpenMetadataOptions { }.AutoCreateConsents.ShouldBeFalse();
 
         var (service, consentRepo) = CreateOmSync(
             [new OpenMetadataRule { Name = "ViewEmployees", Effect = "allow", Resources = ["employees"], Operations = ["ViewAll"] }],
@@ -666,7 +665,7 @@ public sealed class LakehouseAndCatalogExtensionsSecurityTests
         var repo = new UnfilteredSingleTableRepo(ProtectedExistingTable(id));
 
         const string secret = "om-secret-m32";
-        var options = Options.Create(new GatewayOptions { OpenMetadata = new OpenMetadataOptions { DefaultTenantId = "default-tenant", Enabled = true, WebhookSecret = secret } });
+        var options = Options.Create(new GatewayOptions { OpenMetadata = new OpenMetadataOptions { Enabled = true, WebhookSecret = secret } });
         var service = new OpenMetadataSyncService(client, repo, new RecordingConsentRepository(), new InMemoryPolicyEpochRepository(),
             options, NullLogger<OpenMetadataSyncService>.Instance, clusterState: new InMemoryClusterStateProvider());
         var payload = $"{{\"id\":\"{Guid.NewGuid()}\",\"timestamp\":{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()},\"eventType\":\"entityUpdated\",\"entityType\":\"table\",\"entityFullyQualifiedName\":\"svc.db.schema.payroll\"}}";
@@ -784,7 +783,6 @@ public sealed class LakehouseAndCatalogExtensionsSecurityTests
         {
             OpenMetadata = new OpenMetadataOptions
             {
-                DefaultTenantId = "default-tenant",
                 Enabled = true,
                 AutoCreateConsents = true,
                 RoleToGatewayRoleMap = new Dictionary<string, string> { ["OrderReader"] = "OrderReader" }
@@ -833,7 +831,6 @@ public sealed class LakehouseAndCatalogExtensionsSecurityTests
         {
             OpenMetadata = new OpenMetadataOptions
             {
-                DefaultTenantId = "default-tenant",
                 Enabled = true,
                 AutoCreateConsents = true,
                 UserToUserSidMap = new Dictionary<string, string> { ["admin@corp.local"] = "S-1-5-21-ADMIN-SID" },
@@ -872,7 +869,6 @@ public sealed class LakehouseAndCatalogExtensionsSecurityTests
         {
             OpenMetadata = new OpenMetadataOptions
             {
-                DefaultTenantId = "default-tenant",
                 Enabled = true,
                 AutoCreateConsents = true,
                 RoleToGatewayRoleMap = new Dictionary<string, string>() // empty allowlist
@@ -918,7 +914,6 @@ public sealed class LakehouseAndCatalogExtensionsSecurityTests
         {
             OpenMetadata = new OpenMetadataOptions
             {
-                DefaultTenantId = "default-tenant",
                 Enabled = true,
                 AutoCreateConsents = true,
                 RoleToGatewayRoleMap = new Dictionary<string, string> { ["DoctorRole"] = "Doctor" }
@@ -967,7 +962,6 @@ public sealed class LakehouseAndCatalogExtensionsSecurityTests
         {
             OpenMetadata = new OpenMetadataOptions
             {
-                DefaultTenantId = "default-tenant",
                 Enabled = true,
                 AutoCreateConsents = true,
                 ActivateNewTables = false,
@@ -1038,15 +1032,8 @@ public sealed class LakehouseAndCatalogExtensionsSecurityTests
         {
             OpenMetadata = new OpenMetadataOptions
             {
-                DefaultTenantId = "default-tenant",
                 Enabled = true,
-                TeamToGroupSidMap = new Dictionary<string, string> { ["name:BlockedTeam"] = "S-1-5-21-BLOCKED" },
-                ServiceDatabaseToTenantMap = new Dictionary<string, string>
-                {
-                    ["health-service.clinical"] = "tenant-clinical",
-                    ["finance-service.ledger"] = "tenant-finance"
-                }
-            }
+                TeamToGroupSidMap = new Dictionary<string, string> { ["name:BlockedTeam"] = "S-1-5-21-BLOCKED" }            }
         });
 
         var service = new OpenMetadataSyncService(client, new InMemoryTableMetadataRepository(), consentRepo, new InMemoryPolicyEpochRepository(), options, NullLogger<OpenMetadataSyncService>.Instance);
@@ -1058,12 +1045,10 @@ public sealed class LakehouseAndCatalogExtensionsSecurityTests
 
         var clinicalConsent = created.FirstOrDefault(c => c.TableIdentifier.Domain == "health-service");
         clinicalConsent.ShouldNotBeNull();
-        clinicalConsent.TenantId.Value.ShouldBe("tenant-clinical");
         clinicalConsent.Effect.ShouldBe(ConsentEffect.Deny);
 
         var financeConsent = created.FirstOrDefault(c => c.TableIdentifier.Domain == "finance-service");
         financeConsent.ShouldNotBeNull();
-        financeConsent.TenantId.Value.ShouldBe("tenant-finance");
         financeConsent.Effect.ShouldBe(ConsentEffect.Deny);
 
         // foreignConsent for tenant-unrelated must NOT be revoked as it belongs to an unmanaged tenant

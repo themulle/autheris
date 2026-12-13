@@ -41,7 +41,6 @@ public class RecursiveCteMaskTrackingTests
             RowFilters = _rowFilters,
             Masks = _masks,
             Catalog = Catalog(),
-            Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String),
             TablesWithMaskedColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "orders", "dbo.Orders" }
         }
     }, CancellationToken.None);

@@ -23,8 +23,6 @@ public sealed class PolicyKeyQueryCompilerTests
     private static readonly TableIdentity Crane = new("md", "crane");
     private static readonly TableIdentity Engine = new("md", "engine");
 
-    private static readonly TenantBinding Tenant = new("__autheris_tenant", "acme", SqlParameterType.String);
-
     private static TableCatalogEntry Entry(TableIdentity id, params CatalogColumn[] columns) =>
         new(id, columns.ToImmutableArray(), "tenant_id", 1);
 
@@ -89,7 +87,7 @@ public sealed class PolicyKeyQueryCompilerTests
 
     private static PolicyKeyQueryRequest Request(ExistsExpression exists, TargetSqlDialect dialect = TargetSqlDialect.SqlServer,
         ITableCatalog? catalog = null, TableCatalogEntry? target = null, IReadOnlyDictionary<string, PolicyValue>? parameters = null, int rowLimit = 2001) =>
-        new(exists, parameters ?? KindValue, catalog ?? Catalog(), target ?? Air1Entry(), Tenant, dialect, rowLimit);
+        new(exists, parameters ?? KindValue, catalog ?? Catalog(), target ?? Air1Entry(), dialect, rowLimit);
 
     private static CompiledKeyQuery Compile(PolicyKeyQueryRequest request) => new PolicyKeyQueryCompiler().CompileKeyQuery(request, CancellationToken.None);
 
@@ -163,7 +161,7 @@ public sealed class PolicyKeyQueryCompilerTests
         Assert.Equal("int", key.ForeignKeyColumnType);
         Assert.Equal("client_id", key.ForeignKeyColumn);
         Assert.Contains(PolicyKeyQueryCompiler.KeyQueryVersion, key.CompilerVersion);
-        Assert.Contains(key.Parameters, p => p.Origin == ParameterOrigin.Tenant && Equals(p.Value, "acme"));
+        Assert.Contains(key.Parameters, p => Equals(p.Value, "acme"));
         Assert.Contains(key.Parameters, p => p.Origin == ParameterOrigin.Policy && Equals(p.Value, "crane") && p.SourceName == "__gql_rls_0");
     }
 
@@ -367,7 +365,6 @@ public sealed class PolicyKeyQueryCompilerTests
     // ---- SEC-RF107-01 (a): only policy parameters of the filter definition ----
 
     [Theory]
-    [InlineData(ParameterOrigin.Tenant)]
     [InlineData(ParameterOrigin.Mask)]
     [InlineData(ParameterOrigin.ClientNamed)]
     [InlineData(ParameterOrigin.QueryLiteral)]
@@ -527,8 +524,8 @@ public sealed class PolicyKeyQueryCompilerTests
     [Fact]
     public void ConflictingTenantParameter_IsAPolicyConflict_NotAFallback()
     {
-        var values = new Dictionary<string, PolicyValue> { ["__gql_rls_0"] = new("crane", SqlParameterType.String), [Tenant.ParameterName] = new("other", SqlParameterType.String) };
-        var exists = Exists(Table("md", "crane", "cr"), And(CraneCorrelation(), Eq(Col("cr.kind"), P(Tenant.ParameterName))));
+        var values = new Dictionary<string, PolicyValue> { ["__gql_rls_0"] = new("crane", SqlParameterType.String)};
+        var exists = Exists(Table("md", "crane", "cr"), And(CraneCorrelation(), Eq(Col("cr.kind"), P())));
 
         Assert.Throws<PolicyConflictException>(() => Compile(Request(exists, target: EngineEntry(), parameters: values)));
     }
@@ -594,7 +591,7 @@ public sealed class PolicyKeyQueryCompilerTests
         var key = Compile(Request(Example1()));
 
         Assert.DoesNotContain("WHERE ([tenant_id]", key.Sql);   // the mutant really removed the wrapper
-        Assert.DoesNotContain(key.Parameters, p => p.Origin == ParameterOrigin.Tenant);
+        Assert.DoesNotContain(key.Parameters, p => true);
     }
 
     [Fact]

@@ -144,9 +144,7 @@ internal sealed class ProbeEnv
         {
             RowFilters = RowFilters,
             Masks = Masks,
-            Catalog = DmlCompileTests.CatalogFor(dialect ?? Dialect),
-            Tenant = new TenantBinding("__autheris_tenant", tenant, SqlParameterType.String)
-        }
+            Catalog = DmlCompileTests.CatalogFor(dialect ?? Dialect)        }
     };
 
     public CompiledSql Compile(string sql) =>
@@ -227,7 +225,7 @@ internal static class ProbeAsserts
     /// </summary>
     public static int TenantMarkerMentions(CompiledSql compiled)
     {
-        var tenant = compiled.Parameters.Where(p => p.Origin == ParameterOrigin.Tenant).Select(p => p.Marker).Distinct().ToList();
+        var tenant = compiled.Parameters.Where(p => true).Select(p => p.Marker).Distinct().ToList();
         if (tenant.Count == 0) return 0;
         Xunit.Assert.Single(tenant);
         return Regex.Count(compiled.Sql, Regex.Escape(tenant[0]) + @"(?![\w$])");

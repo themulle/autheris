@@ -12,15 +12,15 @@ namespace Autheris.Tests.Common.Fakes;
 /// </summary>
 public sealed class StubGovernedSqlExecutionService : IGovernedSqlExecutionService
 {
+    public Func<GovernedSqlQueryRequest, ClaimsPrincipal, Func<DbDataReader, CancellationToken, Task>, CancellationToken, Task>? OnStream { get; init; }
+    public Func<GovernedSqlQueryRequest, ClaimsPrincipal, CancellationToken, Task<GovernedSqlResult>>? OnBuffered { get; init; }
+    public Func<string, ClaimsPrincipal, CancellationToken, Task>? OnValidate { get; init; }
+
     public static readonly StubGovernedSqlExecutionService Empty = new();
 
     private readonly List<GovernedSqlQueryRequest> _requests = [];
 
     public IReadOnlyList<GovernedSqlQueryRequest> Requests => _requests;
-
-    public Func<GovernedSqlQueryRequest, ClaimsPrincipal, TenantId, Func<DbDataReader, CancellationToken, Task>, CancellationToken, Task>? OnStream { get; init; }
-    public Func<GovernedSqlQueryRequest, ClaimsPrincipal, TenantId, CancellationToken, Task<GovernedSqlResult>>? OnBuffered { get; init; }
-    public Func<string, ClaimsPrincipal, TenantId, CancellationToken, Task>? OnValidate { get; init; }
 
     public Task ExecuteGovernedQueryAsync(
         GovernedSqlQueryRequest request,
@@ -41,7 +41,7 @@ public sealed class StubGovernedSqlExecutionService : IGovernedSqlExecutionServi
     {
         _requests.Add(request);
         return OnStream is not null
-            ? OnStream(request, user, tenantId, rowWriter, ct)
+            ? OnStream(request, user, rowWriter, ct)
             : Task.CompletedTask;
     }
 
@@ -52,7 +52,7 @@ public sealed class StubGovernedSqlExecutionService : IGovernedSqlExecutionServi
     {
         _requests.Add(request);
         return OnBuffered is not null
-            ? OnBuffered(request, user, tenantId, ct)
+            ? OnBuffered(request, user, ct)
             : Task.FromResult(new GovernedSqlResult(request.Sql, [], [], 0, 0));
     }
 
@@ -61,6 +61,6 @@ public sealed class StubGovernedSqlExecutionService : IGovernedSqlExecutionServi
         ClaimsPrincipal user,
         CancellationToken ct = default)
         => OnValidate is not null
-            ? OnValidate(rawSql, user, tenantId, ct)
+            ? OnValidate(rawSql, user, ct)
             : Task.CompletedTask;
 }

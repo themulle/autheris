@@ -96,7 +96,7 @@ internal static class ParityData
     public static List<IReadOnlyDictionary<string, object?>> TenantARows()
     {
         var table = GateModel.Table("orders");
-        return [.. GateModel.Rows.Where(r => r.Table == "orders" && r.Tenant == GateModel.TenantA).Select(r =>
+        return [.. GateModel.Rows.Where(r => r.Table == "orders").Select(r =>
             (IReadOnlyDictionary<string, object?>)table.Columns.Select((c, i) => (c.Name, r.Values[i]))
                 .ToDictionary(p => p.Name, p => p.Item2, StringComparer.OrdinalIgnoreCase))];
     }

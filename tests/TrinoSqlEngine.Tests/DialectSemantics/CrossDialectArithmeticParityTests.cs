@@ -38,9 +38,7 @@ public sealed class CrossDialectArithmeticParityTests
             {
                 RowFilters = new DictPolicyProvider { NoPolicy = { Items } },
                 Masks = new DictMaskProvider(),
-                Catalog = Catalog(),
-                Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String)
-            }
+                Catalog = Catalog()            }
         }, CancellationToken.None);
 
     private static DuckDBConnection OpenDuckDb()

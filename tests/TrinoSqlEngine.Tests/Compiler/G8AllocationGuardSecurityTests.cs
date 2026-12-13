@@ -47,7 +47,6 @@ public class G8AllocationGuardSecurityTests
                 RowFilters = filters,
                 Masks = masks,
                 Catalog = Catalog(),
-                Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String),
                 TablesWithMaskedColumns = maskEmail
                     ? new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "orders", "dbo.Orders" }
                     : FrozenSet<string>.Empty
@@ -148,9 +147,7 @@ public class G8AllocationGuardSecurityTests
             {
                 RowFilters = new DictPolicyProvider(),
                 Masks = new DictMaskProvider(),
-                Catalog = catalog,
-                Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String)
-            }
+                Catalog = catalog            }
         };
 
         // no required filter on the table: nothing to check

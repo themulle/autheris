@@ -267,9 +267,7 @@ public class SqlServerPortableSqlTests
                     {
                         RowFilters = rowFilters,
                         Masks = new DictMaskProvider(),
-                        Catalog = Catalog(),
-                        Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String)
-                    }
+                        Catalog = Catalog()                    }
                 };
 
                 string sql = new FastSqlEngine().Compile("SELECT id FROM orders".AsMemory(), request, CancellationToken.None).Sql;

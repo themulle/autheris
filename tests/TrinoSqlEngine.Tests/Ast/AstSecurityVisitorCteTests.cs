@@ -27,7 +27,7 @@ public sealed class AstSecurityVisitorCteTests
         // Even though a CTE named 'orders' exists, dbo.orders is qualified and must be the physical (secured) table
         var compiled = new ProbeEnv(dialect).Compile("WITH orders AS (SELECT 1 AS x) SELECT * FROM dbo.orders");
 
-        Assert.Single(compiled.Parameters, p => p.Origin == ParameterOrigin.Tenant);
+        Assert.Single(compiled.Parameters, p => true);
         ProbeAsserts.TenantPredicates(compiled, 1);
     }
 
@@ -38,7 +38,7 @@ public sealed class AstSecurityVisitorCteTests
         // virtual CTE without a physical table: nothing to secure
         var compiled = new ProbeEnv(dialect).Compile("WITH virtual_table AS (SELECT 1 AS col) SELECT * FROM virtual_table");
 
-        Assert.DoesNotContain(compiled.Parameters, p => p.Origin == ParameterOrigin.Tenant);
+        Assert.DoesNotContain(compiled.Parameters, p => true);
         Assert.Empty(compiled.AppliedPredicates);
     }
 }

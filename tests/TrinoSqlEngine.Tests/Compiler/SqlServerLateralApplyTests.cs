@@ -89,9 +89,7 @@ public sealed class SqlServerLateralApplyTests
                 RowFilters = rowFilters,
                 Masks = masks,
                 TablesWithMaskedColumns = maskedTables,
-                Catalog = Catalog(),
-                Tenant = new TenantBinding("__autheris_tenant", "tenant-1", SqlParameterType.String)
-            }
+                Catalog = Catalog()            }
         };
     }
 

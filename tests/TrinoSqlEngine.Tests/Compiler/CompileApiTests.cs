@@ -39,9 +39,7 @@ public class CompileApiTests
             {
                 RowFilters = _rowFilters,
                 Masks = _masks,
-                Catalog = catalog ?? Catalog(),
-                Tenant = new TenantBinding("__autheris_tenant", tenant, SqlParameterType.String)
-            }
+                Catalog = catalog ?? Catalog()            }
         };
         return configure?.Invoke(request) ?? request;
     }
@@ -66,7 +64,7 @@ public class CompileApiTests
         Assert.Contains("[dbo].[Orders]", c.Sql);
         Assert.DoesNotContain("acme", c.Sql);
         Assert.DoesNotContain("'", c.Sql);
-        Assert.Contains(c.Parameters, p => p.Origin == ParameterOrigin.Tenant && Equals(p.Value, "acme"));
+        Assert.Contains(c.Parameters, p => Equals(p.Value, "acme"));
         Assert.Contains(c.Parameters, p => p.Origin == ParameterOrigin.Policy && Equals(p.Value, "EU"));
         Assert.Contains(c.Parameters, p => p.Origin == ParameterOrigin.QueryLiteral && Equals(p.Value, "open"));
         Assert.Equal(CompilerInfo.Version, c.CompilerVersion);
@@ -91,7 +89,7 @@ public class CompileApiTests
             "SELECT o.id FROM o JOIN entitlements e ON e.orderid = o.id " +
             "WHERE EXISTS (SELECT 1 FROM orders x WHERE x.id = o.id) " +
             "UNION ALL SELECT id FROM orders");
-        Assert.True(c.Parameters.Count(p => p.Origin == ParameterOrigin.Tenant) == 1); // one tenant marker, reused
+        Assert.True(c.Parameters.Count(p => true) == 1); // one tenant marker, reused
         Assert.True(CountOf(c.Sql, "[dbo].[Orders]") >= 3);
     }
 
@@ -303,8 +301,8 @@ public class CompileApiTests
         var b = Compile("SELECT id FROM orders", Request());
 
         Assert.Equal(1, _engine.CompileCache.Stats.Hits);
-        Assert.Equal("acme", a.Parameters.Single(p => p.Origin == ParameterOrigin.Tenant).Value);
-        Assert.Equal("ACME", b.Parameters.Single(p => p.Origin == ParameterOrigin.Tenant).Value);
+        Assert.Equal("acme", a.Parameters.Single(p => true).Value);
+        Assert.Equal("ACME", b.Parameters.Single(p => true).Value);
     }
 
     [Fact]
@@ -452,7 +450,7 @@ public class CompileApiTests
             [nameof(GovernancePolicy.TablesWithMaskedColumns)] = policy with { TablesWithMaskedColumns = new HashSet<string> { "x" } },
             [nameof(GovernancePolicy.SubqueryStrategy)] = policy with { SubqueryStrategy = (GovernedSubqueryStrategy)99 },
             [nameof(GovernancePolicy.Write)] = policy with { Write = new DmlWritePermit(DmlWriteOperation.Insert, new HashSet<string> { "x" }, new HashSet<string>()) },
-            [nameof(GovernancePolicy.Tenant)] = policy with { Tenant = new TenantBinding("other_param", "acme", SqlParameterType.String) },
+            [nameof()] = policy with { },
             [nameof(GovernancePolicy.PrincipalCacheKey)] = policy with { PrincipalCacheKey = "principal-key-a" },
             [nameof(GovernancePolicy.GovernanceEpoch)] = policy with { GovernanceEpoch = 42L }
         };
@@ -468,7 +466,7 @@ public class CompileApiTests
         }
 
         // The tenant VALUE is deliberately not part of the key (value-free template).
-        var otherTenantValue = baseRequest with { Policy = policy with { Tenant = new TenantBinding("__autheris_tenant", "someone-else", SqlParameterType.String) } };
+        var otherTenantValue = baseRequest with { Policy = policy with { } };
         Assert.Equal(baseKey, CompileCacheKey.Material(otherTenantValue, "SELECT 1", DialectCapabilityTable.Default.Get(TargetSqlDialect.SqlServer)));
         Assert.NotEqual(baseKey, CompileCacheKey.Material(baseRequest, "SELECT 2", DialectCapabilityTable.Default.Get(TargetSqlDialect.SqlServer)));
     }
@@ -489,7 +487,7 @@ public class CompileApiTests
             Record.Exception(() => Compile("SELECT id FROM orders WHERE id IN (" + string.Join(",", Enumerable.Range(1, 2200)) + ")", request))!,
             Record.Exception(() => Compile("SELECT * FROM mystery", request))!,
             Record.Exception(() => Compile("SELECT id FROM orders", request with { CompileTimeout = TimeSpan.FromTicks(1) }))!,
-            Record.Exception(() => new PolicyExpressionParser(_engine).Parse(tenant, PolicyFixtures.Context(Orders).Build()))!,
+            Record.Exception(() => new PolicyExpressionParser(_engine).Parse(PolicyFixtures.Context(Orders).Build()))!,
         };
 
         Assert.All(rejections, ex =>

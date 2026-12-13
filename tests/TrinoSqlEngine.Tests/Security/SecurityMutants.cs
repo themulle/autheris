@@ -59,7 +59,7 @@ internal static class SecurityMutants
         m.Add(new SecurityMutant("unmask-wildcard-expansion", "the wildcard expansion no longer masks", "S14/6, M-3", Operator(new UnmaskRewriter())));
         m.Add(new SecurityMutant("unmask-wildcard-expansion+no-verifier", "the wildcard expansion no longer masks (verifier off as well)", "S14/6, M-3",
             Operator(new UnmaskRewriter(), SecurityControl.CoverageVerifier)));
-        m.Add(new SecurityMutant("allow-tenant-column-in-update", "allow the tenant column in UPDATE SET", "S14/6, M-3", Relax(d => d with { DisallowTenantColumnModificationInUpdate = false })));
+        m.Add(new SecurityMutant("allow-tenant-column-in-update", "allow the tenant column in UPDATE SET", "S14/6, M-3", Relax(d => d with { })));
         m.Add(new SecurityMutant("accept-trivially-true-merge-on", "accept an unfiltered or trivially true DML and MERGE ON condition", "S14/6, M-3", Relax(d => d with { RejectUnfilteredDml = false })));
         m.Add(new SecurityMutant("emit-string-literal-unbound", "emit a string literal inline instead of binding it", "S14/6, M-3", Off(SecurityControl.UnboundStringLiteral)));
         m.Add(new SecurityMutant("emit-string-literal-unbound+no-checker", "emit a string literal inline (the emitted-text checker is off as well)", "S14/6, M-3",

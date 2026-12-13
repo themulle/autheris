@@ -78,10 +78,10 @@ public sealed class TreeTypedSubqueryParityTests(ParityFixture<PostgreSqlGateDat
 
         var (tree, webSql) = await RunBothAsync(filter);
 
-        var customersA1 = GateModel.Rows.Where(r => r.Table == "customers" && r.Tenant == GateModel.TenantA && Text(r, "customers", "name") == "customers-A-1")
+        var customersA1 = GateModel.Rows.Where(r => r.Table == "customers" && Text(r, "customers", "name") == "customers-A-1")
             .Select(r => Whole(r, "customers", "id")).ToHashSet();
         var expected = GateModel.Rows
-            .Where(r => r.Table == "orders" && r.Tenant == GateModel.TenantA && customersA1.Contains(Whole(r, "orders", "customer_id")))
+            .Where(r => r.Table == "orders" && customersA1.Contains(Whole(r, "orders", "customer_id")))
             .Select(r => r.Id).Order().ToList();
         expected.ShouldNotBeEmpty();
         tree.ShouldBe(expected);
@@ -106,6 +106,6 @@ public sealed class TreeTypedSubqueryParityTests(ParityFixture<PostgreSqlGateDat
 
         tree.ShouldBeEmpty();
         webSql.ShouldBeEmpty();
-        tree.ShouldAllBe(id => GateModel.Rows.Any(r => r.Table == "orders" && r.Id == id && r.Tenant == GateModel.TenantA));
+        tree.ShouldAllBe(id => GateModel.Rows.Any(r => r.Table == "orders" && r.Id == id));
     }
 }

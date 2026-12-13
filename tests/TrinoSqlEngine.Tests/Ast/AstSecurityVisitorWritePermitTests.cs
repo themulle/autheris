@@ -39,7 +39,6 @@ public sealed class AstSecurityVisitorWritePermitTests
                 RowFilters = _rowFilters,
                 Masks = _masks,
                 Catalog = DmlCompileTests.CatalogFor(TargetSqlDialect.SqlServer),
-                Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String),
                 Dml = DmlGuardOptions.Strict,
                 Write = write,
                 TablesWithConsentRowFilter = consentRowFilterTables ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase)

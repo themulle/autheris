@@ -80,9 +80,7 @@ public sealed class MetricViewPushdownSecurityTests
             Catalog = catalog,
             RowFilters = filters,
             Masks = maskProvider,
-            PerCellColumns = perCellProvider,
-            Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String)
-        };
+            PerCellColumns = perCellProvider        };
         return (policy, filters, maskProvider);
     }
 

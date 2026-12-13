@@ -111,7 +111,6 @@ internal static class MaskGuardMutationFixtures
             catalog,
             rowFilters,
             new DictMaskProvider(),
-            new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String),
             DialectCapabilityTable.Default.Get(dialect));
 
         return new AstSecurityVisitor(

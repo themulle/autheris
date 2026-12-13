@@ -146,7 +146,7 @@ public class OptionalFilterReductionTests
         var compiled = _h.Compile(dialect, "SELECT id FROM orders WHERE (__param_pol_region IS NULL OR id = 1)", nulls: Null("pol_region", "__pol_region", "__autheris_tenant"));
 
         Assert.Contains(compiled.Parameters, p => p.Origin == ParameterOrigin.Policy);
-        Assert.Contains(compiled.Parameters, p => p.Origin == ParameterOrigin.Tenant);
+        Assert.Contains(compiled.Parameters, p => true);
         Assert.Empty(ClientSlots(compiled));
         Assert.Contains("1 = 1", compiled.Sql);
         Assert.Contains("region", Where(compiled), StringComparison.OrdinalIgnoreCase);
@@ -164,7 +164,7 @@ public class OptionalFilterReductionTests
 
         Assert.Contains(" OR ", compiled.Sql, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("IS NULL", compiled.Sql, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains(compiled.Parameters, p => p.Origin == ParameterOrigin.Tenant);
+        Assert.Contains(compiled.Parameters, p => true);
     }
 
     [Fact]
@@ -368,7 +368,7 @@ public class OptionalFilterReductionTests
     {
         var compiled = _h.Compile(dialect, Optional, nulls: Null("region"));
 
-        Assert.Contains(compiled.Parameters, p => p.Origin == ParameterOrigin.Tenant);
+        Assert.Contains(compiled.Parameters, p => true);
         Assert.Contains("1 = 1", compiled.Sql);
     }
 

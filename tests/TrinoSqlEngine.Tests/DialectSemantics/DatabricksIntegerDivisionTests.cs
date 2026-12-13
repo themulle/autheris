@@ -33,9 +33,7 @@ public sealed class DatabricksIntegerDivisionTests
         {
             RowFilters = new DictPolicyProvider { NoPolicy = { Items } },
             Masks = new DictMaskProvider(),
-            Catalog = catalog,
-            Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String)
-        }
+            Catalog = catalog        }
     };
 
     [Theory]
@@ -102,9 +100,7 @@ public sealed class DatabricksIntegerDivisionTests
             {
                 RowFilters = new DictPolicyProvider { NoPolicy = { Items } },
                 Masks = new DictMaskProvider(),
-                Catalog = CatalogWithColumnType("INTEGER"),
-                Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String)
-            }
+                Catalog = CatalogWithColumnType("INTEGER")            }
         };
 
         var ex = Assert.Throws<SqlLimitExceededException>(() => engine.Compile(sql.AsMemory(), request, CancellationToken.None));

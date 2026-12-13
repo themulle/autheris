@@ -47,9 +47,7 @@ internal sealed class ClientListHarness
         {
             RowFilters = RowFilters,
             Masks = Masks,
-            Catalog = catalog ?? DmlCompileTests.CatalogFor(dialect),
-            Tenant = new TenantBinding("__autheris_tenant", tenant, SqlParameterType.String)
-        }
+            Catalog = catalog ?? DmlCompileTests.CatalogFor(dialect)        }
     };
 
     public CompiledSql Compile(TargetSqlDialect dialect, string sql, ClientListShapes? shapes = null, StatementPermissions statements = StatementPermissions.ReadOnly,
