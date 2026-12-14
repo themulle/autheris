@@ -161,9 +161,6 @@ public abstract class ConsentContract : GovernanceContractBase
         var allActive = await Store.Consents.GetAllActiveConsentsForSubjectsAsync([GranteeSid], null, now);
         allActive.Select(c => c.Id).Should().Contain(consentA.Id).And.Contain(consentB.Id);
 
-        var consentedTables = await Store.Consents.GetTablesWithConsentsAsync();
-        consentedTables.Should().Contain(tableA.Identifier).And.Contain(tableB.Identifier).And.NotContain(tableC.Identifier);
-
         var pageA = await Store.Consents.GetConsentPageAsync(new ConsentPageQuery(Table: tableA.Identifier));
         pageA.Items.Select(c => c.Id).Should().BeEquivalentTo([consentA.Id]);
 

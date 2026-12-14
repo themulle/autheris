@@ -62,7 +62,8 @@ public sealed class CatalogFacetsSecurityIntegrationTests : IClassFixture<Catalo
         await SeedAsync();
         var client = Client("S-FACET-A");
 
-        var response = await client.GetAsync("/api/v1/catalog/objects/facets");
+        // One governance domain: dom_b is listed as requestable, but an object without a grant of the caller is never counted as granted.
+        var response = await client.GetAsync("/api/v1/catalog/objects/facets?accessStatus=granted");
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         var body = await response.Content.ReadAsStringAsync();
         body.ShouldNotContain("dom_b");

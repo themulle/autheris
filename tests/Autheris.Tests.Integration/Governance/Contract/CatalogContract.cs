@@ -80,25 +80,19 @@ public abstract partial class CatalogContract : GovernanceContractBase
     [Trait("Category", "Security")]
     public override async Task Reads_never_return_rows_of_another_key()
     {
-        // Single governance domain: the consented-table listing returns only tables that carry a consent.
+        // Single governance domain: a read by table identity returns only the addressed table.
         if (!Store.IsAvailable) return;
 
-        var tableA = await Store.TableMetadata.UpsertTableMetadataAsync(BuildTable("consented_cat"));
-        var tableB = await Store.TableMetadata.UpsertTableMetadataAsync(BuildTable("unconsented_cat"));
+        var tableA = await Store.TableMetadata.UpsertTableMetadataAsync(BuildTable("read_cat_a"));
+        var tableB = await Store.TableMetadata.UpsertTableMetadataAsync(BuildTable("read_cat_b"));
 
-        _ = await Store.Consents.CreateConsentAsync(new Consent
-        {
-            Id = Guid.NewGuid(),
-            TableIdentifier = tableA.Identifier,
-            Effect = ConsentEffect.Allow,
-            GranteeType = GranteeType.User,
-            GranteeSid = AdminSid,
-            ValidFrom = DateTimeOffset.UtcNow.AddMinutes(-5),
-            ValidTo = DateTimeOffset.UtcNow.AddDays(5)
-        });
-
-        var consented = await Store.Consents.GetTablesWithConsentsAsync();
-        consented.Should().Contain(tableA.Identifier).And.NotContain(tableB.Identifier);
+        var readA = await Store.TableMetadata.GetTableMetadataAsync(tableA.Identifier);
+        var readB = await Store.TableMetadata.GetTableMetadataAsync(tableB.Identifier);
+        readA.Should().NotBeNull();
+        readB.Should().NotBeNull();
+        readA!.Identifier.Should().Be(tableA.Identifier);
+        readA.Table.Id.Should().NotBe(readB!.Table.Id);
+        readB.Identifier.Should().Be(tableB.Identifier);
     }
 
     [RequiresContainerRuntimeFact]

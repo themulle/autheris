@@ -439,13 +439,6 @@ public interface IConsentRepository
             : Task.FromResult<IReadOnlyList<Consent>>(Array.Empty<Consent>());
 
     /// <summary>
-    /// SR-L-21: Tables that hold at least one non-revoked consent record (Allow or Deny).
-    /// The default returns nothing (fail-closed: no consent-derived visibility).
-    /// </summary>
-    Task<IReadOnlyList<TableIdentifier>> GetTablesWithConsentsAsync(CancellationToken ct = default)
-        => Task.FromResult<IReadOnlyList<TableIdentifier>>(Array.Empty<TableIdentifier>());
-
-    /// <summary>
     /// one keyset page of the consents (ordered by id), including group and user grants, optionally filtered by
     /// table and grantee. Every persistence provider implements it with an indexed query; there is no
     /// default, so a consent listing can never load every consent into memory.

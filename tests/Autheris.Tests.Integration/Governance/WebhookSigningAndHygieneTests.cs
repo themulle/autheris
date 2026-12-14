@@ -51,6 +51,13 @@ public sealed class WebhookSigningAndHygieneTests : IDisposable
         MaxPayloadBytes = maxPayloadBytes ?? 262144,
         Subscriptions =
         [
+            new WebhookSubscription
+            {
+                Id = "s1",
+                TargetUrl = $"https://receiver.internal/webhook?token={UrlToken}",
+                Secret = secret,
+                MaxAttempts = maxAttempts
+            }
         ]
     };
 

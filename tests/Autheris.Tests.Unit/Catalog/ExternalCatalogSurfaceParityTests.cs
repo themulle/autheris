@@ -152,7 +152,6 @@ public sealed class ExternalCatalogSurfaceParityTests
         var filtered = await evaluator.FilterInScopeAsync([salesTable, refTable, ownerOwnedTable, unassignedTable], consentRepo);
 
         filtered.Count.ShouldBe(4);
-        await consentRepo.DidNotReceive().GetTablesWithConsentsAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]

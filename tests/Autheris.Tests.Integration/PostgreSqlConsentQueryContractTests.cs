@@ -115,8 +115,18 @@ public sealed class PostgreSqlConsentQueryContractTests : ConsentQueryContractTe
         // an index condition, never a filter over an unrelated index such as ix_consents_expiry.
         var consentScan = lines.FindIndex(l => l.Contains(" on consents c", StringComparison.OrdinalIgnoreCase));
         consentScan.ShouldBeGreaterThanOrEqualTo(0, text);
-        lines[consentScan].ShouldMatch(@"Index (Only )?Scan using ix_consents_table on consents c", text);
-        var indexCond = lines.Skip(consentScan + 1).TakeWhile(l => !l.TrimStart().StartsWith("->", StringComparison.Ordinal))
+        // Either a plain index scan of ix_consents_table, or a bitmap heap scan whose only child is a bitmap index scan of it
+        // (with one domain a table holds more consents, so the planner may batch the heap reads; the lookup stays table-scoped).
+        var indexLine = consentScan;
+        if (!System.Text.RegularExpressions.Regex.IsMatch(lines[consentScan], @"Index (Only )?Scan using ix_consents_table on consents c"))
+        {
+            lines[consentScan].ShouldContain("Bitmap Heap Scan on consents c", Case.Sensitive, text);
+            indexLine = consentScan + 1 + lines.Skip(consentScan + 1).TakeWhile(l => !l.Contains("Bitmap Index Scan", StringComparison.Ordinal)).Count();
+            indexLine.ShouldBeLessThan(lines.Count, text);
+            lines[indexLine].ShouldContain("Bitmap Index Scan on ix_consents_table", Case.Sensitive, text);
+        }
+
+        var indexCond = lines.Skip(indexLine + 1).TakeWhile(l => !l.TrimStart().StartsWith("->", StringComparison.Ordinal))
             .FirstOrDefault(l => l.Contains("Index Cond:", StringComparison.Ordinal));
         indexCond.ShouldNotBeNull(text);
         indexCond.ShouldContain("table_id = ", Case.Sensitive, text);

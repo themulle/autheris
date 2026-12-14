@@ -178,19 +178,6 @@ public abstract class ConsentDescriptionRepositoryContractBase : IAsyncLifetime
         (await DescriptionOfAsync(consent.Id)).ShouldBe("before");
     }
 
-    [Trait("Category", "Security")]
-    [Fact]
-    public async Task Replace_DescriptionUpdate_OtherTenant_ChangesNothing()
-    {
-        if (!Available) return;
-        var (table, tableId) = await SeedTableAsync();
-        var consent = await Repo.CreateConsentAsync(NewConsent(tableId, table, GranteeType.User, "before"));
-
-        await Desc.ReplaceConsentsAsync([], [], Admin, "desc", CallerAuthority(Admin), null, [new ConsentDescriptionUpdate(consent.Id, "after")], CancellationToken.None);
-
-        (await DescriptionOfAsync(consent.Id)).ShouldBe("before");
-    }
-
     private static void AddParameter(DbCommand cmd, string name, object value)
     {
         var p = cmd.CreateParameter();

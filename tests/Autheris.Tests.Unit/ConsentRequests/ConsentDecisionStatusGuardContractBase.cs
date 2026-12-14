@@ -231,8 +231,8 @@ public abstract class ConsentDecisionStatusGuardContractBase : IAsyncLifetime
             {
                 await using var insertCmd = tx.Connection.CreateCommand();
                 insertCmd.Transaction = tx.Transaction;
-                insertCmd.CommandText = @"INSERT INTO CONSENTS (id, table_id, consent_request_id, effect, grantee_type, grantee_sid, grantee_sid_norm, valid_from, valid_to, is_revoked, tenant_id, grant_source, grant_kind, approver_capacity, self_grant)
-                                          VALUES (@cid, @tid, @rid, 'ALLOW', @gt, @gs, @gn, @vf, @vt, 0, @tenant, 'CONSENT_REQUEST', 'DATA', @cap, @sg)";
+                insertCmd.CommandText = @"INSERT INTO CONSENTS (id, table_id, consent_request_id, effect, grantee_type, grantee_sid, grantee_sid_norm, valid_from, valid_to, is_revoked, grant_source, grant_kind, approver_capacity, self_grant)
+                                          VALUES (@cid, @tid, @rid, 'ALLOW', @gt, @gs, @gn, @vf, @vt, 0, 'CONSENT_REQUEST', 'DATA', @cap, @sg)";
                 var consentId = Guid.NewGuid();
                 var p = insertCmd.CreateParameter(); p.ParameterName = "@cid"; p.Value = consentId.ToString("D"); insertCmd.Parameters.Add(p);
                 var p2 = insertCmd.CreateParameter(); p2.ParameterName = "@tid"; p2.Value = updatedReq.TableId.ToString("D"); insertCmd.Parameters.Add(p2);
@@ -242,7 +242,6 @@ public abstract class ConsentDecisionStatusGuardContractBase : IAsyncLifetime
                 var p6 = insertCmd.CreateParameter(); p6.ParameterName = "@gn"; p6.Value = updatedReq.RequestedGranteeRef.ToUpperInvariant(); insertCmd.Parameters.Add(p6);
                 var p7 = insertCmd.CreateParameter(); p7.ParameterName = "@vf"; p7.Value = decision.DecidedAt.ToUniversalTime(); insertCmd.Parameters.Add(p7);
                 var p8 = insertCmd.CreateParameter(); p8.ParameterName = "@vt"; p8.Value = decision.ApprovedValidTo.ToUniversalTime(); insertCmd.Parameters.Add(p8);
-                var p9 = insertCmd.CreateParameter(); p9.ParameterName = "@tenant"; insertCmd.Parameters.Add(p9);
                 var p10 = insertCmd.CreateParameter(); p10.ParameterName = "@cap"; p10.Value = decision.Capacity.ToSqlString(); insertCmd.Parameters.Add(p10);
                 var p11 = insertCmd.CreateParameter(); p11.ParameterName = "@sg"; p11.Value = false; insertCmd.Parameters.Add(p11);
                 await insertCmd.ExecuteNonQueryAsync();

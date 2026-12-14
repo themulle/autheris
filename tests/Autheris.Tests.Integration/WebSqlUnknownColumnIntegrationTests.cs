@@ -114,8 +114,8 @@ public sealed class WebSqlUnknownColumnIntegrationTests : IClassFixture<Governed
     public async Task HiddenColumnTable_ProjectionIsNullified_FilterAnswersLikeUnknown_RealPostgres()
     {
         // The shared host bypasses consent checks, so every column is visible there and nothing can be hidden. This host enforces consents:
-        // the caller holds Clear rules for id, note and tenant_id only, so ssn is a Deny column for this caller (seeded value 111-11-1111).
-        await RegisterAsync("ledger", ["id", "note", "ssn", "tenant_id"], clearColumns: ["id", "note", "tenant_id"]);
+        // the caller holds Clear rules for id and note only, so ssn is a Deny column for this caller (seeded value 111-11-1111).
+        await RegisterAsync("ledger", ["id", "note", "ssn"], clearColumns: ["id", "note"]);
         await using var enforcing = EnforcingHost();
 
         var allowed = await PostSqlAsync("SELECT id, note FROM ledger", enforcing);   // control: the consent is honoured on this host

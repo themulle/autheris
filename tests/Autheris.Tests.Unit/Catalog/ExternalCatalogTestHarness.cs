@@ -606,12 +606,6 @@ internal sealed class InMemoryExternalConsentRepository : IConsentRepository, IC
         return Task.FromResult(new ConsentPage(filtered, null));
     }
 
-    public Task<IReadOnlyList<TableIdentifier>> GetTablesWithConsentsAsync(CancellationToken ct = default)
-    {
-        var list = Consents.Where(c => !c.IsRevoked).Select(c => c.TableIdentifier).Distinct().ToList();
-        return Task.FromResult<IReadOnlyList<TableIdentifier>>(list);
-    }
-
     public Task<Consent> CreateConsentAsync(Consent consent, CancellationToken ct = default) => throw new NotSupportedException();
     public Task<Consent?> GetConsentByIdAsync(Guid consentId, CancellationToken ct = default) => Task.FromResult(Consents.FirstOrDefault(c => c.Id == consentId));
     public Task RevokeConsentAsync(Guid consentId, Sid revokedBySid, string reason, ConsentRevocationAuthority authority, CancellationToken ct = default) => throw new NotSupportedException();
