@@ -22,7 +22,7 @@ public sealed class DatabricksLiveGateTests
 
     private static CompileRequest Request(string schema, PolicyScenario scenario, StatementPermissions permissions)
     {
-        // Same catalog, tenant binding, consent filter and masks as the other gate legs; only the target dialect is Databricks.
+        // Same catalog, partition row filter, consent filter and masks as the other gate legs; only the target dialect is Databricks.
         var request = new GatePolicies(GateDialect.PostgreSql, schema, scenario).AstRequest(permissions);
         return request with
         {
@@ -208,7 +208,7 @@ public sealed class DatabricksLiveGateTests
     [Trait("Category", "Security")]
     public async Task Row_filter_and_mask_are_applied_on_warehouse()
     {
-        // SEC-OI-609-6: tenant filter, consent filter and mask are part of every statement the warehouse receives.
+        // SEC-OI-609-6: partition row filter, consent filter and mask are part of every statement the warehouse receives.
         var transport = Transport(out var live);
         using var _ = live;
         await using var run = await GateRun.StartAsync(transport);
@@ -225,7 +225,9 @@ public sealed class DatabricksLiveGateTests
         tenantOnly.Parameters.ShouldNotContain(p => p.Origin == ParameterOrigin.Mask);
         tenantOnly.Parameters.ShouldNotContain(p => Equals(p.Value, GateModel.ConsentValue));
         tenantOnly.Sql.ShouldNotBe(governed.Sql);
-        tenantOnly.AppliedPredicates.Length.ShouldBeLessThan(governed.AppliedPredicates.Length);
+        // Both row filters of orders form one row policy, so the consent filter shows as an additional bound value, not a predicate.
+        tenantOnly.AppliedPredicates.ShouldNotBeEmpty();
+        tenantOnly.Parameters.Length.ShouldBeLessThan(governed.Parameters.Length);
 
         if (live is null)
         {

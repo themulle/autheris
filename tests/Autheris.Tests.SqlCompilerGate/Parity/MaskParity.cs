@@ -37,7 +37,7 @@ public static class MaskParity
     [
         "ann.smith@example.com", "a@b", "@nolocal.example", "no-at-sign", "x", "",
         "DE89370400440532013000", "DE12", "DE893704", "12345678",
-        "o'brien@example.com", GateModel.EmailOf("customers", 1)
+        "o'brien@example.com", GateModel.EmailOf("customers", GateModel.TenantA, 1)
     ];
 
     private static TargetSqlDialect Target(DatabaseDialect d) => d switch

@@ -9,7 +9,7 @@ using TrinoSqlEngine.Ast.Nodes;
 using TrinoSqlEngine.Governance;
 
 /// <summary>
-/// Builds the AST compile request of one scenario from the fixture model: tenant binding, consent predicate, constant masks, the
+/// Builds the AST compile request of one scenario from the fixture model: partition row filter, consent predicate, constant masks, the
 /// catalog and the token guards of the dialect. (The legacy options that used to be built here were deleted with the legacy
 /// rewriter; its outcomes are frozen in <c>golden-results</c>, see <see cref="FrozenLegacy"/>.)
 /// </summary>
@@ -36,14 +36,29 @@ public sealed class GatePolicies(GateDialect dialect, string defaultSchema, Poli
     {
         private static ColumnReference Col(string name) => new(new SqlQualifiedName([new SqlIdentifier(name, true)]));
 
-        public bool ShouldApplyPolicy(TableIdentity table) => owner.Consent && IsOrders(table);
+        // Every fixture table carries a per-table row filter on its partition column (the principal sees partition A only); orders
+        // additionally carries the consent filter under the consent scenario. Both are ordinary row policies of the compiler.
+        public bool ShouldApplyPolicy(TableIdentity table) => true;
 
-        public PolicyPredicate GetPredicate(TableIdentity table) => ShouldApplyPolicy(table)
-            ? PolicyPredicate.Create(
-                new BinaryExpression(Col(GateModel.Canon(owner.Dialect, GateModel.ConsentColumn)), BinaryOperator.Equal,
-                    new PolicyParameterExpression("__pol_region", SqlParameterType.String)),
-                new Dictionary<string, PolicyValue> { ["__pol_region"] = new(GateModel.ConsentValue, SqlParameterType.String) })
-            : PolicyPredicate.DenyAll;
+        public PolicyPredicate GetPredicate(TableIdentity table)
+        {
+            Expression partition = new BinaryExpression(
+                Col(GateModel.Canon(owner.Dialect, GateModel.TenantColumn)), BinaryOperator.Equal,
+                new PolicyParameterExpression("__pol_partition", SqlParameterType.String));
+            var parameters = new Dictionary<string, PolicyValue> { ["__pol_partition"] = new(GateModel.TenantA, SqlParameterType.String) };
+            if (!(owner.Consent && IsOrders(table)))
+            {
+                return PolicyPredicate.Create(partition, parameters);
+            }
+
+            parameters["__pol_region"] = new(GateModel.ConsentValue, SqlParameterType.String);
+            return PolicyPredicate.Create(
+                new BinaryExpression(
+                    partition, BinaryOperator.And,
+                    new BinaryExpression(Col(GateModel.Canon(owner.Dialect, GateModel.ConsentColumn)), BinaryOperator.Equal,
+                        new PolicyParameterExpression("__pol_region", SqlParameterType.String))),
+                parameters);
+        }
 
         private bool IsOrders(TableIdentity table) =>
             string.Equals(table.Table, GateModel.Canon(owner.Dialect, "orders"), StringComparison.Ordinal);
