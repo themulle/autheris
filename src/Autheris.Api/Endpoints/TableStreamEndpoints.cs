@@ -412,6 +412,10 @@ public static class TableStreamEndpoints
                         pkOrdinals[i] = reader.GetOrdinal(canon);
                     }
 
+                    // The reader runs with CommandBehavior.SequentialAccess: every column is read once, in ordinal order, into this
+                    // buffer; the emitted values and the continuation key are taken from it (a second read of a column fails).
+                    var rowValues = new object?[colCount];
+
                     HashSet<string>? selectSet = request.Select is { Count: > 0 }
                         ? new HashSet<string>(request.Select, StringComparer.OrdinalIgnoreCase)
                         : null;
@@ -438,6 +442,11 @@ public static class TableStreamEndpoints
                             break;
                         }
 
+                        for (int i = 0; i < colCount; i++)
+                        {
+                            rowValues[i] = reader.IsDBNull(i) ? null : reader.GetValue(i);
+                        }
+
                         var rowDict = new Dictionary<string, object?>(colCount, StringComparer.OrdinalIgnoreCase);
                         for (int i = 0; i < colCount; i++)
                         {
@@ -447,7 +456,7 @@ public static class TableStreamEndpoints
                                 continue;
                             }
 
-                            var val = reader.IsDBNull(i) ? null : reader.GetValue(i);
+                            var val = rowValues[i];
                             if (val != null && maskedCols.Contains(name))
                             {
                                 var rule = metadata.ColumnMaskingRules.TryGetValue(name, out var r) ? r : new MaskingRule { RuleType = "REDACT" };
@@ -461,7 +470,7 @@ public static class TableStreamEndpoints
                         for (int i = 0; i < pkCols.Count; i++)
                         {
                             var pkName = pkCols[i];
-                            var pkVal = reader.IsDBNull(pkOrdinals[i]) ? null : reader.GetValue(pkOrdinals[i]);
+                            var pkVal = rowValues[pkOrdinals[i]];
                             lastRowPk[pkName] = pkVal;
                         }
 
@@ -533,6 +542,10 @@ public static class TableStreamEndpoints
                         pkOrdinals[i] = reader.GetOrdinal(canon);
                     }
 
+                    // The reader runs with CommandBehavior.SequentialAccess: every column is read once, in ordinal order, into this
+                    // buffer; the emitted values and the continuation key are taken from it (a second read of a column fails).
+                    var rowValues = new object?[colCount];
+
                     HashSet<string>? selectSet = request.Select is { Count: > 0 }
                         ? new HashSet<string>(request.Select, StringComparer.OrdinalIgnoreCase)
                         : null;
@@ -560,6 +573,11 @@ public static class TableStreamEndpoints
                             break;
                         }
 
+                        for (int i = 0; i < colCount; i++)
+                        {
+                            rowValues[i] = reader.IsDBNull(i) ? null : reader.GetValue(i);
+                        }
+
                         jsonWriter.WriteStartObject();
                         for (int i = 0; i < colCount; i++)
                         {
@@ -569,7 +587,7 @@ public static class TableStreamEndpoints
                                 continue;
                             }
 
-                            var val = reader.IsDBNull(i) ? null : reader.GetValue(i);
+                            var val = rowValues[i];
                             if (val != null && maskedCols.Contains(name))
                             {
                                 var rule = metadata.ColumnMaskingRules.TryGetValue(name, out var r) ? r : new MaskingRule { RuleType = "REDACT" };
@@ -589,7 +607,7 @@ public static class TableStreamEndpoints
                         for (int i = 0; i < pkCols.Count; i++)
                         {
                             var pkName = pkCols[i];
-                            var pkVal = reader.IsDBNull(pkOrdinals[i]) ? null : reader.GetValue(pkOrdinals[i]);
+                            var pkVal = rowValues[pkOrdinals[i]];
                             lastRowPk[pkName] = pkVal;
                         }
 

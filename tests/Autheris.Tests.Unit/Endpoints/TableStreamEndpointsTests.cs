@@ -677,4 +677,102 @@ public sealed class TableStreamEndpointsTests
             return Task.FromResult(new ClientQuotaContext("subject-418", policy.Tier, policy, "secret-scope"));
         }
     }
+
+    [Fact]
+    public async Task HandleBulkStreamAsync_SequentialAccessReader_ReadsEachColumnOnce_InOrdinalOrder()
+    {
+        // The governed executor opens the source reader with CommandBehavior.SequentialAccess: a column cannot be read again after a
+        // later one. The stream must take the continuation key from the values it already read (the key column id is ordinal 0).
+        var context = CreateHttpContext();
+        var table = CreateTableMetadata();
+        var repo = new InMemoryTableMetadataRepository(table);
+        var pdp = AccessDecisionPointStubs.Returning(_ => TableAccessDecision.Allowed(table.Identifier, new Dictionary<string, ColumnAccessLevel>(), null, true));
+        var sqlExecution = new StubGovernedSqlExecutionService
+        {
+            OnStream = async (_, _, writer, _) =>
+            {
+                using var dataReader = new ForwardOnlyColumnReader(CreateDataTableReader(3));
+                await writer(dataReader, CancellationToken.None);
+            }
+        };
+        var encoder = new KeysetCursorEncoder("endpoint-planner-shared-signing-key-0123456789");
+
+        await TableStreamEndpoints.HandleBulkStreamAsync(
+            "sales", "dbo", "orders",
+            context, repo, pdp, new GovernedTableReadPlanner(), sqlExecution, encoder, StubColumnMaskingProvider.Null,
+            NullLoggerFactory.Instance, CancellationToken.None);
+
+        context.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
+        context.Response.Headers["X-Rows-Streamed"].ToString().ShouldBe("3");
+    }
+
+    /// <summary>Delegates to a reader and fails like a sequential-access provider when a row's column is read after a later one.</summary>
+    private sealed class ForwardOnlyColumnReader(DbDataReader inner) : DbDataReader
+    {
+        private int _highest = -1;
+
+        private int Check(int ordinal)
+        {
+            if (ordinal < _highest)
+            {
+                throw new InvalidOperationException($"Invalid attempt to read from column ordinal '{ordinal}' after ordinal '{_highest}'.");
+            }
+
+            _highest = ordinal;
+            return ordinal;
+        }
+
+        public override bool Read()
+        {
+            _highest = -1;
+            return inner.Read();
+        }
+
+        public override Task<bool> ReadAsync(CancellationToken cancellationToken)
+        {
+            _highest = -1;
+            return inner.ReadAsync(cancellationToken);
+        }
+
+        public override bool IsDBNull(int ordinal) => inner.IsDBNull(Check(ordinal));
+        public override object GetValue(int ordinal) => inner.GetValue(Check(ordinal));
+        public override int FieldCount => inner.FieldCount;
+        public override bool HasRows => inner.HasRows;
+        public override bool IsClosed => inner.IsClosed;
+        public override int Depth => inner.Depth;
+        public override int RecordsAffected => inner.RecordsAffected;
+        public override object this[int ordinal] => GetValue(ordinal);
+        public override object this[string name] => GetValue(GetOrdinal(name));
+        public override string GetName(int ordinal) => inner.GetName(ordinal);
+        public override int GetOrdinal(string name) => inner.GetOrdinal(name);
+        public override string GetDataTypeName(int ordinal) => inner.GetDataTypeName(ordinal);
+        public override Type GetFieldType(int ordinal) => inner.GetFieldType(ordinal);
+        public override bool NextResult() => inner.NextResult();
+        public override bool GetBoolean(int ordinal) => inner.GetBoolean(Check(ordinal));
+        public override byte GetByte(int ordinal) => inner.GetByte(Check(ordinal));
+        public override long GetBytes(int ordinal, long dataOffset, byte[]? buffer, int bufferOffset, int length) => inner.GetBytes(Check(ordinal), dataOffset, buffer, bufferOffset, length);
+        public override char GetChar(int ordinal) => inner.GetChar(Check(ordinal));
+        public override long GetChars(int ordinal, long dataOffset, char[]? buffer, int bufferOffset, int length) => inner.GetChars(Check(ordinal), dataOffset, buffer, bufferOffset, length);
+        public override DateTime GetDateTime(int ordinal) => inner.GetDateTime(Check(ordinal));
+        public override decimal GetDecimal(int ordinal) => inner.GetDecimal(Check(ordinal));
+        public override double GetDouble(int ordinal) => inner.GetDouble(Check(ordinal));
+        public override float GetFloat(int ordinal) => inner.GetFloat(Check(ordinal));
+        public override Guid GetGuid(int ordinal) => inner.GetGuid(Check(ordinal));
+        public override short GetInt16(int ordinal) => inner.GetInt16(Check(ordinal));
+        public override int GetInt32(int ordinal) => inner.GetInt32(Check(ordinal));
+        public override long GetInt64(int ordinal) => inner.GetInt64(Check(ordinal));
+        public override string GetString(int ordinal) => inner.GetString(Check(ordinal));
+        public override int GetValues(object[] values) => inner.GetValues(values);
+        public override System.Collections.IEnumerator GetEnumerator() => inner.GetEnumerator();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                inner.Dispose();
+            }
+
+            base.Dispose(disposing);
+        }
+    }
 }
