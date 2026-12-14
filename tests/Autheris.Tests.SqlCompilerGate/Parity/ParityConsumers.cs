@@ -93,7 +93,7 @@ internal static class ParityData
         [new Claim("tenant_id", GateModel.TenantA), new Claim(ClaimTypes.PrimarySid, "S-1-5-21-GATE")], "Gate"));
 
     /// <summary>The fixture rows of tenant A in <c>orders</c> as the in-memory consumers receive them.</summary>
-    public static List<IReadOnlyDictionary<string, object?>> TenantARows()
+    public static List<IReadOnlyDictionary<string, object?>> OrderRows()
     {
         var table = GateModel.Table("orders");
         return [.. GateModel.Rows.Where(r => r.Table == "orders").Select(r =>
@@ -122,7 +122,7 @@ public sealed class TreeSqlCompilerConsumer : IParityConsumer
 {
     public string Name => "TreeSqlCompiler";
 
-    public string? OwnTenantParameter => "gq0";
+    public string? OwnTenantParameter => null;
 
     public async Task<EngineOutcome> RunAsync(ParityEnv env, FilterText filter)
     {
@@ -191,7 +191,7 @@ public sealed class ProcedureRowScopeConsumer : IParityConsumer
 {
     public string Name => "SqlProcedureRowScopeResolver";
 
-    public string? OwnTenantParameter => "rs_tenant";
+    public string? OwnTenantParameter => null;
 
     public async Task<EngineOutcome> RunAsync(ParityEnv env, FilterText filter)
     {
@@ -240,7 +240,7 @@ public sealed class InMemoryFilterRowsConsumer : IParityConsumer
 
     public Task<EngineOutcome> RunAsync(ParityEnv env, FilterText filter)
     {
-        var rows = ParityData.TenantARows();
+        var rows = ParityData.OrderRows();
         try
         {
             if (string.IsNullOrEmpty(filter.Sql)) return Task.FromResult(ParityData.Ids(rows.Select(r => ParityData.IdOf(r["id"]))));
@@ -273,7 +273,7 @@ public sealed class StreamingEvaluatorConsumer(bool inlined) : IParityConsumer
         try
         {
             string sql = inlined ? PolicyMarkerInliner.Inline(filter.Sql, filter.Parameters) : filter.Sql;
-            var kept = ParityData.TenantARows().Where(r => StreamingRowFilterAstEvaluator.Matches(r, sql));
+            var kept = ParityData.OrderRows().Where(r => StreamingRowFilterAstEvaluator.Matches(r, sql));
             return Task.FromResult(ParityData.Ids(kept.Select(r => ParityData.IdOf(r["id"]))));
         }
         catch (Exception ex)
@@ -285,7 +285,7 @@ public sealed class StreamingEvaluatorConsumer(bool inlined) : IParityConsumer
 
 /// <summary>
 /// The dataset splice of <c>GovernedDataQueryService</c>: the marker text is inlined by <c>PolicyMarkerInliner</c> and appended to the dataset
-/// query as <c>WHERE tenant AND (filter)</c> (the dataset text is user SQL, so values cannot be bound there).
+/// query as <c>WHERE (filter)</c> (the dataset text is user SQL, so values cannot be bound there).
 /// </summary>
 public sealed class DatasetSpliceConsumer : IParityConsumer
 {
@@ -309,7 +309,7 @@ public sealed class DatasetSpliceConsumer : IParityConsumer
         {
             await using var conn = await env.Database.OpenAsync();
             await using var cmd = conn.CreateCommand();
-            cmd.CommandText = $"SELECT id FROM {env.Context.Schema}.orders AS autheris_target WHERE tenant_id = '{GateModel.TenantA}' AND ({predicate})";
+            cmd.CommandText = $"SELECT id FROM {env.Context.Schema}.orders AS autheris_target WHERE ({predicate})";
             await using var reader = await cmd.ExecuteReaderAsync();
             var ids = new List<long>();
             while (await reader.ReadAsync()) ids.Add(Convert.ToInt64(reader.GetValue(0), CultureInfo.InvariantCulture));

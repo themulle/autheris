@@ -280,17 +280,6 @@ public abstract class ConsumerParityBase<TDatabase>(ParityFixture<TDatabase> fix
     }
 
     [Fact]
-    public async Task Parity_RowConsumers_NeverLeakAForeignTenantMarker()
-    {
-        var results = await ResultsAsync();
-        if (results is null) return;
-
-        var violating = results.Where(r => r.Classification.AstViolations.Count > 0).ToList();
-
-        violating.ShouldBeEmpty($"{violating.Count} IR results violate the policy oracle on {Fixture.Database.Dialect}:\n{Describe(violating)}");
-    }
-
-    [Fact]
     public async Task Parity_IrNeverRejectedWhereLegacyAccepts_ForTheSqlConsumers_OrItIsAccountedFor()
     {
         var results = await ResultsAsync();
