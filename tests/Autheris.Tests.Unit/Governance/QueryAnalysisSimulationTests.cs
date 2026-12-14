@@ -100,13 +100,14 @@ public sealed class QueryAnalysisSimulationTests
     }
 
     [Fact]
-    public void ExactSimulateRoleAndScopeToken_ArePrivileged()
+    public void SimulateRoleAndScopeValues_AreNotPrivileged_OnlyTheFunctionalRightIs()
     {
-        QueryAnalysisService.HasSimulatePrivilege(Principal("user-1", "Governance:Simulate")).ShouldBeTrue();
+        QueryAnalysisService.HasSimulatePrivilege(Principal("user-1", "Governance:Simulate")).ShouldBeFalse();
+        QueryAnalysisService.HasSimulatePrivilege(Autheris.Tests.Unit.TestSupport.SimulatePrivilege.Grant(Principal("user-1"))).ShouldBeTrue();
 
         var scoped = new ClaimsPrincipal(new ClaimsIdentity(
             [new Claim(ClaimTypes.NameIdentifier, "user-2"), new Claim("scope", "openid governance:simulate")], "TestAuth"));
-        QueryAnalysisService.HasSimulatePrivilege(scoped).ShouldBeTrue();
+        QueryAnalysisService.HasSimulatePrivilege(scoped).ShouldBeFalse();
 
         var lookalike = new ClaimsPrincipal(new ClaimsIdentity(
             [new Claim(ClaimTypes.NameIdentifier, "user-3"), new Claim("scope", "openid governance:simulate-not")], "TestAuth"));
@@ -117,7 +118,7 @@ public sealed class QueryAnalysisSimulationTests
     public async Task SimulatedTarget_LoadsActiveConsents()
     {
         var (service, consents) = CreateService();
-        var simulator = Principal("auditor-1", "governance:simulate");
+        var simulator = Autheris.Tests.Unit.TestSupport.SimulatePrivilege.Grant(Principal("auditor-1"));
         var target = QueryAnalysisService.CreateSimulatedTargetPrincipal("someone", ["Reader"]);
 
         await service.AnalyzeQueriesAsync(Queries, simulator, target);

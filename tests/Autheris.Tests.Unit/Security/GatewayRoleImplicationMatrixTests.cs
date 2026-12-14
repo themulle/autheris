@@ -28,6 +28,9 @@ public sealed class GatewayRoleImplicationMatrixTests
         GatewayRole.CatalogArtifactUploader,
         GatewayRole.DeputySync,
         GatewayRole.ConsentReviewer,
+        GatewayRole.MetricsScraper,
+        GatewayRole.CdcIngestionService,
+        GatewayRole.DbtAdmin,
     ];
 
     private static bool ExpectedImplies(GatewayRole granted, GatewayRole required)

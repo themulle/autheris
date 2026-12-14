@@ -218,7 +218,7 @@ public sealed class ColumnLevelParityTests
         var consents = new List<Consent> { Allow(PrimaryRules(baseLevel, scopeRule).ToArray()) };
         var service = new QueryAnalysisService(MetadataRepository(table), ConsentRepository(consents));
         var admin = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.PrimarySid, "S-1-AUDITOR"), new Claim(ClaimTypes.Role, "governance:simulate")], "MCP"));
+            [new Claim(ClaimTypes.PrimarySid, "S-1-AUDITOR"), Autheris.Tests.Unit.TestSupport.SimulatePrivilege.Claim()], "MCP"));
 
         var result = await service.AnalyzeQueriesAsync(
             [QueryAnalysisItem.FromSql("SELECT id, grade FROM sales.public.orders", name: "q")], admin, Principal());

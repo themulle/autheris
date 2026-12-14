@@ -184,6 +184,7 @@ public sealed class AuthorizationArchitectureTests
     [InlineData(typeof(Autheris.Application.Mesh.Services.EnvoyExtAuthzService))]
     [InlineData(typeof(Autheris.Extensions.Lakehouse.Services.IcebergRestCatalogFederationService))]
     [InlineData(typeof(Autheris.Application.Mcp.Services.AiDataGuardrailService))]
+    [InlineData(typeof(Autheris.Application.Federation.Services.SubgraphResultAuthorizer))]
     public void Every_Transport_Entry_Depends_On_IAccessDecisionPoint(Type transportType)
     {
         var pdpType = typeof(IAccessDecisionPoint);
@@ -196,6 +197,30 @@ public sealed class AuthorizationArchitectureTests
 
         (hasPdpParameter || hasPdpField).ShouldBeTrue(
             $"Transport type {transportType.Name} must depend on {pdpType.FullName} (constructor parameter or field).");
+    }
+
+    [Fact]
+    public void Subgraph_result_path_is_decided_by_the_decision_point_without_role_exemption()
+    {
+        var interceptor = RepositoryScan.ProductionFiles
+            .Single(f => f.RelativePath.EndsWith("src/Autheris.GraphQL/Federation/SubgraphFieldMaskingTypeInterceptor.cs", StringComparison.Ordinal));
+        interceptor.Text.ShouldContain("ISubgraphResultAuthorizer", Case.Sensitive, "The subgraph leaf middleware must authorize governed types through ISubgraphResultAuthorizer.");
+
+        var federationFiles = RepositoryScan.ProductionFiles
+            .Where(f => f.RelativePath.Contains("/Federation/", StringComparison.Ordinal)
+                        && (f.RelativePath.StartsWith("src/Autheris.GraphQL/", StringComparison.Ordinal)
+                            || f.RelativePath.StartsWith("src/Autheris.Application/Federation/", StringComparison.Ordinal)))
+            .Where(f => System.Text.RegularExpressions.Regex.IsMatch(
+                f.Text,
+                @"\bIsAdmin\s*\(|GatewayRole\.(GatewayAdmin|GovernanceAdmin)|IGatewayRoleEvaluator",
+                System.Text.RegularExpressions.RegexOptions.CultureInvariant))
+            .Select(f => f.RelativePath)
+            .ToList();
+        federationFiles.ShouldBeEmpty("No role may change what a subgraph result reveals.");
+
+        var pdpCtor = typeof(Autheris.Application.Federation.Services.SubgraphResultAuthorizer).GetConstructors()
+            .Any(c => c.GetParameters().Any(p => p.ParameterType == typeof(IAccessDecisionPoint)));
+        pdpCtor.ShouldBeTrue();
     }
 
     [Fact]

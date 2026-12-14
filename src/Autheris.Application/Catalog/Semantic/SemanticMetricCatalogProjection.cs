@@ -34,7 +34,7 @@ public static class SemanticMetricCatalogProjection
         user != null &&
         (Roles.HasRole(user, GatewayRole.GovernanceAdmin) ||
          CallerScopeResolver.HoldsGovernanceAdminRole(user) ||
-         user.IsInRole("DbtAdmin"));
+         Roles.HasRole(user, GatewayRole.DbtAdmin));
 
     public static IReadOnlyList<object> Project(IReadOnlyList<DbtMetric> metrics, ClaimsPrincipal? user)
     {

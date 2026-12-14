@@ -77,7 +77,7 @@ The sync audit record carries `renamed_count`, `orphaned_count`, `update_display
 
 ### Semantic manifest import
 
-`POST /api/v1/integrations/dbt/semantic-manifest` takes a dbt `semantic_manifest.json` and replaces the semantic catalog of the deployment (`GovernanceAdmin`, `GatewayAdmin` or `DbtAdmin`).
+`POST /api/v1/integrations/dbt/semantic-manifest` takes a dbt `semantic_manifest.json` and replaces the semantic catalog of the deployment (`GovernanceAdmin`, `GatewayAdmin` or `DbtAdmin`). `DbtAdmin` is a gateway role: it counts only when the caller's realm lists it in `AllowedGatewayRoles`.
 
 - **Base table.** Each model binds to the table its `node_relation.relation_name` names, quotes removed. A three-part name `<database>.<schema>.<table>` is tried as is and then with the database replaced through `Gateway:Dbt:DatabaseMappings` (the same mapping the dbt sync uses). A two-part name is looked up in the `default` domain; the model name is a candidate only when the model has no `relation_name`. There is no search by table name: a model whose relation matches no table the importer can see is not bound to a table that merely has the same name. It gets the diagnostic `BASE_TABLE_UNRESOLVED`, stays hidden and its product is left unchanged. A model resolved through the mapping stores the resolved catalog identifier as its relation, so metric queries bind the same table.
 - **Response (200).** `success`, `dryRun`, `modelsCount`, `metricsCount`, `diagnostics` (per-model import findings such as `OWNER_MISSING`, `OWNER_NOT_AUTHORIZED`, `BASE_TABLE_UNRESOLVED`), `metricViewDiagnostics`, `baseTables` (`model`, `table` as `domain.schema.table` or `null`), `removedModels` (at most 1000 names) and `removedModelsCount`.

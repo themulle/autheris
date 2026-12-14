@@ -102,7 +102,6 @@ public sealed class GatewayOptions
     public bool AreUnsignedS3RequestsAllowed => Insecure.warn_allow_unsigned_s3_requests;
     public bool IsWebSqlDmlAllowed => WebSql.AllowDml;
 
-    public bool IsWebSqlGovernanceBypassed => Insecure.danger_bypass_websql_governance;
     public bool IsCrossSourceEnabled => CrossSource.Enabled || WebSql.CrossSource.Enabled;
 
     // SEC H-19: Consents created automatically from OpenMetadata policies bypass the approval workflow (reported as WARN).
@@ -182,7 +181,6 @@ public sealed class GatewayOptions
         if (AreUntrustedCertificatesAllowed) list.Add("DANGER:danger_allow_untrusted_certificates");
         if (IsMcpAuthBypassed) list.Add("DANGER:danger_bypass_mcp_auth");
         if (IsLakehouseAuthBypassed) list.Add("DANGER:danger_bypass_lakehouse_auth");
-        if (IsWebSqlGovernanceBypassed) list.Add("DANGER:danger_bypass_websql_governance");
         if (IsMcpUnmaskedAllowed) list.Add("DANGER:warn_allow_unmasked_ai_access");
         if (AreExternalSystemsMockedIfUnreachable) list.Add("DANGER:warn_mock_external_systems_if_unreachable");
         if (IsAutoApproveEnabled) list.Add("DANGER:warn_auto_approve_access_requests");

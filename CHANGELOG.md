@@ -58,16 +58,42 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `Gateway:GraphQL:MaxSubscriptions`, `Gateway:Events:CdcWebhooks:MaxSubscriptions`, `Docs:Quota:MaxDocuments` and `Docs:Quota:MaxBytes` replace them).
   A workforce realm and a customer realm configured together need `Authentication:Realms:AllowMixedAudiences=true`.
 
+### Fixed
+- SQL Server login breaker: errors that say nothing about the credentials no longer block a data source. A server restart answered logins with 6005 ("SHUTDOWN is in progress") plus "Login failed for user", which Windows authentication classified as a rejected login and blocked the source for the whole `LoginFailureCooldownSeconds`. Shutdown and startup (6005, 6006, 18451), database unavailable and failover (4060, 40613, 40197, 40501, ...), broken connections and timeouts (233, 10053, 10054, 10060, -2, 53, 121) and every error of severity 20 or higher are now passed on as unavailable (503) and never open the breaker. 18456, 18452 and managed NTLM credential failures still do. 18451 ("Only administrators may connect at this time") no longer opens the breaker. See F-AUTH-04 3.7 and the operations runbook (login breaker).
+- GraphQL catalog schema: at most one schema build runs at a time. A change found while a build runs (refresh timer, change event, restrictive or transport change) no longer raises a second build behind it; one follow-up check runs right after the build and rebuilds only if the change is still pending. Before, a catalog sync on a large catalog could queue a second full build (about 100 s and several GB each) and the pod lost its liveness probe (#1872).
+- GraphQL catalog schema: catalog change events are debounced on the trailing edge only. A burst of writes (a dbt sync) is checked and rebuilt once after it has been quiet for 5 s (at the latest five minutes after it started), instead of once at its start and again at its end (#1872).
+
+### Added
+- `Gateway:GraphQL:SchemaPartitioning=NoCatalogTables`: switches the catalog-driven GraphQL schema off for deployments that do not use GraphQL; no catalog read and no catalog schema build at startup, on changes or by the timer. `/graphql` keeps its static root fields only (#1872).
+
 ### Upgrade notes
 - Governance schema step 0004 drops the tenant dimension. It refuses to run (`GOVERNANCE_MULTI_TENANT_DATA`, nothing executed) when the
   database holds governance data of more than one tenant or when a rebuilt key would collide; split or export the extra tenants first.
   The former tenant id is kept in `governance_domain` only to keep derived identities stable (semantic virtual table schema, webhook
   secrets encrypted before the upgrade).
+- Before any statement, step 0004 verifies the existing audit chain and every grant-record chain with the configured audit HMAC key
+  and refuses to run when one does not verify (`AUDIT_LEGACY_CHAIN_INVALID`, nothing executed). Keep the key that wrote the existing
+  entries configured for the upgrade. A fresh database has no such rows and migrates without a configured key; a Development database
+  whose entries were written with the process-ephemeral key (no key configured) cannot be verified and has to be recreated.
 - Replace realm tenant bindings with an admission filter where a realm must only admit some directories or customers.
 - Redis token revocations written with a tenant scope are converted at startup; do not run old and new versions against one Redis.
 - Webhook subscriptions that had neither a tenant nor `IsClusterWide` were dormant and become live after the upgrade: they receive every
   matching governance event (each active subscription is listed in the startup log). Review or delete them before upgrading; platform
   events need `IncludePlatformEvents=true`. Webhook secrets encrypted before the upgrade keep working and are re-encrypted on first use.
+
+## [2.9.3] - 2026-12-13
+
+### Fixed
+- Typed aggregation (GraphQL `_aggregate`, MCP, REST): `SUM` and `AVG` on PostgreSQL and Oracle sources cast each value to a decimal with explicit precision and scale (as on SQL Server, DuckDB and Databricks). The bare `decimal` cast they used is read as `decimal(38,0)` since the cross-dialect decimal alignment, which rounded every value to an integer before it was aggregated.
+
+### Removed
+- `Gateway:Insecure:danger_bypass_websql_governance` (and its legacy alias `Gateway:WebSql:danger_bypass_sql_governance`): the switch had no effect since the AST compiler cutover. A configured key now fails the start in every environment (before: outside Development only); delete it.
+
+### Security
+- GraphQL federation: leaves of governed subgraph types (new `Gateway:Federation:TypeMappings`, GraphQL type to catalog table, with optional field-to-column names) are authorized by the access decision point on the `Federation` transport for every caller. A denied table, a row-level restriction (not enforceable on subgraph rows), a failed decision or an unknown table returns no value (`FEDERATED_ACCESS_DENIED`); a denied column is null, a masked column uses the table's masking rule, a field without a column is redacted. Masking of other subgraph fields no longer has a role exemption: `ClusterAdmin` and `GovernanceAdmin` get the same masked values as every other caller. `ISubgraphResultMasker.IsAdmin` is removed.
+- Privileges are typed: `MetricsScraper`, `CdcIngestionService` and `DbtAdmin` are now gateway roles bounded by the realm's `AllowedGatewayRoles` (same claim values; list them in the realm to keep access). Query analysis simulation for another subject requires `GovernanceAdmin`, the canonical `ClusterAdmin` or the new functional right `Governance.Simulate` (approved mapping); role claim values and OAuth scope values `governance:simulate` / `governance:admin` no longer grant it. An architecture test bans role and scope literal checks (`IsInRole("...")`, `HasClaim(<role or scope>, "...")`, `HasScope("...")`) outside the security layer. Mapping table: operations runbook 4.ad.1.
+- Audit chain anchor: outside Development/Test the gateway now requires a persistent anchor store (`Audit:ChainAnchorPath` on durable storage or `Audit:ChainAnchorWormDirectory`) whether or not an anchor signer is configured. A signer (`Audit:ChainAnchorSignerKeyVaultRef` or a registered `IAuditAnchorSigner`) only signs the anchors of that store; a signer without a store, or mirrors alone, now fail the start, and the governance repository rejects a signed or composite anchor store that only lives in process memory. Helm: the anchor file always lives on a persistent volume claim; with a signer key and no `gateway.audit.anchor.persistentVolumeClaim.existingClaim` the chart now creates the ReadWriteMany claim `<fullname>-audit-anchor` (`persistentVolumeClaim.create`, kept on uninstall), and the migration job gets a job-local store next to the signer. **Upgrade note:** a production deployment that configured only a signer must add an anchor path or WORM directory.
+- Policy epochs: with Redis, every replica reads the committed policy epochs from the governance database every `Caching:EpochValidation:DatabaseReconcileSeconds` (default 10, 1-60) and invalidates the tables whose epoch moved; the first replica to see a new epoch also bumps the Redis epoch once. Access profile writes now also bump the tenant governance epoch inside their transaction, and the same read drops the cached access profiles of every tenant whose epoch moved. A revocation (table policy, consent or access profile) therefore reaches every replica within about one interval even when the writing replica stops between its commit and its Redis epoch bump. A replica whose last successful read is older than three intervals confirms no cached decision and drops its cached access profiles until the next read succeeds.
 
 ## [2.9.2] - 2026-12-12
 

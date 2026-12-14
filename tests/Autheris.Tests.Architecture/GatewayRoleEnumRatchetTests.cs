@@ -25,6 +25,10 @@ public sealed class GatewayRoleEnumRatchetTests
         "CatalogArtifactUploader",
         "DeputySync",
         "ConsentReviewer",
+        // Formerly free-string role names; typed so that the realm role allowlist applies to them.
+        "MetricsScraper",
+        "CdcIngestionService",
+        "DbtAdmin",
     };
 
     [Fact]

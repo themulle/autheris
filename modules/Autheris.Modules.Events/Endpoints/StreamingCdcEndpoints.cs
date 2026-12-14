@@ -353,8 +353,7 @@ public static class StreamingCdcEndpoints
     /// </summary>
     internal static bool IsAuthorizedCdcIngestion(ClaimsPrincipal user)
         => GatewayAdminPolicy.IsGatewayAdmin(user) ||
-           user.IsInRole("CdcIngestionService") ||
-           RoleEvaluator.HasAnyRole(user, [GatewayRole.GatewayAdmin, GatewayRole.GovernanceAdmin]);
+           RoleEvaluator.HasAnyRole(user, [GatewayRole.CdcIngestionService, GatewayRole.GatewayAdmin, GatewayRole.GovernanceAdmin]);
 }
 
 /// <summary>Redacted subscription representation: no secret (not even the ciphertext) and no creator group list.</summary>

@@ -49,16 +49,12 @@ internal static class StorageStartupChecks
                     "CRITICAL SECURITY VIOLATION: Hardcoded or fallback HMAC audit keys are strictly prohibited in production.");
             }
 
-            // Production: an empty environment value is treated strictly as Production. Every provider needs an explicit anchor:
-            // the anchor must not live only next to the database it protects (consistent with AuditChainAnchorStoreFactory).
-            if (string.IsNullOrWhiteSpace(options.Audit.ChainAnchorPath) &&
-                string.IsNullOrWhiteSpace(options.Audit.ChainAnchorWormDirectory) &&
-                string.IsNullOrWhiteSpace(options.Audit.ChainAnchorSignerKeyVaultRef))
+            // Production: an empty environment value is treated strictly as Production. Every provider needs an explicit persistent
+            // anchor store (file or WORM directory) that does not live only next to the database it protects (consistent with
+            // AuditChainAnchorStoreFactory). An anchor signer only signs the anchors of that store and never replaces it.
+            if (!AuditChainAnchorStoreFactory.HasPersistentStore(options.Audit))
             {
-                throw new ValidationException(
-                    "CRITICAL AUDIT MISCONFIGURATION (AU-01/AU-03): In production environments, " +
-                    "a persistent audit anchor store (ChainAnchorPath, ChainAnchorWormDirectory, or KMS Signer) " +
-                    "is mandatory. In-memory anchor stores are strictly prohibited outside Development/Test.");
+                throw new ValidationException(AuditChainAnchorStoreFactory.MissingPersistentStoreMessage);
             }
         }
     }

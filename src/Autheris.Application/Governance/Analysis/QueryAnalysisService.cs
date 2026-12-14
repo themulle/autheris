@@ -185,7 +185,7 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
             if (targetSid == null || !string.Equals(callerSid.Value.Value, targetSid.Value.Value, StringComparison.OrdinalIgnoreCase))
             {
                 throw new UnauthorizedAccessException(
-                    "Evaluating queries on behalf of another principal requires the 'governance:simulate' or 'GovernanceAdmin' role.");
+                    "Evaluating queries on behalf of another principal requires the 'Governance.Simulate' functional right or the 'GovernanceAdmin' role.");
             }
 
             // A target with the caller's own SID is still a separately built identity (its roles and claims come from the request):
@@ -735,7 +735,7 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
         if (!HasSimulatePrivilege(callerPrincipal))
         {
             throw new UnauthorizedAccessException(
-                "Group access requirement evaluation requires the 'governance:simulate' or 'GovernanceAdmin' role.");
+                "Group access requirement evaluation requires the 'Governance.Simulate' functional right or the 'GovernanceAdmin' role.");
         }
 
         var missingCountsByDataset = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -780,54 +780,25 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
 
     /// <summary>
     /// GovernanceAdmin or the GatewayAdmin (same trust root as the catalog; ForwardAuth identities and prefixed
-    /// roles never qualify as GatewayAdmin).
+    /// roles never qualify as GatewayAdmin). Roles are read through the role evaluator, so the realm role allowlist applies.
     /// </summary>
-    internal static bool IsAdminPrincipal(ClaimsPrincipal principal)
-    {
-        var roles = principal.GetUserRoles();
-        return roles.Contains("GovernanceAdmin") ||
-               principal.IsInRole("GovernanceAdmin") ||
-               Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(principal);
-    }
+    internal static bool IsAdminPrincipal(ClaimsPrincipal principal) =>
+        SimulationRoleEvaluator.HasRole(principal, Autheris.Domain.Security.GatewayRole.GovernanceAdmin) ||
+        Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(principal);
+
+    private static readonly Autheris.Application.Security.GatewayRoleEvaluator SimulationRoleEvaluator = new();
 
     /// <summary>
-    /// True when the principal may evaluate queries for a target principal (<c>governance:simulate</c>, <c>governance:admin</c> or an
-    /// administrator). Checked by the analyze endpoint before it builds a simulated target, and again by the service.
+    /// True when the principal may evaluate queries for a target principal: an administrator (<see cref="IsAdminPrincipal"/>) or a holder
+    /// of the approved functional right <c>Governance.Simulate</c>. Role claim values and OAuth scope values (for example
+    /// <c>governance:simulate</c>) confer nothing. Checked by the analyze endpoint before it builds a simulated target, and again by the service.
     /// </summary>
     public static bool HasSimulatePrivilege(ClaimsPrincipal principal)
     {
         ArgumentNullException.ThrowIfNull(principal);
-        if (IsAdminPrincipal(principal))
-        {
-            return true;
-        }
-
-        // GOV-10: exact, case-insensitive matches only. A substring or generic "admin" match would honour prefixed or
-        // unrelated role values ("team-a:governance:admin", "admin"), which are not the simulation privilege.
-        var roles = principal.GetUserRoles();
-        if (roles.Any(IsSimulationPrivilegeValue) || principal.IsInRole("governance:simulate") || principal.IsInRole("governance:admin"))
-        {
-            return true;
-        }
-
-        return principal.Claims.Any(c =>
-        {
-            if (string.Equals(c.Type, "scope", StringComparison.OrdinalIgnoreCase))
-            {
-                return c.Value.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Any(IsSimulationPrivilegeValue);
-            }
-
-            return (string.Equals(c.Type, ClaimTypes.Role, StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(c.Type, "role", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(c.Type, "roles", StringComparison.OrdinalIgnoreCase)) &&
-                   IsSimulationPrivilegeValue(c.Value);
-        });
+        return IsAdminPrincipal(principal) ||
+               Autheris.Application.Security.FunctionalRightClaims.HasRight(principal, Autheris.Domain.Governance.FunctionalRight.GovernanceSimulate);
     }
-
-    private static bool IsSimulationPrivilegeValue(string value) =>
-        string.Equals(value?.Trim(), "governance:simulate", StringComparison.OrdinalIgnoreCase) ||
-        string.Equals(value?.Trim(), "governance:admin", StringComparison.OrdinalIgnoreCase) ||
-        string.Equals(value?.Trim(), "GovernanceAdmin", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Authentication type of the identity built for a simulated target (never an identity-provider scheme).</summary>
     public const string SimulatedTargetAuthenticationType = "SimulatedTarget";

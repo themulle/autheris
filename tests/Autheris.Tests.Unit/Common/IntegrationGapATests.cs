@@ -111,9 +111,12 @@ public sealed class IntegrationGapATests
     [Fact]
     public void GAP04_WebSqlGovernanceBypass_IsDanger_AndDml_IsNotReported()
     {
-        var governanceBypass = new GatewayOptions { Insecure = new InsecureGettingStartedOptions { danger_bypass_websql_governance = true } };
-        governanceBypass.HasAnyDangerBypassActive.ShouldBeTrue();
-        governanceBypass.GetAllActiveBypasses().ShouldContain("DANGER:danger_bypass_websql_governance");
+        // The former WebSQL governance bypass key no longer exists: configuring it fails the start in every environment.
+        var ex = Should.Throw<InvalidOperationException>(() => Autheris.Api.Configuration.LegacySwitchGuard.ThrowIfLegacyKeysSet(
+            new Microsoft.Extensions.Configuration.ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?> { ["Gateway:Insecure:danger_bypass_websql_governance"] = "true" })
+                .Build()));
+        ex.Message.ShouldContain("Gateway:Insecure:danger_bypass_websql_governance");
 
         var dml = new GatewayOptions { WebSql = new WebSqlOptions { AllowDml = true } };
         dml.HasAnySecurityBypassActive.ShouldBeFalse();

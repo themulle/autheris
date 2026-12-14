@@ -76,7 +76,7 @@ ingress:
   # The cluster-internal admin API (the admin API prefix) is denied at the ingress by default: the prefix is routed to an
   # endpoint-less Service, so the controller answers 503 instead of forwarding it through the catch-all "/" path.
   # Only the boolean true exposes it (any other value keeps the deny); set it only on an internal-only ingress and keep
-  # the NetworkPolicy. The application authorization (ClusterAdmin) stays the real control.
+  # the NetworkPolicy. The application authorization (GatewayAdmin) stays the real control.
   exposeAdmin: false
   # nginx only (className: nginx): the deny rule is rendered with nginx.ingress.kubernetes.io/use-regex "true" so
   # mixed-case admin paths match as well. WARNING: use-regex applies to the whole host: every Ingress object that shares a host with
@@ -253,22 +253,31 @@ gateway:
     # those keys have expired (90 days by default). Never delete or re-key the previous Secret while it is listed.
     previousCertificates: []
 
-  # Audit chain anchor. Production needs a persistent anchor: an external signer key, a persistent volume claim, or both.
+  # Audit chain anchor. Production needs a persistent anchor store: the anchor file on a persistent volume claim. The signer key is an
+  # add-on that signs every anchor and never replaces the store: with a signer and no existingClaim the chart creates the claim below.
   audit:
     anchor:
-      # Recommended for HA: the anchor is kept in the governance database and signed with this external PEM PKCS#8 key
-      # (Gateway:Audit:ChainAnchorSignerKeyVaultRef). Reference an existing Secret (injected as AUTHERIS_AUDIT_ANCHOR_SIGNER_KEY) or a
-      # Key Vault reference (wins when set).
+      # Optional (recommended): signs every anchor with this external PEM PKCS#8 key (Gateway:Audit:ChainAnchorSignerKeyVaultRef), so an
+      # attacker holding the database and the HMAC key cannot forge an anchor. Reference an existing Secret (injected as
+      # AUTHERIS_AUDIT_ANCHOR_SIGNER_KEY) or a Key Vault reference (wins when set).
       signerKey:
         existingSecret: ""
         key: "signerKey"
         keyVaultRef: ""
-      # File anchor (Gateway:Audit:ChainAnchorPath) on an existing PersistentVolumeClaim. Use a ReadWriteMany claim when replicas > 1.
+      # File anchor (Gateway:Audit:ChainAnchorPath) on an existing PersistentVolumeClaim (required in production unless a signer key is
+      # set, then the chart creates one). Use a ReadWriteMany claim when replicas > 1.
       # The mount path must not be /app/data or /tmp (both are ephemeral emptyDirs).
       persistentVolumeClaim:
         existingClaim: ""
         mountPath: "/var/lib/autheris/audit"
         fileName: "audit-chain.anchor"
+        # Used only when a signer key is set and existingClaim is empty: the chart creates "<fullname>-audit-anchor" (kept on uninstall).
+        # Every replica writes the same anchor file, so with more than one replica the storage class must support ReadWriteMany
+        # (set storageClassName to such a class; the cluster default class often only offers ReadWriteOnce and the claim stays Pending).
+        create:
+          accessMode: "ReadWriteMany"
+          storageClassName: ""
+          size: "1Gi"
 
   # Governance Database Configuration
   governanceDb:
@@ -345,7 +354,7 @@ monitoring:
     auth:
       # bearer: Prometheus sends "Authorization: Bearer <token>" read from tokenSecret.
       #         The token must be accepted by the gateway's JWT bearer authentication and carry the MetricsScraper (or
-      #         ClusterAdmin) role: /metrics requires the MetricsScrape policy (SEC2-09).
+      #         GatewayAdmin) role: /metrics requires the MetricsScrape policy (SEC2-09).
       # mtls:   client certificate via tlsConfig (provide tlsConfig below).
       # none:   unauthenticated scrape (not allowed when requireAuth is true).
       type: bearer

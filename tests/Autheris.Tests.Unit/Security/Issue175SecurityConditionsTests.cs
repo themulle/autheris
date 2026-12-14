@@ -386,7 +386,7 @@ fragment FragB on User {
             targetPrincipal: targetPrincipal);
 
         var exceptionAssertions = await act.Should().ThrowAsync<UnauthorizedAccessException>();
-        exceptionAssertions.Which.Message.Should().Contain("governance:simulate");
+        exceptionAssertions.Which.Message.Should().Contain("Governance.Simulate");
 
         // Metadata inspection was NEVER reached
         await metadataRepoSpy.DidNotReceiveWithAnyArgs().GetAllTablesAsync(Arg.Any<CancellationToken>());

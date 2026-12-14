@@ -222,6 +222,9 @@ public static partial class GatewayGovernanceServiceExtensions
             throw new InvalidOperationException("Governance provider unsupported (OD-1). See docs/operations/migration-simplification.md.");
         }
 
+        // Committed policy and domain governance epochs for the database reconciliation of cached decisions.
+        services.AddSingleton<IPolicyEpochChangeReader>(sp => new PolicyEpochStore(sp.GetRequiredService<IGovernanceSqlDialect>()));
+
         // durable, fenced CDC watermarks live in the governance database (the extension registers no store).
         services.AddSingleton<IMssqlWatermarkStore, GovernanceDbMssqlWatermarkStore>();
     }

@@ -1,0 +1,22 @@
+{{- /* Audit anchor claim created by the chart: only when an anchor signer is configured without gateway.audit.anchor.persistentVolumeClaim.existingClaim. A signer only signs anchors, so the anchor file still needs persistent storage. Kept on uninstall: losing it would hide a truncated audit chain tail. */ -}}
+{{- $pvc := .Values.gateway.audit.anchor.persistentVolumeClaim | default dict }}
+{{- if and (not ($pvc.existingClaim | default "" | toString | trim)) (include "autheris.auditAnchorSignerConfigured" .) }}
+{{- $create := $pvc.create | default dict }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "autheris.auditAnchorClaim" . }}
+  labels:
+    {{- include "autheris.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes:
+    - {{ $create.accessMode | default "ReadWriteMany" }}
+  {{- with ($create.storageClassName | default "" | toString | trim) }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ $create.size | default "1Gi" | quote }}
+{{- end }}

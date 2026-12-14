@@ -76,4 +76,12 @@ public sealed class EpochValidationOptions
     /// as non-authoritative to protect against missed pub/sub invalidations before the revoking peer flushes.
     /// </summary>
     public TimeSpan ReconnectEpochGrace { get; init; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// With Redis: interval in seconds at which every replica reads the committed policy epochs from the governance database and
+    /// invalidates the tables whose epoch moved (Redis only accelerates invalidation). A committed revocation reaches every replica
+    /// within about this interval even when the writing replica died before its Redis bump. A replica whose last successful read is
+    /// older than three intervals confirms no cached decision (fail closed).
+    /// </summary>
+    [Range(1, 60)] public int DatabaseReconcileSeconds { get; init; } = 10;
 }

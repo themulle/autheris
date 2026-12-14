@@ -385,17 +385,14 @@ public sealed partial class GovernedTableReadPlanner : IGovernedTableReadPlanner
         {
             targetType = "double";
         }
-        else if (supportsTryCast)
+        else
         {
+            // Precision and scale are always spelled out: the dialect generators read a bare decimal as decimal(38,0) (the Trino
+            // default) on every target, which would round each value to an integer before it is summed or averaged.
             int scale = kind is ColumnValueKind.Int or ColumnValueKind.Long
                 ? (function == AggregateFunction.Sum ? 0 : 10)
                 : ResolveDecimalScale(column.DataType, function);
             targetType = string.Create(CultureInfo.InvariantCulture, $"decimal(38, {scale})");
-        }
-        else
-        {
-            // PostgreSQL and Oracle use unbounded decimal / NUMBER when precision and scale are omitted.
-            targetType = "decimal";
         }
 
         string castKeyword = supportsTryCast ? "TRY_CAST" : "CAST";

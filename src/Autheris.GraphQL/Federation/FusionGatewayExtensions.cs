@@ -21,6 +21,8 @@ public static class FusionGatewayExtensions
     {
         services.AddSingleton<IFederatedMaskingCatalog, CatalogFederatedMaskingCatalog>();
         services.AddSingleton<ISubgraphResultMasker, SubgraphResultMasker>();
+        // Per request: the access decision point is request-scoped and a type's decision is reused for all its fields.
+        services.AddScoped<ISubgraphResultAuthorizer, SubgraphResultAuthorizer>();
 
         if (!options.Federation.Enabled)
         {

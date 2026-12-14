@@ -49,8 +49,7 @@ public sealed class SubgraphResultMaskerCatalogTests
 
     private static SubgraphResultMasker CreateMasker(
         IFederatedMaskingCatalog? catalog,
-        FederationOptions? federation = null,
-        IGatewayRoleEvaluator? roleEvaluator = null)
+        FederationOptions? federation = null)
     {
         var provider = Substitute.For<IColumnMaskingProvider>();
         provider.MaskValue(Arg.Any<string>(), Arg.Any<object?>(), Arg.Any<MaskingRule>()).Returns("[MASKED]");
@@ -58,7 +57,7 @@ public sealed class SubgraphResultMaskerCatalogTests
         {
             Federation = federation ?? new FederationOptions { Enabled = true, EnableResultMasking = true }
         });
-        return new SubgraphResultMasker(provider, options, NullLogger<SubgraphResultMasker>.Instance, roleEvaluator, catalog);
+        return new SubgraphResultMasker(provider, options, NullLogger<SubgraphResultMasker>.Instance, catalog);
     }
 
     private static Dictionary<string, object?> Row(params (string Key, object? Value)[] fields)
@@ -163,15 +162,15 @@ public sealed class SubgraphResultMaskerCatalogTests
     }
 
     [Fact]
-    public async Task Admin_Unmasked()
+    public async Task Admin_masked_like_every_other_caller()
     {
         var masker = CreateMasker(CatalogWith("loyaltycode"));
         var admin = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.Role, "GovernanceAdmin"), new Claim("tenant_id", "tenant-a")], "TestAuth"));
+            [new Claim(ClaimTypes.Role, "GovernanceAdmin")], "TestAuth"));
 
         var result = await masker.MaskResultDataAsync(Row(("loyaltyCode", "LC-1")), admin, null) as IReadOnlyDictionary<string, object?>;
 
-        result!["loyaltyCode"].ShouldBe("LC-1");
+        result!["loyaltyCode"].ShouldBe("[MASKED]");
     }
 
     [Fact]

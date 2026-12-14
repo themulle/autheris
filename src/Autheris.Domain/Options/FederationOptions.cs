@@ -42,6 +42,15 @@ public sealed class FederationOptions
     public Dictionary<string, string> FieldClassifications { get; init; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
+    /// Governed subgraph types: GraphQL object type name to the catalog table its values come from. Every leaf field of a mapped type is
+    /// authorized by the access decision point (transport <c>Federation</c>) for the caller, exactly like a read of that table: a denied
+    /// table, a row-level restriction (it cannot be enforced on subgraph rows) or a failed decision returns no value; a denied column is
+    /// null; a masked column is masked with the table's masking rule. A field maps to the column named in <c>Fields</c>, else to the
+    /// table column of the same name (case-insensitive); a field without a column is redacted. No role changes this.
+    /// </summary>
+    public Dictionary<string, FederatedTypeMapping> TypeMappings { get; init; } = new(StringComparer.Ordinal);
+
+    /// <summary>
     /// When the catalog classification cannot be loaded, mask all scalar result values except identifiers
     /// (<c>id</c>, <c>*Id</c>, <c>__typename</c>) instead of relying on the name heuristic alone (fail closed).
     /// Defaults to <c>true</c> so catalog outages never expose unmasked non-identifier scalars.
@@ -89,4 +98,14 @@ public sealed class SubgraphEndpointOptions
     /// Defaults to false. Never forwarded for MCP agent requests to prevent token exfiltration.
     /// </summary>
     public bool ForwardClientBearerToken { get; init; } = false;
+}
+
+/// <summary>Maps a subgraph object type to a governed catalog table.</summary>
+public sealed class FederatedTypeMapping
+{
+    /// <summary>The catalog table as <c>domain.schema.table</c>.</summary>
+    public string Table { get; init; } = string.Empty;
+
+    /// <summary>Field name to column name, for fields whose name differs from the column (renamed or computed fields).</summary>
+    public Dictionary<string, string> Fields { get; init; } = new(StringComparer.Ordinal);
 }

@@ -499,8 +499,8 @@ public sealed class QueryAnalysisAndValueProfilingTests
             unprivilegedCaller);
         await actGroupUnprivileged.Should().ThrowAsync<UnauthorizedAccessException>();
 
-        // Privileged caller with governance:simulate can evaluate group and receives only aggregate counts
-        var simulateCaller = CreatePrincipal("auditor-1", "governance:simulate");
+        // Privileged caller with the simulation right can evaluate group and receives only aggregate counts
+        var simulateCaller = Autheris.Tests.Unit.TestSupport.SimulatePrivilege.Grant(CreatePrincipal("auditor-1"));
         var groupMembers = new[]
         {
             CreatePrincipal("member-granted"),

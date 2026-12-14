@@ -146,74 +146,33 @@ public sealed class FederationTests
     }
 
     [Fact]
-    public async Task SubgraphResultMasker_GovernanceAdmin_BypassesMasking()
-    {
-        var maskingProvider = new ColumnMaskingProvider();
-        var options = Options.Create(new GatewayOptions
-        {
-            Federation = new FederationOptions
-            {
-                Enabled = true,
-                EnableResultMasking = true
-            }
-        });
-
-        var masker = new SubgraphResultMasker(maskingProvider, options, NullLogger<SubgraphResultMasker>.Instance);
-
-        var rawData = new Dictionary<string, object?>
-        {
-            ["email"] = "admin@corp.local",
-            ["salary"] = "150000"
-        };
-
-        var adminPrincipal = new ClaimsPrincipal(new ClaimsIdentity(
-        [
-            new Claim(ClaimTypes.Role, "GovernanceAdmin")
-        ], "Test"));
-
-        var result = await masker.MaskResultDataAsync(rawData, adminPrincipal, null) as IReadOnlyDictionary<string, object?>;
-        result.ShouldNotBeNull();
-        result["email"].ShouldBe("admin@corp.local");
-        result["salary"].ShouldBe("150000");
-    }
+    [Trait("Category", "Security")]
+    public Task SubgraphResultMasker_masks_classified_field_for_GatewayAdmin() => AssertAdminRoleIsMaskedLikeConsumerAsync("GatewayAdmin");
 
     [Fact]
-    public async Task POL_13_SubgraphResultMasker_EvaluatesAdminRolesViaRoleEvaluator_BeforeBypassingMask()
+    [Trait("Category", "Security")]
+    public Task SubgraphResultMasker_masks_classified_field_for_GovernanceAdmin() => AssertAdminRoleIsMaskedLikeConsumerAsync("GovernanceAdmin");
+
+    private static async Task AssertAdminRoleIsMaskedLikeConsumerAsync(string role)
     {
-        var maskingProvider = new ColumnMaskingProvider();
-        var options = Options.Create(new GatewayOptions
-        {
-            Federation = new FederationOptions
-            {
-                Enabled = true,
-                EnableResultMasking = true
-            }
-        });
+        var masker = new SubgraphResultMasker(
+            new ColumnMaskingProvider(),
+            Options.Create(new GatewayOptions { Federation = new FederationOptions { Enabled = true, EnableResultMasking = true } }),
+            NullLogger<SubgraphResultMasker>.Instance);
 
-        var roleEvaluatorMock = Substitute.For<IGatewayRoleEvaluator>();
-        // Mock explicitly rejects admin role
-        roleEvaluatorMock.HasAnyRole(Arg.Any<ClaimsPrincipal>(), Arg.Any<IEnumerable<GatewayRole>>())
-            .Returns(false);
+        var rawData = new Dictionary<string, object?> { ["email"] = "admin@corp.local", ["salary"] = "150000" };
+        var admin = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, role), new Claim(ClaimTypes.PrimarySid, "S-1-ADMIN")], "Test"));
+        var consumer = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, "Consumer"), new Claim(ClaimTypes.PrimarySid, "S-1-USER")], "Test"));
 
-        var masker = new SubgraphResultMasker(maskingProvider, options, NullLogger<SubgraphResultMasker>.Instance, roleEvaluatorMock);
+        var adminResult = await masker.MaskResultDataAsync(rawData, admin, null) as IReadOnlyDictionary<string, object?>;
+        var consumerResult = await masker.MaskResultDataAsync(rawData, consumer, null) as IReadOnlyDictionary<string, object?>;
 
-        var rawData = new Dictionary<string, object?>
-        {
-            ["email"] = "admin@corp.local",
-            ["salary"] = "150000"
-        };
-
-        // Principal has raw claim string, but roleEvaluator rejects it
-        var principal = new ClaimsPrincipal(new ClaimsIdentity(
-        [
-            new Claim(ClaimTypes.Role, "GovernanceAdmin")
-        ], "Test"));
-
-        var result = await masker.MaskResultDataAsync(rawData, principal, null) as IReadOnlyDictionary<string, object?>;
-        result.ShouldNotBeNull();
-        // Since role evaluator rejected admin, email must be masked, NOT cleartext!
-        result["email"]!.ToString().ShouldNotBe("admin@corp.local");
-        result["email"]!.ToString().ShouldBe("***@***"); // MASK_EMAIL matches the SQL mask (WP-ARC-B-04)
+        adminResult.ShouldNotBeNull();
+        consumerResult.ShouldNotBeNull();
+        adminResult["email"].ShouldBe("***@***");
+        adminResult["salary"].ShouldNotBe("150000");
+        adminResult["email"].ShouldBe(consumerResult["email"]);
+        adminResult["salary"].ShouldBe(consumerResult["salary"]);
     }
 
     [Fact]
@@ -225,7 +184,6 @@ public sealed class FederationTests
         var httpContext = new DefaultHttpContext();
         var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-TEST")], "Bearer"));
         httpContext.User = principal;
-        httpContext.Items["TenantId"] = "tenant-xyz";
         httpContext.Request.Headers["Authorization"] = "Bearer test-jwt-token-123";
         httpContextAccessor.HttpContext.Returns(httpContext);
 

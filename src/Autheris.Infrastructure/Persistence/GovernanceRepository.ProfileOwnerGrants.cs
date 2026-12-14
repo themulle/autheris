@@ -296,8 +296,11 @@ WHERE c.profile_assignment_id = @assignmentId
     }
 
     // A pattern consent (no table) advances the catalog version instead of a table epoch, as its direct create and revoke do.
+    // The domain governance epoch is bumped in the same transaction, so other replicas observe the grant from the database.
     Task IProfileAssignmentStore.IncrementTableEpochInTransactionAsync(DbTransaction transaction, TableIdentifier table, CancellationToken ct) =>
-        string.IsNullOrWhiteSpace(table.TableName) ? BumpCatalogVersionInternalAsync(transaction.Connection!, transaction, 0, 1, ct) : IncrementTableEpochInternalAsync(transaction.Connection!, transaction, table, ct);
+        PolicyEpochStore.BumpDomainEpochAfterAsync(
+            string.IsNullOrWhiteSpace(table.TableName) ? BumpCatalogVersionInternalAsync(transaction.Connection!, transaction, 0, 1, ct) : IncrementTableEpochInternalAsync(transaction.Connection!, transaction, table, ct),
+            transaction, _dialect is SqlServerGovernanceDialect, ct);
 
     Task IProfileAssignmentStore.RecordAuditInTransactionAsync(
         DbTransaction transaction, AuditLogEntry entry, CancellationToken ct) =>

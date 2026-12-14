@@ -323,7 +323,7 @@ Correlated consent filters and active row/virtual filters are checked at host st
 ### 6.4 Other startup rules
 
 - `Gateway:WebSql:SqlRewriterEngine` present in the configuration (any value, also empty, in every environment) fails the start (`GatewayStartupValidator.ValidateSqlRewriterEngine`). The value is never echoed.
-- `Gateway:Insecure:danger_bypass_websql_governance` has no effect: every statement is governed. It remains a DANGER switch, so it fails the start outside Development; in Development it logs one warning at startup.
+- `Gateway:Insecure:danger_bypass_websql_governance` was removed: every statement is governed. A configured key fails the start in every environment.
 - PostgreSQL and Oracle sources without `DefaultSchema` fail the start (section 4.1).
 
 ## 7. Configuration Reference
@@ -353,7 +353,7 @@ Removed or inert settings:
 |---|---|
 | `Gateway:WebSql:SqlRewriterEngine` | Removed; configuring it fails the start |
 | `Gateway:WebSql:PlanCache` | Removed; configuring the section fails the start. The engine template cache has a fixed size of 512 (section 2.3) |
-| `Gateway:Insecure:danger_bypass_websql_governance` | No effect; fails the start outside Development (DANGER switch) |
+| `Gateway:Insecure:danger_bypass_websql_governance` | Removed; a configured key fails the start in every environment |
 | `RowFilters:SubqueryStrategy` | Ignored on the governed path; policy subqueries are always correlated. A non-default value is reported as a startup warning; the setting still applies to row filters built as SQL text (REST, staging, aggregations, procedures) |
 
 ## 8. Verification
@@ -422,7 +422,7 @@ Reference for operators and API clients moving from a release with the legacy to
 |---|---|
 | `WebSql:SqlRewriterEngine` fails the start | Remove the key from every configuration source |
 | `WebSql:PlanCache` fails the start | Remove the section from every configuration source |
-| `danger_bypass_websql_governance` has no effect and fails the start outside Development | Remove it |
+| `danger_bypass_websql_governance` was removed and fails the start in every environment | Remove it |
 | `AuditKeyStartupCheck` stops the host outside Development and Test without a usable audit key | Configure `GovernanceDb:AuditHmacKeyVaultRef` or `DataMasking:HmacSecretKeyVaultRef` (at least 32 bytes) |
 | `RequireDefaultSchema` defaults to `true` | Set `DefaultSchema` for every PostgreSQL and Oracle source, or `RequireDefaultSchema = false` for a source that no WebSQL path reaches |
 | Admitted dialects are exactly PostgreSQL, SQL Server, Oracle and Databricks | Snowflake is never executable; SQLite data sources are rejected |

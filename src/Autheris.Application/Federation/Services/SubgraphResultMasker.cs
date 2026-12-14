@@ -20,26 +20,22 @@ public sealed class SubgraphResultMasker : ISubgraphResultMasker
     private readonly IColumnMaskingProvider _maskingProvider;
     private readonly IOptions<GatewayOptions> _options;
     private readonly ILogger<SubgraphResultMasker> _logger;
-    private readonly IGatewayRoleEvaluator _roleEvaluator;
     private readonly IFederatedMaskingCatalog? _catalog;
 
     private static readonly MaskingRule EmailMaskRule = new() { RuleType = "MASK_EMAIL" };
     private static readonly MaskingRule IbanMaskRule = new() { RuleType = "MASK_IBAN" };
     private static readonly MaskingRule PhoneMaskRule = new() { RuleType = "MASK_PHONE" };
     private static readonly MaskingRule RedactMaskRule = new() { RuleType = "REDACT", Replacement = "[REDACTED]" };
-    private static readonly Autheris.Domain.Security.GatewayRole[] AdminRoles = [Autheris.Domain.Security.GatewayRole.GovernanceAdmin, Autheris.Domain.Security.GatewayRole.GatewayAdmin];
 
     public SubgraphResultMasker(
         IColumnMaskingProvider maskingProvider,
         IOptions<GatewayOptions> options,
         ILogger<SubgraphResultMasker> logger,
-        IGatewayRoleEvaluator? roleEvaluator = null,
         IFederatedMaskingCatalog? catalog = null)
     {
         _maskingProvider = maskingProvider ?? throw new ArgumentNullException(nameof(maskingProvider));
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _roleEvaluator = roleEvaluator ?? new Autheris.Application.Security.GatewayRoleEvaluator();
         _catalog = catalog;
     }
 
@@ -138,11 +134,6 @@ public sealed class SubgraphResultMasker : ISubgraphResultMasker
             return data;
         }
 
-        if (IsAdmin(principal))
-        {
-            return data;
-        }
-
         var ctx = await BuildContextAsync(principal, cancellationToken).ConfigureAwait(false);
         return MaskRecursive(data, aliasToFieldMap, null, ctx);
     }
@@ -154,16 +145,11 @@ public sealed class SubgraphResultMasker : ISubgraphResultMasker
         return Array.IndexOf(parts, added) >= 0 ? existing : existing + "|" + added;
     }
 
-    public bool IsAdmin(ClaimsPrincipal? principal)
+    /// <inheritdoc />
+    public object? ApplyMask(string name, object? value, MaskingRule rule)
     {
-        if (principal == null) return false;
-        if (_roleEvaluator is Autheris.Application.Security.GatewayRoleEvaluator concrete)
-        {
-            return concrete.HasRole(principal, Autheris.Domain.Security.GatewayRole.GatewayAdmin) ||
-                   concrete.HasGovernanceAdminRole(principal);
-        }
-
-        return _roleEvaluator.HasAnyRole(principal, AdminRoles);
+        ArgumentNullException.ThrowIfNull(rule);
+        return ApplyMaskToValue(name, value, rule);
     }
 
     public object? MaskLeaf(string responseName, string fieldName, string? parentType, object? value, MaskContext ctx)

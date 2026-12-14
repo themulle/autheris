@@ -280,7 +280,7 @@ sequenceDiagram
 ### 8.8 Hot Chocolate Fusion Subgraph Federation
 - **Federated Query Router**: Composes distributed microservice subgraphs into a unified supergraph schema.
 - **Zero-Trust Context Forwarding**: `SubgraphSecurityDelegatingHandler` securely forwards caller identity and SIDs to downstream subgraphs.
-- **In-Memory Result Masking**: `SubgraphFieldMaskingTypeInterceptor` enforces masking rules at the field level of federated subgraph results.
+- **Subgraph Result Authorization**: `SubgraphFieldMaskingTypeInterceptor` decides every leaf of a governed subgraph type (`Federation:TypeMappings`, type to catalog table) through `IAccessDecisionPoint` (transport `Federation`) via `SubgraphResultAuthorizer`: a denied table, a row-level restriction or a failed decision returns no value, a field without a mapped column is redacted. Leaves of other types are masked by `SubgraphResultMasker` (configured classification, catalog column names, name heuristic). No role is exempt from either.
 
 ### 8.9 Model Context Protocol (MCP) AI Gateway & Semantic Guardrails
 - **Model Context Protocol Server**: Exposes GraphQL schemas and parameterized queries as AI Agent Tools via Stdio and Streamable HTTP (`/mcp`, official MCP C# SDK, stateless, OAuth protected resource metadata).

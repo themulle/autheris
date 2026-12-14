@@ -98,6 +98,32 @@ public sealed class TenantRemovalChainRebaseTests
     }
 
     [Fact]
+    public async Task Step0004_FreshDatabaseWithoutAuditKey_MigratesWithoutLegacyHeads()
+    {
+        // A fresh install (Development without a configured audit HMAC key) has neither audit nor grant-record rows: there is no legacy
+        // chain to verify, so the step runs its statements and records no heads.
+        var db = new ScriptedDb();
+
+        await ApplyStep0004Async(db, auditHmacKey: null);
+
+        db.NonQueries.ShouldNotBeEmpty("the step statements must run on an empty governance database");
+        db.NonQueries.ShouldNotContain(c => c.Sql.StartsWith("INSERT INTO legacy_chain_heads", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Step0004_LegacyRowsWithoutTheirAuditKey_FailClosed()
+    {
+        // Rows written under one key never verify without it (for example a development database whose process-ephemeral key is gone).
+        var rows = LegacyAuditChain(2);
+        var db = new ScriptedDb { Tables = { ["FROM AUDIT_LOG_ENTRIES"] = AuditTable(rows, withTenant: true) } };
+
+        var ex = await Should.ThrowAsync<GovernanceSchemaDriftException>(() => ApplyStep0004Async(db, auditHmacKey: null));
+
+        ex.Code.ShouldBe(LegacyChainPrecondition.ErrorCode);
+        db.NonQueries.ShouldBeEmpty("the step must not execute any statement when a legacy chain does not verify");
+    }
+
+    [Fact]
     public async Task AuditRebase_GenesisRecordsVerifiedLegacyHeads()
     {
         var legacy = LegacyAuditChain(2);
@@ -176,12 +202,14 @@ public sealed class TenantRemovalChainRebaseTests
         GrantRecordChain.VerifyOrderedRecords([legacy[0]], signer, head).IsValid.ShouldBeFalse("the chain must reach the verified legacy head");
     }
 
-    private static async Task ApplyStep0004Async(ScriptedDb db)
+    private static Task ApplyStep0004Async(ScriptedDb db) => ApplyStep0004Async(db, Key);
+
+    private static async Task ApplyStep0004Async(ScriptedDb db, byte[]? auditHmacKey)
     {
         var step = SqlMigrationStep.LoadEmbedded("postgresql").Single(s => s.Version == SqlMigrationStep.TenantRemovalStepVersion).ToMigrationStep();
         await using var connection = new ScriptedConnection(db);
         await using var tx = await connection.BeginTransactionAsync();
-        await step.Apply(new MigrationContext(connection, tx, null, CancellationToken.None) { AuditHmacKey = Key });
+        await step.Apply(new MigrationContext(connection, tx, null, CancellationToken.None) { AuditHmacKey = auditHmacKey });
     }
 
     private static async Task<AuditChainVerificationResult> VerifyAsync(IReadOnlyList<AuditRow> rows, byte[] key, AuditChainRebaseState? rebase)

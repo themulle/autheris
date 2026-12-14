@@ -106,6 +106,11 @@ public interface IProfileAssignmentStore
         IReadOnlyCollection<string> ownerSids,
         CancellationToken ct = default);
 
+    /// <summary>
+    /// Advances the table epoch (or, for a pattern grant, the catalog version) inside <paramref name="transaction"/>. A store with a domain
+    /// governance epoch advances it in the same transaction, so other replicas observe the change from the database even when the
+    /// post-commit invalidation never runs.
+    /// </summary>
     Task IncrementTableEpochInTransactionAsync(
         DbTransaction transaction,
         TableIdentifier table,

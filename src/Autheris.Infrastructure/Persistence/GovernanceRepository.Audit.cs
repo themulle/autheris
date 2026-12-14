@@ -148,19 +148,14 @@ public partial class GovernanceRepository : IAuditLogRepository, IAuditChainExpo
             32,
             info: "Autheris:AuditAnchor:v1"u8.ToArray());
 
-        if (!_isDevOrTest && auditAnchorStore is InMemoryAuditChainAnchorStore)
+        // A signing, governance or composite wrapper around in-memory stores still loses the anchor on restart.
+        if (!_isDevOrTest && AuditChainAnchorStoreFactory.IsProcessLocalOnly(auditAnchorStore))
         {
-            throw new InvalidOperationException(
-                "CRITICAL AUDIT MISCONFIGURATION (AU-01/AU-03): In production environments, " +
-                "a persistent audit anchor store (ChainAnchorPath, ChainAnchorWormDirectory, or KMS Signer) " +
-                "is mandatory. In-memory anchor stores are strictly prohibited outside Development/Test.");
+            throw new InvalidOperationException(AuditChainAnchorStoreFactory.MissingPersistentStoreMessage);
         }
 
         _auditAnchorStore = auditAnchorStore;
     }
-
-    private static bool IsInMemoryStore(IAuditChainAnchorStore? store) =>
-        store is InMemoryAuditChainAnchorStore || (store is GovernanceAuditChainAnchorStore g && IsInMemoryStore(g.Inner)) || (store is SigningAuditChainAnchorStore s && IsInMemoryStore(s.Inner));
 
     internal static class AuditSql
     {
@@ -214,7 +209,7 @@ public partial class GovernanceRepository : IAuditLogRepository, IAuditChainExpo
     private void InitializeAuditChainAnchor()
     {
         if (_auditAnchorStore == null) return;
-        if (!_isDevOrTest && _auditAnchorStore is InMemoryAuditChainAnchorStore)
+        if (!_isDevOrTest && AuditChainAnchorStoreFactory.IsProcessLocalOnly(_auditAnchorStore))
         {
             AuditSqlCore.LogInMemoryAnchorWarning(_logger);
         }
@@ -237,7 +232,7 @@ public partial class GovernanceRepository : IAuditLogRepository, IAuditChainExpo
         {
             if (_lastAuditSeq > 0)
             {
-                if (!_isDevOrTest && _auditAnchorStore is not InMemoryAuditChainAnchorStore)
+                if (!_isDevOrTest && !AuditChainAnchorStoreFactory.IsProcessLocalOnly(_auditAnchorStore))
                 {
                     FlagAuditChainViolation(
                         $"Audit DB has {_lastAuditSeq} entries, but the external audit chain anchor is missing. Potential truncation or unauthorized deletion detected.");
