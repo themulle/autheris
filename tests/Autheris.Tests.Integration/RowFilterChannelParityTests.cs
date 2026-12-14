@@ -23,6 +23,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Npgsql;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Shouldly;
 using Xunit;
 using Autheris.Tests.Integration.Governance;
@@ -215,7 +216,7 @@ public sealed class RowFilterChannelParityTests : IClassFixture<RowFilterChannel
             var body = await r.Content.ReadAsStringAsync();
             if (r.StatusCode != HttpStatusCode.OK)
             {
-                throw new ShouldAssertException($"HTTP {(int)r.StatusCode}: {body}");
+                throw new ShouldAssertException($"HTTP {(int)r.StatusCode}: {body}; server faults: {string.Join(" | ", f.Logs.Faults)}");
             }
 
             var ids = new HashSet<long>();
@@ -444,6 +445,9 @@ public sealed class RowFilterChannelParityTests : IClassFixture<RowFilterChannel
         private readonly string _workDir = Path.Combine(Path.GetTempPath(), "autheris-parity-" + Guid.NewGuid().ToString("N"));
         private WebApplicationFactory<Program>? _factory;
 
+        /// <summary>Errors the host logged with an exception (type, message, first Autheris frames), for failure messages.</summary>
+        internal Issue341GraphQlInternalErrorTests.CapturingLoggerProvider Logs { get; } = new();
+
         /// <summary>Rows of the air1 table before any filter (see <see cref="SeedData"/>).</summary>
         public const int Air1RowCount = 13;
 
@@ -468,6 +472,7 @@ public sealed class RowFilterChannelParityTests : IClassFixture<RowFilterChannel
             _factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
             {
                 b.UseEnvironment("Development");
+                b.ConfigureLogging(logging => logging.AddProvider(Logs));
                 b.UseSetting("Gateway:Authentication:EnableTestAuthHandler", "true");
                 b.UseSetting("Gateway:RateLimiting:PreAuthIpRateLimit:PermitLimit", "1000");
                 // Every channel of the theory runs against the same subject: the cost buckets must not throttle the matrix.
