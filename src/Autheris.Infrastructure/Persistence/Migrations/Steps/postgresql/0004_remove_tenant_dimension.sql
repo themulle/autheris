@@ -294,7 +294,7 @@ CREATE INDEX ix_doc_links_target_v4 ON doc_links (target_domain, target_schema);
 CREATE UNIQUE INDEX ux_doc_links_source_target_v4 ON doc_links (link_digest);
 CREATE INDEX ix_external_workflow_systems_role ON external_workflow_systems (system_role, enabled);
 CREATE UNIQUE INDEX ux_external_workflow_systems_client ON external_workflow_systems (client_id);
-ALTER TABLE golden_queries ADD CONSTRAINT ux_golden_queries_key_v4 UNIQUE (table_id, source, source_key);
+CREATE UNIQUE INDEX ux_golden_queries_key_v4 ON golden_queries (table_id, source, source_key);
 CREATE INDEX ix_governance_deputy_relations_deputy_v4 ON governance_deputy_relations (deputy_lookup, valid_to);
 CREATE INDEX ix_governance_deputy_relations_deputy_alt_v4 ON governance_deputy_relations (deputy_alt_lookup, valid_to);
 CREATE INDEX ix_governance_deputy_relations_principal_v4 ON governance_deputy_relations (principal_lookup);
