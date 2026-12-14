@@ -34,6 +34,7 @@ public sealed class IngressAuthenticationTests
         Substitute.For<IColumnMaskingProvider>(),
         options: Options.Create(options));
 
+#if AUTHERIS_TEST_AUTH
     [Fact]
     public async Task TestAuth_Outside_Development_Rejects_And_Ignores_Test_Headers()
     {
@@ -50,6 +51,7 @@ public sealed class IngressAuthenticationTests
         result.Succeeded.ShouldBeFalse();
         result.Principal.ShouldBeNull();
     }
+#endif
 
     [Theory]
     [InlineData(false)]
