@@ -21,6 +21,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-14
+
 ### Changed (breaking)
 - Single governance domain (#1851): Autheris no longer has tenants. One deployment is one governance domain; the tenant dimension is gone
   from the code, the governance schema, the API, tokens and cursors, configuration and the module abstractions.
