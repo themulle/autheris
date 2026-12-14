@@ -124,6 +124,22 @@ public sealed class TenantRemovalChainRebaseTests
     }
 
     [Fact]
+    public async Task OtherStepWithVersion4_DoesNotRunTheTenantRemovalPreconditions()
+    {
+        // A retired step family reused version 4 for another step: only the tenant-removal step itself verifies the legacy chains.
+        var rows = LegacyAuditChain(2);
+        rows[1] = rows[1] with { DetailsJson = "{\"changed\":\"after-the-fact\"}" };
+        var db = new ScriptedDb { Tables = { ["FROM AUDIT_LOG_ENTRIES"] = AuditTable(rows, withTenant: true) } };
+        var step = SqlMigrationStep.Parse("postgresql", SqlMigrationStep.TenantRemovalStepVersion, "legacy_other_step", "SELECT 1;", "{\"ops\":[]}").ToMigrationStep();
+        await using var connection = new ScriptedConnection(db);
+        await using var tx = await connection.BeginTransactionAsync();
+
+        await step.Apply(new MigrationContext(connection, tx, null, CancellationToken.None) { AuditHmacKey = Key });
+
+        db.NonQueries.ShouldNotBeEmpty("the statements of the other step run without the tenant-removal preconditions");
+    }
+
+    [Fact]
     public async Task AuditRebase_GenesisRecordsVerifiedLegacyHeads()
     {
         var legacy = LegacyAuditChain(2);
@@ -206,7 +222,7 @@ public sealed class TenantRemovalChainRebaseTests
 
     private static async Task ApplyStep0004Async(ScriptedDb db, byte[]? auditHmacKey)
     {
-        var step = SqlMigrationStep.LoadEmbedded("postgresql").Single(s => s.Version == SqlMigrationStep.TenantRemovalStepVersion).ToMigrationStep();
+        var step = SqlMigrationStep.LoadEmbedded("postgresql").Single(s => s.Version == SqlMigrationStep.TenantRemovalStepVersion && s.Name == SqlMigrationStep.TenantRemovalStepName).ToMigrationStep();
         await using var connection = new ScriptedConnection(db);
         await using var tx = await connection.BeginTransactionAsync();
         await step.Apply(new MigrationContext(connection, tx, null, CancellationToken.None) { AuditHmacKey = auditHmacKey });

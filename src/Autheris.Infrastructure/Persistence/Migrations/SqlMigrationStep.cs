@@ -292,7 +292,7 @@ internal sealed partial class SqlMigrationStep
             }
         }
 
-        if (Version != TenantRemovalStepVersion)
+        if (Version != TenantRemovalStepVersion || !string.Equals(Name, TenantRemovalStepName, StringComparison.Ordinal))
         {
             await ExecuteBatchesAsync(ctx, Batches).ConfigureAwait(false);
             return;
@@ -309,6 +309,9 @@ internal sealed partial class SqlMigrationStep
 
     /// <summary>The version of the step that removes the tenant dimension; its precondition runs before the statements.</summary>
     internal const int TenantRemovalStepVersion = 4;
+
+    /// <summary>The name of that step. Version and name together identify it (a retired step family reused version 4 for another step).</summary>
+    internal const string TenantRemovalStepName = "remove_tenant_dimension";
 
     /// <summary>Runs each batch on the step transaction; a provider failure is annotated with the 1-based batch number and the statement prefix.</summary>
     internal static async Task ExecuteBatchesAsync(MigrationContext ctx, IReadOnlyList<string> batches)
